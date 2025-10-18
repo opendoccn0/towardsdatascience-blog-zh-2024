@@ -1,15 +1,21 @@
 - en: Continual Learning – A Deep Dive Into Elastic Weight Consolidation Loss
+  id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
+  zh: 持续学习 – 深入探讨弹性权重巩固损失
 - en: 原文：[https://towardsdatascience.com/continual-learning-a-deep-dive-into-elastic-weight-consolidation-loss-7cda4a2d058c](https://towardsdatascience.com/continual-learning-a-deep-dive-into-elastic-weight-consolidation-loss-7cda4a2d058c)
+  id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 原文：[https://towardsdatascience.com/continual-learning-a-deep-dive-into-elastic-weight-consolidation-loss-7cda4a2d058c](https://towardsdatascience.com/continual-learning-a-deep-dive-into-elastic-weight-consolidation-loss-7cda4a2d058c)
 - en: Introduction
+  id: totrans-2
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 简介
 - en: One of the most significant challenges in training artificial neural networks
     is catastrophic forgetting. This problem arises when a neural network trained
     on one task (Task A) subsequently learns a new task (Task B) and, in the process,
@@ -17,55 +23,79 @@
     to address this issue known as Elastic Weight Consolidation (EWC). EWC offers
     a promising approach to mitigate catastrophic forgetting enabling neural networks
     to retain knowledge of previously learned tasks while acquiring new skills.
+  id: totrans-3
   prefs: []
   type: TYPE_NORMAL
+  zh: 训练人工神经网络时面临的最具挑战性的问题之一是灾难性遗忘。当神经网络在一个任务（任务A）上训练后，随后学习一个新的任务（任务B），在这个过程中，忘记了如何执行原始任务时，就会出现这个问题。在本文中，我们将探讨一种解决此问题的方法，称为弹性权重巩固（EWC）。EWC提供了一种有前景的方法来减轻灾难性遗忘，使神经网络能够在学习新技能的同时保留先前学习任务的知识。
 - en: '*All figures in this article are by author unless otherwise specified*'
+  id: totrans-4
   prefs: []
   type: TYPE_NORMAL
+  zh: '*本文中所有图表均由作者提供，除非另有说明*'
 - en: Intuition
+  id: totrans-5
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 直觉
 - en: '![Figure 1: intuition on EWC, figure from the paper](../Images/a299a9f94f5b24030968e7cda2250253.png)'
+  id: totrans-6
   prefs: []
   type: TYPE_IMG
+  zh: '![图1：EWC的直觉，来自论文的图](../Images/a299a9f94f5b24030968e7cda2250253.png)'
 - en: 'Figure 1: intuition on EWC, figure from the [paper](https://arxiv.org/pdf/1612.00796)'
+  id: totrans-7
   prefs: []
   type: TYPE_NORMAL
+  zh: 图1：EWC的直觉，来自[论文](https://arxiv.org/pdf/1612.00796)
 - en: 'It has been shown that there exist many configurations of optimal parameters
     with a desired low error on a task – gray and yellow regions for tasks A and B
     respectively in the above figure. Assuming we found one such configuration *θꭺ**
     for task A, when continuing to train the model from such configuration to a new
     task B we have three different scenarios:'
+  id: totrans-8
   prefs: []
   type: TYPE_NORMAL
+  zh: 已经证明，存在许多配置的最佳参数，在任务上具有所需的低误差 – 上图中任务A和B的灰色和黄色区域分别表示。假设我们找到了这样一个配置 *θꭺ* 用于任务A，当继续从这种配置训练模型到新任务B时，我们面临三种不同的场景：
 - en: Simply continuing to train on task B with no penalty we will end up in low level
     region for task B but performing below the desired accuracy on task A – blue arrow.
+  id: totrans-9
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 简单地继续在任务B上训练而不施加惩罚，最终会导致任务B的低水平区域，但在任务A上的表现低于期望的准确性 – 蓝色箭头。
 - en: Using the L2 constraint of weights of task A might be too strong making the
     model do well on task A but underfit on task B – green arrow.
+  id: totrans-10
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 使用任务A的权重L2约束可能过于强烈，使得模型在任务A上表现良好，但在任务B上欠拟合 – 绿色箭头。
 - en: EWC is the solution proposed that will find the parameters in the region where
     the model performs well on both tasks (intersection between the two regions) –
     red arrow.
+  id: totrans-11
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: EWC是提出的解决方案，将在模型在两个任务上都表现良好的区域找到参数（两个区域的交集） – 红色箭头。
 - en: Next, we will explain how this is done.
+  id: totrans-12
   prefs: []
   type: TYPE_NORMAL
+  zh: 接下来，我们将解释这是如何完成的。
 - en: Theory
+  id: totrans-13
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 理论
 - en: Fisher Information Matrix (FIM)
+  id: totrans-14
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 鱼际信息矩阵（FIM）
 - en: Let’s first understand FIM which the EWC method is based on. FIM is a statistical
     measure that quantifies the amount of information a given data provides about
     an unknown parameter *θ* we aim to estimate. In the context of continual learning
@@ -73,53 +103,81 @@
     about data from previous tasks. By updating these parameters, the network can
     learn new tasks without erasing important information stored in parameters that
     are highly informative about the previously learned tasks.
+  id: totrans-15
   prefs: []
   type: TYPE_NORMAL
+  zh: 让我们先了解EWC方法所基于的FIM（Fisher信息矩阵）。FIM是一种统计量度，它量化了给定数据为我们提供关于我们旨在估计的未知参数 *θ* 的信息量。在持续学习的背景下，FIM将有助于识别神经网络参数，这些参数对先前任务的数据提供的信息较少。通过更新这些参数，网络可以在不删除存储在参数中的重要信息的情况下学习新任务，这些参数对先前学习任务的信息非常丰富。
 - en: 'To be more formal, suppose *X* is a random variable with a probability density
     function *f(x|θ)* parameterized by *θ*. The likelihood function for a sample *x*,
     which is the function of parameters only with data held fixed is:'
+  id: totrans-16
   prefs: []
   type: TYPE_NORMAL
+  zh: 为了更加正式，假设 *X* 是一个随机变量，其概率密度函数由 *θ* 参数化，表示为 *f(x|θ)*。对于样本 *x* 的似然函数，它仅是参数的函数，数据保持固定，可以表示为：
 - en: '![Figure 2: likelihood function FIM](../Images/f41c793fbba09b91a19ca3ad9c062bf0.png)'
+  id: totrans-17
   prefs: []
   type: TYPE_IMG
+  zh: '![图2：似然函数FIM](../Images/f41c793fbba09b91a19ca3ad9c062bf0.png)'
 - en: 'Figure 2: likelihood function FIM'
+  id: totrans-18
   prefs: []
   type: TYPE_NORMAL
+  zh: 图2：似然函数FIM
 - en: 'and log-likelihood:'
+  id: totrans-19
   prefs: []
   type: TYPE_NORMAL
+  zh: 和对数似然：
 - en: '![Figure 3: log-likelihood function FIM](../Images/a31d63c770f34197c1475b22fe8530dd.png)'
+  id: totrans-20
   prefs: []
   type: TYPE_IMG
+  zh: '![图3：对数似然函数FIM](../Images/a31d63c770f34197c1475b22fe8530dd.png)'
 - en: 'Figure 3: log-likelihood function FIM'
+  id: totrans-21
   prefs: []
   type: TYPE_NORMAL
+  zh: 图3：对数似然函数FIM
 - en: 'We can now define FIM as:'
+  id: totrans-22
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们现在可以定义FIM为：
 - en: '![Figure 4: definition (a) of FIM](../Images/28a7d6c5bda92226a9d5530dbeea165c.png)'
+  id: totrans-23
   prefs: []
   type: TYPE_IMG
+  zh: '![图4：FIM的定义（a）](../Images/28a7d6c5bda92226a9d5530dbeea165c.png)'
 - en: 'Figure 4: definition (a) of FIM'
+  id: totrans-24
   prefs: []
   type: TYPE_NORMAL
+  zh: 图4：FIM的定义（a）
 - en: 'which indicates how sensitive is the log-likelihood function to a small change
     in the parameter. An equivalent definition that will be useful later is that we
     can see FIM as the negative expectation of the second derivative of the likelihood
     function:'
+  id: totrans-25
   prefs: []
   type: TYPE_NORMAL
+  zh: 这表明对数似然函数对参数的小幅度变化有多敏感。一个等效的定义，稍后将会用到，是我们可以将FIM看作似然函数二阶导数的负期望：
 - en: '![Figure 5: definition (b) of FIM](../Images/b3e77418e1abd3d4521a4a0f8d3ff439.png)'
+  id: totrans-26
   prefs: []
   type: TYPE_IMG
+  zh: '![图5：FIM的定义（b）](../Images/b3e77418e1abd3d4521a4a0f8d3ff439.png)'
 - en: 'Figure 5: definition (b) of FIM'
+  id: totrans-27
   prefs: []
   type: TYPE_NORMAL
+  zh: 图5：FIM的定义（b）
 - en: As we take the second derivative, we are basically looking at the curvature
     of the likelihood function.
+  id: totrans-28
   prefs: []
   type: TYPE_NORMAL
+  zh: 在求二阶导数时，我们基本上是在观察似然函数的曲率。
 - en: To illustrate, consider the graph below with two plotted likelihood functions.
     The ***blue curve*** represents a distribution that is very narrow around its
     peak, indicating that our data is much more likely around *θ* and decreases rapidly
@@ -131,63 +189,95 @@
     data’s likelihood under those parameters. Conversely, a small FIM (as seen with
     the black curve) means that a small variation in the parameter value will result
     in a minor reduction in the likelihood.
+  id: totrans-29
   prefs: []
   type: TYPE_NORMAL
+  zh: 为了说明这一点，考虑下面的图表，其中绘制了两个似然函数。**蓝色曲线**代表一个在其峰值周围非常狭窄的分布，表明我们的数据在*θ*附近的可能性很大，并且当我们远离它时迅速下降。相比之下，**黑色曲线**代表一个更宽泛的分布，其中数据即使在远离*θ*时也保持相似的可能性。FIM量化了这个概念——我们的数据如何紧密地约束在*θ*的某个特定值上。大的FIM（如蓝色曲线所示）意味着参数值的小幅变化将导致在这些参数下数据似然度的显著下降。相反，小的FIM（如黑色曲线所示）意味着参数值的小幅变化将导致似然度的小幅降低。
 - en: '![Figure 6: visual illustration of FIM](../Images/ab0ad3663dc5cbc9a775a44f3734135e.png)'
+  id: totrans-30
   prefs: []
   type: TYPE_IMG
+  zh: '![图6：FIM的视觉说明](../Images/ab0ad3663dc5cbc9a775a44f3734135e.png)'
 - en: 'Figure 6: visual illustration of FIM'
+  id: totrans-31
   prefs: []
   type: TYPE_NORMAL
+  zh: 图6：FIM的视觉说明
 - en: It turns out that the Fisher Information Matrix is inversely proportional to
     the variance (or covariance in the multivariate case) of the data. In the graph
     above, if we assume the curves represent two Gaussian distributions with mean
     _θ_₀​ and variances σ²ᵦₗᵤₑ​ and σ²ᵦₗₐ꜀ₖ respectively, where σ²ᵦₗᵤₑ​ < σ²ᵦₗₐ꜀ₖ​
     **FIM is equal to 1/σ²** with hence the blue curve containing more information.
+  id: totrans-32
   prefs: []
   type: TYPE_NORMAL
+  zh: 结果表明，Fisher信息矩阵与数据的方差（或在多元情况下的协方差）成反比。在上面的图表中，如果我们假设曲线代表两个具有均值_θ_₀和方差σ²ᵦₗᵤₑ和σ²ᵦₗₐ꜀ₖ的Gaussian分布，其中σ²ᵦₗᵤₑ
+    < σ²ᵦₗₐ꜀ₖ，**FIM等于1/σ²**，因此蓝色曲线包含更多的信息。
 - en: Elastic Weight Consolidation
+  id: totrans-33
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 弹性权重巩固
 - en: 'Given the data *D* and a neural network with parameters *θ*, our goal is to
     maximize the probability of the parameters given the data *p(θ|D)*. From Bayes
     rule we have:'
+  id: totrans-34
   prefs: []
   type: TYPE_NORMAL
+  zh: 给定数据*D*和一个具有参数*θ*的神经网络，我们的目标是最大化给定数据的参数概率*p(θ|D)*。根据贝叶斯定理，我们有：
 - en: '![Figure 7: maximization objective](../Images/42737e17f4a4c2e60d0c9f4c5e015ec5.png)'
+  id: totrans-35
   prefs: []
   type: TYPE_IMG
+  zh: '![图7：最大化目标](../Images/42737e17f4a4c2e60d0c9f4c5e015ec5.png)'
 - en: 'Figure 7: maximization objective'
+  id: totrans-36
   prefs: []
   type: TYPE_NORMAL
+  zh: 图7：最大化目标
 - en: 'Applying the logarithm to both sides does not change the maximization objective
     because the logarithm is a monotonic transformation. Therefore, our objective
     becomes:'
+  id: totrans-37
   prefs: []
   type: TYPE_NORMAL
+  zh: 将对数应用于等式的两边不会改变最大化目标，因为对数是一个单调变换。因此，我们的目标变为：
 - en: '![Figure 8: log maximization objective](../Images/c2dd674df2d571e323a41fa4b2f79335.png)'
+  id: totrans-38
   prefs: []
   type: TYPE_IMG
+  zh: '![图8：对数最大化目标](../Images/c2dd674df2d571e323a41fa4b2f79335.png)'
 - en: 'Figure 8: log maximization objective'
+  id: totrans-39
   prefs: []
   type: TYPE_NORMAL
+  zh: 图8：对数最大化目标
 - en: 'Assuming two independent tasks *D = {A, B}* we have:'
+  id: totrans-40
   prefs: []
   type: TYPE_NORMAL
+  zh: 假设有两个独立任务*D = {A, B}*，我们有：
 - en: '![Figure 9: log maximization objective with two tasks](../Images/9ee426278584dc5bae18bdf2ab997a3d.png)'
+  id: totrans-41
   prefs: []
   type: TYPE_IMG
+  zh: '![图9：两个任务的对数最大化目标](../Images/9ee426278584dc5bae18bdf2ab997a3d.png)'
 - en: 'Figure 9: log maximization objective with two tasks'
+  id: totrans-42
   prefs: []
   type: TYPE_NORMAL
+  zh: 图9：两个任务的对数最大化目标
 - en: The last follows from A and B independent. Here *log(p(B|θ))* is the loss for
     task B, *log(p(B))* is the likelihood of B which can be treated as a constant
     for our optimization as it doesn’t depend on *θ* and *log(p(θ|A))* is the posterior
     distribution for task A containing all the information about which parameters
     were important for the task A.
+  id: totrans-43
   prefs: []
   type: TYPE_NORMAL
+  zh: 最后一个结果来自A和B的独立性。在这里，*log(p(B|θ))* 是任务B的损失，*log(p(B))* 是B的似然，对于我们的优化来说可以被视为常数，因为它不依赖于
+    *θ*，而 *log(p(θ|A))* 是任务A的后验分布，包含有关哪些参数对任务A重要的所有信息。
 - en: Estimating *log(p(θ|A))* is intractable as computing it would involve integrating
     a high-dimensional function over the entire parameter space. Thus, it is approximated
     with a Normal distribution that has as a mean the optimal parameters for task
@@ -199,125 +289,195 @@
     is where the FIM comes in whose values, as previously discussed, indicate how
     changing a certain parameter will affect the loss on task A in this case, so that
     change of parameters with higher values in FIM are penalized more.
+  id: totrans-44
   prefs: []
   type: TYPE_NORMAL
+  zh: 估计 *log(p(θ|A))* 是不可行的，因为计算它将涉及到在整个参数空间上对高维函数进行积分。因此，它被一个具有均值A任务最优参数 – *θꭺ*
+    和方差Fisher信息矩阵的正态分布所近似。这种近似是有意义的，因为我们假设A和B任务的新参数 *θ* 将不会远离A任务的最优参数。此外，在 *θꭺ* 的所有参数中，将有一些参数对于A任务的良好性能更为重要，我们不想让它们变化太大，这就是FIM发挥作用的地方，其值，如前所述，表示改变某个参数将如何影响此案例中A任务的损失，因此具有更高FIM值的参数变化会受到更多惩罚。
 - en: 'Now, let’s perform the Taylor expansion up to the second term around the optimal
     weights for task A:'
+  id: totrans-45
   prefs: []
   type: TYPE_NORMAL
+  zh: 现在，让我们对任务A的最优权重进行到二阶项的泰勒展开：
 - en: '![Figure 10: Taylor expansion around optimal parameters for A](../Images/f6462b42ab241837b12b904212cdea44.png)'
+  id: totrans-46
   prefs: []
   type: TYPE_IMG
+  zh: '![图10：围绕A任务最优参数的泰勒展开](../Images/f6462b42ab241837b12b904212cdea44.png)'
 - en: 'Figure 10: Taylor expansion around optimal parameters for A'
+  id: totrans-47
   prefs: []
   type: TYPE_NORMAL
+  zh: 图10：围绕A任务最优参数的泰勒展开
 - en: 'with *log(p(θꭺ*|A))* being a constant that we can ignore in the optimization.
     We can also ignore the second term as at the optimal *θꭺ** the gradient is zero.
     Now that we found the expression for *log(p(θ|A))* let’s plug it back into our
     original formula in Figure 8:'
+  id: totrans-48
   prefs: []
   type: TYPE_NORMAL
+  zh: 在优化过程中，*log(p(θꭺ*|A))* 是一个可以忽略的常数。我们也可以忽略第二个项，因为在最优的 *θꭺ* 处梯度为零。现在我们已经找到了 *log(p(θ|A))*
+    的表达式，让我们将其放回图8中的原始公式中：
 - en: '![Figure 11: expanded log maximization objective with two tasks](../Images/e78051bb5e2190c7e7e26e6e692bb414.png)'
+  id: totrans-49
   prefs: []
   type: TYPE_IMG
+  zh: '![图11：具有两个任务的扩展对数最大化目标](../Images/e78051bb5e2190c7e7e26e6e692bb414.png)'
 - en: 'Figure 11: expanded log maximization objective with two tasks'
+  id: totrans-50
   prefs: []
   type: TYPE_NORMAL
+  zh: 图11：具有两个任务的扩展对数最大化目标
 - en: Where the second derivative in the second term is the Hessian that can be approximated
     with the Fisher information matrix according to the definition in Figure 5\. *log(p(B|θ))*
     is the loss for the new task B, for example, cross-entropy, that we denote Lᵦ(*θ*)​
+  id: totrans-51
   prefs: []
   type: TYPE_NORMAL
+  zh: 其中第二个项的二阶导数是Hessian，可以根据图5中的定义用Fisher信息矩阵来近似。*log(p(B|θ))* 是新任务B的损失，例如交叉熵，我们用
+    Lᵦ(*θ*) 表示。
 - en: 'Conveniently, we don’t need to perform the second order derivative and can
     approximate FIM using first order derivative only according to the definition
     in Figure 4 which is equivalent to the one in Figure 5, i.e the outer product
     of the gradient of the log-likelihood:'
+  id: totrans-52
   prefs: []
   type: TYPE_NORMAL
+  zh: 便利的是，我们不需要执行二阶导数，可以根据图4中的定义仅使用一阶导数来近似FIM，这相当于图5中的定义，即对数似然梯度的外积：
 - en: '![Figure 12: Fisher defined as a vector product between gradients](../Images/ddd17dce774145437c7c960eaa0b94f9.png)'
+  id: totrans-53
   prefs: []
   type: TYPE_IMG
+  zh: '![图12：Fisher定义为梯度之间的向量积](../Images/ddd17dce774145437c7c960eaa0b94f9.png)'
 - en: 'Figure 12: Fisher defined as a vector product between gradients'
+  id: totrans-54
   prefs: []
   type: TYPE_NORMAL
+  zh: 图12：Fisher定义为梯度之间的向量积
 - en: 'Finally, the overall loss to optimize *L(θ)* becomes:'
+  id: totrans-55
   prefs: []
   type: TYPE_NORMAL
+  zh: 最后，要优化的整体损失 *L(θ)* 变为：
 - en: '![Figure 13: Final loss](../Images/a395c9431f928ef467ca6c1d988d86e5.png)'
+  id: totrans-56
   prefs: []
   type: TYPE_IMG
+  zh: '![图13：最终损失](../Images/a395c9431f928ef467ca6c1d988d86e5.png)'
 - en: 'Figure 13: Final loss'
+  id: totrans-57
   prefs: []
   type: TYPE_NORMAL
+  zh: 图13：最终损失
 - en: with λ being a hyperparameter indicating the importance of maintaining the accuracy
     on the previous task A.
+  id: totrans-58
   prefs: []
   type: TYPE_NORMAL
+  zh: 其中λ是一个超参数，表示保持先前任务A的准确性的重要性。
 - en: 'Side note: the definition above involving the outer product of the gradient
     vectors captures the covariance structure of the gradients. However, often the
     **diagonal** approximation of the FIM is used given by the square of the gradients
     which only computes the variances of the parameters but is computationally less
     expensive and sufficient for the task:'
+  id: totrans-59
   prefs: []
   type: TYPE_NORMAL
+  zh: 旁注：上述涉及梯度向量外积的定义捕捉了梯度的协方差结构。然而，通常使用FIM的**对角线**近似，即梯度的平方，它只计算参数的方差，但计算成本较低，对于该任务来说是足够的：
 - en: '![Figure 14: Fisher approximation](../Images/de63a85c89449489bcac89752510c8c6.png)'
+  id: totrans-60
   prefs: []
   type: TYPE_IMG
+  zh: '![图14：Fisher近似](../Images/de63a85c89449489bcac89752510c8c6.png)'
 - en: 'Figure 14: Fisher approximation'
+  id: totrans-61
   prefs: []
   type: TYPE_NORMAL
+  zh: 图14：Fisher近似
 - en: Implementation
+  id: totrans-62
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 实现方法
 - en: 'Let’s first import some libraries and the MNIST ([[license](https://github.com/zalandoresearch/fashion-mnist/blob/master/LICENSE)](https://github.com/sharmaroshan/MNIST-Dataset/blob/master/LICENSE)
     for commercial use) and Fashion MNIST (license for commercial use) datasets representing
     tasks A and B respectively. We also define a simple neural network:'
+  id: totrans-63
   prefs: []
   type: TYPE_NORMAL
+  zh: 让我们先导入一些库以及代表任务A和B的MNIST（[[商业使用许可](https://github.com/zalandoresearch/fashion-mnist/blob/master/LICENSE)](https://github.com/sharmaroshan/MNIST-Dataset/blob/master/LICENSE)）和Fashion
+    MNIST（商业使用许可）数据集。我们还定义了一个简单的神经网络：
 - en: '[PRE0]'
+  id: totrans-64
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE0]'
 - en: 'Let’s now train the model on the MNIST task:'
+  id: totrans-65
   prefs: []
   type: TYPE_NORMAL
+  zh: 现在我们将在MNIST任务上训练模型：
 - en: '[PRE1]'
+  id: totrans-66
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE1]'
 - en: 'Now we define the functions to estimate the FIM and the previous parameters
     used in the EWC loss:'
+  id: totrans-67
   prefs: []
   type: TYPE_NORMAL
+  zh: 现在我们定义了估计FIM和EWC损失中使用的先前参数的函数：
 - en: '[PRE2]'
+  id: totrans-68
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE2]'
 - en: 'Finally, let’s continue to train the network on task B with EWC loss:'
+  id: totrans-69
   prefs: []
   type: TYPE_NORMAL
+  zh: 最后，让我们继续使用EWC损失在任务B上训练网络：
 - en: '[PRE3]'
+  id: totrans-70
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE3]'
 - en: 'We get the following accuracies:'
+  id: totrans-71
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们得到了以下准确率：
 - en: '[PRE4]'
+  id: totrans-72
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE4]'
 - en: 'We can compare these against running the model without EWC loss:'
+  id: totrans-73
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们可以将这些结果与没有EWC损失的模型运行结果进行比较：
 - en: '[PRE5]'
+  id: totrans-74
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE5]'
 - en: Comparing the two we can see that EWC loss helped in maintaining almost unchanged
     the accuracy on task A while learning task B almost to the same level of accuracy
     as without the EWC loss.
+  id: totrans-75
   prefs: []
   type: TYPE_NORMAL
+  zh: 比较这两个结果，我们可以看到EWC损失有助于在执行任务B的同时，几乎保持任务A的准确率不变，并且几乎达到了没有EWC损失时的相同准确率水平。
 - en: Conclusions
+  id: totrans-76
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 结论
 - en: In [this](https://arxiv.org/abs/2302.00487) article, we saw one of the techniques
     that allows a neural network to preserve its knowledge previously learned while
     continuing to learn new tasks. There are other methods that enable the models
@@ -326,14 +486,22 @@
     approaches, parameter isolation methods that assign different subsets of the model’s
     parameters to different tasks to avoid interference and others. An interested
     reader can consult this survey paper for a broader discussion.
+  id: totrans-77
   prefs: []
   type: TYPE_NORMAL
+  zh: 在[这篇文章](https://arxiv.org/abs/2302.00487)中，我们看到了一种允许神经网络在继续学习新任务的同时保留之前学习到的知识的技术。还有其他方法可以实现模型的持续学习，例如基于重放的那些方法，它们存储先前数据的一个子集，并在学习新任务时重新播放它以防止遗忘，元学习方法，参数隔离方法，将模型参数的不同子集分配给不同的任务以避免干扰，以及其他方法。感兴趣的读者可以参考这篇综述论文以获得更广泛的讨论。
 - en: References
+  id: totrans-78
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 参考文献
 - en: '[1612.00796 (arxiv.org)](https://arxiv.org/pdf/1612.00796) [https://www.youtube.com/watch?v=82molmnRCg0](https://www.youtube.com/watch?v=82molmnRCg0)
     [https://abhishekaich27.github.io/data/WriteUps/EWC_nuts_and_bolts.pdf](https://abhishekaich27.github.io/data/WriteUps/EWC_nuts_and_bolts.pdf)
     [https://github.com/shivamsaboo17/Overcoming-Catastrophic-forgetting-in-Neural-Networks/blob/master/elastic_weight_consolidation.py](https://github.com/shivamsaboo17/Overcoming-Catastrophic-forgetting-in-Neural-Networks/blob/master/elastic_weight_consolidation.py)'
+  id: totrans-79
   prefs: []
   type: TYPE_NORMAL
+  zh: '[1612.00796 (arxiv.org)](https://arxiv.org/pdf/1612.00796) [https://www.youtube.com/watch?v=82molmnRCg0](https://www.youtube.com/watch?v=82molmnRCg0)
+    [https://abhishekaich27.github.io/data/WriteUps/EWC_nuts_and_bolts.pdf](https://abhishekaich27.github.io/data/WriteUps/EWC_nuts_and_bolts.pdf)
+    [https://github.com/shivamsaboo17/Overcoming-Catastrophic-forgetting-in-Neural-Networks/blob/master/elastic_weight_consolidation.py](https://github.com/shivamsaboo17/Overcoming-Catastrophic-forgetting-in-Neural-Networks/blob/master/elastic_weight_consolidation.py)'
