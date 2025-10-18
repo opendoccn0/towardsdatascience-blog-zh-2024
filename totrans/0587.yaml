@@ -1,352 +1,533 @@
 - en: How to Implement State-of-the-Art Masked AutoEncoders (MAE)
+  id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
+  zh: 如何实现最先进的屏蔽自动编码器（MAE）
 - en: 原文：[https://towardsdatascience.com/how-to-implement-state-of-the-art-masked-autoencoders-mae-6f454b736087](https://towardsdatascience.com/how-to-implement-state-of-the-art-masked-autoencoders-mae-6f454b736087)
+  id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 原文：[https://towardsdatascience.com/how-to-implement-state-of-the-art-masked-autoencoders-mae-6f454b736087](https://towardsdatascience.com/how-to-implement-state-of-the-art-masked-autoencoders-mae-6f454b736087)
 - en: Hi everyone! For those who do not know me yet, my name is Francois, I am a Research
     Scientist at Meta. I have a passion for explaining advanced AI concepts and making
     them more accessible.
+  id: totrans-2
   prefs: []
   type: TYPE_NORMAL
+  zh: 嗨，大家好！对于那些还不认识我的人来说，我叫弗朗索瓦，我是 Meta 的研究科学家。我对解释高级人工智能概念并使它们更容易理解充满热情。
 - en: 'Today, I’m excited to delve into one of the most significant breakthroughs
     in Computer Vision post-Vision Transformers: **Masked Autoencoders (MAE).** This
     article serves as the practical implementation companion to my previous post:
     [The Ultimate Guide to Masked Autoencoders (MAE)](https://medium.com/ai-advances/the-ultimate-guide-to-masked-autoencoders-mae-87aa6883ff47)'
+  id: totrans-3
   prefs: []
   type: TYPE_NORMAL
+  zh: 今天，我很兴奋地深入探讨计算机视觉在视觉变换器之后的最重要的突破之一：**屏蔽自动编码器（MAE）**。本文是我之前文章的实践实现伴侣：[屏蔽自动编码器（MAE）的终极指南](https://medium.com/ai-advances/the-ultimate-guide-to-masked-autoencoders-mae-87aa6883ff47)
 - en: 'For the following tutorial, we will use the code available on this github repository:'
+  id: totrans-4
   prefs: []
   type: TYPE_NORMAL
+  zh: 对于下面的教程，我们将使用这个 GitHub 仓库上的代码：
 - en: '[**GitHub – FrancoisPorcher/awesome-ai-tutorials: The best collection of AI
     tutorials to make you a…**](https://github.com/FrancoisPorcher/awesome-ai-tutorials)'
+  id: totrans-5
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: '[**GitHub – FrancoisPorcher/awesome-ai-tutorials: 使你成为 AI 高手的最佳 AI 教程集合**](https://github.com/FrancoisPorcher/awesome-ai-tutorials)'
 - en: 'Here is a brief reminder of how it works:'
+  id: totrans-6
   prefs: []
   type: TYPE_NORMAL
+  zh: 这里是一个简要的提醒，说明它是如何工作的：
 - en: '![Image from article MAE are Scalable Learners](../Images/e847e324b22743184534273b00622cb2.png)'
+  id: totrans-7
   prefs: []
   type: TYPE_IMG
+  zh: '![MAE are Scalable Learners 文章中的图像](../Images/e847e324b22743184534273b00622cb2.png)'
 - en: Image from article [MAE are Scalable Learners](https://arxiv.org/abs/2111.06377)
+  id: totrans-8
   prefs: []
   type: TYPE_NORMAL
+  zh: 图像来自文章 [MAE are Scalable Learners](https://arxiv.org/abs/2111.06377)
 - en: '**Here’s how the methodology works:**'
+  id: totrans-9
   prefs: []
   type: TYPE_NORMAL
+  zh: '**这是该方法的工作原理：**'
 - en: The image is split into patches.
+  id: totrans-10
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 图像被分割成块。
 - en: A subset of these patches is randomly masked.
+  id: totrans-11
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 这些块中的一小部分被随机屏蔽。
 - en: Only the visible patches are fed into the encoder **(this is crucial).**
+  id: totrans-12
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 只有可见的块被输入到编码器中（这是至关重要的）。
 - en: The decoder receives the compressed representation from the encoder and attempts
     to reconstruct the entire image using both visible and masked patches.
+  id: totrans-13
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 解码器接收来自编码器的压缩表示，并尝试使用可见和屏蔽的块重建整个图像。
 - en: '**The loss is computed only on the masked patches.**'
+  id: totrans-14
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '**损失仅在屏蔽的块上计算。**'
 - en: Let’s dive into the code!
+  id: totrans-15
   prefs: []
   type: TYPE_NORMAL
+  zh: 让我们深入代码！
 - en: Imports
+  id: totrans-16
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 导入
 - en: '`einops`: used for its "repeat" function'
+  id: totrans-17
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '`einops`：用于其“重复”功能'
 - en: '`architectures.vit`: architecture of a standard ViT Transformer, I am using
     the one provided in [How to train a ViT?](https://medium.com/towards-data-science/how-to-train-a-vision-transformer-vit-from-scratch-f26641f26af2)'
+  id: totrans-18
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '`architectures.vit`：标准 ViT 变换器的架构，我使用的是在 [如何训练一个 ViT？](https://medium.com/towards-data-science/how-to-train-a-vision-transformer-vit-from-scratch-f26641f26af2)
+    中提供的版本。'
 - en: '[PRE0]'
+  id: totrans-19
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE0]'
 - en: 'Setting up the MAE Class:'
+  id: totrans-20
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 设置 MAE 类：
 - en: '[PRE1]'
+  id: totrans-21
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE1]'
 - en: We define a class MAE that inherits from PyTorch’s `nn.Module.`
+  id: totrans-22
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们定义了一个从 PyTorch 的 `nn.Module` 继承的类 MAE。
 - en: '`encoder`: Our Vision Transformer model.'
+  id: totrans-23
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '`encoder`：我们的视觉变换器模型。'
 - en: '`decoder_dim`: The dimension of the decoder’s embedding space (512 for example).'
+  id: totrans-24
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '`decoder_dim`：解码器嵌入空间的维度（例如512）。'
 - en: '`masking_ratio`: The fraction of patches to mask (article found that 75% is
     optimal).'
+  id: totrans-25
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '`masking_ratio`：要屏蔽的块的比例（文章发现75%是最优的）。'
 - en: Other decoder configurations like `depth`, `heads`, and `head` `dimensions`
     which are standards for transformers.
+  id: totrans-26
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 其他解码器配置，如`depth`、`heads`和`head` `dimensions`，这些是变换器的标准。
 - en: We assert that the masking ratio is between 0 and 1.
+  id: totrans-27
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们断言屏蔽率在0和1之间。
 - en: '**Patches:**'
+  id: totrans-28
   prefs: []
   type: TYPE_NORMAL
+  zh: '**块：**'
 - en: '[PRE2]'
+  id: totrans-29
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE2]'
 - en: '**What’s Going On?**'
+  id: totrans-30
   prefs: []
   type: TYPE_NORMAL
+  zh: '**发生了什么？**'
 - en: • We store the encoder and extract essential information like the **number of
     patches** and the **encoder’s output dimension.**
+  id: totrans-31
   prefs: []
   type: TYPE_NORMAL
+  zh: • 我们存储编码器并提取关键信息，如**块的数量**和**编码器的输出维度**。
 - en: 'We separate the patch embedding process:'
+  id: totrans-32
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们将块嵌入过程分开：
 - en: '`self.to_patch:` This layer splits the image into smaller patches.'
+  id: totrans-33
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '`self.to_patch:` 这一层将图像分割成更小的块。'
 - en: '`self.patch_to_emb:` This embeds each patch into a vector space.'
+  id: totrans-34
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '`self.patch_to_emb:` 这将每个块嵌入到向量空间中。'
 - en: '[PRE3]'
+  id: totrans-35
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE3]'
 - en: We calculate how many pixel values are in each patch, which we’ll need later.
+  id: totrans-36
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们计算每个块中有多少像素值，我们稍后会需要这些信息。
 - en: Setting up the decoder
+  id: totrans-37
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 设置解码器
 - en: '`self.enc_to_dec`: If the encoder and decoder have different dimensions, we
     map them accordingly. Usually the encoder is large and has a higher dimension
     (for example 1024), while the decoder can be more shallow and with a smaller dimension
     (for example 512), but we need an adapter to map the encoder’s dimension to the
     decoder’s dimension'
+  id: totrans-38
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '`self.enc_to_dec`: 如果编码器和解码器具有不同的维度，我们将它们相应地映射。通常编码器较大，维度较高（例如1024），而解码器可以更浅，维度更小（例如512），但我们需要一个适配器来将编码器的维度映射到解码器的维度。'
 - en: '`self.mask_token:` A learnable token that represents the masked patches for
     the decoder. This is the token that the decoder sees when a patch is masked.'
+  id: totrans-39
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '`self.mask_token:` 一个可学习的标记，代表解码器中的掩码补丁。这是解码器在补丁被掩码时看到的标记。'
 - en: We initialize the decoder transformer and other layers needed for reconstruction.
+  id: totrans-40
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们初始化解码器变压器和其他用于重建所需的层。
 - en: '[PRE4]'
+  id: totrans-41
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE4]'
 - en: 'So Far, your MAE Class should be initialized like this:'
+  id: totrans-42
   prefs: []
   type: TYPE_NORMAL
+  zh: 到目前为止，你的MAE类应该初始化如下：
 - en: '[PRE5]'
+  id: totrans-43
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE5]'
 - en: Great! Now let’s see how we use these different parts in the forward pass, it’s
     a bit like assembling like a puzzle.
+  id: totrans-44
   prefs: []
   type: TYPE_NORMAL
+  zh: 太好了！现在让我们看看如何在正向传递中使用这些不同的部分，这有点像拼图。
 - en: Forward Pass
+  id: totrans-45
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 前向传递
 - en: Let’s walk through the forward function, which defines how our model processes
     input data.
+  id: totrans-46
   prefs: []
   type: TYPE_NORMAL
+  zh: 让我们逐步分析正向函数，它定义了我们的模型如何处理输入数据。
 - en: '[PRE6]'
+  id: totrans-47
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE6]'
 - en: The beginning is very standard, we just have to decompose the "patchifying the
     image" operation with the "projection to tokens" operation, because we use the
     original patches as a ground truth to compute the loss.
+  id: totrans-48
   prefs: []
   type: TYPE_NORMAL
+  zh: 开始部分非常标准，我们只需要分解“图像补丁化”操作与“投影到标记”操作，因为我们使用原始补丁作为计算损失的真实值。
 - en: The forward method takes an image tensor img as input.
+  id: totrans-49
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 前向方法接收一个图像张量`img`作为输入。
 - en: We get the device (CPU or GPU) where the tensor is located.
+  id: totrans-50
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们获取张量所在设备（CPU或GPU）。
 - en: We split the image into patches.
+  id: totrans-51
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们将图像分割成补丁。
 - en: We obtain the `batch size` and `number of patches.`
+  id: totrans-52
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们获取`batch size`和`number of patches`。
 - en: Each patch is embedded into a vector.
+  id: totrans-53
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 每个补丁被嵌入到一个向量中。
 - en: '**Positional Encoding:**'
+  id: totrans-54
   prefs: []
   type: TYPE_NORMAL
+  zh: '**位置编码：**'
 - en: '[PRE7]'
+  id: totrans-55
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE7]'
 - en: We add positional information to each token so the model knows where each patch
     came from. If there is an additional `CLS` token, we need to skip it because it
     is not part of the image.
+  id: totrans-56
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们为每个标记添加位置信息，以便模型知道每个补丁的来源。如果有额外的`CLS`标记，我们需要跳过它，因为它不是图像的一部分。
 - en: '**Masking and Encoding**'
+  id: totrans-57
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: '**掩码和编码**'
 - en: Now we come to the most interesting part, masking the image.
+  id: totrans-58
   prefs: []
   type: TYPE_NORMAL
+  zh: 现在我们来到了最有趣的部分，对图像进行掩码。
 - en: '[PRE8]'
+  id: totrans-59
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE8]'
 - en: We calculate how many patches we’ll mask based on our masking ratio.
+  id: totrans-60
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们根据掩码比例计算我们将要掩码的补丁数量。
 - en: We generate a random permutation for each sequence of patch.
+  id: totrans-61
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们为每个补丁序列生成一个随机排列。
 - en: We define the `masked_indices` and `unmasked_indices` accordingly
+  id: totrans-62
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们相应地定义`masked_indices`和`unmasked_indices`。
 - en: '[PRE9]'
+  id: totrans-63
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE9]'
 - en: We select the `masked_patches` with the corresponding `masked_indices` we have
     just defined.
+  id: totrans-64
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们选择具有相应`masked_indices`的`masked_patches`。
 - en: We keep only the tokens for the unmasked patches for encoding.
+  id: totrans-65
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们只为未掩码的补丁保留标记进行编码。
 - en: Decoding
+  id: totrans-66
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 解码
 - en: Now let’s jump into the most exciting but also hardest part, decoding!
+  id: totrans-67
   prefs: []
   type: TYPE_NORMAL
+  zh: 现在让我们跳到最激动人心但也是最困难的部分，解码！
 - en: '[PRE10]'
+  id: totrans-68
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE10]'
 - en: We adjust the encoded tokens to match the decoder’s expected input size with
     `self.enc_to_dec`
+  id: totrans-69
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们通过`self.enc_to_dec`调整编码标记以匹配解码器期望的输入大小。
 - en: We add positional embeddings to the decoder tokens.
+  id: totrans-70
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们为解码器标记添加位置嵌入。
 - en: For the masked positions, we use the `mask token` and add `positional` `embeddings`.
+  id: totrans-71
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 对于掩码位置，我们使用`mask token`并添加`位置``嵌入`。
 - en: We reconstruct the full sequence by placing the unmasked and masked tokens back
     into their original positions.
+  id: totrans-72
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们通过将未掩码和掩码标记放回其原始位置来重建整个序列。
 - en: We pass the full sequence through the decoder.
+  id: totrans-73
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们将整个序列通过解码器传递。
 - en: We extract only the decoded tokens that correspond to the masked patches.
+  id: totrans-74
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们只提取与掩码补丁对应的解码标记。
 - en: '[PRE11]'
+  id: totrans-75
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE11]'
 - en: We attempt to reconstruct the original pixel values of the masked patches.
+  id: totrans-76
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们尝试重建掩码补丁的原始像素值。
 - en: We calculate the **L2 loss** by comparing the reconstructed patches to the original
     **masked patches.**
+  id: totrans-77
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 我们通过比较重建的补丁与原始的**掩码补丁**来计算**L2损失**。
 - en: Congratulations, you’ve made it!
+  id: totrans-78
   prefs: []
   type: TYPE_NORMAL
+  zh: 恭喜，你已经做到了！
 - en: 'Thanks for reading! Before you go:'
+  id: totrans-79
   prefs: []
   type: TYPE_NORMAL
+  zh: 感谢阅读！在你离开之前：
 - en: For more awesome tutorials, check my [compilation of AI tutorials](https://github.com/FrancoisPorcher/awesome-ai-tutorials)
     on Github
+  id: totrans-80
   prefs: []
   type: TYPE_NORMAL
+  zh: 想要更多精彩的教程，请查看我在Github上的[AI教程汇编](https://github.com/FrancoisPorcher/awesome-ai-tutorials)。
 - en: '[**GitHub – FrancoisPorcher/awesome-ai-tutorials: The best collection of AI
     tutorials to make you a…**](https://github.com/FrancoisPorcher/awesome-ai-tutorials)'
+  id: totrans-81
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: '[**GitHub – FrancoisPorcher/awesome-ai-tutorials: The best collection of AI
+    tutorials to make you a…**](https://github.com/FrancoisPorcher/awesome-ai-tutorials)'
 - en: Y*ou should get my articles in your inbox. **[Subscribe here.](https://medium.com/@francoisporcher/subscribe)***
+  id: totrans-82
   prefs: []
   type: TYPE_NORMAL
+  zh: Y*您应该会收到我的文章。**[在此订阅](https://medium.com/@francoisporcher/subscribe)***
 - en: '*If you want to have access to premium articles on Medium, you only need a
     membership for $5 a month. If you sign up **[with my link](https://medium.com/@francoisporcher/membership)**,
     you support me with a part of your fee without additional costs.*'
+  id: totrans-83
   prefs: []
   type: TYPE_NORMAL
+  zh: '*如果您想获取Medium上的优质文章，只需每月支付5美元的会员费。如果您通过我的链接**[注册](https://medium.com/@francoisporcher/membership)**，您只需支付部分费用，无需额外成本即可支持我。*'
 - en: '* * *'
+  id: totrans-84
   prefs: []
   type: TYPE_NORMAL
+  zh: '* * *'
 - en: If you found this article insightful and beneficial, please consider following
     me and leaving a clap for more in-depth content! Your support helps me continue
     producing content that aids our collective understanding.
+  id: totrans-85
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 如果您觉得这篇文章有见地且有益，请考虑关注我并为我点赞，以获取更多深入内容！您的支持帮助我继续创作有助于我们共同理解的内容。
 - en: References
+  id: totrans-86
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 参考文献
 - en: Kaiming He, Xinlei Chen, Saining Xie, Yanghao Li, Piotr Dollár, and Ross B.
     Girshick. **Masked Autoencoders Are Scalable Vision Learners**. *arXiv:2111.06377*,
     2021\. [https://arxiv.org/abs/2111.06377](https://arxiv.org/abs/2111.06377)
+  id: totrans-87
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: Kaiming He, Xinlei Chen, Saining Xie, Yanghao Li, Piotr Dollár, and Ross B.
+    Girshick. **掩码自编码器是可扩展的视觉学习者**. *arXiv:2111.06377*, 2021\. [https://arxiv.org/abs/2111.06377](https://arxiv.org/abs/2111.06377)
 - en: '[https://github.com/lucidrains/vit-pytorch](https://github.com/lucidrains/vit-pytorch)'
+  id: totrans-88
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '[https://github.com/lucidrains/vit-pytorch](https://github.com/lucidrains/vit-pytorch)'
