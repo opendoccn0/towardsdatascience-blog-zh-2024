@@ -1,0 +1,624 @@
+- en: 'Moirai: Time Series Foundation Models for Universal Forecasting'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/moirai-time-series-foundation-models-for-universal-forecasting-dc93f74b330f](https://towardsdatascience.com/moirai-time-series-foundation-models-for-universal-forecasting-dc93f74b330f)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '*This post was co-authored with Rafael Guedes.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Introduction
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The development of time series foundation models has been accelerating over
+    the last two quarters, and we have been witnessing the release of a new model
+    nearly every month. It started with TimeGPT [1] in the last quarter of 2023, and
+    since then, we saw the release of Lag-Llama [2], Google releasing TimesFM [3],
+    Amazon releasing Chronos [4], and Salesforce releasing Moirai [5].
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To understand the growing interest in foundation models, we should define their
+    core capability: zero-shot inference. It refers to the ability to accurately perform
+    tasks or make predictions on data that these models have never encountered during
+    their training phase. This ability has been explored for models applied across
+    various domains, such as natural language processing (NLP), computer vision, and
+    multimodal tasks (combining text, images, etc.). The term "zero-shot" comes from
+    the idea that the model sees "zero" examples from a specific task or data domain
+    during training yet can "shoot" or aim at performing tasks in that area effectively.
+    The term was introduced in the paper "Zero-Shot Learning with Semantic Output
+    Codes," authored by Hinton et al. and presented at the NIPS conference in 2009\.
+    Since then, it has emerged as one of the most prominent research topics and is
+    now making its way into the field of time series analysis.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this article, we explore Moirai, a new foundation model by Salesforce for
+    time series forecasting. It builds on our series of articles about foundation
+    models for time series forecasting, in which we provided detailed explanations
+    and showcased the performance of models such as TimeGPT and Chronos on real-world
+    datasets.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We provide an in-depth explanation of the architecture behind Moirai and the
+    main components that allow the model to perform zero-shot inference. We also summarize
+    the differences between the Moirai and the other two foundation models we have
+    researched so far. We compare, for example, the size of the training data, the
+    number of model parameters, and whether they allow multivariate forecasting.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Following this theoretical overview, we apply Moirai to a specific use case
+    and dataset. We cover the practical implementation details and thoroughly analyze
+    the model’s performance. Finally, we compare the performance of Moirai with TiDE
+    and Chronos using a public dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 1: TimeGPT vs. TiDE vs. Chronos vs Moirai (image by author with DALL-E)](../Images/c4314cbbf19fc8bfede2a1e981813bec.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 1: TimeGPT vs. TiDE vs. Chronos vs Moirai (image by author with DALL-E)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As always, the code is available on our [GitHub](https://github.com/zaai-ai/lab).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Background
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: We define key concepts in time series forecasting to make it easier to understand
+    the time series problems Moirai proposes to address.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Univariate time series forecasting* focuses on predicting the future values
+    of a single time series variable using only its past values. The forecasting model
+    relies on the historical data of that single variable to identify patterns, trends,
+    and cycles that can inform future predictions. An example would be forecasting
+    tomorrow’s temperature based solely on past temperature records.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Multivariate time series forecasting* involves predicting the future values
+    of multiple related time series variables based on historical data. In this context,
+    the forecast model accounts for the interdependencies and interactions between
+    multiple variables to make predictions. For example, predicting the future sales
+    of a product might consider not only past sales but also related factors such
+    as marketing spend, seasonal trends, and competitor prices.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Covariates* in time series forecasting are variables that can influence the
+    outcome of the prediction. These variables can be known in advance or estimated
+    for the forecast period. In both univariate and multivariate forecasting models,
+    covariates incorporate additional insights beyond the historical data of the target
+    variable. Examples include factors like holidays, special events, and economic
+    indicators. Furthermore, in multivariate forecasting, covariates extend to include
+    related time series data – these could be variables whose future values are either
+    known or need to be predicted (see the example above).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Time series *frequency* refers to the intervals at which data points in a time
+    series are recorded or observed, representing the regularity and granularity of
+    the data over time. This frequency can range from high-frequency data, such as
+    minute-by-minute transactions in financial markets, to low-frequency data, like
+    annual economic indicators. Also, different frequencies can capture various trends,
+    patterns, and seasonalities. For example, daily sales data may reveal patterns
+    not visible in monthly aggregates, such as weekly cycles or the impact of specific
+    days of the week.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Probabilistic forecasts* extend beyond point predictions by providing a distribution
+    of possible future outcomes. These output distributions represent the probability
+    of different future values occurring, allowing for more informed decision-making
+    under uncertainty. For instance, in scenarios where observations are strictly
+    positive, such as sales volumes or energy consumption, probabilistic forecasts
+    might use log-normal or gamma distributions to model the range of possible outcomes.
+    Probabilistic forecasts are particularly useful in risk management and planning,
+    as they enable stakeholders to evaluate the likelihood of various scenarios, from
+    the most pessimistic to the most optimistic.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Moirai: the Time Series Foundation Model by Salesforce'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Moirai is a foundational model for time series forecasting developed by Salesforce.
+    It is designed as a universal model capable of predicting a wide range of time
+    series. To achieve this flexibility, the model addresses several challenges associated
+    with time series data, including the ability to:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Handle all kinds of data frequencies (hourly, daily, weekly, etc);
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Accommodate any number and types of covariates, whether they are unknown in
+    the future or known;
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Generate a probabilistic forecast using a flexible distribution that can be
+    adapted to several cases.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'The dataset is one of the core components of any foundation model. The authors
+    built a large-scale and diverse dataset comprising 27 billion observations spanning
+    nine distinct time series domains. Additionally, they introduced three main novel
+    concepts: Multi Patch Size Projection Layers, Any-Variate Attention, and Mixture
+    Distribution, each explained in detail in the following sections.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 2: MOIRAI architecture (source)](../Images/c8498ca81c28b276ba9d7f7275f4bfbf.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 2: MOIRAI architecture ([source](https://arxiv.org/pdf/2402.02592.pdf))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Multi Patch Size Projection Layers
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Patching was first introduced to time series as PatchTST [7]. Its goal is to
+    divide the time series data into patches of size *P*, which are shorter subsets
+    of the original series. Then, why is patching useful in the context of foundation
+    models in time series forecasting?
+  prefs: []
+  type: TYPE_NORMAL
+- en: Time series forecasting aims to understand the correlation between data in each
+    different time step. Foundation models tend to use an architecture based on transformers.
+    While transformers work well for NLP applications, a single time step does not
+    have semantic meaning like a word in a sentence. Hence, we need a way to extract
+    local semantic information to apply the attention mechanism. Patching the series
+    aggregates time steps into subseries-level components with richer semantic representations.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In simpler terms, we could say that as word embeddings represent words in a
+    high-dimensional space, time series patches can be considered representations
+    of segments of the series in a multidimensional space defined by their features.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'This process brings numerous advantages, such as:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Enabling the attention mechanism to extract local semantic meaning by looking
+    into a group of time series instead of looking at a single time step;
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Reducing the number of tokens being fed to the encoder, consequently reducing
+    the memory needed, allowing to feed longer input sequences to the model;
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: With longer sequences, the model has more information to process and more meaningful
+    temporal relationships to extract, potentially producing more accurate forecasts.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'The patch size used by the authors depends on the data frequency, where lower
+    frequency data has smaller patch sizes while higher frequency data has larger
+    patch sizes:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Yearly and Quarterly → Patch size 8
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Monthly → Patch size 8, 16, 32
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Weekly and Daily → Patch size 16, 32
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Hourly → Patch size 32, 64
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Minute-level → Patch size 32, 64, 128
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Second-level → Patch size 64, 128
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Regarding the model architecture, the authors used an input and output patch
+    layer. After converting the data into patches, the input patch layer, a simple
+    linear layer, maps the time series subset into a patch embedding to be fed to
+    the encoder-only transformer layer. Later, a second patch layer is used to process
+    the output of the encoder. The output tokens are then decoded via the multi-patch
+    size output projection. Since there are five different patch sizes, the model
+    has five different input patch layers and five different output patch layers activated
+    according to the patch size used to process the input data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To clarify further, let’s examine a specific example. Suppose we aim to forecast
+    a quarterly time series. The data is segmented into *P* patches of size 8\. These
+    patches are subsequently processed by an input patch layer designed for patch
+    size 8\. The patch embeddings generated by this layer are then fed into an encoder-only
+    Transformer, which processes the embeddings. Finally, the processed embeddings
+    are output through a patch layer, again tailored for patch size 8.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 3: Patching process (image by author)](../Images/dadb86edc8d6157c9f44d5406e1c0db3.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 3: Patching process (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Any-Variate Attention
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The traditional Transformer architecture expects to receive a single sequence
+    of target values. However, the model is expected to handle multiple sequences
+    of target values and dynamic covariates in a multivariate time series scenario.
+    Therefore, the authors introduced the Any-Variate Attention to allow Moirai to
+    process multiple sequences.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The process starts by flattening the multiple time series (variates) into a
+    single sequence of values. Then, a variate encoding is applied to allow the model
+    to distinguish the different variates in the sequence, which is important when
+    calculating the attention score.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 4: Flattening and variate encoding (image by author)](../Images/964adca0b4598c9482b334d120a71f2e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 4: Flattening and variate encoding (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Any-Variate Attention has two fundamental characteristics: it achieves permutation
+    equivariance with respect to variate ordering and permutation invariance with
+    respect to variate indices.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Permutation equivariance regarding variate ordering means that if the sequence
+    of observations within a variate is permuted, the model output for that variate
+    reflects the same permutation. This property is required since we are working
+    with time series, and the temporal dynamics must be preserved within each variate.
+    Therefore, the model’s understanding of time series dynamics is consistent regardless
+    of the input order.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Permutation invariance with respect to variate indices means that the model’s
+    output does not change if the variates are reordered. For instance, let’s consider
+    a scenario where we are processing temperature and humidity data as two variates
+    in a multivariate time series setup. If we decide to swap the order in which these
+    variates are presented to the model (first humidity, then temperature instead
+    of first temperature, then humidity), it should not affect the final output. The
+    model treats variate indices as interchangeable, focusing instead on the encoded
+    relationships.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To achieve permutation equivariance/invariance, Moirai uses two distinct approaches:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Rotary Positional Embeddings (RoPE) [8]** ensures permutation equivariance
+    by how its encoding works. It encodes the positional information by rotating the
+    representation of tokens in the embedding space. The rotation angle is proportional
+    to each token’s position in the sequence. Thus, it captures the absolute position
+    of each token while maintaining the relative distances between any pair of tokens.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Binary attention bias** allows the model to be invariant – treating the variates
+    as unordered. The model dynamically adjusts its focus by applying different attention
+    biases (learnable scalars) based on whether elements belong to the same variate
+    (m=n) or different variates (m≠n). This enables the Any-variate Attention mechanism
+    to handle arbitrary numbers of variates and their permutations.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '![Figure 5: Any-Variate Attention equation (image by the author)](../Images/e773bbbdf09cc06e17c4bda2dc4d84e7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 5: Any-Variate Attention equation (image by the author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Mixture Distribution
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Moirai is a probabilistic forecasting model, which means it learns the parameters
+    of a distribution rather than merely providing a single point prediction. The
+    output, being a distribution, enables decision-makers to evaluate the uncertainty
+    of the predictions, as wider intervals indicate greater uncertainty from the model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Like other probabilistic models such as DeepAR [9], the objective of Moirai
+    is to estimate the parameters of a probability distribution by minimizing a loss
+    function, specifically, the negative log-likelihood. There are several possible
+    distributions for optimization. For instance, DeepAR can be configured to estimate
+    the parameters of Gaussian, Beta, Negative Binomial, or Student’s t-distributions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Since Moirai is a foundation model, it is designed to forecast various data
+    domains and thus cannot be limited to a single distribution. To accommodate all
+    possible scenarios, the model learns the parameters of a mixture of distributions,
+    each suited to different kinds of data:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Student’s t-distribution** is a robust option for most time series due to
+    its ability to handle outliers and data with heavier tails.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Negative Binomial distribution** is useful for strictly positive count data,
+    as it does not predict negative values.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: L**og-Normal distribution** effectively forecasts right-skewed data, such as
+    economic indicators or natural phenomena.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Low Variance Normal distribution** is used for data **** clustered tightly
+    around the mean and is suitable for high-confidence predictions.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Figure 6: Mixture of Distributions (image by author)](../Images/879133bddf733a92ea44db87836cd01f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 6: Mixture of Distributions (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'TimeGPT vs Chronos vs Moirai: The Comparison'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: This section presents the similarities and dissimilarities between the foundation
+    models we have studied in this and previous articles.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Table 1: Comparison of foundation models for time series forecasting.](../Images/fa14d3a7730fff48bfff1314b4552b0c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Table 1: Comparison of foundation models for time series forecasting.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Table 1 compares the key characteristics of the foundation models. At this stage,
+    we are not focused on comparing their performance, which will be covered in the
+    next section. We should start by saying that Chronos and Moirai are open-source
+    models and will benefit from community contributions. So, we recommend that in
+    doubt, the selection should go for open-source models with greater community support
+    and potential to improve over time. An important takeaway is that Chronos demonstrates
+    much better data efficiency, requiring significantly less training data. Nonetheless,
+    the model is not yet multivariate. Lastly, by looking at the number of parameters,
+    we can see that time series models are considerably smaller than LLMs, making
+    them more user-friendly and easier to deploy.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Moirai vs. Chronos: a comparison in a public dataset'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this section, we will use Moirai to forecast tourism visitors to Australia
+    using a real-world dataset that is [publicly available](https://huggingface.co/datasets/monash_tsf)
+    under the cc-by-4.0 license. Subsequently, we compare the forecasting performance
+    of Moirai against Chronos (large version) and TiDE (to access the code that generated
+    the forecast with Chronos and TiDE, please check our last [article](https://medium.com/towards-data-science/chronos-the-rise-of-foundation-models-for-time-series-forecasting-aaeba62d9da3)).
+  prefs: []
+  type: TYPE_NORMAL
+- en: We enhanced the dataset with economic covariates (e.g., CPI, Inflation Rate,
+    GDP) extracted from [Trading Economics](https://tradingeconomics.com/australia/consumer-price-index-cpi#:~:text=Consumer%20Price%20Index%20CPI%20in%20Australia%20averaged%2050.19%20points%20from,the%20first%20quarter%20of%201950),
+    which uses economic indicators based on official sources. We also perform some
+    preprocessing to increase the usability of the dataset further. We stored the
+    preprocessed dataset version [here](https://huggingface.co/datasets/zaai-ai/time_series_datasets)
+    so that our experiments can be easily reproduced.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We start by importing the libraries and setting global variables. We set the
+    date column, target column, dynamic covariates, the frequency of our series, and
+    the forecast horizon.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: After that, we load our dataset, which already has the exogenous features mentioned
+    in the dataset description.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Distinct number of time series: 304'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Once the dataset is loaded, we can split the data between train and test (we
+    decided to use the last 8 months of data for our test set).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Months for training: 220 from 1998–01–01 to 2016–04–01 Months for testing:
+    8 from 2016–05–01 to 2016–12–01'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'Finally, we need to transform the pandas data frame into a GluonTS dataset
+    to feed the model:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We concatenate the training dataset (target and dynamic covariates) with only
+    the dynamic covariates in the test set (the target in the forecast horizon will
+    be null). We then replace the index of the pandas’ data frame with the date column.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We set the column that allows us to distinguish the different time series (`unique_id`).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We defined which columns represent dynamic covariates known in the future (`feat_dynamic_real`).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We define the target column (`target`) and the series frequency (`freq`).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Note that there is no need to scale the data since the model handles it internally.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'With the dataset ready, we can forecast using Moirai. For that, we need to
+    load the model from Hugging Face and set the following parameters:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: _prediction*length* – which is the forecast horizon we defined earlier.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: _context*length* – how many items in the sequence the model can attend to (any
+    positive integer).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: _patch*size* – the length of each patch. As seen previously, the authors set
+    different patch sizes depending on the frequency. To use the pre-defined values,
+    _patch*size* should be set to *‘auto’.* It can also be set to any value from {auto,
+    8, 16, 32, 64, 128}.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Once the forecast has finished, we can plot the ground truth values and the
+    predictions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 7: MOIRAI forecast vs. actual values (image by author)](../Images/f3b01aa61968aaa8f498b44b22358aaf.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 7: MOIRAI forecast vs. actual values (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Figure 7 shows that Moirai struggled to forecast our time series and did not
+    generate a stable forecast. Instead, it predicted several consecutive jumps with
+    a higher magnitude than expected.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Having obtained the forecast from Moirai, we can now load the forecast generated
+    by TiDE and Chronos and compute forecasting performance metrics for comparison.
+    For better interpretability, we have used the Mean Absolute Percentage Error (MAPE)
+    as our comparison metric.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 8: MAPE comparison between MOIRAI, Chronos, and TiDE (image by author)](../Images/3898a4ea6bf15951c162a5a74508169d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 8: MAPE comparison between MOIRAI, Chronos, and TiDE (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As shown in Figure 8, Moirai has the highest MAPE in the entire forecast horizon.
+    It slightly outperformed TiDE in one of the months but never managed to outperform
+    Chronos. We conducted similar experiments on several private datasets, and the
+    results consistently align with the findings presented in Figure 8\. This consistency
+    is relevant when analyzing foundation models, given that the training datasets
+    are not publicly disclosed. It is plausible that any dataset from the public domain
+    could have been used in their training data. In such circumstances, the model
+    could have simply overfitted the training data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Remember that Chronos does not allow the usage of covariates and assumes independence
+    between the time series. This shows that the approach of Chronos is significantly
+    better and has greater potential to be improved in the future.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this article, we explored Moirai, one of the most recent foundation models
+    for time series forecasting. This is one more example of a model capable of generating
+    zero-shot inference. We have covered Chronos and TimeGPT in detail, and Moirai’s
+    approach and model architecture are quite different. Thus, we believe it carries
+    scientific value and appreciate that it is open-source.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Our experiments indicate that Moirai was unable to outperform both TiDE and
+    Chronos. In the case of TiDE, they have access to the same information, and TiDE
+    was specifically trained on this data. However, when comparing Moirai’s performance
+    with that of Chronos, we anticipated a more comparable or even superior performance
+    from Moirai. This is because Moirai has the advantage of accessing external information
+    through dynamic covariates and is a multivariate time series model capable of
+    benefiting from cross-relationships between different series.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The AI race to develop foundational models for time series forecasting is just
+    starting, and we will closely monitor its progress. Stay tuned.
+  prefs: []
+  type: TYPE_NORMAL
+- en: About me
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Serial entrepreneur and leader in the AI space. I develop AI products for businesses
+    and invest in AI-focused startups.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[Founder @ ZAAI](http://zaai.ai/) | [LinkedIn](https://www.linkedin.com/in/luisbrasroque/)
+    | [X/Twitter](https://x.com/luisbrasroque)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[1] Garza, A., & Mergenthaler-Canseco, M. (2023). TimeGPT-1\. *arXiv*. [https://arxiv.org/abs/2310.03589](https://arxiv.org/abs/2310.03589)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[2] Rasul, K., Ashok, A., Williams, A. R., Ghonia, H., Bhagwatkar, R., Khorasani,
+    A., Darvishi Bayazi, M. J., Adamopoulos, G., Riachi, R., Hassen, N., Biloš, M.,
+    Garg, S., Schneider, A., Chapados, N., Drouin, A., Zantedeschi, V., Nevmyvaka,
+    Y., & Rish, I. (2024). Lag-Llama: Towards Foundation Models for Probabilistic
+    Time Series Forecasting. *arXiv*. [https://arxiv.org/abs/2310.08278](https://arxiv.org/abs/2310.08278)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[3] Das, A., Kong, W., Sen, R., & Zhou, Y. (2024). A decoder-only foundation
+    model for time-series forecasting. *arXiv*. [https://arxiv.org/abs/2310.10688](https://arxiv.org/abs/2310.10688)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[4] Ansari, A. F., Stella, L., Turkmen, C., Zhang, X., Mercado, P., Shen, H.,
+    Shchur, O., Rangapuram, S. S., Arango, S. P., Kapoor, S., Zschiegner, J., Maddix,
+    D. C., Mahoney, M. W., Torkkola, K., Wilson, A. G., Bohlke-Schneider, M., & Wang,
+    Y. (2024). Chronos: Learning the Language of Time Series. *arXiv*. [https://arxiv.org/abs/2403.07815](https://arxiv.org/abs/2403.07815)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[5] Woo, G., Liu, C., Kumar, A., Xiong, C., Savarese, S., & Sahoo, D. (2024).
+    Unified Training of Universal Time Series Forecasting Transformers. *arXiv*. [https://arxiv.org/abs/2402.02592](https://arxiv.org/abs/2402.02592)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[6] Palatucci, M., Pomerleau, D., Hinton, G. E., & Mitchell, T. M. (2009).
+    Zero-shot Learning with Semantic Output Codes. In Y. Bengio, D. Schuurmans, J.
+    Lafferty, C. Williams, & A. Culotta (Eds.), *Advances in Neural Information Processing
+    Systems* (Vol. 22). Curran Associates, Inc. Retrieved from [https://proceedings.neurips.cc/paper_files/paper/2009/file/1543843a4723ed2ab08e18053ae6dc5b-Paper.pdf](https://proceedings.neurips.cc/paper_files/paper/2009/file/1543843a4723ed2ab08e18053ae6dc5b-Paper.pdf)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[7] Yuqi Nie, Nam H. Nguyen, Phanwadee Sinthong, Jayant Kalagnanam. A Time
+    Series is Worth 64 Words: Long-term Forecasting with Transformers. arXiv:2211.14730,
+    2022.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[8] Jianlin Su, Yu Lu, Shengfeng Pan, Ahmed Murtadha, Bo Wen, Yunfeng Liu.
+    RoFormer: Enhanced Transformer with Rotary Position Embedding. arXiv:2104.09864,
+    2021.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[9] David Salinas, Valentin Flunkert, Jan Gasthaus. DeepAR: Probabilistic Forecasting
+    with Autoregressive Recurrent Networks. arXiv:1704.04110, 2017.'
+  prefs: []
+  type: TYPE_NORMAL

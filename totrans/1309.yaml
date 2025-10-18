@@ -1,0 +1,136 @@
+- en: 'Writing LLMs in Rust: Looking for an Efficient Matrix Multiplication'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/writing-llms-in-rust-looking-for-an-efficient-matrix-multiplication-e9539b0cb9d3](https://towardsdatascience.com/writing-llms-in-rust-looking-for-an-efficient-matrix-multiplication-e9539b0cb9d3)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Starting from Karpathy `llm.c,` I wonder myself "Could I write this in Rust?"
+    Here are the lessons I learned and how I am writing `llm.rust.` In this first
+    article, let’s tackle the matrix multiplication problem.
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '![Image by GoogleDeepMind on Unsplash](../Images/dd9698fa361a4c95cb020cfdaaf696d5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by [GoogleDeepMind](https://unsplash.com/@googledeepmind) on [Unsplash](https://unsplash.com/photos/a-bonsai-tree-growing-out-of-a-concrete-block-K2V_fqM2RY8)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Matrix multiplication may be the most important operation in Machine Learning.
+    I still remember when I was an engineering student, and in one of the first linear
+    algebra lessons, the teacher started to explain matrices, eigenvectors, and basis
+    and orthonormal basis. I was very confused, my head took a little while to start
+    understanding why we were bothering so much about matrices and basis sets, and
+    what a good basis implies for our world. From there, I always found linear algebra
+    so fascinating, and, from a pure computer science point of view, how amazing all
+    those algorithms that try to be more and more efficient in handling matrices.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In particular, we know that the matrix-vector product is pretty simple, but
+    things are getting more and more complicated when we have matrices-matrices or
+    tensors-tensors products. From here, many methodologies have been implemented
+    to optimize the matrix multiplication. For example, a long time ago I posted about
+    [DeepMind matrix multiplication methodology and Strassen algorithm.](https://medium.com/towards-data-science/understanding-deepmind-matrix-multiplication-c8dc49687ce7)
+    This problem still fascinates me a lot, and I was so amused and happy to see `llm.c`
+    by [Karpathy](https://github.com/karpathy/llm.c).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'As matter of fact, the core part of the attention algorithm – well of all the
+    ML algorithms – is, of course, the [[matrix multiplication](https://github.com/karpathy/llm.c/blob/3bcb9ba7d2e37f48e4b97806736783acd6da2f41/train_gpt2.c#L143)](https://github.com/karpathy/llm.c/blob/7ecd8906afe6ed7a2b2cdb731c042f26d525b820/train_gpt2.c#L163).
+    For my project, I started from one of the very early commits of Karpathy’s repository
+    (here is the matrix multiplication). Most of the time is spent on this function,
+    thus optimize this calculation definitely would help us in lowering the training
+    cost of LLM. Eq.1 shows the formula we are dealing with in LLMs:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 1: The attention matrix multiplication formula.](../Images/05a9c9b08d8e7c1af90a2224505a7791.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 1: The attention matrix multiplication formula.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We have an output tensor *out*, whose dimensions are *B*, the batch index,
+    defined from *0* to *B-1*, the time step *t*, defined from *0* to *T-1*, and the
+    output channel *o*, from *0* to *OC-1*. The output is defined as the sum of the
+    *bias*, and the tensor product between the *input* embeddings and the model’s
+    weights *w.* In the context of attention mechanism, the matrix multiplication
+    comes into play in the *Q, K* and *V* calculation. Given an embedding input *X*,
+    there is a linear transformation to project the embedding into query *Q*, key
+    *K* and value *V* vectors:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 2: Q, K, V in the attention algorithm](../Images/74e8b41c28bbb05dbb97e68e4121c60a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 2: Q, K, V in the attention algorithm'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Where, *W* represents the query (underscore Q), key (underscore K) and value
+    (underscore V) weights, while *b* is the associated bias.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Likewise, the matrix multiplication is present on the back-propagation step,
+    where we’re running the backward matrix multiplication. Backward matrix multiplication
+    computes the gradients with respect to the inputs, weights and biases, returning
+    the gradient of the loss with respect to the outputs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 3: Backward matrix. Firstly, we compute the gradient of the loss with
+    respect to the inputs, dinp; secondly, the gradient of the loss with respect to
+    the weights; eventually, the gradient of the loss with respect to any bias.](../Images/b71752a2409aef5b837819f9d563ca0e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 3: Backward matrix. Firstly, we compute the gradient of the loss with respect
+    to the inputs, dinp; secondly, the gradient of the loss with respect to the weights;
+    eventually, the gradient of the loss with respect to any bias.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Eq. 3 summarizes the backward matrix multiplication. `dinp` is the gradient
+    of the loss with respect to the input embeddings, `inp` in eq. 1\. This equation
+    updates `dinp` by accumulating the product of the gradients from the outputs and
+    their corresponding weights. Then, we compute the gradient of the loss with respect
+    to the weights, accumulating the product of the gradients from the output and
+    the corresponding inputs. Finally, if any bias is present, we compute the gradient
+    of the loss with respect to the bias, summing up the gradients from the outputs
+    over all the batches *B*, and times steps *T* for each output channel *OC*.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Given this amazing piece of code, I wondered if I could do something something
+    similar in Rust, to help me learning more and more this programming language,
+    and try to achieve some sort of training on my MacBook. **The code that’s referring
+    to this article can be found [here](https://github.com/Steboss/llm.rust/tree/matmul)**.
+    Be aware, *the code is work in progress*, so it may change day-by-day.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**This article doesn’t want to compare implementations speed, as this depends
+    on several variables** (we could use GPUs, data sharding, vectorization, quantization,
+    distillation). What I want to do is to find the best method to be used in my LLM
+    implementation in Rust, and try to run my code for training an LLM on my MacBook
+    M2.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'TLDR: my choice for Rust – skipping the code details'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: If you’re in a rush, here are my choices for the best implementation in Rust,
+    to run the training of a GPT-2 like LLM on a MacBook M2 Pro.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Tab.1 compares the average performance time, in seconds, between C, implemented
+    with OpenMP running on 8 threads, `C OpenMp`, a base implementation in Rust, `Rust
+    base`, Rust implementation using Rayon, `Rust Rayon`, and Blas implementation
+    for Rust, `Rust Blas`. The input dimensions were B = 64, T = 1024, C = 768, OC
+    = 768, corresponding to an input and output tensor of size 50’331’648 elements.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Overall, Blas, as expected, attains an average of 0.05 *s* to perform forward
+    matrix multiplication. Likewise, the backward matrix multiplication, performs
+    at best with Blas for Rust, with 0.19 *s*.
+  prefs: []
+  type: TYPE_NORMAL

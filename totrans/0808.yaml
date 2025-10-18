@@ -1,0 +1,385 @@
+- en: Building RAGs Without A Retrieval Model Is a Terrible Mistake
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/multi-rep-colbert-retrieval-models-for-rags-fe05381b8819](https://towardsdatascience.com/multi-rep-colbert-retrieval-models-for-rags-fe05381b8819)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: I build RAG apps; it’s fun!
+  prefs: []
+  type: TYPE_NORMAL
+- en: But the apps I build don’t do well in production. They’re promising prototypes,
+    but they never go live!
+  prefs: []
+  type: TYPE_NORMAL
+- en: The culprit is almost always the retrieval. Come on, this is the heart of RAGs.
+    What are we supposed to build without this?
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is until I **index documents** for faster or better retrieval.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Indexing helps us engineer solutions that retrieve data faster. It significantly
+    reduces latency, improving the overall app experience. We use indexing in almost
+    every app we build. It has nothing to do with LLMs or RAGs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Almost all the databases ship with indexing support. For instance, [Postgres](https://www.freecodecamp.org/news/postgresql-indexing-strategies/)
+    can do *B-Tree, GiST, SP-GiST, BRIN, GIN, and Hash* types of indexing. That’s
+    a list long enough to go to a separate future post.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this post, I’ll discuss the popular indexing strategies I frequently use
+    for better document retrieval. These techniques are, however, specific to RAG
+    apps. You’ll see why in a moment.
+  prefs: []
+  type: TYPE_NORMAL
+- en: My two go-to indexing techniques are **multi-representation and ColBERT**. These
+    aren’t the only methods we have. And it’s an evolving sub-field in RAGs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If there are many, why do I prefer these two over any other? There are two main
+    reasons.
+  prefs: []
+  type: TYPE_NORMAL
+- en: They are both easy to understand and implement
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: But they also do well in most instances
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: You’ll also see that indexing improves speed and helps retrieve more relevant
+    documents, especially ColBERT, compared to a system without indexing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Real quick—before moving on, you should know **how to chunk large documents**
+    into smaller pieces for embedding and retrieval. Whenever I say document, I mean
+    these chunks. As always, we have more than one method for chunking documents.
+    Your job as an engineer is to pick the best for your case.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I’ve discussed these in my previous posts. Take a moment to check [position-based
+    churning vs. semantic chunking](https://towardsdatascience.com/semantic-chunking-for-rag-35b7675ffafd)
+    and [agentic chunking](https://towardsdatascience.com/agentic-chunking-for-rags-091beccd94b1).
+    I even tried [clustering as a cheap and fast alternative for agentic chunking](https://towardsdatascience.com/improving-rag-chunking-with-clustering-03c1cf41f1cd).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Multi-representation: Faster and reasonably accurate'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The name speaks for itself. ryte?
+  prefs: []
+  type: TYPE_NORMAL
+- en: We store two versions of our documents – One for indexing. But the other is
+    the actual document that we retrieve.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Simple!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once we chunk our documents, we create a version optimized for retrieval. This
+    would usually be a summary of the original chunk, which should contain all the
+    vital information.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We store the **optimized version in a vector store** and the **original chunk
+    in a document store**. We bind them both with the **same key** to trace which
+    optimized version is for which document.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now, we retrieve as usual. We ask the vector store to fetch the documents closer
+    to our text input in the vector space. But as we retrieve, we use the key we set
+    before to fetch the original document instead of the optimized version.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here’s a code walkthrough.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: If we ignore the library loading part, five key steps are involved. Let’s look
+    at them in detail.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Multi-representation - Image by the author](../Images/b85c5dbbab54c9c783fa56ae83ebae8b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Multi-representation – Image by the author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Firstly, we load our sources. Then we chunk them.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I’ve used recursive character splitting here, but I do not like position-based
+    chunking. I use it here for simplicity’s sake.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Then, we create an LLM chain to summarize our original chunks. The summaries
+    we create should have all the essential details. This is the crucial part of multi-representation
+    indexing. Although I’ve given a short prompt, you should spend most of your time
+    here.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Better prompts make better summaries. But they also get you the best documents
+    retrieved.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Note that we use the batch function to convert all the chunks into summaries
+    in one go. This comes in handy for large datasets.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In steps 4 and 5, we create a MultiVectorRetriever. Essentially, this is the
+    multi-representation indexing process. You create a retriever aware of your vector
+    store and the document store and how the optimized vector versions relate to the
+    documents in the document store. That’s the document key.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now, we’re ready to run queries and retrieve documents. Here’s the output we
+    get.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: This is the original chunk from the website. However, we only have the optimized
+    version in the vector store for retrieval.
+  prefs: []
+  type: TYPE_NORMAL
+- en: How does it get more relevant documents?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: You might ask, "Okay, this may improve performance, but how does it help retrieve
+    more relevant documents?"
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here’s how.
+  prefs: []
+  type: TYPE_NORMAL
+- en: A large chunk of text mainly contains noise. That’s less relevant information
+    to the main point. The cosine similarity, or any other distance-based similarity
+    search, goes wrong with this noise.
+  prefs: []
+  type: TYPE_NORMAL
+- en: By only including the necessary details in the chunk, we reduce the noise to
+    a greater extent. Now, similarity searches only have to worry about ‘similarity,’
+    not the noise.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'ColBERT: When accuracy matters more than speed'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The idea behind ColBERT is complex—at least to my immature mind—but not too
+    complicated to grasp.
+  prefs: []
+  type: TYPE_NORMAL
+- en: But here’s the need for a different approach.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The chunk and the query are embedded into vector forms in regular retrieval.
+    Then, a similarity search is performed to find the nearest neighbors.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This approach is straightforward – but has an issue.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Documents are often comparatively larger. Queries are not. The comparison is
+    not apple-to-apple.
+  prefs: []
+  type: TYPE_NORMAL
+- en: ColBERT handles it in a slightly different way. Here’s a diagram that illustrates
+    it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![ColBERT indexing for RAG - Image by the Author](../Images/d5de53aa734cb78378c6205bd608a392.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: ColBERT indexing for RAG – Image by the Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: We take chunks one by one and tokenize them. We do the same for our search query.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Then, we compute the similarities between every token in the search query and
+    the tokens in the chunk. We then take the maximum and keep a note of it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We do this process for every token in our search query. Now, you’ve got an array
+    of maximum similarity scores. Each number in this represents a token in the chunk.
+    You take the sum of this array. Now you’ve got a single score for a chunk.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Okay, we need to do this for all the chunks in the vector store. Now, we’ve
+    got an array of similarity values. This time, each number in the array represents
+    a document.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Lastly, you can compare the values you’ve computed for all the chunks to find
+    the most similar chunks.
+  prefs: []
+  type: TYPE_NORMAL
+- en: That’s a lot of work.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I know what you’re thinking.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If it’s complex, why would you still pick it as your first choice?
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: The credit goes to a library called "[RAGatouille](https://python.langchain.com/v0.2/docs/integrations/retrievers/ragatouille/)"
+    (Not [Ratatouille](https://python.langchain.com/v0.2/docs/integrations/retrievers/ragatouille/)
+    🐀 .), making ColBERT implementation effortless.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here’s how.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s first install RAGatouille using Pypi.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: If you do it on your local computer, you’ll need to download many files and
+    wait a long time. You’re lucky if you do it on a Colab notebook or a cloud resource.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We have to import the pre-trained model for ColBERT. The following lines would
+    do.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Image by the Author](../Images/07cf15a8a6c9b186476295381b9a6385.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by the Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: We’re now ready to index and retrieve using the ColBERT model. But let’s fetch
+    and prepare our text for this. We’ll use the same [Django security documentation](https://docs.djangoproject.com/en/5.1/topics/security/)
+    for this purpose.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Image by the Author](../Images/0843bba92e5b75dbe3016faed7e2a391.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by the Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here’s the magical part. Indexing with RAGatouille is just a single line. Retrieval
+    is another.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: This step is going to take a lot of time. ColBERT isn’t good at speed. We will
+    come to that later.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The point here is that it’s now simple to implement. It is simpler than the
+    other methods.
+  prefs: []
+  type: TYPE_NORMAL
+- en: And here’s how the retrieval step goes.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Image by the Author](../Images/635720219378cae2d1a93bdae574042a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by the Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: The first time you run a query against your documents, it will take a lot of
+    time. This is because RAGatouille fetches and indexes the document simultaneously.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Don’t be alarmed!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Your subsequent queries will take little time, and you will get more accurate
+    document chunks with reasonably low latency.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The big caveat of ColBERT
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: I love ColBERT just as much as I hate it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Even though ColBERT is excellent at retrieving relevant information, it has
+    a high computing cost and indexing time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you’ve followed this post, you’d have already noticed it takes a lot of time
+    to index even a tiny web page. Imagine if you’re indexing all the documents an
+    organization that has lived for a couple of decades has produced.
+  prefs: []
+  type: TYPE_NORMAL
+- en: You’ll need a giant computer, or your vacations will be canceled.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I haven’t used ColBERT for any of the projects because of this, but it’s still
+    in all my prototypes.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Final thoughts
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: You can build an RAG app overnight, and the following day, you can put it live.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Yet, without making critical decisions, the app won’t survive in production
+    for various reasons. Often, the complaints are latency and inaccuracy.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is almost always the retrieval or communication with the LLMs phases for
+    RAG apps.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this post, I’ve shared some fantastic techniques I learned that helped me
+    reduce retrieval-related issues.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I hope it helps you too.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Thanks for reading, friend! Besides **[Medium](https://thuwarakesh.medium.com/)***,
+    *I’m on **[LinkedIn](https://www.linkedin.com/in/thuwarakesh/)** and **[X,](https://twitter.com/Thuwarakesh)**
+    too!*'
+  prefs: []
+  type: TYPE_NORMAL

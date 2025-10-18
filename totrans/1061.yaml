@@ -1,0 +1,353 @@
+- en: 'System Design: Quadtrees & GeoHash'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/system-design-quadtrees-geohash-5b896b975262](https://towardsdatascience.com/system-design-quadtrees-geohash-5b896b975262)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![](../Images/5979ffdcbfe489e84bc8f684cde2911e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Introduction
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Google Maps and Uber are only some examples of the most popular applications
+    working with geographical data. Storing information about millions of places in
+    the world obliges them to efficiently store and operate on geographical positions,
+    including distance calculation and search of the nearest neighbours.
+  prefs: []
+  type: TYPE_NORMAL
+- en: All modern geographical applications use 2D locations of objects represented
+    by longitude and latitude. While it might seem naive to store the geodata in the
+    form of coordinate pairs, there are some pitfalls in this approach.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this article, we will discuss the underlying issues of the naive approach
+    and talk about another modern format used to accelerate data manipulation in large
+    systems.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Note. In this article, we will represent the world as a large flat 2D rectangle
+    instead of a 3D ellipsoid. Longitude and latitude will be represented by X and
+    Y coordinates respectively. This simplification will make the explanation process
+    easier without omitting the main details.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Problem
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Let us imagine a database storing 2D coordinates of all application objects.
+    A user logs in to the application and wants to find the nearest restaurants.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Map representing the user (node u) and other objects located in the neighbourhood.
+    The objective is to find all the nearest nodes located within the distance d from
+    the user.](../Images/e87b88719f0a9732c3c6901f564723d9.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Map representing the user (node u) and other objects located in the neighbourhood.
+    The objective is to find all the nearest nodes located within the distance d from
+    the user.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If coordinates are simply stored in the database, then the only way to answer
+    this type of query is to linearly iterate through all of the possible objects
+    and filter the closest ones. Obviously, this is not a scalable approach and search
+    would be extremely slow in the real application.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Linear search includes calculating distances to all nodes and filtering the
+    closest ones](../Images/60695b88768d780fdb8cad6cf96a9d09.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Linear search includes calculating distances to all nodes and filtering the
+    closest ones
+  prefs: []
+  type: TYPE_NORMAL
+- en: SQL databases allow the creation of an **index** – a data structure built on
+    a certain column of a table accelerating the search process by keys in that column.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Another approach includes creating an index on one of the coordinate columns.
+    When a user performs a query, the database can in O(1) time retrieve the position
+    of the row in the table corresponding to the current position of the user.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thanks to the constructed index, the database can also rapidly find the rows
+    with the nearest coordinate value. Then it is possible to take a set of such rows
+    and then filter those whose total Euclidean distance from the user position is
+    less than a certain search radius.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Building an index on a column containing Y coordinates of nodes. As a consequence,
+    it becomes very rapid to find a set of nodes whose Y coordinates are the nearest
+    to a given node. However, the search process does not take into consideration
+    any information about X coordinates, which is why the search results must be then
+    filtered.](../Images/7103072815c8229a11eaeb1edb0559fe.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Building an index on a column containing Y coordinates of nodes. As a consequence,
+    it becomes very rapid to find a set of nodes whose Y coordinates are the nearest
+    to a given node. However, the search process does not take into consideration
+    any information about X coordinates, which is why the search results must be then
+    filtered.
+  prefs: []
+  type: TYPE_NORMAL
+- en: While the described approach is better than the previous one, it requires time
+    to filter rows with the closest distances. Additionally, there can be cases when
+    initially selected rows with the closest coordinates are not actually the closest
+    ones to the user position.
+  prefs: []
+  type: TYPE_NORMAL
+- en: A single table cannot have two indexes simultaneously. That is why for solving
+    this problem, both coordinates should be represented as a single combined value
+    while preserving information about distances. This objective is exactly achieved
+    by quadtrees which are discussed in the next section.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Quadtree
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: A **quadtree** is a tree data structure used for recursive partitioning of a
+    2D space into four quadrants. Depending on the tree structure, every parent node
+    can have from 0 to 4 children.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Map representation in the quadtree format. The more levels are used, the
+    higher the precision is.](../Images/1644023c821849d58bdcf4097ec8d1c6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Map representation in the quadtree format. The more levels are used, the higher
+    the precision is.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As shown in the picture above, every square on a current level is divided by
+    four equal subsquares in the next level. As a result, encoding a single square
+    on level *i* requires *2 * i* bits.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Quadtree visualisation](../Images/3818dd7a8442695644a6bdfde48a476c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Quadtree visualisation
+  prefs: []
+  type: TYPE_NORMAL
+- en: If a geographical map is divided in this way, then we can encode all of its
+    subparts with a custom number of bits. The more levels are used in the quadtree,
+    the better the precision is.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Properties
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Quadtrees are particularly used in geo applications for several advantages:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Due to its structure, quadtrees allow rapid tree traversal.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'The larger the common prefix of two strings used to encode a pair of points
+    on the map, the closer they are. However, this does not work the other way around
+    in the **edge case**: a pair of points can be very close to each other but have
+    a small common prefix. Though edge cases occur, they are not that often: they
+    only happen when two small quadrants are located on opposite sides of a border
+    with another much larger quadrant.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Edge case example: smaller quadrants on different sides of the border have
+    only 1 common character in their prefixes](../Images/56369a1e7625e7ed8350757bfc2b882b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Edge case example: smaller quadrants on different sides of the border have
+    only 1 common character in their prefixes'
+  prefs: []
+  type: TYPE_NORMAL
+- en: If a quadrant is represented by a string s₁s₂…sᵢ, then all of the subquadrants
+    it contains, are represented by strings x such as s₁s₂…sᵢ < x < s₁s₂…sⱼ, where
+    sⱼ is the next character after sᵢ in the **lexicographical order**.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Lexicographical order in quadtrees helps to rapidly identify all the subregions
+    contained inside a larger region](../Images/5c28756136db09acae24353f424152a5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Lexicographical order in quadtrees helps to rapidly identify all the subregions
+    contained inside a larger region
+  prefs: []
+  type: TYPE_NORMAL
+- en: Advantages
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'The main advantage of quadtrees is that every position on a map is represented
+    by a unique string identifier which can be stored in a database as a single column
+    making it possible **to construct an index on quadtree strings**. Therefore, given
+    any string representing a region on the map, it becomes very fast:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: to go up to higher levels or to move to lower levels of the region;
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: to access all the subregions of the region;
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: to find up to all of the 8 adjacent regions on the same level (except for edge
+    cases).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: GeoHash
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'In most real geographical applications, the GeoHash format is used which is
+    a slight modification over the quadtree format:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: instead of squares, geographical regions are divided by rectangles;
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: regions are divided into more than four parts;
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: every object on the map is encoded by a string in the "**base 32**" format consisting
+    of digits 0–9 and lowercase letters except "a", "i", "l" and "o".
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Despite these slight modifications, GeoHash preserves the important advantages
+    that were described in the section above for quadtrees.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The table below shows the correspondance between every GeoHash level and rectangle
+    sizes. For the large majority of cases, the levels 9 and 10 are already sufficient
+    to give a very precise approximation on the map.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![GeoHash correspondence between every encoding level and size of rectangles](../Images/7033af1e4d0342bace899d6a3926b0cd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: GeoHash correspondence between every encoding level and size of rectangles
+  prefs: []
+  type: TYPE_NORMAL
+- en: Finding the nearest objects on the map
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'If we have on object on the map, we can find its nearest objects withing a
+    certain distance d by using the following algorithm:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Converting the object to the GeoHash string s.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '![In this example, we would like to find all the objects located within d =
+    500 m from the blue node](../Images/2f67b455ea7d950a4a9761a783a44656.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: In this example, we would like to find all the objects located within d = 500
+    m from the blue node
+  prefs: []
+  type: TYPE_NORMAL
+- en: Finding the first smallest GeoHash level i whose size is greater than the required
+    distance d.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '![Level 6 is the first level whose width and height are greater than the search
+    radius d](../Images/d683151fea10ff4e47f0d252c80714f2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Level 6 is the first level whose width and height are greater than the search
+    radius d
+  prefs: []
+  type: TYPE_NORMAL
+- en: Take the first i characters of the string s (to represent the rectangle containing
+    the initial object on level k).
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '![](../Images/d3309ef51016abf538ccbab9d1b4bf1a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Find 8 adjacent regions around the string s[0 … i – 1].
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Find all the objects in the initial and adjacent regions and filter those objects
+    whose distance to the initial object is less than d.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '![For the search process, all the objects inside the rectangle 97sy3k and its
+    8 adjacent rectangles must be considered. All the candidate objects are then linearly
+    filtered to find those that satisfy the distance condition.](../Images/b211d5a197deb369f6f292891218b197.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: For the search process, all the objects inside the rectangle 97sy3k and its
+    8 adjacent rectangles must be considered. All the candidate objects are then linearly
+    filtered to find those that satisfy the distance condition.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Fast navigation is a crucial aspect of geoapplications that use data about millions
+    users and places. The key method for achiveing it includes the creation of a single
+    index identifier that can implicitly represent both latitude and longitude.
+  prefs: []
+  type: TYPE_NORMAL
+- en: By inheriting the most important properties of quadtrees, GeoHash server as
+    a great example of such a method that indeed achieves great performance in practice.
+    The only weak side of it is the presence of edge cases when both objects are located
+    on different sides of a large border separating them. Though they might negatively
+    affect the search efficiency, edge cases do not appear that often in practice
+    meaning that GeoHash is still a top choice for geoapplications.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In case if you are familiar with machine learning and would like to learn more
+    about optimized ways to perform scalable **similarity search** on embeddings,
+    I recommend you go through my other [series of articles](https://medium.com/@slavahead/list/similarity-search-598d963ad35e)
+    on it:'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[**Similarity Search**](https://medium.com/@slavahead/list/598d963ad35e)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Resources
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[Quadtree | Wikipedia](https://en.wikipedia.org/wiki/Quadtree#:~:text=Quadtrees%20are%20the%20two%2Ddimensional,unit%20of%20interesting%20spatial%20information%22.)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[Geohash | Wikipedia](https://en.wikipedia.org/wiki/Geohash)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '*All images unless otherwise noted are by the author.*'
+  prefs: []
+  type: TYPE_NORMAL

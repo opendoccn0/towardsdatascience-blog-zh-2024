@@ -1,0 +1,232 @@
+- en: 'Proxy SHAP: Speed Up Explainability with Simpler Models'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/proxy-shap-speed-up-explainability-with-simpler-models-1aab91b79f9f](https://towardsdatascience.com/proxy-shap-speed-up-explainability-with-simpler-models-1aab91b79f9f)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Data scientists love doing experiments, training models, and making their hands
+    dirty with data. At the beginning of a project, enthusiasm is at the top, but
+    when things become complicated or too time-consuming, looking for simpler solutions
+    is a real must.
+  prefs: []
+  type: TYPE_NORMAL
+- en: There may be situations where business stakeholders ask to make changes to the
+    underlying solution logic or to make further adjustments/trials while trying to
+    improve performance and maintain a good explicative level of the predictive algorithms
+    involved. Identifying possible bottlenecks in the code implementation, which may
+    lead to additional complexity and delays in delivering the final product, is crucial.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Imagine being a data scientist and having the task of developing a predictive
+    model. We have all that we need easily at our disposal and after a while, we are
+    ready to present to the business people our fancy predictive solutions built on
+    thousands of features and millions of records that achieve astonishing performances.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The business stakeholders are fascinated by our presentation and understand
+    the technology’s potential, but they added a request. They want to know how the
+    model takes its decisions. Nothing easier we may think…
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s import [shap](https://github.com/shap/shap) in our code. Add some fancy
+    colorful plots and come back to the business people for the glory.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: When we are back to our PC, the first thing we try is to get the feature contributions
+    (SHAP values) for each prediction sample but we notice that the SHAP computation
+    is very slow when thousands of features and millions of records are involved.
+    This may be a serious problem for our predictive solution being adopted in real
+    time to make predictions and provide explanations. We urgently need to find a
+    solution to speed up SHAP values computation avoiding lowering model performances
+    and expensive refactoring of our excellent work.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this post, we propose a methodology that produces reliable SHAP values according
+    to the knowledge learned by our model and is fast enough not to make the final
+    user wait forever.
+  prefs: []
+  type: TYPE_NORMAL
+- en: SHAP times as a function of model complexity
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Everyone can encounter the need to make SHAP fast in their data science journey,
+    but what makes SHAP so slow? This is an interesting question that we investigate
+    empirically.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Given three different gradient-boosting predictive algorithms (Xgboost, LightGBM,
+    and CatBoost), we track the times taken to retrieve SHAP varying three parameters:
+    the data size, the three depths, and the number of estimators/iterations involved
+    during the training phase.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Shap time performances varying data sizes and boosting iterations [Image
+    by the author]](../Images/a478e3fd04dd9a173fd78a37138f7e42.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Shap time performances varying data sizes and boosting iterations [Image by
+    the author]
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Shap time performances varying data sizes and depths [Image by the author]](../Images/838b0e886b47400ed179b70d381ba57f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Shap time performances varying data sizes and depths [Image by the author]
+  prefs: []
+  type: TYPE_NORMAL
+- en: As we can imagine, the more data we use the more time the process lasts. The
+    computation time is also linearly dependent on the number of estimators/iterations
+    while being exponentially related to the depth size of the decision trees involved
+    in the boosting.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Given the above observations, how can we make the process faster without compromising
+    the SHAP insights obtained by our best model?
+  prefs: []
+  type: TYPE_NORMAL
+- en: Building Proxy SHAP
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Our trained model, which we assume to be a CatBoost, is at our disposal and
+    its performances satisfy us. We spent time and energy optimizing it. Repeating
+    the whole training/optimization procedure using fewer iterations and depth dimensions
+    could waste time since this would most likely worsen predictive performances.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: What about training a new lighter model optimized to emulate the SHAP contributions
+    of our original model? The idea sounds interesting. Let’s give it a try.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The dataset used to obtain the following results is the "[California Housing](https://scikit-learn.org/stable/datasets/real_world.html#california-housing-dataset)"
+    directly available in scikit-learn (under an open [BSD license](https://github.com/scikit-learn/scikit-learn/blob/main/COPYING))
+    and originally available [here](https://www.dcc.fc.up.pt/~ltorgo/Regression/cal_housing.html)
+    [Pace, R. Kelley and Ronald Barry, Sparse Spatial Autoregressions, Statistics
+    and Probability Letters, 33 (1997) 291–297].
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: As a first step, we need to retrieve the SHAP values for some training samples.
+    They will serve as a "ground truth" set for our lighter model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Secondly, we train smaller models varying the depths and the number of iterations.
+    We are searching for a new model that reproduces the SHAP values faster and reliably.
+    For each combination of depth and iteration, the SHAP values are retrieved and
+    compared with the original one produced by our deeper model. The goodness of SHAP
+    values is measured using standard error metrics like R2\. In this way, we end
+    up having an error score for each feature, measured as the difference between
+    the original SHAP values and the approximated ones. A final and unique score is
+    obtained as the mean of features’ R2 (the same can be done sample-wise). More
+    weight is assigned to error metrics of the features which are more important for
+    our original model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Inspecting the results of the search process this is what we can observe:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![On the left, R2 Shap feature scores vs boosting iterations. On the right,
+    time for Shap computation vs boosting iterations [Image by the author]](../Images/9318d618521df1ffe1b09206686be997.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: On the left, R2 Shap feature scores vs boosting iterations. On the right, time
+    for Shap computation vs boosting iterations [Image by the author]
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![On the left, R2 Shap feature scores vs boosting depths. On the right, time
+    for Shap computation vs boosting depths [Image by the author]](../Images/a898dfc04746acd72422a303fc24b121.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: On the left, R2 Shap feature scores vs boosting depths. On the right, time for
+    Shap computation vs boosting depths [Image by the author]
+  prefs: []
+  type: TYPE_NORMAL
+- en: As the number of iterations or depth increases, the time taken to compute SHAP
+    values increases and the accuracy (R2) of SHAP approximation gets higher. A result
+    that is not surprising but confirms our initial hypothesis.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![R2 Shap feature scores and times of Shap computation for all parameters combinations
+    [Image by the author]](../Images/e8f13cd0869e07c1924966fb63691ed6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: R2 Shap feature scores and times of Shap computation for all parameters combinations
+    [Image by the author]
+  prefs: []
+  type: TYPE_NORMAL
+- en: The model that best approximates the SHAP calculation is the one with the best
+    trade-off between accuracy and time. More weight can be assigned to accuracy or
+    time depending on what we would like to prioritize.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Optimal parameter combination [Image by the author]](../Images/87057cca8c86dfeb4c5b6f63717ad3ec.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Optimal parameter combination [Image by the author]
+  prefs: []
+  type: TYPE_NORMAL
+- en: Passing from around 3 seconds to around 3 microseconds, we register a clear
+    benefit in terms of time taken to compute SHAP values on a test set of 10k samples.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Time taken to compute shap [Image by the author]](../Images/e750d815025499f19c81b3f826c4b3c2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Time taken to compute shap [Image by the author]
+  prefs: []
+  type: TYPE_NORMAL
+- en: A final comparison, between the original model and the proxy model, shows also
+    how well the proxy SHAP values can approximate the real values on unseen data,
+    especially on the most important features.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Original vs Proxy Shap value comparison on unseen data [Image by the author]](../Images/4ae483c2b3d0cef5026a740825cf628d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Original vs Proxy Shap value comparison on unseen data [Image by the author]
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Original vs Proxy Shap value comparison on unseen data [Image by the author]](../Images/ef1ce21725569c9bf26b510d63dd003a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Original vs Proxy Shap value comparison on unseen data [Image by the author]
+  prefs: []
+  type: TYPE_NORMAL
+- en: Summary
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this post, we proposed a methodology to compute reliable SHAP values by using
+    simpler and lighter models. The approach consists of training a lighter model
+    to emulate the SHAP contributions of an original and heavy model. By optimizing
+    parameters such as depth and iterations, we achieved a balance between speed and
+    accuracy. This enables significantly reduced computation time while maintaining
+    reliable SHAP value approximations, offering a practical solution for real-time
+    predictive applications.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**[CHECK MY GITHUB REPO](https://github.com/cerlymarco/MEDIUM_NoteBook)**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Keep in touch: [Linkedin](https://www.linkedin.com/in/marco-cerliani-b0bba714b/)'
+  prefs: []
+  type: TYPE_NORMAL

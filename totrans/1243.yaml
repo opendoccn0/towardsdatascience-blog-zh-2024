@@ -1,0 +1,918 @@
+- en: Using RabbitMQ Streams in Go
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/using-rabbitmq-streams-in-go-1ce132d75a47](https://towardsdatascience.com/using-rabbitmq-streams-in-go-1ce132d75a47)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![An image representing RabbitMQ Streams created by Dall-E](../Images/8fe43867e565a57361e88ad72ae5d735.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: An image representing RabbitMQ Streams created by Dall-E
+  prefs: []
+  type: TYPE_NORMAL
+- en: Recently I published an article about RabbitMQ and how to use it in Go to build
+    a Event Driven Architecture.
+  prefs: []
+  type: TYPE_NORMAL
+- en: All Images in this article is made by Percy Bolmér. Gopher by Takuya Ueda, Original
+    Go Gopher by Renée French (CC BY 3.0)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: That article covers the basics of RabbitMQ, this time, however, we will increase
+    our knowledge and learn about **Streams**. This article expects that you have
+    a basic understanding of RabbitMQ Queues; If you don’t I highly recommend my previous
+    article.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Learn RabbitMQ for Event-Driven Architecture (EDA)**](https://programmingpercy.tech/blog/event-driven-architecture-using-rabbitmq/)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: I have always relied on RabbitMQ and Kafka combined. RabbitMQ for most stuff
+    and the times when I needed **replayability**, **time traveling**, or **events
+    that persisted** then **** I used Kafka.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Time traveling is when you can replay events from a certain time in your system
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Using two brokers became more complex since I now needed to deploy Kafka and
+    handle both brokers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: RabbitMQ has released support for a feature that they call Streams in 2021\.
+    It’s taken time for me to test it, but I finally did and am glad that I did.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Streams are designed to specifically help us with the problems mentioned above,
+    which the industry usually uses Kafka for.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Each event sent on the RabbitMQ streams is written to the file system. and stored
+    forever unless a specific TTL is configured. Each event is indexed which allows
+    us to easily replay events, and trigger time traveling.
+  prefs: []
+  type: TYPE_NORMAL
+- en: RabbitMQ Streams can be used by companies to build robust event-driven data
+    pipelines that ensure reliable and timely data delivery with high integrity. The
+    ability to replay and view events afterward can also be used for audibility and
+    reproducibility.
+  prefs: []
+  type: TYPE_NORMAL
+- en: All the code that will be used can be found on my [Github](https://github.com/percybolmer/rabbitmqstreams-go)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Another reason for streams was that each consumer had to create their Queue
+    in fan-out exchanges. This could lead to many queues being created and it causes
+    unnecessary overhead. Streams were made to have multiple consumers on the same
+    Stream.
+  prefs: []
+  type: TYPE_NORMAL
+- en: What’s even more amazing, if you are familiar with RabbitMQ before, using streams
+    is almost **seamless**!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2FICSMdZO9Gns%3Ffeature%3Doembed&display_name=YouTube&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DICSMdZO9Gns&image=https%3A%2F%2Fi.ytimg.com%2Fvi%2FICSMdZO9Gns%2Fhqdefault.jpg&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=youtube](https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2FICSMdZO9Gns%3Ffeature%3Doembed&display_name=YouTube&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DICSMdZO9Gns&image=https%3A%2F%2Fi.ytimg.com%2Fvi%2FICSMdZO9Gns%2Fhqdefault.jpg&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=youtube)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: They found a fantastic way to implement this without adding any complexity—let’s
+    dig right in.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In this article, we will cover the following topics:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: What streams are, and how they work
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: How to use Streams in Go
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Stream Core And Stream Plugin and their differences
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Subentries and Compression
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Deduplication
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: What Streams Are And How They Work
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '![An Image showing how RabbitMQ Streams works, an image drawn by Percy Bolmer](../Images/70e6ab6f2bf053d4636777b7f0ba4685.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: An Image showing how RabbitMQ Streams works, an image drawn by Percy Bolmer
+  prefs: []
+  type: TYPE_NORMAL
+- en: Streams are available for all RabbitMQ instances after **version 3.9**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Streams are created to solve a few "issues" that RabbitMQ regular Queues had.
+    One of them is that once a message is consumed there is no way of rereading the
+    message. This is not nice when you need to save each message due to either replayability,
+    compliance, or auditing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Messages are consumed by design, its not an issue. I just lack the correct word
+    to explain it.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: So, what is a Stream?
+  prefs: []
+  type: TYPE_NORMAL
+- en: Consider a Stream an **Append-Only** log. Events published on the Stream are
+    appended to the log and cannot be modified/removed. Each event is persisted by
+    being written to the log on the file system.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The event has metadata about the
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Index** – In which Sequence the event is written to the Log, used as an identifier
+    for the event'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Timestamp** – When the event was added to the stream'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: I like to think of Streams as an extended Queue that persists messages. While
+    being a very simplified way of explaining it, it helps to understand the purpose.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Streams are using the AMQP 0.9.1 protocol. Which is why they can be used seamlessly
+    with the RabbitMQ integrations out there. A more in-depth feature matrix is available
+    in the RabbitMQ [docs](https://www.rabbitmq.com/stream-core-plugin-comparison.html).
+  prefs: []
+  type: TYPE_NORMAL
+- en: One important thing to understand regarding streams in RabbitMQ is that two
+    parts of RabbitMQ can be used when talking about Streams.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Stream Core** – Adds the basic capabilities to RabbitMQ to handle Streams.
+    Supports AMQP 0.9.1.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Stream Plugin** – A plugin you can enable in RabbitMQ, that adds extended
+    functionality to Streams and enables AMQP 1.0\. The protocol is **Binary.** It
+    also adds more features such as Super Streams etc.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We will view the differences between Stream Core and Plugin later when we try
+    them out to clarify them. It is important to understand that Core works out of
+    the box and can be used with any AMQP 0.9.1 client.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If using the Stream Plugin the messages are in a binary format and should be
+    used in low latency environments or if you need a high throughput.
+  prefs: []
+  type: TYPE_NORMAL
+- en: RabbitMQ itself [states](https://www.rabbitmq.com/stream-core-plugin-comparison.html)
+    that Stream Core can handle "Hundreds of thousands of messages per second" while
+    Stream Plugin can manage "Millions per second".
+  prefs: []
+  type: TYPE_NORMAL
+- en: We will begin by learning about streams using the Streams Core and then move
+    on to the Plugin once we understand the concept.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Using RabbitMQ Streams Core In Go
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '![Creating a stream is simple - Image by Percy Bolmer](../Images/bcb825d7abc4cfd76fabda6f11686f25.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Creating a stream is simple – Image by Percy Bolmer
+  prefs: []
+  type: TYPE_NORMAL
+- en: We will begin by using Stream Core and to do that we can use a simple regular
+    Queue. We will create a regular Queue for now and we will look into how we can
+    upgrade it into a stream.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We start by setting up the Project with a **Producer** who will be responsible
+    for creating the Queue and a **Consumer** who will read the messages.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Before writing any code we need to make sure that we have a RabbitMQ instance
+    that we can communicate with. I strongly recommend using Docker to quickly spin
+    up one.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Once that is running we can write a simple service inside `producer/main.go`
+    which will create a Producer. It will create the Queue `events` and publish 1000
+    messages.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: In a real-world application your correlationID should be traceable – Said Some
+    Smart Sage
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Running this amazing piece of software will print the name of the Queue, which
+    is `events`. I won’t go into details regarding all the parameters we pass into
+    `QueueDeclare` since that is covered in my [RabbitMQ tutorial](https://programmingpercy.tech/blog/event-driven-architecture-using-rabbitmq/).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Remember I earlier stated that it’s almost Seamless to start working with a
+    Stream? This is because we can use the same code to create a Stream, we simply
+    need to add a few parameters to the `amqp.Table{}` to manage the Stream. We will
+    be adding the `x-queue-type` parameter.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**x-queue-type** – Used to specify which type of Queue we create, should be
+    set to "stream"'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: Try rerunning the code `go run main.go` and you should see an error.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: That is because the first time we ran the program, we created the Queue as a
+    regular queue. Let’s delete the queue and retry. You can delete a queue using
+    the Admin Dashboard or the [rabbitmqctl](https://www.rabbitmq.com/rabbitmqctl.8.html).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Deleting a Queue in RabbitMQ](../Images/8e429247a81b3252748557a77e1761e5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Deleting a Queue in RabbitMQ
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you prefer the CLI, exec the delete command from the docker container.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: Rerun the Go program to recreate the Queue as a Stream this time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The queue is now listed as a Stream](../Images/70d2ef73ea5a137158cc2edfaba3315f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The queue is now listed as a Stream
+  prefs: []
+  type: TYPE_NORMAL
+- en: You should see that the Queue is marked as a Stream.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Retention In Streams
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '![Retention is a really important aspect to consider - Image by Percy Bolmer](../Images/687d1504842a849069b523d1d34a1ad1.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Retention is a really important aspect to consider – Image by Percy Bolmer
+  prefs: []
+  type: TYPE_NORMAL
+- en: When creating a Stream there are a few parameters/settings that are good to
+    know of. Most of these settings are related to **Retention** which will be important.
+    **Remember a Stream will persist data until your disk space runs out**, unless
+    we specify some kind of retention. In RabbitMQ we can create Time-based or Size-based
+    retentions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If using HA mode, the Stream logs are replicated across nodes – [RabbitMQDocs](https://www.rabbitmq.com/streams.html#data-safety).
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '**x-stream-max-segment-size-bytes** – Sets the MAX size for each "**Segment**"
+    file. Events on the stream will be saved to disk on a log file. When it reaches
+    a certain size it splits into a new file called a Segment.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**x-max-length-bytes** – The maximum length of the Stream. When this is reached
+    it will start removing the earlier segment files (Size-based).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**x-max-age** – The age at which the stream should start removing events from
+    the log. Valid units are Y, M, D, h, m, s. Etc, "10s" to remove events more than
+    10 seconds old. (Time-based)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: One really important thing to mention is that Retention is only triggered when
+    the Segment file is full and the segment is changed. You cannot set the `x-max-age`
+    to `10s` and expect events more than 10 seconds old to be removed instantly. When
+    the segment is changed any segment files with events that are all old will get
+    deleted.
+  prefs: []
+  type: TYPE_NORMAL
+- en: That’s why it’s important to set the `x-stream-max-segment-size-bytes` for both
+    `x-max-length-bytes` and `x-max-age` to work as expected.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s try setting the segment size and the max size of the stream.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Begin by removing the old Stream.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: Update the `producer/main.go` to set the settings in the `amqp.Table`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: We are setting the limits low for now. Just to make it much easier to test and
+    view what’s going on.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Running the producer should create the stream and add 1001 events.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Jump into the docker container
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: We are going to view the segment files on the RabbitMQ Instance so it becomes
+    clear what’s going on with the Segments and sizes.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Any files stored in `var/lib/rabbitmq/mnesia/rabbit/$ID/stream/` this folder
+    will contain all your streams as directories. Inside those directories, you can
+    see the Segment files.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: Notice the files called `*.segment`. You can view those files and see your events
+    stored as a long log. The size of those matches the size we set, 0.03.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The first one is always named `0000000000000000.segment`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Counting the file sizes of the segments (32+32+31+31+1.2) leaves us at 127.2
+    kilobytes. So we are close to our 0.15 MB limit.
+  prefs: []
+  type: TYPE_NORMAL
+- en: You can print the Streams event size by listing it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: Let’s run the producer once more to send out 1001 more messages. This time it
+    will overflow our Retention rule of 0.15 MB and trigger the retention.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: Notice that the first Segment is the segment that was the LAST segment in the
+    previous LS we ran. This is because the size limit was overflowed and RabbitMQ
+    started to delete old items. The old segments were deleted to maintain the disk
+    space.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Printing the size of the stream will return about the same amount of invoices.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: Consuming Streams Core In Go
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Since we have a Producer and a Stream. Let’s create a Consumer that can read
+    the stream.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Consuming a Stream is super easy. We consume it the same way we would a regular
+    Queue.
+  prefs: []
+  type: TYPE_NORMAL
+- en: There are some things we need to know regarding the configurations
+  prefs: []
+  type: TYPE_NORMAL
+- en: A prefetch count is required otherwise your code will crash. This controls how
+    many messages the Server sends before waiting for the consumer to Acknowledge
+    the messages.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Auto Acknowledge has to be False, otherwise, you cannot start a Consumer. Streams
+    do not allow Auto Ack.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: That said and done, open up `consumer/main.go` and connect to the stream.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: The code connects to the stream and starts consuming it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Go ahead and run the Consumer. You should see the "Starting to consume" print
+    and then nothing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Isn’t that strange? The stream has contained 1001 messages since we ran the
+    publisher.
+  prefs: []
+  type: TYPE_NORMAL
+- en: What if you try running the Publisher again? Your consumer should now spew out
+    messages.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now, you might wonder what the `x-stream-offset` is that is printed from the
+    Headers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: It is an essential configuration to understand when working with Streams because
+    it allows us to define **which messages we want to consume**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: By default the `x-stream-offset` is set to `next` which listens to any new messages
+    on the stream. All the details about consumption settings are found on [RabbitMQ](https://www.rabbitmq.com/streams.html#consuming).
+  prefs: []
+  type: TYPE_NORMAL
+- en: There are a few options here.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**next** – The default that listens on new messages'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**first** – The first message available in the Stream segments'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**last** – All messages starting from the last written Chunk to the Segment
+    file.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**offset** – Specify a starting Index where to start reading from'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**timestamp** – The Posix timestamp to start reading from,'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**interval** – A string that defines how long back from CURRENT TIME to start
+    reading, same string format as the `x-max-age`.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Let’s try some settings out. We begin by setting an offset to 2000 to print
+    any messages after the 2000 first events. This is very useful when you know what
+    index to start from.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: When you run this it will print any messages from the 2000th.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you want to only see the few latest events you can use the last, which will
+    return the latest written events only.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: You should see a few messages being printed when running this.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you want to time-travel or view all events since the last retention you can
+    leverage "first".
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE17]'
+  prefs: []
+  type: TYPE_PRE
+- en: This should print all events.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Sometimes we might want to rewind time just a little bit. We can use an interval
+    for that. To rewind an hour we can use "1h". This will only show events from the
+    current time and backward.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE18]'
+  prefs: []
+  type: TYPE_PRE
+- en: Note that in our code we are using a for loop which causes our code to run forever.
+  prefs: []
+  type: TYPE_NORMAL
+- en: All these options define a **starting point.** If we continue to read the stream
+    new messages will ALSO appear. It is important to remember that this only serves
+    as a starting point.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Using RabbitMQ Streams Plugin In Go
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '![Stream Plugin works the same way as Core, but uses a new Binary Protocol](../Images/f0662a0bb60a132a37eb7ca1f3f91a0c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Stream Plugin works the same way as Core, but uses a new Binary Protocol
+  prefs: []
+  type: TYPE_NORMAL
+- en: So far we have been using the Streams Core, which is what enables Streams to
+    work in RabbitMQ over AMQP 0.9.1.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To get the most out of Stream we want to use the binary protocol that Stream
+    plugin uses. That will **majorly increase performance**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To do that we need to activate the Stream plugin for RabbitMQ. It comes delivered
+    by default in RabbitMQ but needs to be enabled.
+  prefs: []
+  type: TYPE_NORMAL
+- en: By enabling the stream plugin we will be able to use the optimized protocol
+    and use a few other features such as Super Streams. A full list can be found in
+    the [Docs](https://www.rabbitmq.com/stream-core-plugin-comparison.html).
+  prefs: []
+  type: TYPE_NORMAL
+- en: We need to open up another port. The stream plugin uses **5552** by default.
+    Let’s remove the old RabbitMQ instance restart it with the new port enabled and
+    enable the streams plugin. We also need to add an environment variable which the
+    Stream plugin requires, it’s the exposed host setting. We will expose the host
+    as localhost, the setting is required for streams to work with the plugin.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE19]'
+  prefs: []
+  type: TYPE_PRE
+- en: If you are using the RabbitMQ [management UI](http://localhost:15672/) you can
+    view Streams in a new tab that should appear
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The stream tab is now present](../Images/4b5542e857f190f3a85b5aaf4c31a3ed.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The stream tab is now present
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now, sadly we cannot continue using the Default AMQP library. RabbitMQ has a
+    separate client to use the Stream Plugin.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s create a `producer_plugin` folder that starts a producer using the Stream
+    Plugin.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE20]'
+  prefs: []
+  type: TYPE_PRE
+- en: We will be doing the same thing as the previous producer, connect to the server,
+    declare the stream and the retention rules, and send messages with a correlationID.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The next library only supports INT64 sizes so I will set the Segment to 1 MB
+    and the Stream length to 2 MB, as a result, I will increase the amount of messages
+    to 6000 so that we can reach the limit.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE21]'
+  prefs: []
+  type: TYPE_PRE
+- en: It’s possible to `BatchSend` messages as well. It then accepts an array and
+    sends them. The `amqp.NewMessage` returns a `amqp.AMQP10` struct, and this struct
+    implements the `message.StreamMessage` interface. If you have multiple messages
+    to send as a batch you can do so by changing into this snippet.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE22]'
+  prefs: []
+  type: TYPE_PRE
+- en: Remember Stream Core is the underlying stream implementation. You can view the
+    segment files in the same way as before.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE23]'
+  prefs: []
+  type: TYPE_PRE
+- en: Notice that if you print a segment file they are now binary instead of clear
+    text.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Consuming Streams Plugin In Go
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: At this point, we can start consuming the Stream using the Plugin.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is a good time to mention that since we are using Stream Core in the underlying
+    implementation. You can run the `consumer/main.go` again and see that you receive
+    the new messages.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Yes, Stream Plugin and Stream Core can be used seamlessly together
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: We however want to use the Plugin SDK to leverage all fancy extra abilities.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Again, our consumer will be doing the same thing as our previous so you can
+    view the differences.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s create a consumer that accepts all messages from the stream using `first`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE24]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE25]'
+  prefs: []
+  type: TYPE_PRE
+- en: If you run this you should see all messages being printed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To change to accepting by `Offset` or `Timestamp` etc we can easily modify set
+    parameters we pass into the `SetOffset` function.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE26]'
+  prefs: []
+  type: TYPE_PRE
+- en: I think this approach is nicer than the regular AMQP 0.9.1 Client since that
+    allows us to pass in any values. I prefer this since it is very explicit about
+    what we do.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Or if we want to grab the events from the last two hours.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE27]'
+  prefs: []
+  type: TYPE_PRE
+- en: Try experimenting with different Offsets to get familiar with them.
+  prefs: []
+  type: TYPE_NORMAL
+- en: SubEntries and Compression
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '![Subentries are when we add multiple messages to an outgoing message](../Images/ca8c2ea1411eb56699cae339f806d6ce.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Subentries are when we add multiple messages to an outgoing message
+  prefs: []
+  type: TYPE_NORMAL
+- en: At this time we know how to Publish and Consume streams. One thing I’d like
+    to mention is Subentries and compression.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Subentries is a technique that allows us to wait for a small batch of messages
+    before sending them over the wire. Each Subentry gets a "slot" in the outgoing
+    network frame. This allows us to greatly increase throughput since we reduce the
+    network traffic by a lot. It also enables us to use Compression to further reduce
+    the network size.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Luckily, this is all handled by the Producer and the SDK. All we need to do
+    is set a size for how many messages to squeeze together and a compression method.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE28]'
+  prefs: []
+  type: TYPE_PRE
+- en: If you add those options you are enabling gzip compression and telling the SDK
+    to use subentries.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Subentries can increase throughput but also introduce some latency since we
+    introduce a small wait for the subentry to fill up. There is also some latency
+    in performing gzip and unzipping on the consumer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To compare the differences let’s inspect the network traffic quickly.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Before adding Subentry to my Producer, I will fire it off while recording my
+    TCP traffic to the Docker interface on port 5552. I will do the same thing after
+    when I have subentry and compression enabled.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE29]'
+  prefs: []
+  type: TYPE_PRE
+- en: When we have two files containing the network traffic we can inspect and view
+    the difference.
+  prefs: []
+  type: TYPE_NORMAL
+- en: You can print the files using `-A -r` with tcpdump.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE30]'
+  prefs: []
+  type: TYPE_PRE
+- en: You can see that those payloads are indeed compressed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Try printing the noncompressed pcap and you should see our events in clear text.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE31]'
+  prefs: []
+  type: TYPE_PRE
+- en: To compare the total size of the files we can count all the length packages
+    and see the difference.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE32]'
+  prefs: []
+  type: TYPE_PRE
+- en: Wow! Thats a big difference, should we not just always do it?
+  prefs: []
+  type: TYPE_NORMAL
+- en: No, it comes with a cost sadly.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Doing subentries seems to be breaking deduplication from working as expected.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the SDK code, you can view this
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE33]'
+  prefs: []
+  type: TYPE_PRE
+- en: Let’s take a look at deduplication.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Deduplication
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: This is going to be a short chapter, but an important one.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Deduplication is a built-in feature in RabbitMQ to avoid sending the same message
+    over and over. Notice how we can rerun our program and resend the same events
+    indefinitely?
+  prefs: []
+  type: TYPE_NORMAL
+- en: It is good practice to add a sequence number to messages to avoid events being
+    resent across the system.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To do this is easy seeing as there are only two requirements
+  prefs: []
+  type: TYPE_NORMAL
+- en: The producer has to have a ProducerName set.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The message has to be assigned a publishing ID before being sent.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We are already setting the producer name when we call
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE34]'
+  prefs: []
+  type: TYPE_PRE
+- en: What we need to add is publishing message usage `SetPublishingId` on the messages.
+    This ID should be an incrementing ID that represents a unique identifier for our
+    messages.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE35]'
+  prefs: []
+  type: TYPE_PRE
+- en: Important to remember is that we cannot use **subentry** and deduplication at
+    this time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Disable the subentry and rerun the program and you should see that the events
+    inside the stream do not increase after the first run. This is because the RabbitMQ
+    Server is recognizing the publishing ID and not allowing it to be sent again.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Conclusion & Tips**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Great, at this time we know how to use the Stream Core and the Stream Plugin.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Remember the Stream Plugin is much more performant than Stream Core but requires
+    a few additional steps.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I do recommend when building a real-world example that you have the Payload
+    entities in a shared library that the Publishers and Consumers can all import
+    and use. This helps keep the Marshalling and Unmarshalling of the payloads clean.
+    I **highly recommend using** **Protobuf** to define your events and use them over
+    RabbitMQ. It would be the same thing that we did with our simple Event struct,
+    but with the Proto-generated structs instead.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this tutorial we do not cover **Super Streams**, this is because they are
+    not yet implemented in the Go SDK. You can follow the progress on [GitHub](https://github.com/rabbitmq/rabbitmq-stream-go-client/issues/149).
+  prefs: []
+  type: TYPE_NORMAL
+- en: How bad ass does Super Streams not sound?
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: In this tutorial we covered
+  prefs: []
+  type: TYPE_NORMAL
+- en: What streams are in RabbitMQ
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Stream Core vs Stream Plugin
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: How to use both in Go
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Subentries and Compression
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Deduplication
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: All code used in this tutorial can be found on my [GitHub](https://github.com/percybolmer/rabbitmqstreams-go).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Appendix
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Code used: [https://github.com/percybolmer/rabbitmqstreams-go](https://github.com/percybolmer/rabbitmqstreams-go)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Stream feature matrix: [https://www.rabbitmq.com/stream-core-plugin-comparison.html](https://www.rabbitmq.com/stream-core-plugin-comparison.html)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'RabbitMQCTL: [https://www.rabbitmq.com/rabbitmqctl.8.html](https://www.rabbitmq.com/rabbitmqctl.8.html)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'RabbitMQ Consumption: [https://www.rabbitmq.com/streams.html#consuming](https://www.rabbitmq.com/streams.html#consuming)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'RabbitMQ Data safety: [https://www.rabbitmq.com/streams.html#data-safety](https://www.rabbitmq.com/streams.html#data-safety)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'SuperStreams: [https://github.com/rabbitmq/rabbitmq-stream-go-client/issues/149](https://github.com/rabbitmq/rabbitmq-stream-go-client/issues/149)'
+  prefs: []
+  type: TYPE_NORMAL

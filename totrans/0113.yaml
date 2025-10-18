@@ -1,0 +1,334 @@
+- en: An Easy Way to Remove Tourists from Photos
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/an-easy-way-to-remove-tourists-from-photos-8cf18e1c569d](https://towardsdatascience.com/an-easy-way-to-remove-tourists-from-photos-8cf18e1c569d)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Quick Success Data Journalism
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '![Photo of the Taj Mahal by DALL-E3](../Images/182863e9c53a883a695dea9f36033ce9.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Photo of the Taj Mahal by DALL-E3
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you take photographs of famous landmarks or do any astrophotography, you’re
+    probably aware of *image stacking*. This is a process where you take many stationary
+    pictures and then stack (average) them together to remove noise or other unwanted
+    elements.
+  prefs: []
+  type: TYPE_NORMAL
+- en: These techniques can remove anything that moves at a photo site, including people.
+    Adobe Photoshop, for example, has a "crowd removal" script that magically vanishes
+    nonstationary objects. It relies on a statistical average known as the *median*,
+    which is simply the "middle" value in a list of numbers arranged from smallest
+    to largest.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The process requires multiple photos. These are preferably taken with a tripod-mounted
+    camera so that the objects you want to remove change positions from one image
+    to the next, while the background remains constant. You typically need 10 to 30
+    pictures taken about 20 seconds apart, or similarly spaced frames extracted from
+    a video.
+  prefs: []
+  type: TYPE_NORMAL
+- en: With the *mean*, you *sum* numbers and divide by the total. With the *median*,
+    you *sort* numbers and choose the middle value.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the following figure, a row of five images is shown with the same pixel location
+    outlined in each. The fourth image captured a black raven flying by. If you stack
+    with the mean, the bird’s presence lingers. But do a median stack on the images
+    – that is, sort the red, green, and blue channels and take the middle values –
+    and you get the background value for each channel (255). No trace of the bird
+    remains.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Five images with the same pixel highlighted and its RGB values displayed.
+    Median-stacking removes the black pixel (from Impractical Python Projects by the
+    author)](../Images/bd9aa3d6627b3c028006bb664900defd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Five images with the same pixel highlighted and its RGB values displayed. Median-stacking
+    removes the black pixel (from [Impractical Python Projects](https://a.co/d/fH1yfgi)
+    by the author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: When you average using the median, spurious values get pushed to the ends of
+    the list. This makes it easy to remove outliers, such as satellites in astronomical
+    photos, and tourists in landmark photos, so long as the number of images containing
+    an outlier (in the same location) is less than half the number of images.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Armed with this knowledge, we can write an image-stacking program. For prototyping,
+    we’ll use five synthetic images of the moon, each "ruined" by a passing plane.
+    We’ll use URL addresses to load these directly from a [GitHub Repository](https://github.com/rlvaugh/Impractical_Python_Projects/tree/master/Chapter_15/moon_cropped).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Synthetic moon photos for testing the median stacking approach (from Impractical
+    Python Projects by the author)](../Images/e49e3101807b4c5021875d3c892945a6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Synthetic moon photos for testing the median stacking approach (from [Impractical
+    Python Projects](https://a.co/d/fH1yfgi) by the author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Our goal will be to write a Python program that completely removes the airplane
+    from the shot, leaving only an image of the moon. I guarantee this will be a *lot*
+    cheaper than a PhotoShop subscription!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Code
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The following code was written in JupyterLab and is presented on a cell-by-cell
+    basis. The first part uses the Pillow library; the second repeats the process
+    using the more sophisticated OpenCV library.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Importing Libraries
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: There are multiple ways to stack images with Python. We’ll start by taking the
+    simplest route and using the lightweight (and free) third-party Python module
+    called *[Pillow](https://pypi.org/project/pillow/)*. It’s the successor project
+    to the *Python Imaging Library (PIL)*, which was discontinued in 2011.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Pillow module "forked" the PIL repository and upgraded the code for Python
+    3\. You can use Pillow on Windows, macOS, and Linux, and it supports many image
+    formats including PNG, JPEG, GIF, BMP, and TIFF. It offers standard image manipulation
+    procedures, such as altering individual pixels, masking, handling transparency,
+    filtering and enhancing, and adding text. But the real strength of Pillow is its
+    ability to edit many images with ease.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Installing Pillow is easy. To use the pip tool, visit this [site](https://pillow.readthedocs.io/en/stable/installation/basic-installation.html).
+    For Anaconda, use `conda install pillow`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'NOTE: Most major Linux distributions include Pillow in packages that previously
+    contained PIL, so you may already have Pillow on your system. Regardless of your
+    platform, if PIL is already installed, you’ll need to uninstall it before installing
+    Pillow.'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: To read the images from a URL address, we’ll need the `requests` library for
+    sending HTTP/1.1 requests, and the `BytesIO` class from the `io` module.
+  prefs: []
+  type: TYPE_NORMAL
+- en: When you download an image using `requests`, the image data is received as a
+    *binary stream*. To open this binary stream as an image using the PIL library,
+    it must be converted into a file-like object. The `BytesIO` class provides a way
+    to work with binary data (bytes) in memory as if it were a file.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The `io` module comes pre-installed with Python, but you’ll need to install
+    `requests` using either:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`pip install requests`'
+  prefs: []
+  type: TYPE_NORMAL
+- en: or
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`conda install requests`'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We’ll also need Python’s numerical package, [NumPy](https://numpy.org/install/),
+    and its standard visualization package, [Matplotlib](https://matplotlib.org/stable/install/index.html).
+    You can find installation instructions in the previous hyperlinks.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: For backward compatibility, Pillow is still imported as `PIL`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Loading and Converting the Images
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The next cell loads the five images from GitHub using Pillow’s `Image.open()`
+    method and stores them in a list. This method returns an object of class type
+    `PIL.PngImagePlugin.PngImageFile`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To calculate the median values for the images, we’ll need to convert them into
+    NumPy arrays using NumPy’s `array()` method.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Note how we applied the `BytesIO` class within the `Image.open()` method, as
+    the method expects a file-like object.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Working with Images Stored on Your Machine
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'When working with images stored on your computer, you don’t need the previous
+    code for importing from a URL address. You can just reference your folder path
+    or move the images into the same folder as your notebook or script. Here’s how
+    this would look if you had the moon pictures stored on your machine:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: We’ll continue to use the URL approach for the rest of this project.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Creating the Median Image
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The code in the next cell takes our list of images (stored as NumPy arrays),
+    stacks them, computes the median value for each pixel, and then converts this
+    stacked array back into PIL format for display.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: In the first step, the `np.stack()` NumPy method joins the sequence of arrays
+    along a new axis. An axis is just a dimension along which NumPy performs operations.
+    A 1D array, for example, would be a linear sequence of numbers. A 2D array would
+    be a matrix. Here, the `axis=-1` argument specifies that the new axis should be
+    added as the *last* dimension of the resulting array.
+  prefs: []
+  type: TYPE_NORMAL
+- en: So, if you have multiple 2D images (grayscale) or 3D images (color), this line
+    will combine them into a single array with an additional dimension. This new dimension
+    will contain all the different pictures, letting you perform operations across
+    them.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Next, we compute the median along this new dimension using NumPy’s `median()`
+    method. I don’t need to tell you what that does. The output is a single image
+    in NumPy’s `[uint8](https://numpy.org/doc/stable/user/basics.types.html)` data
+    type.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Finally, we use the PIL `Image.fromarray()` method to convert the median-stacked
+    image into PIL format for display.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Displaying the Stacked Image
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The last cell displays the image using Matplotlib’s `imshow()` method.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here’s the result. Despite every input image containing an airplane silhouette,
+    the final image is pure moon.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The median-stacked moon image (by the author)](../Images/6337f0c088825f4888adc1f0d50feecb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The median-stacked moon image (by the author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: A nice thing about his approach is that every part of this moon image is truly
+    an image of the moon, unlike some AI techniques that "guess" at obscured backgrounds.
+    Of course, if you have only a single image, the AI approach is your only solution.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Stacking images with OpenCV
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[OpenCV](https://opencv.org/) is Python’s most popular computer vision library.
+    It’s a lot more involved than Pillow, but if you’re an OpenCV user, here’s one
+    way to do it (this assumes the images are stored in the same folder as your code):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: Since OpenCV treats images as NumPy arrays by default, there are fewer conversions
+    – and less code – required than with Pillow.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Removing Tourists
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'So how does this code work for removing tourists? Here’s an example from the
+    Taj Mahal:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Input pictures (originals from Rowan Heuvel, Ben White, Jonathon Reed, Tim
+    Bogdanov, Daniel Chekanov, and Suhyeon Choi on Unsplash)](../Images/f6706d46360263e90b04b7c99e91bbbb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Input pictures (originals from Rowan Heuvel, Ben White, Jonathon Reed, Tim Bogdanov,
+    Daniel Chekanov, and Suhyeon Choi on Unsplash)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The Taj Mahal photo cleaned of tourists (original by Rowan Heuvel on Unsplash)](../Images/247fa32d8b752230cfa067387c76e4fe.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The Taj Mahal photo cleaned of tourists (original by Rowan Heuvel on Unsplash)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'There are limits to this technique. If you’ve ever been to the Taj Mahal, Leaning
+    Tower of Pisa, or many other famous landmarks, you surely noticed that they weren’t
+    just crowded, they were *supersaturated*! Getting a tourist-free photo under those
+    conditions requires another old (and painful) photographic technique: showing
+    up at dawn!'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Recap
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '*Median stacking* lets you remove *transient elements*, such as wandering tourists,
+    from static images. These transient elements are treated as *outliers* and the
+    number of images containing an outlier (in the same location) should be less than
+    half the total number of images.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this project, we used Python’s Pillow and OpenCV libraries to perform median
+    stacking. For more image-stacking programs, check out my book, *Impractical Python
+    Projects*, available online and in bookstores like Barnes and Noble.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Impractical Python Projects: Playful Programming Activities to Make You
+    Smarter**](https://a.co/d/6tiD6qz)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thanks!
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Thanks for reading and clapping and please follow me for more *Quick Success
+    Data Science* and *Quick Success Data Journalism* articles in the future.
+  prefs: []
+  type: TYPE_NORMAL

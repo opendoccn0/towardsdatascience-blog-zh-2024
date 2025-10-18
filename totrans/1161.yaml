@@ -1,0 +1,609 @@
+- en: Time Series Prediction with Transformers
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/time-series-prediction-with-transformers-2b64478a4cbd](https://towardsdatascience.com/time-series-prediction-with-transformers-2b64478a4cbd)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: At the latest since the advent of [ChatGPT](https://chat.openai.com/), [Large
+    Language models](https://en.wikipedia.org/wiki/Large_language_model) (LLMs) have
+    created a huge hype, and are known even to those outside the AI community. Even
+    though one needs to understand that [LLMs inherently are "just" sequence prediction
+    models](https://www.linkedin.com/posts/yann-lecun_i-have-claimed-that-auto-regressive-llms-activity-7045908925660950528-hJGk)
+    without any form of intelligence or reasoning – the achieved results are certainly
+    extremely impressive, with some even talking about another step in the "AI Revolution".
+  prefs: []
+  type: TYPE_NORMAL
+- en: Essential to the success of LLMs are their core building blocks, **transformers**.
+    In this post, we will give a complete guide of using them in Pytorch, with particular
+    focus on time series prediction. Thanks for stopping by, and I hope you enjoy
+    the ride!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Photo by Tim Meyer on Unsplash](../Images/b7c5a6d55bb0fc8b8942c8ac1e5de03b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Photo by [Tim Meyer](https://unsplash.com/@timmeyer?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
+    on [Unsplash](https://unsplash.com/photos/yellow-chevrolet-coupe-close-up-photography-GIm7wxiAZys?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
+  prefs: []
+  type: TYPE_NORMAL
+- en: One could argue that all problems solved via transformers essentially are time
+    series problems. While that is true, here we will put special focus to continuous
+    series and data – such as predicting the spreading of diseases or forecasting
+    the weather. The difference to the prominent application of Natural Language Processing
+    ([NLP](https://en.wikipedia.org/wiki/Natural_language_processing)) simply (if
+    this word is allowed in this context – developing a model like ChatGPT and making
+    it work naturally does require a multitude of further optimization steps and tricks)
+    is the continuous input space, while NLP works with discrete tokens. However,
+    apart from this, the basic building blocks are identical.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this post, we will start with a (short) theoretical introduction of transformers,
+    and then move towards applying them in Pytorch. For this, we will discuss a selected
+    example, namely predicting the sine function. We will show how to generate data
+    for this and pre-process it correctly, and then use transformers for learning
+    how to predict this function. Later, we will discuss how to do inference when
+    future tokens are not available, and conclude the post by extending the example
+    to multi-dimensional data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Introduction to Transformers
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Goal of this post is providing a complete hands-on tutorial on how to use transformers
+    for real-world use cases – and not theoretically introducing and explaining these
+    interesting models. Instead I’d like to refer to [this amazing article](http://jalammar.github.io/illustrated-transformer/)
+    and the original paper [1] (whose architecture we will follow throughout this
+    post) for details.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Still, for the sake of completeness, we’ll give a (somewhat) brief walk-through
+    of transformers. Transformers consist of an encoder and a decoder. The encoder
+    processes an input sequence, and the decoder outputs an output sequence. A prime
+    example is machine translation, e.g. translating from French to English:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/4723c67072be04518b945519a79610ad.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: We start with a high-level overview, and then as Step 2, increase the level
+    of detail and understanding
+  prefs: []
+  type: TYPE_NORMAL
+- en: Overview
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Input and output sequence, as the names suggest, consist of several values or
+    tokens. In contrast to e.g. [Recurrent Neural Networks (RNNs)](https://en.wikipedia.org/wiki/Recurrent_neural_network),
+    which process data sequentially, transformers process all these in parallel (one
+    of their advantages). For this, each token is encoded / embedded into a higher
+    dimension for future processing. Then, we add some positional encoding to this
+    embedding – a way of identifying the order of elements. This is essential, since
+    tokens are processed in parallel – and without this the transformer would not
+    understand the ordering of data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'This representation is then handled by encoder and decoder – which are made
+    out of simple, repeated building blocks: self-attention and feed forward layers.
+    In the encoder, for each input token we attend over all other tokens in the input
+    sequence and generate an accumulated value. We then process this via a feed forward
+    layer and repeat. The decoder is similar, except we now also attend to tokens
+    of the input sequence – meaning there are two types of attention: self-attention
+    (decoder—decoder) and cross-attention (decoder – encoder). For the first mode,
+    we additionally mask future tokens – s.t. the decoder cannot learn to "cheat"
+    by looking at future tokens.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Diving Deeper
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Let’s now repeat this explanation, but fill in a bit more details along the
+    way. Let’s visualize the input to the encoder:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/3548ec9d824791ba9cf3a7df834abf92.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: As stated above, each input token is embedded and we add positional encoding
+    – yielding the input to the encoder.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, let’s have a look inside a single encoder layer:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/c7ead98c57598178537398cdf2188227.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We see the blocks self-attention and a feed forward layer. First, via self-attention,
+    for each token we generate a compressed representation of the others – its context.
+    Core are three values: **(Q)ueries**, **(K)eys**, and **(V)alues**, which are
+    obtained via matrix-multiplication of the current input token. Given one token
+    as query, we use the key values of all other tokens to determine scores for these.
+    Then, we multiply these scores via their values, and aggregate.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Example: to compute the attention values of all other tokens w.r.t. token 1,
+    we compute `q1 x ki` for all other tokens `i`. Then we multiply these scores via
+    the values `vi` and (after some left-out normalization) obtain the resulting processed
+    value `z1`.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'And now visually:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/2a129f0f46f381b0f059f07dc28428b1.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: In practise, transformers use Multi-head Attention (MHA) – which simply means
+    repeating above process N times, and concatenating the resulting values.
+  prefs: []
+  type: TYPE_NORMAL
+- en: After this, there comes the feed forward block, which simply is a fully connected
+    layer processing the output values of the previous step individually.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This completes one encoder block – and we repeat this block several times (6
+    in the original paper).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'On the decoder side, we do the same— i.e. also stack M decoder layers made
+    out of self-attention and a feed forward layer. As mentioned before, the differences
+    to the encoder are:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We also attend to all generated representations of the last encoder layer.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We mask out values in the self-attention step. I.e., when decoding token i,
+    we cannot attend tokens i+1, … in order to avoid cheating and simply copying future
+    outputs.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Overall, the full model in simplified form can be visualized as such:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/57616bc0db26d92d6847295f00c27af9.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: With these theoretical foundations set, let’s move to using the transformer
+    model in Pytorch. If not everything is perfectly clear to you yet, it might be
+    worthwhile to just continue – maybe seeing things applied helps clear things up.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Transformers in Pytorch
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this section we will show how to use transformers in Pytorch – using the
+    available [transformer module](https://pytorch.org/docs/stable/generated/torch.nn.Transformer.html).
+    Since the model is already implemented, the main "difficulty" is pre-preprocessing
+    input and output and using the transformer in the right way.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Toy Problem: Predicting the Sine Function'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Let’s introduce the problem we will solve: we want to train our transformer
+    model to predict a noisy sine function. Towards the end of the post, we will then
+    show how to extend this to multi-dimensional in- and output.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s create a script `sine_generator.py` to generate our training data, and
+    save it to disk, s.t. we can load it later (note: the full code of this post is
+    also available in this [repo](https://github.com/hermanmichaels/transformer_example)):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We thus generate 1.000k data points of a noisy sine curve, which can look as
+    follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure by author](../Images/a2e35f18fc1fc781f2de695d71c6e24a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Figure by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Model
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Initializing the model is actually extremely easy with Pytorch – we can just
+    use the available [Transformer model](https://pytorch.org/docs/stable/generated/torch.nn.Transformer.html),
+    and use it as such in our code:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: As we can see, we specify the number of heads, number of encoder / decoder layers,
+    the embed / feature dimension we will feed to the transformer, and specify that
+    inputs / outputs start with the batch dimension.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If we wanted to customize this behavior or only use parts of the model, one
+    could use [encoder](https://pytorch.org/docs/stable/generated/torch.nn.TransformerEncoder.html)
+    and [decoder](https://pytorch.org/docs/stable/generated/torch.nn.TransformerDecoder.html)
+    separately – but for our use case the full transformer is sufficient.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Preparing the Data
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: As mentioned before, this and the next section will probably be the most insightful
+    and relevant ones regarding using transformers in practice and making them "work".
+    First, we need to preprocess and prepare our data, in particular decide what is
+    input and output.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s start with the example of machine translation: in this, we have a source
+    (`src`) and a target (`tgt`) sequence – `src` is the original sentence in German,
+    `tgt` its English translation.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The input to the encoder is then `src` – that is a sequence consisting of N
+    tokens. Naturally, everything is batched, so the shape will be `[bs, N, feat_dim]`
+    (we’ll cover the feature dimension in the next section) – and you might have to
+    pad some sentences.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We expect the decoder to generate `tgt`of shape `[bs, M, feat_dim]`. However,
+    the input to the decoder is `tgt` shifted right by one – otherwise the decoder
+    could simply pass the input token through to the output of each step. The following
+    graphic visualizes this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/b0d5126f77947bc669774fcf8380fcfb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thus, in machine translation and other NLP tasks, the decoder starts with a
+    special token.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For our example, we could do something similar, but here instead follow [2]
+    and use the last token of `src` to begin the decoder input.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We do this in code as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Embedding, Positional Encoding and Masking
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Now we need to actually feed our data to the transformer. For this, we first
+    need to embed our input – that is map from the 1D-sine signal to a higher dimension
+    – namely the one we specified when initializing the transformer. There are several
+    options for this, but here we simply use a linear layer:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Next, we need to apply positional encoding. This is not part of Pytorch (yet),
+    but there are several good implementations available, e.g. even in the official
+    documentation:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'With this, our input sequence is processed as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'On the decoder side, we execute the same steps, but additionally generate a
+    mask to avoid attenting future timesteps:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: The generated mask is a square matrix, with row i specifying which tokens j
+    are allowed to attend over – the mask thus is a diagonal matrix "shifted right"
+    by one.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Putting it All Together
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now, let’s put everything together, train our model and visualize the results.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The full model (`model.py`) looks as follows (for a complete view I again would
+    like to refer to the [Github repo](https://github.com/hermanmichaels/transformer_example)):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The main train and testing loop (main.py):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'After training for 100 epochs, we visualize the resulting predictions on the
+    held-out test set:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure by author](../Images/1b677ae6dce96a94e17e7084bb1e44ba.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Figure by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure by author](../Images/2cfd1705e68dcb889728e78013bab999.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Figure by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: In blue, we visualize the input to the encoder, in green the continued curve
+    to be predicted by the model, and in red the actual prediction.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As we can see, the model has successfully learned to predict the sine function
+    – and it is also interesting to observe the learned denoising capability of the
+    model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Inference
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: One question often arising with transformers is how to run inference. Yes, with
+    all the code presented so far, our model will train nicely, and also yield good
+    results on the test set – that is, when presented with ground truth data as encoder
+    / decoder input (`src` / `tgt`), the prediction generated by the decoder will
+    closely resemble the expected values (`tgt_y`). This method is known as [teacher
+    forcing](https://towardsdatascience.com/what-is-teacher-forcing-3da6217fed1c)
+    – but it is not what happens during "real inference"!
+  prefs: []
+  type: TYPE_NORMAL
+- en: At a given point in time, we have all the needed historical data, and now want
+    to predict how our time series evolves in the future. Naturally, in this case
+    we don’t have any input to the decoder.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'What we do in this case, is iteratively generate the decoder output: we begin
+    with an empty output sequence, in which only the first time step is filled by
+    the last value of `src`. We then run a prediction step, and insert the generated
+    output of the first step at position 2 of the output sequence – and so on. And
+    since we correctly mask our decoder inputs, it does not matter, how the rest of
+    the output sequence looks like (it’s empty …) – the decoder does not use these
+    tokens.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s add an `infer` function to our model, and also modify our training loop
+    to run this on the test set:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Figure by author](../Images/fbb49b4a0f1a939cc3bf88a5c795edb2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Figure by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure by author](../Images/fbcb979e09e9bc65cddb8e7a3ee550ae.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Figure by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: In yellow, we have now drawn the predictions generated by this iterative approach
+    – observing that also in this setting the model does a good job predicting the
+    function.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Covariate Shift**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this example, our model does a nice job in all tested tasks. However, inference
+    and working with induced testing distributions can sometimes cause (big) problems.
+    Reason for this is the introduced distribution / covariate shift – we trained
+    the model by sampling samples from some train distribution, and when running inference,
+    the distribution induced by the model is different.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is a big issue in the field of [Imitation Learning](http://ai.stanford.edu/blog/learning-to-imitate/),
+    with one prominent application of this being autonomous driving. Actually already
+    in the early 90s it was noted that a car trained to follow a lane would sometimes
+    run out of bounds / run out of its known training distribution [3]. Later, many
+    works have addressed this issue [4, 5].
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In the field of NLP, this does not seem to cause issues – and understanding
+    why is a very interesting question to me. Unfortunately this would blow the scope
+    of this post, but some common conceptions are: language is inherently multi-modal,
+    and the amount of training data is vast – the model thus can never really "run
+    out" of distribution – whereas in imitation learning / autonomous driving we usually
+    only see examples of good driving, e.g. around some lane center line.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The example discussed here (predicting a sine function), is not multi-modal
+    – but the problem might just be easy enough (or our predicted sequence too short)
+    for distribution shift to occur.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Thus, I will leave it like this, but end this section with a discussion what
+    one could do when encountering covariate shift:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Make the model not auto-regressive**: one cause of the model "running out"
+    of distribution is the auto-regressive property, i.e. iteratively generating one
+    data point after another. A simple mitigation to this would be changing the model
+    to a non-auto-regressive one, i.e. predicting all future data points in one go.
+    This could be achieved by e.g. removing the decoder, and via some fully-connected
+    layers predicting all points of `tgt`. In fact, there are a multitude of language
+    models next to ChatGPT, like [BERT](https://en.wikipedia.org/wiki/BERT_(language_model))
+    or [LLama](https://ai.meta.com/blog/large-language-model-llama-meta-ai/) – which
+    use different architectures, such as encoder-only and decoder-only (in fact, GPT-3.5
+    is a decoder-only architecture). However, the auto-regressive property is common
+    to all (most), thus currently this seems to be one success factor of LLMs.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Adding noise**: this is a popular mitigation strategy in imitation learning,
+    popularized by [5] and [6]. During training we on purpose add noise to the data,
+    s.t. the model is exposed to varying distributions. In our example, it could be
+    helpful to add noise to the decoder inputs, s.t. the model learns to deal with
+    imperfect sequences.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Extension to Multi-Dimensional Data
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: To conclude this post, we will show how to extend our model to handle multi-modal,
+    multi-dimensional data. However, this merely is changing the input data and applying
+    the same model – as we already designed it to be able to handle an arbitrary number
+    of input and output features.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Our multi-dimensional data is generated as follows: we start with two sine
+    curves of different frequency (`y1` and `y2`). Then, we generate `y3` by overlaying
+    (multiplying) these functions.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure by author](../Images/2c6ebc6be0a06d60d4d3d77818544880.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Figure by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In this setting, we are interested in predicting `y3`. Towards this, we understand
+    `y1` and `y2` as helper variables: we can certainly directly predict `y3`, but
+    knowing `y1` and `y2` might help us and the model better understand how the resulting
+    function is formed.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'With this in mind, we can make a design choice about how to model this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We either only aim to predict `y3`, treating `y1` and `y2` as exogenous variables
+    (i.e. given from external sources). This way, we require the decoder to untangle
+    the complex relationship of how `y3` is formed by itself – but also reduce prediction
+    to the one function we are interested in.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Alternatively, we can simply predict all of `y1`, `y2` and `y3`. This way,
+    the decoder might better learn to understand how `y3` is formed (which is often
+    beneficial – cue: multi-task learning). But we also spend precious encoder capacity
+    on learning variables which are purely auxiliary tasks.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: As so often in machine learning, there is no right or wrong, and the answer
+    is often found empirically. Here, we go with approach 2, as this requires no changes
+    to the model. But also approach 1 can be implemented with minimal tweaks, and
+    I invite you to play around with this.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'For visualization, for simplicity, we only show our variable of interest, `y3`:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure by author](../Images/374af299afdb510ced9827a5c63d17c8.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Figure by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure by author](../Images/53e59e713412becfc44bd334df96eb4a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Figure by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: And as we can observe, our transformer model also handles 3-dimensional data
+    well.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: This brings us to the end of this post. In it, we showed how to use the transformer
+    model in Pytorch.
+  prefs: []
+  type: TYPE_NORMAL
+- en: First, we theoretically introduced transformers. Then, we moved to applying
+    them in practice using Pytorch. To get started we selected the simple problem
+    of predicting a noisy sine function. We showed how to initialize a transformer
+    in Pytorch, what input and output shapes are needed, and what other techniques
+    we need to apply to make it work (in particular embedding, positional encoding
+    and decoder masking). Next, we discussed how to run "real-life" inference, when
+    future labels are not available, and also briefly mentioned the problem of distribution
+    shift. Lastly, we showed how to extend our problem and model to handle 3-dimensional
+    data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I hope, you enjoyed this post – thanks for reading! As stated, you can find
+    the full code on [Github](https://github.com/hermanmichaels/transformer_example).
+  prefs: []
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[1] Attention Is All You Need, 2017 ([arxiv](https://arxiv.org/abs/1706.03762))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[2] Deep Transformer Models for Time Series Forecasting: The Influenza Prevalence
+    Case, 2020 ([arxiv](https://arxiv.org/abs/2001.08317))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[3] ALVINN: AN AUTONOMOUS LAND VEHICLE IN A NEURAL NETWORK, 1988 ([NeurIPS
+    proceedings](https://proceedings.neurips.cc/paper/1988/file/812b4ba287f5ee0bc9d43bbf5bbe87fb-Paper.pdf))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[4] A Reduction of Imitation Learning and Structured Prediction to No-Regret
+    Online Learning, 2010 ([arxiv](https://arxiv.org/abs/1011.0686))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[5] DART: Noise Injection for Robust Imitation Learning, 2017 ([arxiv](https://arxiv.org/abs/1703.09327))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[6] ChauffeurNet: Learning to Drive by Imitating the Best and Synthesizing
+    the Worst, 2018 ([arxiv](https://arxiv.org/abs/1812.03079))'
+  prefs: []
+  type: TYPE_NORMAL

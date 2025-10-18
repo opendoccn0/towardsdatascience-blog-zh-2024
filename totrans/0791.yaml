@@ -1,0 +1,899 @@
+- en: 'MMM: Bayesian Framework for Marketing Mix Modeling and ROAS'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/mmm-bayesian-framework-for-marketing-mix-modeling-and-roas-ccade4005bd5](https://towardsdatascience.com/mmm-bayesian-framework-for-marketing-mix-modeling-and-roas-ccade4005bd5)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '*This post was co-authored with Rafael Guedes.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Introduction
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Scalable internet businesses depend on marketing to drive growth. Not only that,
+    of course, but at a certain scale, very few companies can afford not to be extremely
+    efficient in acquiring customers. Two hot topics that companies are investing
+    heavily into bringing Artificial Intelligence (AI) capabilities into marketing
+    are Media Mix Modeling (MMM) and Customer Lifetime Value (LTV) prediction. Both
+    are focused on increasing the return on the investment organizations deploy on
+    marketing. This article covers what MMM is and the best practices for applying
+    it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: MMM is a technique that allows marketing teams to measure the impact of their
+    investments and how they contribute to driving conversations. The complexity of
+    this task has increased rapidly in the past years since the platforms available
+    for advertising have skyrocketed. This phenomenon has spread potential customers
+    over different media channels that we can separate into offline or online buckets.
+    Traditional offline channels are unplugged from digital support and can range
+    from the newspaper, radio, television ads, and coupons to a booth at a trade show.
+    Online channels exploded, and companies use many of them together, such as email,
+    social media, organic search, paid search, affiliate marketing, and influencer
+    marketing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: One important caveat is that a good MMM requires an equally accurate data-driven
+    attribution model, i.e., which channels contributed to acquiring a specific customer.
+    Also, note that while attribution is performed at the user level, MMM is usually
+    applied at the acquisition channel level. Data-driven attribution is out of the
+    scope of this article.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this article, our focus is twofold. First, we develop a Bayesian model designed
+    to increase transparency on how each media channel performs. Secondly, we optimize
+    the budget allocation to maximize our variable of interest, which in this case
+    is revenue. Besides providing a detailed view of how a Bayesian approach works
+    for MMM, we also give a walkthrough on implementing and applying it using a public
+    dataset. We test the model accuracy and calculate each channel’s Return On Ad
+    Spend (ROAS). Finally, we optimize a hypothetical budget across three channels
+    to maximize revenue.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 1: Marketing Mix Modelling - Optimising budget across different media
+    channels (image by author with DALL-E)](../Images/bc8b06638b80e7b7b62e695cb9c9a13b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 1: Marketing Mix Modelling – Optimising budget across different media
+    channels (image by author with DALL-E)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As always, the code is available on our [GitHub](https://github.com/zaai-ai/lab).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Media Mix Modeling: What is it?'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: MMM empowers organizations across the globe by measuring the effectiveness of
+    their advertising channels and providing transparency on how media spending impacts
+    sales. These models play an important role in supporting the decision-making process
+    of budget allocation across channels by optimizing a target variable of interest,
+    such as sales, return on ad spend (ROAS), revenue, conversion, LTV, etc.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Over the past years, many studies have been performed, and several models have
+    been proposed to try to model the influence that spending has on the variables
+    of interest [1]. These models are based on weekly or monthly data aggregated geographically.
+    We are interested in modeling the relationship between our dependent variables,
+    one or many of the variables of interest defined above, and independent variables.
+    Some independent variables are obvious, e.g., the ad spend across channels. Still,
+    we can extend our approach to include further related effects from price, product
+    distribution, inflation, weather, seasonality, and market competition.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The traditional approaches rely on regression methods to infer causation from
+    correlation. Nevertheless, the response of sales to media spending is not linear
+    – there is saturation, which means diminishing returns at high-level spending.
+    Moreover, advertisement has a lag or carryover effect, meaning spending in previous
+    weeks can impact sales from the following weeks.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 2: Example of Ad Saturation Curve and Ad Lag effect (image by author)](../Images/3f4c4759abefea9d0e7236d601332f09.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 2: Example of Ad Saturation Curve and Ad Lag effect (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Bayesian Methods for Media Mix Modeling
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Bayesian methods can be defined to consider the saturation/shape and lag/carryover
+    effects.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Before diving into the model details, let’s define a hypothetical dataset for
+    a better understanding of what variables the model takes. Suppose we have weekly
+    data at a country level where each row represents a **Week** *(t)*, and each column
+    represents either a **Media Channel** *(m)* or a **Control Variable** (*c*) such
+    as seasonality or product price. The media spend of channel *m* at week *t* is
+    defined as *Xt,m,* and the control variable for the same week is defined as *Zt,c.*
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Table 1: Hypothetical weekly dataset with 3 media channels, one control variable,
+    and the target variable (Sales)](../Images/5079422c2040a53d065455ceadbfbe0b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Table 1: Hypothetical weekly dataset with 3 media channels, one control variable,
+    and the target variable (Sales)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Lag or Carryover Effect
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The carryover effect is modeled by a function called **adstock** [1]. This function
+    creates a cumulative effect of the spending in a specific channel. It transforms
+    its time series through a weighted average of the media spend from the current
+    week and previous *L-1* weeks. *L* is the maximum duration of the carryover effect
+    for a particular media channel, and it plays an important role in estimating the
+    weight *Wm* in the weighted average equation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Equation 1: Adstock function that models the carryover effect](../Images/7b77306b37fac983fc14e76a978a9320.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Equation 1: Adstock function that models the carryover effect'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*L* can be set differently across media channels. It is a hyperparameter to
+    be defined by an expert. If no prior information exists for a particular channel,
+    the authors advise setting *L* to a large number, such as 13, to capture potentially
+    heavily lagged effects.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The equation that defines the weight can have two different forms:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Immediate/Geometric Adstock [2]** when the advertisement effect peak happens
+    at the same time as the ad exposure, i.e., we have a peak in sales in the same
+    week we increased the spending of a media channel. In equation 2, αm is the retention
+    rate of the ad effect.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '![Equation 2: Geometric decay function](../Images/7cb9d41f071e35a7d31ce1c188811980.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Equation 2: Geometric decay function'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Delayed Adstock [1]** when the advertisement effect peak takes longer to
+    build up and does not immediately impact sales. In equation 3, θm is the delay
+    of the peak effect.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '![Equation 3: Delayed Adstock function](../Images/71e551b413489f42c53cdea190587799.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Equation 3: Delayed Adstock function'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s pick up our hypothetical dataset and calculate the **Immediate** and **Delayed
+    Adstock** for the Facebook channel. To start, we added 5 more weeks to the dataset.
+    We consider a retention rate (αm) of 80% and a peak delay (θm) of 5 weeks. After
+    that, we calculate the weight for the immediate effect and the weight for the
+    delayed effect to get to the final value of Immediate and Delayed Adstock at week
+    8.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Table 2: Immediate and Delayed Adstock calculation for Facebook](../Images/ab15eefa8bf9f0fc793c38d7b4817fa0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Table 2: Immediate and Delayed Adstock calculation for Facebook'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Figure 3 shows how much each week’s spending contributes to the sales volume
+    at week 8.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 3: Immediate and Delayed Adstock effect for our hypothetical Facebook
+    Spend (image by author)](../Images/9179eca6f7c705ee6ecbdb7c84fd8bca.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 3: Immediate and Delayed Adstock effect for our hypothetical Facebook
+    Spend (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Saturation or Shape Effect
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'The saturation or shape effect is modeled by transforming the media spends
+    through a curvature function such as the logistic saturation function [3]. It
+    is defined as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Equation 3: Logistic saturation function](../Images/1b877fb4ebfe818d46b6367bdc82e7cd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Equation 3: Logistic saturation function'
+  prefs: []
+  type: TYPE_NORMAL
+- en: where *x* represents the media spends, and *λ* controls the steepness of the
+    saturation curve, i.e., determines how quickly the media spend effect saturates.
+    We can then interpret a low *λ* value as a more gradual increase in the response
+    function, which translates into media spending having a noticeable effect over
+    a large range of values. Conversely, higher *λ* values will result in diminishing
+    returns on spending. Figure 4 shows these different behaviors very clearly.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 4: Logistic saturation functions based on different parameters (source)](../Images/fd99432c2577df956cc5bd2fa0b4deaf.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 4: Logistic saturation functions based on different parameters ([source](https://www.pymc-marketing.io/en/latest/api/generated/pymc_marketing.mmm.transformers.logistic_saturation.html))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: It is difficult to know which parameters we should use for the model since these
+    are quite specific for how each channel behaves. Nonetheless, in a Bayesian approach,
+    these parameters are estimated using prior distributions. Hence, the model selects
+    the most likely value parameters for given data. Therefore, we must set a distribution
+    rather than a single value.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Combining the Carryover and Shape Effect
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'As mentioned in the previous two sections, to model the carryover and shape
+    effect, we need to apply the transformations to the media spending of each channel.
+    It raises the question of which transformation should be applied first. The authors
+    suggest to:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The shape effect follows the carryover if the media spending is heavily concentrated
+    on certain periods.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The carryover follows the shape effect if the media spending is evenly distributed
+    across multiple time periods.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Since organizations usually tend to concentrate their marketing activity, the
+    most common approach is the carryover → shape ffect combination.
+  prefs: []
+  type: TYPE_NORMAL
+- en: That said, the dependent variable sales *y* at week *t* can be modeled through
+    a linear combination of media spending and control variables. We also use a regression
+    coefficient β to model different effects for different media channels.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Equation 4: Modeling sales combining Carryover → Shape Effect and control
+    variables](../Images/3ee84f633d0ea4ae5ee64e033de00c87.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Equation 4: Modeling sales combining Carryover → Shape Effect and control variables'
+  prefs: []
+  type: TYPE_NORMAL
+- en: where 𝛂 is the intercept. The function f*(xm,t)* encodes the contribution of
+    media on the target variable considering adstock (carryover) and saturation effects.
+    γ*c* is the effect of control variable Z*t,c* and e*t* is white noise.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Bayesian Model
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The Bayesian approach begins with defining prior distributions for the model
+    parameters, reflecting initial beliefs before considering the data. As new data
+    is introduced, the likelihood function, which represents the probability of observing
+    the data given the parameters, is calculated. In this context, the data includes
+    media channels *X* and control variables *Z*, which explain the dependent variable
+    *y*. Using Bayes theorem, the posterior distribution is obtained by combining
+    the prior distributions and the likelihood function.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The authors rely on Gibbs Sampling [4] due to its sampling efficiency in selecting
+    the parameter values for each media channel (*X*) and control variable (*Z*).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Equation 6: Maximising the likelihood of the vector of parameters (Φ) given
+    the media channels (X), control variables (Z) and the dependent variable (y)](../Images/a5c2d65893b1189c05fa9718ac9ee022.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Equation 6: Maximising the likelihood of the vector of parameters (Φ) given
+    the media channels (*X*), control variables (*Z*) and the dependent variable (*y*)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Remember that the model relies less on prior distributions to estimate the parameters
+    when the data carries strong information and has clear patterns.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Nevertheless, the authors left some guidance on how to define prior distributions
+    for each of the parameters:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Retention rate (α)** is constrained on [0, 1[ and should have a prior defined
+    on [0, 1[ such as beta or uniform distribution.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Figure 5: Beta Distribution (source)](../Images/fa91fb9defe185da281c12ce0d33b303.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 5: Beta Distribution ([source](https://en.wikipedia.org/wiki/Beta_distribution))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Delay parameter (θ)** is usually constrained on [0, *L*-1] and should have
+    a prior such as uniform or scaled beta distribution.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Figure 6: Uniform Distribution (source)](../Images/98c3d9bd6b55bf90705a485caf2084a7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 6: Uniform Distribution ([source](https://en.wikipedia.org/wiki/Continuous_uniform_distribution))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Gamma (γ) and Intercept** are usually modeled by a normal distribution.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Figure 7: Normal Distribution (source)](../Images/52fdb13c4c306b9a964f82b89bca30ab.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 7: Normal Distribution ([source](https://en.wikipedia.org/wiki/Normal_distribution))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Lambda (λ)** is usually modeled by a gamma distribution.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Figure 8: Gamma Distribution (source)](../Images/d56d577663fb30cc13f309a23633df66.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 8: Gamma Distribution ([source](https://en.wikipedia.org/wiki/Gamma_distribution))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Regression Coefficients (β)** are usually modeled by nonnegative priors such
+    as normal distribution since the media spending does not negatively affect *y.*'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Figure 9: Half Normal Distribution (source)](../Images/7298764d0810a6339980254c03d58eab.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 9: Half Normal Distribution ([source](https://en.wikipedia.org/wiki/Half-normal_distribution))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Bayesian Media Mix Modeling with PyMC
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'This section implements a Bayesian model on a public dataset from [Kaggle](https://www.kaggle.com/datasets/yasserh/advertising-sales-dataset/code)
+    under the License [CC0: Public Domain](https://creativecommons.org/publicdomain/zero/1.0/).
+    This dataset contains information about the spending on three different media
+    channels (TV, Radio, and newspapers) and the sales for the same period.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The dataset is composed of the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`ID` – identifies a row;'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`TV Ad Budget ($)` – advertisement spends on TV;'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`Radio Ad Budget ($)` -advertisement spends on Radio;'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`Newspaper Ad Budget ($)` – advertisement spends on Newspaper;'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`Sales ($)` – the target variable.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The fitted Bayesian model will help us calculate ROAS, retention, and saturation
+    effect per channel. Besides that, it will also help us optimize the budget allocation
+    for future weeks.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To estimate the reliability of the model, we will assess how well it can model
+    the dependent variable on unseen data based on the spending of each media channel
+    and control variables. We resort to regression metrics such as Mean Absolute Error
+    (MAE). In terms of benchmarking, we use a naive model that always predicts the
+    average value of the training data. By the way, companies often rely on this when
+    no MMM is available.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We start by importing the libraries:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Then, we load the dataset and perform some basic preprocessing tasks. We simplified
+    the column names and added a new date column based on the ID. It helps enrich
+    the dataset with control variables such as seasonality and trend.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'After that, we perform some exploratory data analysis to understand correlations
+    within the data:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**1.** We evaluate the correlation between the dependent variable and each
+    media channel.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`TV` is the most correlated feature with sales, while `Newspaper` is the least
+    correlated.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Figure 10: Correlation Matrix (image by author)](../Images/4d36a9f7bea362c101ab792b3b3d83a6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 10: Correlation Matrix (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**2.** We plot sales versus each media channel to assess if there is any lag
+    effect between a peak in spending and a peak in sales:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: There is no clear trend or seasonality in sales.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The effect of `TV` advertisements seem to have an immediate impact on sales.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The effect of `Radio` advertisements also seem to have an immediate impact on
+    sales. For example, in weeks 1, 2, and 3 in 2022, where `TV` had lower advertisement
+    values, we see 2 spikes in sales, which match the spikes in `Radio`.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The effect from `Newspaper` advertisements seem to have a 1-2 week lag, but
+    it is hard to tell since `TV` and `Radio` advertisements ran simultaneously.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Figure 11: Time Series plots (image by the author)](../Images/82d93958256859b0832a411b5281f4bd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 11: Time Series plots (image by the author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'With the EDA finalized, we can start preparing the modeling part by:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**1.** Splitting the data into train and test:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**2.** Use the weekly data we generated before to extract control variables
+    such as trend and seasonality.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We resort to the time series model `Prophet` from Meta to decompose our time
+    series into trend and seasonality, and we use those as control variables.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Figure 12: Trend and Yearly seasonality (image by author)](../Images/839195c1e20da3cd41747fa1248a1f75.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 12: Trend and Yearly seasonality (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**3.** Set the different hyperparameters for the model. These parameters can
+    be defined through a traditional ML hyperparameter search. We optimize some regression
+    metrics by changing the `dist`, `mu`, and `sigma` values. Remember that higher
+    standard deviation values (`sigma`) give the model more freedom while searching
+    for the optimal parameter.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Figure 13: Kruschke diagram of our model (image by author)](../Images/a9ea8cda1cb6d204c6eedaeedb2da4eb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 13: Kruschke diagram of our model (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In Figure 13, we present the Kruschke diagram of the model we implemented.
+    It provides a concise overview of the definitions we made earlier. There are a
+    few aspects to consider when reading such a diagram. Note that we find the variables
+    and their respective distributions within each node. For instance, the circle
+    containing α depicts a beta distribution, as defined earlier. Shaded nodes represent
+    the observed variables. Rounded-corner boxes indicate repetition. For example,
+    since we have three acquisition channels, we set a distinct set of α, β, and λ
+    parameters for each channel. The arrows illustrate dependencies. In our model,
+    two arrows point to the likelihood function: one indicates a dependency on the
+    `mu` parameter and another on the `sigma` parameter. The `mu` parameter itself
+    has three additional dependencies. Recall that we chose to model sales by integrating
+    the carryover effect, shape effect, and control variables.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now that we have defined the training and testing sets and the model config,
+    we can initiate the Bayesian model and fit it into the training data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Media Channels `["tv", "radio", "newspaper"]`
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Control Variables `["seasonality", "trend"]`
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: From EDA, maximum adstock lag (delay parameter) does not seem higher than 2
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: After fitting the model, we can check how well it fits the training data by
+    comparing the sampling predictions (blue) and the true values (black). In our
+    case, they are well aligned.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Figure 14: Sampling predictions vs actual values (image by author)](../Images/0ee853a0018db5645eada056eb2c9ba2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 14: Sampling predictions vs actual values (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now, we can start interpreting the model using several approaches:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**1.** Checking the parameter estimation:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`Radio` seems to have the most return on investment since its coefficient (beta)
+    is the highest (1.185), followed by `TV` and `Newspaper`.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The retention rate α is 3.2% for `TV`, 2.3% for `Radio` and 23.9% for `Newspaper`.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Table 3: Posterior distribution of model parameters](../Images/aae3f0ffc9a3186d10220b8c4e1ee120.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Table 3: Posterior distribution of model parameters'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The saturation rate λ is higher on `TV` (3.138), which accounts for 73% of the
+    total spending. In Figure 12, we can more easily compare the saturation rate for
+    the 3 channels.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Figure 15: Posterior distribution of the λ parameter for each channel (image
+    by author)](../Images/bab6a08afeffabda85db6cf662e3cd17.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 15: Posterior distribution of the λ parameter for each channel (image
+    by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**2.** Checking channel contribution and ROAS:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: ROAS is calculated by setting the spend of one of the media channels to zero
+    to assess what happens to the predicted sales compared to the current sales. For
+    example, if we set the media spend of `Newspaper` to zero, we are not expecting
+    a big decline in sales. Therefore, its ROAS will be low.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Although `TV` has the highest contribution because it had higher spending, we
+    can see that the model predicts a higher ROAS for `Radio`.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Figure 16: Channel Contribution and ROAS (image by author)](../Images/228c648c38a6adeffa783951594b3e31.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 16: Channel Contribution and ROAS (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**3.** Finally, we can also assess what would happen if we increase in 50%
+    the advertisement spend in each channel by taking into consideration the carryover
+    and saturation effect.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'X axis is the input channel data percentage level:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: When =1, we have the model input spend data.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: When =1.5, we have how much the contribution would have been if we had increased
+    the spending by 50%.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`Newspaper` seems to have reached its saturation point since a 50% increase
+    in spending would not bring much more contribution.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`Radio` seems much less saturated than `TV` based on the slope of both lines.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Figure 17: Hypothetical analysis of how much contribution each channel gains
+    with an increase in spending (image by author)](../Images/855bbb3df6a31e8ad9c02721eb21f6d7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 17: Hypothetical analysis of how much contribution each channel gains
+    with an increase in spending (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: To understand if our conclusions are valid, we can use our test set to assess
+    the ability of our model to predict future sales based on the media channels and
+    control variables. For that, we use MAE and compare it with a naive model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We had an MAE of 2.01 for a target average of 13.8.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We have an error 58% lower than the baseline.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'MAE: 2.008733107943637 for an average target of 13.8 MASE: 0.41701581608539257'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: The regression results show that the model is reliable and does a good job of
+    modeling sales based on the media channels and control variables.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Budget Allocation
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Since we assume that the effect of spending on sales is not linear, it will
+    saturate at some point. Therefore, we need to determine which saturation function
+    better fits our data. We have two function options to model saturation:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**A sigmoid function** where α (alpha) is the saturation point, which means
+    an increase in spending will not increase sales, and λ (lambda) influences the
+    slope of the curve, where higher values make the curve steeper.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Equation 7: Sigmoid Function](../Images/97879ec68fb2d429e58ddb36222899c6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Equation 7: Sigmoid Function'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Michaelis-Menten function** where α (alpha) is the maximum contribution a
+    channel can have and λ (lambda) is the moment when the curve adjusts its direction,
+    i.e., the slope.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Equation 8: Michaelis-Menten Function](../Images/230ee631bf67346c058ff17179a0a495.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Equation 8: Michaelis-Menten Function'
+  prefs: []
+  type: TYPE_NORMAL
+- en: To determine which curve will suit our data better, we will use our fitted MMM
+    to calculate the parameters for each function. After that, we plot both of them
+    and visually check which one performs a better fit.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For our specific use case, the sigmoid function performed better.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Figure 18: Sigmoid and Michaelis-Menten fitting (image by author)](../Images/f5602e648df5bd789f35c0cdeafdf996.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 18: Sigmoid and Michaelis-Menten fitting (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now that we have each media channel’s sigmoid parameters (α and λ), we know
+    the saturation point of each channel. Thus, additional spending will not increase
+    the returns, while the amount invested in another channel can have that desired
+    effect.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We can use an algorithm to optimize the budget allocation based on the channel
+    saturation, the total budget available, and the budget constraints for each channel.
+    PyMC has an implementation of Sequential Least Squares Quadratic Programming (SLSQP).
+    It maximizes the total contribution from all channels, taking into consideration
+    all of those three variables:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The total budget limitation;
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The minimum and maximum spending limits for each channel;
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The saturation curve.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Table 4: Optimised budget allocation](../Images/a7ffb5e498bfc8861612d36bc3853ce5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Table 4: Optimised budget allocation'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Table 4 shows the results of our budget allocation, where `Radio` is the channel
+    with the highest estimated contribution, and `TV` is the channel where we are
+    advised to spend the highest budget.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Budget allocation under market uncertainty
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In the current economy, we are facing a lot of uncertainty. Thus, we must design
+    a budget allocation strategy that accommodates various scenarios.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s consider three different scenarios:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Initial**: the economy stays stable, and the budget allocation is the same
+    as calculated in the previous section.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Scenario 2**: the economy goes through a recession period, and our budget
+    is cut by 40%'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Scenario 3**: the economy gets more favorable and starts growing, and our
+    budget increases by 20%'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We will use the same fitted MMM model and the same sigmoid parameters of the
+    model to optimize the budget allocation under these different scenarios. We will
+    use the same code as before, but we loop over the different scenarios to reduce
+    or increase the available budget this time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: As shown in Figure 19, under a recession scenario, the budget allocated to `TV`
+    decreases significantly more than `Radio` compared to the initial scenario. This
+    is expected because `Radio` has a higher ROAS, as we saw before. On the other
+    hand, the budget allocated to `TV` and `Radio` increases similarly under a growth
+    scenario.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 19: Budget allocation under different scenarios (image by author)](../Images/2098b4d502a999e1f38f4b6d85f2c575.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 19: Budget allocation under different scenarios (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: AI for Media Mix Modeling can be the difference between getting a positive return
+    on investment and acquiring valuable and loyal customers or draining our financial
+    resources in the wrong media channel with the wrong customers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this article, we developed a Bayesian framework for Marketing Mix Modeling
+    that can provide transparency and assess further potential for each company’s
+    media channel to acquire new customers. In our approach, domain knowledge from
+    the marketing teams can be incorporated by setting prior distributions. It contributes
+    to improving the ability of the model to understand the relationship between the
+    media channels and the dependent variable of interest (e.g., sales). Finally,
+    the budget allocation strategy can be optimized depending on the capacity of the
+    company to invest in acquiring new customers. In today’s macroeconomic scenarios,
+    companies might be turning to profitability and, thus, reduce the available budget
+    to invest in growth. We showed how to make a data-driven decision about where
+    to cut with minimal impact. Conversely, we show where to invest if the scenario
+    is more positive and the company wants to deploy more resources to grow faster.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We are currently developing and deploying new AI applications across organizations.
+    For example, we are enhancing customer experience with generative AI and improving
+    the planning process with time series forecasting. In this case, we demonstrate
+    how AI can improve the efficiency of the marketing budget. From our experience,
+    an advanced and mature organization in terms of AI adoption needs a suite of specialized
+    AI models focused on its core activities.
+  prefs: []
+  type: TYPE_NORMAL
+- en: About me
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Serial entrepreneur and leader in the AI space. I develop AI products for businesses
+    and invest in AI-focused startups.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[Founder @ ZAAI](http://zaai.ai/) | [LinkedIn](https://www.linkedin.com/in/luisbrasroque/)
+    | [X/Twitter](https://x.com/luisbrasroque)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[1] Yuxue Jin, Yueqing Wang, Yunting Sun, David Chan, Jim Koehler. (2017).
+    Bayesian Methods for Media Mix Modeling with Carryover and Shape Effects.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[2] Dominique M. Hanssens , Leonard J. Parsons , Randall L. Schultz. (2003).
+    Market response models: econometric and time series analysis. Springer Science
+    & Business Media.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[3] Hill, A. V. (1910). The possible effects of the aggregation of the molecules
+    of haemoglobin on its dissociation curves. Journal of Physiology, 40 (suppl),
+    iv–vii. doi:10.1113/jphysiol.1910\. sp001386.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[4] Gelfand, A. E. & Smith, A. F. (1990). Sampling-based approaches to calculating
+    marginal densities. Journal of the American statistical association, 85 (410),
+    398–409'
+  prefs: []
+  type: TYPE_NORMAL
+- en: —
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*All images are by the authors unless noted otherwise.*'
+  prefs: []
+  type: TYPE_NORMAL

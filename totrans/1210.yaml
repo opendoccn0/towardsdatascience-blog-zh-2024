@@ -1,0 +1,300 @@
+- en: Understanding Race Conditions In the Context of Python
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/understanding-race-conditions-in-the-context-of-python-c76740a214d0](https://towardsdatascience.com/understanding-race-conditions-in-the-context-of-python-c76740a214d0)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Image created in Canva by author](../Images/faba39a700ae87cfc2af6a51b4433803.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image created in Canva by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: No matter whether you are a Python user who uses threading frequently, or never
+    used threading techniques but wants to try it in the future, there is one concept
+    we can’t bypass. That is the thread safety. It refers to many different kinds
+    of subtle bugs that are particularly caused by multi-threading. While we get benefits
+    from running tasks concurrently in multiple threads, thread safety must always
+    be kept in mind to avoid those bugs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Out of all the typical multi-threading-related bugs, race condition is a very
+    subtle and annoying one. It may not easily happen if there are not too many threads
+    running in parallel, which makes it more difficult to troubleshoot. However, it
+    is also a bug that can be avoided if we really understand the reasons under the
+    hood.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this article, I’ll introduce what is a race condition and why it could happen.
+    In Python, the GIL makes it relatively more robust compared to most of the other
+    programming languages, but it still could happen. Under certain circumstances,
+    the race condition may not happen in Python, but I’ll find a way that guarantees
+    to reproduce this bug and explain the mechanisms in detail.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 1\. What is Race Condition?
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '![Image created in Canva by author](../Images/595e6f6c8497ca1cc87619902b172df6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image created in Canva by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: When I was a newbie and wrote code with race condition bugs many years ago,
+    I was fortunate that someone had pointed out my mistake on Stack Overflow. However,
+    the explanation was not 100% clear to me. Anyway, my initial understanding at
+    that time was as follows.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We shouldn’t let multiple threads access a shared resource and modify it concurrently
+    without proper coordination.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Otherwise, the race condition will happen and some results from their threads
+    will never be applied to the shared resource.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For example, if we define a global variable `counter`, and then define a function
+    just simply add `1` to this variable 100k times. Then, we create 10 threads to
+    run this function concurrently. The code below is the implementation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: In the above code, we have used `global counter` to make sure the variable `counter`
+    is accessible from inside the `increment()` function. Then, we simply use the
+    `threading` module to create 10 threads and put them in a list. Finally, we use
+    the `thread.join()` method to wait until all the threads are finished. The final
+    value of the variable `counter` will be output.
+  prefs: []
+  type: TYPE_NORMAL
+- en: OK, in this example, we execute the `increment()` function 10 times from different
+    threads. If there is no bug, the value of the variable `counter` should be 100k
+    x 10 = 1,000,000.
+  prefs: []
+  type: TYPE_NORMAL
+- en: However, the race condition bug may happen in the above code, which cause some
+    of the "incremental" action didn’t actually happen. So, what we will get from
+    the variable `counter` might be less than 1 million.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Demonstration of the Race Condition Bug
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: At that time, I tried to find out the answer to why race condition bugs may
+    happen. There are so many articles on the Internet, but most of them tell similar
+    concepts as my above-mentioned. To be honest, after several years, I realised
+    the real reasons for the race condition bugs. So, rather than telling you the
+    concept only, I want to demonstrate a typical race condition case using the diagrams.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Firstly, let’s have a look at the scenario that there is only one thread.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '!["increment()" function with only one thread](../Images/d414589d29da68f254348d35b3cbf401.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '"increment()" function with only one thread'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Of course, there is surely no bug when there is only one thread. The steps are
+    simple and clear.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Load the global variable `counter` into the "local" of the function.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Load the constant 1, because we want to `+1` to the variable.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'Perform the calculation, `counter: 0 + 1 = 1` so the local copy of the variable
+    `counter` equals 1 now.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Store the local copy of the variable `counter` will be saved back to the global
+    variable `counter`.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: So, the global variable `counter` will be equal to 1.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now, let’s have a look at the scenario with two threads where the race condition
+    bug happened. There are two threads that both add 1 to the variable `counter`,
+    so the result value should be 2, but the scenario below makes the result incorrectly
+    as 1.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/61867f3ab8b1a7c2e88dade7b2e663d3.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: When there are two threads, Python GIL (Global Interpreter Lock) may lock some
+    threads at a certain stage, so the other threads will have chances to be executed
+    rather than staying hungry. One thread will only be started after the other thread
+    is locked. If you are interested in how multi-threading works in Python with more
+    details, please check out the article below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Probably the Easiest Tutorial for Python Threads, Processes and GIL**](https://towardsdatascience.com/dont-know-what-is-python-gil-this-may-be-the-easiest-tutorial-3b99805d2225)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Now, let’s go back to the diagram itself. The problem starts from the step loading
+    the global variable `counter`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/e733599fd8e0718cfab2c5ea96368916.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Yes, long story short, the `Thread2` loaded the variable `counter` before `Thread1`
+    save the result back to the global variable. Both the "increment" calculations
+    happened independently in the corresponding thread, and they ended up with a result
+    that `counter = 1`at their local scope, because `0+1=1`. Therefore, both threads
+    save the result `counter = 1` from their local scope back to the global variable
+    `counter`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the example from the diagram particularly, `Thread2` will overwrite `counter
+    = 1` with `counter = 1` again. So, the final result of the variable `counter`
+    will be 1, **though it should be 2.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: OK. I hope the above explanation makes sense to you. Are you curious why I haven’t
+    run the code to reproduce the race condition bugs? Good question, I’ll show you
+    the reason in the next section.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2\. Why Python Is "Robust" to Race Condition?
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '![Image created in Canva by author](../Images/8e869c1d253c770dd94bb495551c111a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image created in Canva by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: OK. Let’s run the code we have at the beginning.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/bb8b79e6043c8cce73c1b3bc2e06cb92.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Hold on, the result `1,000,000` is actually correct, which means that the race
+    condition bug didn’t happen. To be honest, when I saw this I was surprised, too.
+    Initially, I suspected the bug didn’t happen because the race condition is such
+    a bug that happens by chance. So, I ran the code about 10 times more, and the
+    bug still not happening. That can’t be explained by probability.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Finally, I found this pull request from the `CPython` repo.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**bpo-29988: Only check evalbreaker after calls and on backwards egdes. by
+    markshannon · Pull Request…**](https://github.com/python/cpython/pull/18334)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Basically, this pull request has optimised the behaviour of the Python Interpreter.
+    Long story short, this change in **Python 3.10** reduced the frequency of GIL
+    being released or acquired. When the steps are not too complex, such as loading
+    a constant number and adding it to another number, the GIL will let it continue.
+    So, one run of the `increment()` function has become an atomic action. Of course,
+    the race condition will not happen.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Then, another question was raised, when GIL will lock a thread and resume another
+    one? The answer is the "eval breaker", which will be explained in the next section.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 3\. When Race Condition May Happen in Python?
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '![Image created in Canva by author](../Images/d253078213c511a63dc8c0ad51c1b567.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image created in Canva by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: OK, from the previous section, we know that GIL will not lock a thread because
+    "loading a constant number" is not an "eval breaker". What is an eval breaker
+    exactly?
+  prefs: []
+  type: TYPE_NORMAL
+- en: It refers to certain types of operations that may trigger the GIL to release
+    the lock and possibly switch to another thread to be executed. Typical eval breakers
+    include
+  prefs: []
+  type: TYPE_NORMAL
+- en: I/O operations such as writing data to a file, receiving data from the network,
+    etc.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Function calls. For example, the operation is calling another function and wants
+    to use the result for the next step. Since executing another function is more
+    likely to be a time-consuming operation, this is an eval breaker, too.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Loop or iteration starts. Some loop iterations could be long-running so they
+    might be eval breakers as well.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: OK. We now understand what are the typical eval breakers. So, we can try to
+    reproduce the race condition bug, now.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The easiest way of doing this is just converting the "loading constant number"
+    into a function. Please see the code as follows.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: We defined a function `one()` which just returns a number 1\. Well, I know it
+    doesn’t make any sense, but it should be the easiest way for demonstration purposes.
+    Let’s execute it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/2f969505d61b16a93287f8dc8b42f458.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: See, the result is incorrect now, which shows that the race condition did happen.
+    BTW, the final counter value should vary if you execute it multiple times because
+    race condition is such a bug with probability to happen.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Summary
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '![Image created in Canva by author](../Images/52acce58e6125d70815f7e21fe0b2142.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image created in Canva by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: I hope all the content above will help you to understand what is a race condition
+    bug in Python and when it may happen. Also, in Python 3.10, an optimisation makes
+    Python more robust to this bug in certain scenarios. However, we still need to
+    bear in mind that the bug could be happening in other scenarios.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The purpose of this article is not only to introduce the bug itself. By understanding
+    it thoroughly, this piece of knowledge will help us to avoid this type of bug
+    during our development. Hope it helps!
+  prefs: []
+  type: TYPE_NORMAL

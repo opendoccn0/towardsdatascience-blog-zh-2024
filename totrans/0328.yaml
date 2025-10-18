@@ -1,0 +1,350 @@
+- en: Deploy a LightGBM ML Model With GitHub Actions
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/deploy-a-lightgbm-ml-model-with-github-actions-781c094acfa3](https://towardsdatascience.com/deploy-a-lightgbm-ml-model-with-github-actions-781c094acfa3)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'The internet is full of tutorials about how to train and tune machine learning
+    models inside Jupyter notebooks. But, as [Pau Labarta Bajo](https://www.linkedin.com/posts/pau-labarta-bajo-4432074b_machinelearning-mlops-realworldml-activity-7195694289178214400-gZyw)
+    so perfectly puts it:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: ML models inside Jupyter notebooks have a business value of $0
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Executives have no appetite for proof-of-concept models stuck inside Jupyter
+    notebooks. They need ***live*** models which deliver tangible value by continuously
+    responding to new data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this tutorial, I’ll show you how to build one.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We’ll train a LightGBM machine learning model, write a script that uses the
+    model to generate scores for a given input csv file, and deploy the whole thing
+    as a batch prediction pipeline using GitHub Actions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: All for free.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you’ve never productionised a model before (or if you don’t know what that
+    sentence even means), this guide is for you.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Background: What does it mean to "productionise" a model?'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Generally, it means you upload your model to a server where it can automatically/repeatedly
+    generate predictions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For example, let’s say you’ve trained a churn prediction model which, for a
+    given customer, generates a score between 0 and 1 representing the likelihood
+    that that customer will churn in the coming week.
+  prefs: []
+  type: TYPE_NORMAL
+- en: You might have trained your model in a local Jupyter Notebook or `.py` script.
+    For your model to be useful to others in your company, however, you need to get
+    it out of your Jupyter Notebook and deploy it on a server where it can repeatedly
+    generate predictions. That way, when someone wants to know "what’s the likelihood
+    that Customer A will churn this week?" they don’t have to fire up your messy Jupyter
+    Notebook and generate an ad-hoc prediction. They can just ping the server which
+    hosts the deployed model and fetch the latest scores.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2 ways to productionise an ML model
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Approach 1: Real-time prediction'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: If you need the ability to continuously ping your model on demand, you’ll want
+    to build a **real-time** inference pipeline.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Take a service like Google Maps, for instance. [Behind the scenes](https://blog.google/products/maps/google-maps-101-how-ai-helps-predict-traffic-and-determine-routes/)
+    of the Google Maps app, there is an ML model which predicts the total journey
+    time for a given route.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The model is "real-time" in the sense that it continuously generates new/updated
+    time estimates in response to new data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This makes sense – if a traffic accident occurs midway through your journey,
+    you’d expect the time estimate to increase in real-time. It wouldn’t make sense
+    for Google to generate all the journey time estimates in advance, because those
+    estimates would quickly become outdated and inaccurate whenever a new pothole
+    opened up.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Approach 2: Batch prediction'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The other option is to build a **batch** prediction pipeline, in which you automatically
+    generate predictions in "batches" at regular intervals.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'This is the approach we’ll take in this guide. Why? Because batch prediction
+    is especially good for lots of "real-world" high-value business use cases like:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Generating churn likelihood scores for all customers in your base every week
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Making daily call volume forecasts once a day just before call centres open
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: If you want me to cover real-time systems in a future tutorial, let me know!
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Let’s put this into action by building a simple LightGBM regression model using
+    the [Mobile Price Prediction Data](https://www.kaggle.com/datasets/jsonali2003/mobile-price-prediction-dataset)
+    on Kaggle.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Step 1: Prepare the model'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '![Image by Rezaul Karim on Unsplash](../Images/9c484316546faa173febb7338ad4e756.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by [Rezaul Karim](https://unsplash.com/@reza565) on [Unsplash](https://unsplash.com/photos/car-lot-surrounded-by-high-rise-building-102abqkKhbY)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Preview the data
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'The data set contains the prices of 836 mobile phones, along with information
+    about their specs (RAM, camera resolution, brand, etc.). Let’s save it inside
+    a folder called `data/` and then inspect it in a notebook `notebooks/eda.ipynb`:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Image by author. Data from the Mobile Price Prediction Data on Kaggle (Apache
+    2.0 license)](../Images/7af057bb31d889c0cffe39928abea03f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author. Data from the [Mobile Price Prediction Data](https://www.kaggle.com/datasets/jsonali2003/mobile-price-prediction-dataset)
+    on Kaggle (Apache 2.0 license)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Preprocessing
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'There are four things we’ll do to prepare the data:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Separate the features and the target
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Reduce the number of categories in the `Brand me` column – this is necessary
+    because the column contains 100s of unique values with very verbose names, e.g.,
+    "Apple iPhone 11 Pro (Space Grey, 512 )" and "Vivo Y17 (Mystic Purple, 128 )",
+    and we don’t want our model to overfit to these sparse values
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Split the data into training, testing and validation subsets (the validation
+    set is what we’ll score after we’ve fitted/tested the model)
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Create a preprocessing pipeline to handle null/missing values and encode the
+    categorical feature `Brand` into numeric format
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'I’m using scikit-learn’s `Pipeline` and `ColumnTransformer` to build a reusable
+    preprocessing pipeline. I love these classes, but if you’re unfamiliar with them,
+    you can learn about them here:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Simplify Your Data Preparation With These 4 Lesser-Known Scikit-Learn Classes**](https://towardsdatascience.com/simplify-your-data-preparation-with-these-4-lesser-known-scikit-learn-classes-70270c94569f)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Build simple model
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'We’ve prepared the data; now, let’s build a simple model using LightGBM’s scikit-learn
+    API:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The MAPE is 103%. This seems pretty terrible, but I’m not too worried as this
+    seems to be heavily inflated by a few outliers and the majority of the predictions
+    have less than 50% MAPE:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/0c431850aecfbfca9cddb25049fcca82.png)![Image by author](../Images/d34bed174973ec53bcf3ee8ef174c40d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Besides, for the purpose of demonstrating how to productionise a model, it’s
+    good *enough*. Rather than optimising this further, let’s look at how to productionise
+    this model with GitHub Actions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Step 2: Save the model'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'We’ll use `joblib` to save the model so that it can be loaded in our scoring
+    script:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Step 3: Write a scoring script (.py)'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'To make our model (re)useable, we need to write a Python script that (1) fetches
+    and preprocesses the data we want to score using our fitted pipeline, (2) loads
+    the model, and (3) generate predictions:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: We’re using a Python script (rather than a Jupyter notebook) because Python
+    scripts can be easily run from the command line (e.g., `python score.py`).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Step 4: Save package versions'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Next, we need to save a record of which package versions we’re using to a `requirements.txt`
+    file:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: This is necessary so that, when GitHub Actions tries to execute our script,
+    it knows which versions of each package (e.g., `pandas`, `sklearn`, etc.) to install.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Step 5: Create a GitHub Action to run score.py script at regular intervals'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Now we get onto the fun bit: scheduling the batch inference pipeline.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Quick interjection: I hope you’re enjoying this article! I’d love to connect
+    with you on [X](https://twitter.com/matt_chapma) or [LinkedIn](https://www.linkedin.com/in/matt-chapman-ba8488118/)
+    – reach out and say hi! 🙂'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: We’ll do this by defining a GitHub Action which will schedule our `score.py`
+    script to run at regular intervals.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Create a new file called `.github/workflows/actions.yml` and copy the code
+    from below, which will instruct GitHub to trigger the Action every Monday at 13:00:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Step 6: Upload to GitHub'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'At this point, we should have a directory that looks something like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'To get the code running, we need to upload it to GitHub. To do this, jump over
+    to GitHub and create a new private repository, then head back to your command
+    line and push the code to GitHub:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now, we need to give GitHub Actions permission to follow our instructions in
+    `.github/workflows/actions.yml`. In your GitHub repo, go to *Settings* > *Actions*
+    > *General* and set *Workflow permissions* to *Read and write*, tick the box *Allow
+    GitHub Actions to create and approve pull requests*. Click *Save*.
+  prefs: []
+  type: TYPE_NORMAL
+- en: You did it!
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: We’ve now set up a cloud-based scoring pipeline which will run your `score.py`
+    script every Monday at 13:00 and save the predictions to a log file.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To deploy this in your company, you’d need to make sure the data is updated
+    each week: you could do this either by (1) replacing/updating the `scoring_data.csv`
+    file is updated each week before the pipeline is due to run, or (2) pulling the
+    data from a live API (instead of reading from a static `csv`).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Next steps
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'If you want to see another example of building a GitHub Actions-powered ML
+    model, check out my previous article:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Data Scientists Work in the Cloud. Here’s How to Practice This as a Student
+    (Part 2: Python)**](https://towardsdatascience.com/data-scientists-work-in-the-cloud-heres-how-to-practice-this-as-a-student-part-2-python-5b5550a5944c)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: One more thing –
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: I make website templates over at [MakePage.org](https://makepage.org/). If you’re
+    looking for a new portfolio template, check it out!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author via MakePage.org](../Images/3e30a37e5f606de0dc4d930767891a00.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author via [MakePage.org](https://makepage.org/)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Until next time 🙂
+  prefs: []
+  type: TYPE_NORMAL

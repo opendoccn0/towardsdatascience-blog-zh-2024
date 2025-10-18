@@ -1,0 +1,350 @@
+- en: Automating Your Containerised Model Deployments
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/automating-your-containerised-model-deployments-75a080922c5b](https://towardsdatascience.com/automating-your-containerised-model-deployments-75a080922c5b)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![We will be touching on a portion of "Serving Infrastructure" and "Process
+    Management" in this post. Image adapted from Figure 1 in Sculley et al. (2015)
+    [1]](../Images/c4b10997df06c502d617dfbb85bcb874.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: We will be touching on a portion of "Serving Infrastructure" and "Process Management"
+    in this post. Image adapted from Figure 1 in Sculley et al. (2015) *[1]*
+  prefs: []
+  type: TYPE_NORMAL
+- en: The term MLOps, or Machine Learning Operations is a loaded term that comprises
+    a complex of tasks, processes and infrastructure to set up, automate and monitor.
+    An early 2015 paper by Google, before this term was even coined, describes this
+    well, with ML code encompassing a small fraction of the overall real-world machine
+    learning systems [1].
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this article, I will share a component of MLOps, which shows the process
+    of deploying a containerised workload or model to a serving infrastructure, taking
+    into consideration automation, security and feedback loops.
+  prefs: []
+  type: TYPE_NORMAL
+- en: There are many different platforms and software that you can choose for deployments,
+    and what I will be showing is just one of them. While AWS, Terraform, GitLab,
+    and Ansible used here are widely adopted in the real world, they have their popular
+    alternatives. However, the methodologies and processes are agnostic and may also
+    serve as insights on how to implement in other platforms you may use.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Contents
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[Architecture Overview](#6fe3) [Create an Ansible Playbook](#94f5) [Provision
+    Cloud Resources](#7a78) [Build a GitLab-CI Pipeline](#94f5)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*While I will attempt to provide context and details, it would benefit if you
+    already have a basic understanding of AWS, Ansible, Terraform and Gitlab-CI. There
+    is also an assumption that you already know Docker, docker-compose and how to
+    build a model API.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Architecture Overview
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '![A high-level diagram of what we want to achieve. (Image by author)](../Images/e4f94aeeff674c06f7daa3c210d86adf.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: A high-level diagram of what we want to achieve. (Image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: From a high level, this is a simple task, which consists of three components.
+    First, the Continuous Integration and Continuous Deployment (CICD) platform will
+    build the image of the model API and push it to a container registry. Second,
+    it will then instruct the server to pull the image from the registry and deploy
+    the container API. Last, the status of the job will be retrieved on completion.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The exact steps for this tutorial are more complex. Below is a sequence diagram
+    showing the communication flows between the various resources.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Sequence diagram showing the communications from GitLab-CI to the various
+    AWS resources. (Image by author)](../Images/c6c60ca7cdba19d2808d0f1f842e5e82.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Sequence diagram showing the communications from GitLab-CI to the various AWS
+    resources. (Image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**GitLab-CI** is the CICD platform I will be using. It is a popular and mature
+    Git repository and DevSecOps platform.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The first CICD job is to build the docker image and push it to the AWS **Elastic
+    Container Registry** (ECR).
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The second CICD job for deployment involves a more intricate sequence of steps.
+    While we can communicate directly to a server via SSH, this has severe security
+    complications. Imagine a malicious party having access to it. Instead, we can
+    use an intermediary service in AWS called a **Run Command** in AWS’s **System
+    Manager** (SSM). This allows us to run commands securely within the specified
+    host servers. In some aspects, SSM Run Command acts like a traditional bastion
+    or jump host but is easier to use with zero maintenance required.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: In this example, SSM will download an **Ansible playbook** from an **S3 bucket**
+    (storage server). This playbook contains all the instructions which pull the image
+    from ECR and deploy it as a container.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: After the job is completed, the logs are stored in the AWS’s logging service
+    called **Cloudwatch Log Group**.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: An AWS command is continuously sent to poll for the status of the SSM Run Command
+    job. If it detects that the job completes with failure, it will grab the logs
+    from Cloudwatch and print them in the Gitlab-CI job console so that it can be
+    debugged easily.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Create an Ansible Playbook
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Ansible is one of the three most popular configuration management tools, the
+    other two being Chef and Puppet. It is an open-source tool developed in Python.
+    Instructions can be sent using Ansible to be executed in an instance by placing
+    the scripts in an **Ansible playbook**, which is a set of instructions coded in
+    a YAML file.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: The above script contains the following instructions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Define the`home_dir` variable to Ubuntu’s default path.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Inform Docker to log in to ECR. It includes an additional two lines of code
+    to get the AWS region and account number which is by default contained within
+    the instance as metadata, and these are used as part of the information to log
+    in to ECR.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Then, it will download the `docker-compose.yml` file, with a variable name of
+    the path as `COMPOSE_PATH` which we will input in the Run Command later.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The last three commands are to delete (prune) any obsolete images, containers
+    and storage to save space, pull the image from ECR and then launch the model container
+    from the image.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Provision Cloud Resources
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: To set up an entire infrastructure to support a machine learning workload is
+    not trivial and requires more than one article to explain all the working components.
+  prefs: []
+  type: TYPE_NORMAL
+- en: However, I have provided a [Terraform](https://www.terraform.io) repository
+    to provision all the necessary resources [2]. Terraform is the most dominant Infrastructure-as-Code
+    (IaC) tool right now because it is free, cloud-agnostic, and simple to use. A
+    few simple commands and you have everything up and running!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![AWS infrastructure to support the stated deployment process. (Image by author)](../Images/ad36c868c9b62bfaca7f726072b8ec3d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: AWS infrastructure to support the stated deployment process. (Image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'After provisioning it, you should have an architecture as shown above. This
+    comprises of the:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Resources** – EC2 instance, ECR repository, S3 bucket and CloudWatch Log
+    Group'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Permissions** – i.e., instance profile, which allows the instance to have
+    access to the various resources'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Installations** – a user data [3] with the required docker, ansible and AWS
+    CLI installations scripts will install in the instance when it is created'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**S3 objects** – namely an example `docker-compose.yml` file which pulls a
+    dummy model server API built using Flask, and an Ansible Playbook which contains
+    the instructions for deployment.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: You will also need to create an AWS IAM user and create an access key for use
+    in GitLab-CI later. You may want to use the policy in the repository at `user/policy.json`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Retrieving an AWS access key for use in the CI pipeline later. (Screenshot
+    by author)](../Images/463158e272136005ce3540714d5b7754.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Retrieving an AWS access key for use in the CI pipeline later. (Screenshot by
+    author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Build a GitLab-CI Pipeline
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Save Global Variables and Secrets
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: After creating your AWS user and retrieving its access keys, save them into
+    your GitLab repository.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Adding your AWS credentials into GitLab''s CI variables (Screenshot by author)](../Images/cde43d4778ff02fa0281c1a412dc3942.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Adding your AWS credentials into GitLab’s CI variables (Screenshot by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: They are located under *Settings*, *CI/CD*, *Variables*, and click the *Add
+    variable* button. Remember that for the secrets, it is important to click the
+    check the option *Masked*, so that they will be masked within your CI console
+    logs to prevent exposure. Two other variables are stored here, including your
+    AWS account number and the region where your AWS services are hosted.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Building the Pipeline
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: A GitLab pipeline is built using a YAML file called `.gitlab-ci.yml` saved at
+    the root of a repository.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: As mentioned earlier, there are two jobs in this pipeline. The first is to build
+    our image and push it to ECR. It can be built simply with the above script as
+    shown. Note that a default AWS docker image hosted by GitLab is used, which already
+    includes the AWS CLI tool installed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The second is to send an SSM run command to deploy the model. This consists
+    of several AWS commands.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Flow chart showing how to use AWS commands for deployment. (Created by author)](../Images/7f6022408d7e98591601c6222e4501dc.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Flow chart showing how to use AWS commands for deployment. (Created by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: As seen from the flow chart above, we will first get the instance unique ID
+    by querying the instance name with `aws ec2 describe-instances`. This is important
+    as the instance name will likely stay the same, while the ID can change due to
+    the need to remove the particular instance because of the need to apply changes
+    in the span of a project.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Next, we will send the SSM Run Command with `aws ssm send-command` to System
+    Manager to instruct the instance to download the Ansible Playbook and trigger
+    the deployment. The run command unique ID will be captured here.
+  prefs: []
+  type: TYPE_NORMAL
+- en: With the ID, we can then use `aws ssm get-command-invocation` to continuously
+    poll for the status every X seconds till we obtain one unless it times out. If
+    the job status completes with failure, `aws logs get-logs-events` are used to
+    grab the failure logs that are saved in CloudWatch.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: In script form, it is translated above as another GitLab-CI job. It should be
+    self-explanatory if you break it down with reference to the earlier chart.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![GitLab-CI console log. (Screenshot by author)](../Images/250e4d492b36581cf81bd0deebaa7f0e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: GitLab-CI console log. (Screenshot by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: If all goes well, you should see in the GitLab-CI job’s console log like the
+    above.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Summary
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: I have shown how you can set up a deployment pipeline for your containerised
+    ML workloads using the various popular technologies of GitLab, AWS, Terraform
+    and Ansible.
+  prefs: []
+  type: TYPE_NORMAL
+- en: While this is work usually carried out by MLOps or DevOps engineers, it is also
+    helpful for data scientists to understand the overarching machine learning framework
+    and process to work together smoothly as a team.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For those who have little experience in these platforms and tools, it will take
+    some patience and time to understand and implement. However, it will surely serve
+    as an insight into how this can be done on your own. Once you figure things out,
+    these processes and scripts can be templatised and reused.
+  prefs: []
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[1] Sculley D. et al. (2015) Hidden technical debt in machine learning systems.
+    *Advances in Neural Information Processing Systems.*'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[2] Terraform repository to provision the infrastructure stated in this article.
+    [[Link](https://github.com/mapattacker/Terraform-Auto-Deploy/tree/master)]'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[3] My previous article on setting up user data. [[Link](https://medium.com/towards-data-science/structuring-your-cloud-instances-startup-scripts-2ce981825b8d)]'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL

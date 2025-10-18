@@ -1,0 +1,477 @@
+- en: To Index or Not to Index
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/to-index-or-not-to-index-8be32ad45cae](https://towardsdatascience.com/to-index-or-not-to-index-8be32ad45cae)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: SQL indexing is a term often thrown around in data circles – you may have heard
+    phrases like "just apply an index". It is also a question often asked in interviews
+    – "what steps can take to improve query times on table X?". It is something that
+    is syntactically easy to implement but I have found not much attention is paid
+    to what actually happens under the hood. In this article I aim to do just that
+    by using a relational MySQL Database (DB). I will cover what an index is, how
+    to implement it, how it works under the hood, along with some considerations of
+    when not to use indexes. As with many technologies, even SQL indexes have their
+    trade-offs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In my examples I use a simple MySQL container from Docker. I do not cover how
+    this works but feel free to reach out if you have any questions. I will show the
+    code I use to populate the DB in this article for you to adapt for your own use
+    case and experiment yourself.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I start off with a high-level overview. The more granular detail is later on
+    in the article. As such, I hope I can provide valuable insights to a wide readership
+    of varying technical inclinations. If you’re like me you’ll find the visualisations
+    in the article very useful when wrapping your head around the concept.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As always, feel free to reach out with any questions. You are also welcome to
+    check-out some of my other articles relating to [fine-tuning](https://medium.com/towards-data-science/how-to-efficiently-fine-tune-your-own-open-source-llm-using-novel-techniques-code-provided-03a4e67d1b48)
+    and [quantisation](https://medium.com/towards-data-science/quantisation-and-co-reducing-inference-times-on-llms-by-80-671db9349bdb)
+    of modern open-source LLM’s.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: What is a SQL index – high-level
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: An index is used to create a separate data structure to our existing table.
+    The new data structure allows us to organise and store data in such a way that
+    lookups, insertions, deletions and range queries (among others) can be performed
+    more efficiently.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Generally speaking, you should consider using an index when:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Queries frequently filter, join or sort based on specific columns eg:'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Tables are large and full table scans are expensive
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Read performance is critical (e.g. for OLAP systems) and write operations are
+    relatively infrequent
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'As with everything there are trade-offs:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As mentioned, they create a separate data structure which means they take up
+    extra storage space
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Indexes slow down write operations (**INSERT, UPDATE, DELETE**) because the
+    index needs to be updated whenever the data changes.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Over-indexing (applying multiple indexes to a table) can lead to diminishing
+    returns, where the cost of maintaining the indexes outweighs their performance
+    benefits.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: As such you will want to consider which columns you choose on which to apply
+    your indexes, analysing your query patterns helps here. Also consider table size
+    and the balance between read and write performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: What is a SQL index – a little lower level
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In the case of MySQL, the new data structure that is created when implementing
+    an index is referred to as a B-tree or a self-balancing tree.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Implementing an index in MySQL is easy. Imagine you already have an ***employees***
+    table. Here is the syntax for creating an index on this table:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: We now have an ***employees*** table with an index on the _**employee_id**_
+    column.
+  prefs: []
+  type: TYPE_NORMAL
+- en: A B-tree is a balanced and sorted data structure, meaning the tree remains flat,
+    even as the dataset grows. All the leaf nodes are at the same level, keeping the
+    number of comparisons and node accesses low. Which is ultimately what improves
+    the read speed on the table.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s look at a tangible example to further clarify this concept.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Consider the following employees table:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![employees table](../Images/7883589540cc509723f8873790ac72b7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: employees table
+  prefs: []
+  type: TYPE_NORMAL
+- en: We previously applied an index to the _**employee_id**_ column because we know
+    we will be querying this one a lot.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the above case, the values of the _**employee_id**_ column (1001,1002 etc.)
+    will be the keys of our B-tree. The role of these keys is to act as pointers or
+    references to the actual data in the database. It is important to note that the
+    key does not directly store data. It merely serves as pointer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For example if we query our table for _**employee_id = 1004***, we navigate
+    down the tree to find which leaf node contains the record for that specific* **employee_id**_.
+    The leaf nodes contain both the keys and reference to the actual data. Once the
+    database has reached the leaf node, it follows the pointer to retrieve the full
+    record from the table.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In an actual B-tree structure, our data may look something like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Each of these keys (_**employee_id**_ values) will be a pointer the leaf nodes
+    and the data in our table:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[1001] → Row Pointer for employee_id = 1001 ("Alice", HR, 50000) [1002] → Row
+    Pointer for employee_id = 1002 ("Bob", Engineering, 55000) [1003] → Row Pointer
+    for employee_id = 1003 ("Charlie", Marketing, 60000)[1004] → Row Pointer for employee_id
+    = 1004 ("David", Sales, 65000) [1005] → Row Pointer for employee_id = 1005 ("Eve",
+    Engineering, 70000)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s say we’re again searching for the data corresponding to _**employee_id
+    = 1004**_. We start at the root node (top) of our B-tree – which is in this case
+    1003\. Since 1004 > 1003, it moves to the right node of our tree containing [1004,
+    1005]. The leaf node contains the actual key (1004) and a pointer to the row where
+    employee_id = 1004 is stored (the row for "David").
+  prefs: []
+  type: TYPE_NORMAL
+- en: By navigating the tree structure in such a way we have removed the necessity
+    to search the entire table for a specific key. In a [previous article](https://medium.com/towards-data-science/big-o-a-practical-approach-319a6a3c8b27)
+    I covered the topic of BigO notation. If we were to measure the increased performance
+    in terms of the number of records, we have moved from **O(n)** (where in the worst
+    case we need to scan the entire table to find our specific record), to **O(log
+    n)**, where **n** is the number of rows in our table. This is a considerable increase
+    in performance which becomes particularly evident when working with large modern
+    databases containing terabytes of data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Testing the performance
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this next section I provide the python code for setting up my DB, creating
+    a table with dummy data, and comparing the query times of a table with an index
+    and one without. In this code I set an index on the ***department*** column. Adapt
+    this code as you see necessary. I hope the comments are sufficient to explain
+    what is happening in each code block.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Please not it is bad practice to store DB credentials in plain-text. I am
+    only doing it here for the purpose of demonstration.**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'With the above code we have a working script that inserts 500,000 rows of dummy
+    data to our employees table. It then measures the read performance on the table
+    both using an index and without. I get the following output:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: As we can see, on a table with 500,000 rows, the query on our indexed table
+    was marginally faster than the non-indexed equivalent. As the size of your table
+    increases, the difference will become more and more noticeable. The ***department***
+    column also has low cardinality – more on the importance of that later. Your mileage
+    may vary depending on what system you are running this code on along with specs
+    of your computer etc.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Just a brief note before we move to a an ‘under the hood’ implementation of
+    a B-tree. It is possible to add indexes to more than 1 column within a table.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The syntax would look something like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Here we add an index to both the ***department*** and ***salary*** columns.
+    This would be useful when writing multi-column queries such as:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: By applying the index to both department and salary columns, it is optimised
+    for the query that searches those particular columns to get the corresponding
+    data. Again I wish to state that just adding a load of indexes to your tables
+    is not optimal. So please take into consider the points I listed earlier when
+    implementing indexes to your tables.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Whilst most databases do not expose the actual underlying raw data structure
+    (the internal nodes of a B-tree) directly, in MySQL we can get some insight how
+    indexes are used by the query engine by using ***EXPLAIN*** and ***SHOW INDEX***
+    syntax.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Below is a code implementation where we check the outputs of ***SHOW INDEX***
+    before and after setting an index and finally we run the ***EXPLAIN*** command
+    for the query.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Pay special attention to steps 3,4 and 5\. Below is the output of this code:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: Whilst the output is not that easy on the eye, I wish to point out some key
+    takeaways. After adding the index, we can see it is represented after running
+    the ***SHOW INDEX*** query. As mentioned before I also like to look at the cardinality
+    of a column when considering if I should add an index. The higher the cardinality,
+    the more selective and efficient our index. Another way of looking at this is
+    that an index on a column of unique ids or email addresses are much better candidates
+    for indexing than low cardinality columns (eg Boolean values or status flags)
+    with only a few unique values. Finally we can see our index is implemented as
+    B-tree which was as expected when using MySQL.
+  prefs: []
+  type: TYPE_NORMAL
+- en: It’s worth spending a bit of time reviewing these outputs in your code. I have
+    only covered the quick wins but further conclusions can be drawn when reviewing
+    the other outputs from the ***EXPLAIN*** and ***SHOW INDEX*** queries
+  prefs: []
+  type: TYPE_NORMAL
+- en: So that’s it for the high level stuff. I’ve hopefully given you a useful overview
+    of what a SQL index is, how it speeds up your queries, when to use indexes (and
+    when not to) along with some technical implementations of indexes. For those who
+    wish to stop reading I thank you for your time. I will continue this article with
+    a Python implementation of a B-tree for those of you who wish to see how the algorithm
+    works.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: B-tree under the hood
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: We’ll start by listing the requirements of our B-tree and translating them to
+    code.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Minimum and maximum number of keys per node.** A b-tree must have at least
+    **t-1** and at most **2t -1** keys, where **t** is the minimum degree of the tree.
+    A node in a B-tree must always have enough keys to stay balanced. If a node has
+    fewer than **t-1** keys, it is considered underflowing. If it has more than **2t
+    -1** keys, it is considered overflowing.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Balanced tree structure**All leaf nodes must appear at the same level in
+    the tree, ensuring that the tree remains balanced. B-trees are balanced trees,
+    meaning the height of the tree is minimised, and all leaf nodes are at the same
+    depth from the root. This ensures the search time is efficient (**O(log(n)**)
+    as mentioned previously.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Splitting full nodes**When a node becomes full (i.e. it has **2t – 1** keys),
+    it must be split into two nodes and one key is moved up to the parent node. The
+    splitting is what ensures B-trees remain balanced and prevents any nodes from
+    becoming too large'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Insertion into non-full nodes**Insertions should always occur in a non-full
+    nide. If a node is full, it must be split before the new key is inserted. B-trees
+    grow dynamically and we need to ensure that when we insert a key, the node has
+    space for it. If the node is full, we split it and move the new key into the appropriate
+    mode.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Search operation**We need a way to efficiently find a key in the B-tree.
+    The search operation should therefore start from the root, moving through the
+    nodes by comparing the key with the keys in each node and deciding which child
+    node to move into.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Root node special case**The root node is a special case as it can have few
+    than **t-1** keys if it is the only node in the tree.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Leaf nodes**Leaf nodes are the bottom-most nodes in the tree and they only
+    contain keys (no child pointers). When a key is inserted into a lead, it is simply
+    added to the list of keys in that node.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Time complexity**The primary reason for using a B-tree is to ensure efficient
+    search operations even for large datasets. We handle this by recursively splitting
+    the nodes and keeping the tree balanced. As mentioned previously this is what
+    adds compute overhead as the tree needs to constantly be rebalanced when writing
+    to the table.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Let’s begin!
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'First we’ll create our B-tree Node with t, keys, children and leaf attributes:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Next we’ll create the tree itself:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Then we’ll define the search method of the tree:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We then add an insert method that handles splitting of a node if necessary:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Next we handle inserting into non-full nodes:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Then we’ll handle the _**split_child**_ functionality to ensure our tree stays
+    balanced and maintains search efficiency:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: Finally I’ll add a print_tree method so we can test it works and watch our tree
+    grow!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The output looks as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: This output shows the the growing structure of the B-tree.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We start with a route node of only the value 10\. This is the first node added
+    to the tree so it makes sense that this is the root. As we insert more values,
+    we see leaf nodes being added and the tree performing it’s self-balancing – when
+    the root node is full (contains 5 values as **t=3** and **2t – 1 = 5**)until finally
+    we have:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: A root node containing the keys [5, 10, 20]
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The first child node contains the keys [2, 3, 4]
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The second child node contains the keys [6, 7]
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The right-most child node containing [30, 50, 60]
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: When searching for key 6, the algorithm finds it in the node containing [6,
+    7]. Which is correct 🙂
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'It is possible to represent this visually also using Matplotlib. Below is the
+    code to do so. Simply replace the _**print_tree(self, node, level=0)**_ method
+    in the previous code block:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE17]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The output looks like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/8700c14c9828825113d4c8333267c810.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Again, mirroring what we saw earlier with a root node of [5, 10, 20] and the
+    respective leaf nodes below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Great – our implementation works. Our tree effectively splits the data into
+    a balanced tree (B-tree), actively balances the tree as more values are added,
+    and is able to find the correct node containing our data. We are able to quickly
+    traverse our shallow tree to find the correct keys and corresponding data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thank you for sticking with me until the end. If you have any questions to the
+    above please let me know.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*All images belong to the author unless otherwise stated.*'
+  prefs: []
+  type: TYPE_NORMAL

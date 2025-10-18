@@ -1,0 +1,922 @@
+- en: Economics of Hosting Open Source LLMs
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/economics-of-hosting-open-source-llms-17b4ec4e7691](https://towardsdatascience.com/economics-of-hosting-open-source-llms-17b4ec4e7691)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Large Language Models in Production
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '![Total Processing Time on GPU vs CPU - Not to scale* | Image by author](../Images/86408542987f5b0326f9097c15f082c8.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Total Processing Time on GPU vs CPU – Not to scale* | Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: _If you’re not a member but want to read this article, see this friend link
+    [here.](https://medium.com/@ilsilfverskiold/17b4ec4e7691?source=friends_link&sk=2649166d7d7a839885bb3fff2a3922bd)_
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'If you’ve been experimenting with open-source models of different sizes, you’re
+    probably asking yourself: what’s the most efficient way to deploy them?'
+  prefs: []
+  type: TYPE_NORMAL
+- en: What’s the pricing difference between **on-demand** and **serverless providers**,
+    and is it really worth dealing with a player like AWS when there are LLM serving
+    platforms?
+  prefs: []
+  type: TYPE_NORMAL
+- en: I’ve decided to dive into this subject, comparing cloud vendors like AWS with
+    newer alternatives like Modal, BentoML, Replicate, Hugging Face Endpoints, and
+    Beam.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We’ll look at metrics such as processing time, cold start delays, and CPU, memory,
+    and GPU costs to understand what’s most efficient and economical. We’ll also cover
+    softer metrics like ease of deployment, developer experience and community.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Some of the metrics we''ll look at | Image by author](../Images/56d2fb69ae2acef23c3eebd6d4ca8a29.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Some of the metrics we’ll look at | Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: We’ll explore a few use cases, such as deploying a **smaller model on CPU**
+    versus running a **7–8 billion parameter model on GPU**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I’ll also dig into the process of deploying a smaller model on AWS Lambda with
+    EFS and compare it against a more modern platform like Modal.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I won’t dive into optimization strategies here – things like speeding up inference
+    with different frameworks or quantization – that’s a separate topic altogether.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Instead, this article will focus on how to choose the right deployment option,
+    give you a chance to compare performance across different scenarios, and help
+    you understand the economic costs of deploying both small and large LLMs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Introduction
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: When you’re using off-the-shelf open-source models, there are plenty of API
+    options that are easy to tap into. I recommend checking out the this [list](https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List?tab=readme-ov-file#access-off-the-shelf-os-models-via-api)
+    for a few choices. You can also choose to self-host – take a look at the [‘Local
+    Inference’](https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List?tab=readme-ov-file#local-inference)
+    section in the same list.
+  prefs: []
+  type: TYPE_NORMAL
+- en: However, you may need to use private, fine-tuned, or less common models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: You could of course host these locally as well, but you’ll need enough juice
+    on your computer, plus you might want to integrate these models into an application
+    running on another server.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This brings us to hosting open-source models on-demand or via serverless platforms.
+    The idea is that you only pay for the resources you use, whether it’s on-demand
+    or per run, as with serverless.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Serverless and on-demand work a bit the same, but with serverless, the scaling
+    down happens faster, so you don’t pay for idle resources.
+  prefs: []
+  type: TYPE_NORMAL
+- en: You can look at my scribbles below for more of a comparison.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![On-demand vs serverless scribbles | Image by author](../Images/8220d2e16610a70adc7a36f55f911670.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: On-demand vs serverless scribbles | Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this article, we’ll compare pricing for AWS’s EC2 and Lambda with several
+    emerging platforms that have recently gained popularity.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Different deployment choices that we''ll cover | Image by author](../Images/92d11ee36588d526a73740a6497e1501.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Different deployment choices that we’ll cover | Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: This way, you’ll get a better sense of what might work best.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*As a side note, I have not been paid by any of these vendors, so the information
+    I share here is my own.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you’re a stakeholder, this is a great way to understand the economics of
+    the different options and what it might cost to run inference based on model size
+    and vendor choice.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The first part of the article covers the research, which anyone can follow along
+    with, while the second part goes into the technical aspects of deployment that
+    you may or may not want to read.
+  prefs: []
+  type: TYPE_NORMAL
+- en: LLM Serving Frameworks
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now, before we get started, I want to comment a bit on LLM inference frameworks,
+    which simplify the setup of API endpoints to serve models. There are several open-source
+    LLM serving frameworks available, including vLLM, TensorRT, and TGI, which we
+    can use here.
+  prefs: []
+  type: TYPE_NORMAL
+- en: You can check out some of the more popular ones in the **‘LLM Serving Frameworks’**
+    section of the list I shared earlier (seen below).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![From the LLM Resources list under ''LLM Serving Frameworks'' | Image by author](../Images/1f70d3a81d67409ac4b1edb052fe4a60.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: From the LLM Resources list under **‘LLM Serving Frameworks’** | Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Some have measured the [performance differences](https://www.bentoml.com/blog/benchmarking-llm-inference-backends)
+    between these frameworks, and you should definitely do your own research.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this article, though, we’ll use vLLM, which is widely used – except when
+    deploying a model via Hugging Face Endpoints, which will automatically use TGI
+    for us.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To deploy a smaller transformer model running on CPU, I simply used the Hugging
+    Face `[pipeline](https://huggingface.co/docs/transformers/en/main_classes/pipelines)`
+    or the `transformers` library directly.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Research
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this first part, we’ll look at the efficiency, cost, and performance of our
+    choices, both on-demand and serverless. We’ll start by going through the metrics
+    before diving into any technical details.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Processing Time
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Let’s begin by measuring the total processing time across the platforms when
+    the container is warm (i.e., it’s been used within the last few seconds) with
+    no concurrency.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We define processing time as the total time taken to complete the response.
+    *Note that some might measure time to first response, especially when streaming
+    the output.*
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*For consistency, I used the same prompts for each test. For the 400M model,
+    I batched the texts by 30.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: You can see the metrics below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![*Not to scale, see full calculations here | Image by the author](../Images/40c3824935d1400da2f298756f6bb6f4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '*Not to scale, see full calculations [here](https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing)
+    | Image by the author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*I only ran these tests a few times per platform on the same day. Ideally,
+    I should have tested them over several days. I may have been unlucky for some
+    of them.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: But to discuss how they did, for the **** Serverless providers, Modal and Beam,
+    perform really well on CPU (shown as the light green bars). It’s naturally easier
+    to boot up a 400M model than it is for a 8B model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I found that using even smaller models (under 130M) works great with AWS Lambda,
+    especially if you cache your models using EFS.
+  prefs: []
+  type: TYPE_NORMAL
+- en: While I really like Hugging Face Endpoints, I find their CPU instances to be
+    a bit unpredictable. However, their AWS GPU instances are quite reliable and really
+    fast.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I can get very fast responses on GPU with Hugging Face, even hosting a 7B model
+    on an L4 instance can return a response within 10 seconds – something we can’t
+    achieve with the serverless providers, which need more GPU power.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If we pick a A100 GPU, we see that all providers do very well for a 7B-8B parameter
+    model, returning full responses within a few seconds.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Of course, speed is great, but we also need to consider other metrics.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Cold Boots**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Next, let’s dive into cold boots, i.e. how long it takes for a model to respond
+    if it hasn’t been used for a while. Even if you cache a model, it may still need
+    to download shards, which can add a few seconds.
+  prefs: []
+  type: TYPE_NORMAL
+- en: On-demand services may allow you to cache models for faster boot times, which
+    I didn’t do here, but most serverless providers show you how to cache during build
+    time, which can reduce cold boot latency.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s look at the metrics across a few platforms below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![*Not to scale, see calculations here | Image by the author](../Images/e7638f6560acb88937fda88f1b0b2a39.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '*Not to scale, see calculations [here](https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing)
+    | Image by the author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Note, I calculated the entire processing time when cold, be sure to check
+    the calculations directly for only the cold boots.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As expected, on-demand services where I didn’t cache the models, perform worse,
+    such as BentoML, Hugging Face Endpoints, and Baseten.
+  prefs: []
+  type: TYPE_NORMAL
+- en: While Hugging Face Endpoints can perform well once they’re running, you can
+    still encounter cold boots lasting from 30 seconds to up to 5 minutes, which can
+    be problematic if you need to scale up and down often. They will also throw 500
+    errors until the container is fully running again.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Serverless providers are faster as they are designed to scale quickly by asking
+    us to cache the model weights when we first deploy.
+  prefs: []
+  type: TYPE_NORMAL
+- en: On CPU, Beam performed the best, followed by Baseten, Modal, and Lambda with
+    EFS. Smaller models are generally faster to boot up. Using Lambda for a small
+    model with only 125M parameters showed great results, with quick processing times
+    and minimal cold boot delays.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Although I would argue that using Modal or Beam for a smaller model would do
+    fine as well.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**GPU & CPU Pricing**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Let’s turn to pricing. We need to look at the costs for CPU, memory, and GPU
+    resources.
+  prefs: []
+  type: TYPE_NORMAL
+- en: There are some noticeable differences between the platforms.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Serverless providers are generally more expensive since they also charge for
+    CPU and memory on top of GPU usage. However, they don’t bill you for idle time,
+    which can help offset the higher costs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: You can find the pricing for Nvidia GPUs in the image below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![*GPU pricing per platform, see calculations here | Image by the author](../Images/fe1ba16453719db9334da29bf1751e01.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '*GPU pricing per platform, see calculations [here](https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing)
+    | Image by the author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: You should though take a look at SageMaker, that has the highest GPU cost across
+    all of these. If you need to use AWS it may be better to use EC2 directly.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s also look at CPU pricing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![*CPU/Mem pricing per platform, see calculations here | Image by the author](../Images/c80cbd5e9ddc400f7e9bb953bebb71ff.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '*CPU/Mem pricing per platform, see calculations [here](https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing)
+    | Image by the author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Hugging Face Endpoints leads with a cost of $0.07 for an instance with 2 vCPU
+    and 4GB of memory, it’s too bad that their CPU instances just doesn’t perform
+    that well.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Beam and Modal allow you to tweak the resources needed, which helps minimize
+    costs. For a 400M model, I calculated that I only needed 3GB of memory and 1 core
+    (2 vCPU) on both platforms.
+  prefs: []
+  type: TYPE_NORMAL
+- en: On the other hand, Replicate forces us to use 4 vCPU regardless of the model
+    size, making it the most expensive CPU option here.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We’ll go through a few use cases to compare pricing and efficiency across all
+    these platforms.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Case 1: Fine-Tuned 400M Model running on CPU'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The first case will be running a 400M model sporadically throughout the day.
+    This means the container needs to scale up and down each time it’s called.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*It may not always be the case that we need to scale up and down, but we’ll
+    have to calculate it as if it is.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: I ran this case study by batching 30 texts for each call with a smaller fine-tuned
+    model, making 250 calls throughout the day. *For simplicity, we’ll assume that
+    the container is cold each time it runs (except for Hugging Face Endpoints).*
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![*Not to scale, see calculations here | Image by the author](../Images/8a18212241114df71669d4d8a8b287e0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '*Not to scale, see calculations [here](https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing)
+    | Image by the author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The serverless providers are a better option here as we don’t pay for idle time
+    in the same way as we do for on-demand. For BentoML we need to keep it idle for
+    at least 5 minutes before it autoscales down, and for HF endpoints need to wait
+    15 minutes.
+  prefs: []
+  type: TYPE_NORMAL
+- en: A side note, if auto scaling down is new to you, this concept means that we
+    tell the platform to scale our instance down automatically if they allow it.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: They all have different requirements, Baseten and HF Endpoints has a 15 minute
+    idle window and BentoML has 5 minutes.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: As HF endpoints will take at least 15 minutes to scale down, if we call the
+    function every 5–6 minutes it won’t have time to scale down thus we have very
+    low start boots but a majority of idle time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can see that having 17 hours of idle time, as with the HF case, and 18 hours
+    in the BentoML case, is inherently inefficient. We will pay a majority of money
+    to idle resources throughout the day.
+  prefs: []
+  type: TYPE_NORMAL
+- en: A cent or a dollar here and there might not seem like much for your first few
+    days but after awhile it adds up.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Looking at monthly costs for running one smaller model on CPU | Image by
+    the author](../Images/b30034497bd33b2616231d14b1f70645.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Looking at monthly costs for running one smaller model on CPU | Image by the
+    author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Just think of it like people saving a bit of money each day in their savings
+    account – overpaying here would be the reverse of that.
+  prefs: []
+  type: TYPE_NORMAL
+- en: But what if we ran all 250 calls while the container is warm? How much would
+    the cost differ?
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![*Not to scale, see calculations here | Image by the author](../Images/b8e8ceb79c6307c0fa5c099cbbf3d7e4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '*Not to scale, see calculations [here](https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing)
+    | Image by the author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Beam seems to be an outlier here but I think they are running over max CPU
+    that the other platforms aren’t allowing you to do.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this scenario, cold boots and idle time disappear. This shows that using
+    a persistent container is the better choice if you’re processing everything in
+    one go – it’s a lot cheaper.
+  prefs: []
+  type: TYPE_NORMAL
+- en: It’s worth noting that a 400M model is best suited for a T4 GPU on both Hugging
+    Face Endpoints and BentoML. This setup keeps costs low while significantly reducing
+    processing time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'One thing to keep in mind: if you use AWS Lambda with EFS, you’ll incur an
+    additional cost for a NAT Gateway, which can add $1 to $3 per day, increasing
+    the overall cost more than is shown here.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now, let’s move on to the second case – running a larger model with 7B to 8B
+    parameters on GPU.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Case 2: General 8B Model running on GPU'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: For this case, I’ve been testing models like Mistral, Gemma, or Llama with sizes
+    around 7B – 8B.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The scenario involves sporadically invoking the model 250 times throughout the
+    day. We assume the container scales up and down for each invocation, even though
+    this might not always be the case.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Just like with the CPU tests, the on-demand services we assume to be running
+    for 24 hours as it doesn’t have time to scale down.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I have made sure to write out the GPU instance we’ve used here for each vendor.
+    Look at the bar chart below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![*Not to scale, see calculations here | Image by the author](../Images/6e96b434222b1353a5affe1d09e3ff8b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '*Not to scale, see calculations [here](https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing)
+    | Image by the author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*For the serverless providers, I’ve slightly inflated the processing time by
+    multiplying it but excluded cold boots from the total price calculation.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*While the actual cost might be lower, this adjustment is to be cautious. There
+    is a chance you’ll be billed more as you will pay for some of the start boots.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![*Not to scale, see calculations here | Image by the author](../Images/e01048b466cb570727ceddd22575e1d4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '*Not to scale, see calculations [here](https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing)
+    | Image by the author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Just as we saw on the CPU case, running the 250 calls in one go is more cost
+    effective.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you would setup calculations for let’s say Anthropic’s and OpenAI’s cheapest
+    models and compared them to the cost of self-hosting, you will see that you are
+    paying significantly less to call their models with the same prompt than if you
+    would host it like this.
+  prefs: []
+  type: TYPE_NORMAL
+- en: People call these vendors the McDonald’s of LLMs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We think that open source will be cheaper but we don’t calculate the actual
+    unit economics of hosting. These platforms are also subsidized by VC funding.
+    However, like I mentioned before t[here](https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List?tab=readme-ov-file#access-off-the-shelf-os-models-via-api)
+    are cheaper ways to access open source models using vendors you’ll find here.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you want to dig into the detailed calculations, you can check out this [file](https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing).
+    Fair warning – it looks a bit messy.
+  prefs: []
+  type: TYPE_NORMAL
+- en: User Experience
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: By now, you may have reached your own conclusions, but one last thing I want
+    to cover is user experience.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you are a non-coder then HF Endpoints is very easy to work with, as you can
+    simply click to deploy a model from the HuggingFace hub. If you are a bit technical
+    you may prefer other options where you have more control.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For Replicate, they have a large follower base and a lot of public models shared
+    by various people. There is community around it. They have a few one-click train
+    and deploy processes that make it easier.
+  prefs: []
+  type: TYPE_NORMAL
+- en: However, I found Modal, Beam and BentoML to be a great developer experience
+    in general. You deploy directly via the terminal and let the code run on their
+    servers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: With Replicate, if you are deploying your own models, you’ll need a GPU machine
+    and with Baseten you need to download a library called Truss, which takes a bit
+    of time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I have collected some of my notes in this [table](https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List/tree/main?tab=readme-ov-file#serverless-hosting-of-privateos-models)
+    (also seen below).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![From the LLM Resources list | Image by author](../Images/e69f5d0a245a98b5a5503aee08e532d5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: From the LLM Resources [list](https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List/tree/main?tab=readme-ov-file#serverless-hosting-of-privateos-models)
+    | Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: The [table](https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List?tab=readme-ov-file#serverless-hosting-of-privateos-models)
+    will have links to get started scripts as well if you’re keen to work with any
+    of these.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now that we’ve covered most of the non-technical aspects, I’ll walk you through
+    two deployment options for a model that performs well on CPU, AWS Lambda and Modal.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Technical Bits
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this section, we’ll go through deploying a [400M model](https://huggingface.co/ilsilfverskiold/tech-keywords-extractor)
+    that I’ve fine-tuned for keyword extraction using AWS Lambda with EFS, and compare
+    it to a deployment on a newer platform like Modal.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Both tools are serverless, which means we need to cache the model properly at
+    build time so we can quickly access it on consecutive runs. AWS provides a ready-made
+    [script](https://aws.amazon.com/blogs/compute/hosting-hugging-face-models-on-aws-lambda/)
+    that we can easily tweak, and I’ve also prepared a script for Modal [here](https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List/blob/main/helpers/scripts/modal/public_hf_model.py).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We’ll focus on two main things: how to deploy the model on each platform and
+    reflecting on the key differences in the deployment process.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Deployment to Lambda w/ EFS
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: For this part, you can read it through or follow along to deploy.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To follow along you will need [git](https://git-scm.com/), [AWS CDK](https://docs.aws.amazon.com/cdk/latest/guide/getting_started.html),
+    Docker, NodeJS 18+, [Python](https://www.python.org/) 3.9+ installed on your computer.
+    Once you have all of these installed you can open up a new terminal.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Create a new directory if you want to and then clone the repository below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Go into the directory that has been created.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: You can now open up the files in your code editor.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I use VSCode so I simply do like so.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now we can go into the files that have been created and tweak them a bit. Look
+    into the Inference folder where you will see two files, sentiment.py and summarization.py.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/5297e159054140b307df13b46ff5f54a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: We can easy change the models in these files to the model’s we want.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you go to the HuggingFace hub and locate a model you are interested in.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I will go with one of mine.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/740d8564ca219f2d4390674c7de707ec.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: If you’re interested in how to build a model like this you can see a tutorial
+    [[here](https://medium.com/towards-data-science/fine-tune-smaller-transformer-models-text-classification-77cbbd3bf02b)](https://medium.com/gitconnected/fine-tune-smaller-nlp-models-with-hugging-face-for-specific-use-cases-1745813471dc)
+    for the keyword extractor and here for text classification.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once you’ve located a model you are interested in, you can click on the button
+    ‘Use this model’.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/44d8c5baa25f1690b327b1f85d50aa73.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: As you see we have two choices here but seeing as this script is using the pipeline
+    we can do so as well.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I have changed the code in the below file with a new model while also expecting
+    ‘texts’ for batching rather than just ‘text.’
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: You can look into the image above to see the file structure.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I changed both scripts with different models that I usually use. Make sure you
+    save the scripts once you are done.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Then you can set up a virtual env in a terminal.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Make sure you have NodeJS 18 before you download the requirements.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: Before you can do anything else you need to make sure that the user you have
+    configured with the AWS CDK has the correct permissions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: After this you can run bootstrap.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: If you have issues here check if the **aws-cdk-lib** is installed and if not
+    re-install it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: Once you hit this, the command will create a Cloudformation stack.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you run into issues here with ECR, create the repository manually.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you have Docker running on your computer you can now deploy via your terminal.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: From here the CDK starts building a Docker image for the Lambda function using
+    the `Dockerfile` in your `inference` folder. Each Lambda function has been provisioned
+    with **8 GB of memory** and a **600-second timeout**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: It will create a VPC that has an Internet Gateway, EFS for caching the models,
+    several Docker-based Lambda functions for hosting both of the models in the script
+    and a few **IAM roles** for Lambda execution.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This will take some time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![What it may look like if you have an unstable WiFi connection | Image by
+    the author](../Images/8a636461422fd8bc401dab347acd78d2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: What it may look like if you have an unstable WiFi connection | Image by the
+    author
+  prefs: []
+  type: TYPE_NORMAL
+- en: I was sitting in a small village in Italy doing this so my internet connection
+    failed and I had to rent a GPU machine to deploy.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This may not happen to you but just make sure you have enough juice and a stable
+    internet connection to deploy.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once you have deployed you can go to Lambda in the AWS console and look for
+    your new functions. You can test them directly there. The first run will be slower
+    but once it is warm it is a bit faster.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Some notes here, since the Lambda function is in a private subnet (inside the
+    VPC), it cannot access the internet, which is why AWS will create a NAT Gateway
+    for you. Using a NAT Gateway is though price-y, and will incur costs of around
+    $1-$3 per day regardless of how much it is used.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We could try to put the Lambda function inside a public subnet but alas I did
+    not try it. There may be a way to go around this creating VPC Endpoints.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We do need a VPC for EFS, so we can cache the models, so they do not need to
+    be downloaded each time you invoke the function. Yes, AWS Lambda has a very generous
+    free-tier but it may incur other costs that you need to be aware of when we add
+    other resources.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once you’re done testing I would recommend you destroy the resources so you
+    do not pay for a NAT Gateway round the clock.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: An additional note on using this method, you can not specify memory and CPU
+    seperately. If you need more CPU you need to increase memory which can get expensive.
+  prefs: []
+  type: TYPE_NORMAL
+- en: However, I wouldn’t fully disregard AWS Lambda when using smaller models of
+    125M parameters or less. You can provision a Lambda function with less memory.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Deployment to Modal
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Modal has been created for the use of deploying ML models which will make this
+    process a lot cleaner. The script we’ll use [here](https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List/blob/main/helpers/scripts/modal/public_hf_model.py)
+    to deploy the same model as before you’ll find here.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can specify memory, CPU and GPU within our function directly when we deploy.
+    We can also ask for an endpoint to be created for us within the script which will
+    make it easier to test our model with an endpoint.
+  prefs: []
+  type: TYPE_NORMAL
+- en: However, just because we’re using another platform, this does not mean that
+    it won’t cost us a bit as well.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Remember the calculations we did before.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To get started you’ll need a Modal account and python3 installed. After you
+    have created one we can open up a terminal and create a new folder.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: We can then set up a virtual environment.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: Install the Modal package using pip.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: With **Modal**, all the resources, environment setup, and execution happen on
+    their platform, not locally, so we won’t have the same issues as we did with deploying
+    to AWS.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To authenticate you run this.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now if you do not have any files in the folder create one.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: You can simply paste the code below into it but we’ll also go through it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE17]'
+  prefs: []
+  type: TYPE_PRE
+- en: Remember that I am using the same model, you may use another one.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To deploy you simply run.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE18]'
+  prefs: []
+  type: TYPE_PRE
+- en: This script sets up an app in **Modal** called `"text-generation"` and builds
+    a Docker image with the needed dependencies (`huggingface-hub`, `transformers`,
+    and `torch`).
+  prefs: []
+  type: TYPE_NORMAL
+- en: It installs these directly in Modal’s environment, so you don’t have to deal
+    with it locally. The app asks for **1 CPU core** and **3 GB of memory**, which
+    is the setup I used during testing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Model caching is handled by **`@modal.build()`**, where it uses `snapshot_download()`
+    to pull the model from Hugging Face and saves it in `/cache`. We need to do this
+    so it can be evoked faster on cold starts.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The **`@modal.enter()`** decorator runs when the `TextExtraction` class gets
+    called for the first time, loading the tokenizer and model from the cached files
+    into memory.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once the model is loaded, you can call the **`extract_text()`** method to run
+    inference. The **`@modal.web_endpoint`** sets up a serverless API endpoint that
+    lets you hit `extract_text()` via a POST request and get your text extraction
+    results back.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The whole thing runs in Modal’s environment so we don’t need to worry about
+    your computer having enough juice. This is more important with larger models of
+    course.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once it has been deployed you’ll see something like this in the terminal with
+    your endpoint.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/e6d51562dd8b1863cef1c20636daa98c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: You’ll be able to see this application in your Modal dashboard.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To run this function you can call the url you got back in the terminal.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE19]'
+  prefs: []
+  type: TYPE_PRE
+- en: This does not add in authentication, please see [docs](https://modal.com/docs/guide/webhooks)
+    here from Modal to add this in.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Some Notes
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: As you’ve learned by now, using any deployment choice you need to first cache
+    the model on build time to make sure the cold boot is faster once you scale down.
+    If you want to try to deploy to any other platform you can see all get started
+    scripts [here](https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Going with a new platform isn’t necessarily bad, and will be much faster. However,
+    sometimes your organisation is strict with the platforms you are allowed to use.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The cost may also be slightly steeper with an easier choice, but the ones I
+    have shown you aren’t that far from EC2 directly in terms of cost.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you’ve reached it this far I hope you get some intel into the research I’ve
+    done here and that it will help you pick a vendor.
+  prefs: []
+  type: TYPE_NORMAL
+- en: ❤
+  prefs: []
+  type: TYPE_NORMAL

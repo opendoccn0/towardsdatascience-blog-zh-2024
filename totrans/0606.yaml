@@ -1,0 +1,338 @@
+- en: How to Perform Bulk Insert/Update/Upsert Actions with SQLAlchemy ORM
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/how-to-perform-bulk-insert-update-upsert-actions-with-sqlalchemy-orm-79deef24f457](https://towardsdatascience.com/how-to-perform-bulk-insert-update-upsert-actions-with-sqlalchemy-orm-79deef24f457)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: In practice, we often need to work with a large number of data records at the
+    same time. When this happens, performance is an important issue. If not handled
+    properly, it will be a bottleneck of your application and reduce efficiency and
+    usability. In this post, we will introduce how to perform bulk insert, update,
+    and upsert actions for large numbers of records with SQLAlchemy ORM. As you will
+    see, with the latest version of SQLAlchemy 2.0, it is much easier to perform bulk
+    actions than with previous versions. However, there are also some caveats that
+    should be kept in mind when performing these bulk actions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by PublicDomainPictures in Pixabay](../Images/474da6e63c29612e9c7ace9b35a69a15.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by [PublicDomainPictures](https://pixabay.com/photos/freighter-cargo-ship-industry-port-315201/)
+    in Pixabay
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Preparation
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Firstly, start a MySQL server locally with Docker:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Secondly, create a virtual environment to install the libraries needed:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Thirdly, create `Session` factory class which is required to work with ORM
+    objects later:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Finally, we will create an ORM class which we will work with later:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: Importantly, the `name` field is set to be unique, and the `active` field has
+    a default value, which makes it easier to demonstrate bulk actions later.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you have been following this series of posts, you would need to drop the
+    existing table first.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: However, be extremely careful with this command if you connect to your own database
+    (which is highly discouraged), rather than one started with Docker shown above,
+    because it will drop all the tables in your database!
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Then recreate the table with this command:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: If it’s your first time to create the table, you can just run the `create_all()`
+    command.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Regular bulk inserts
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We will use the syntax introduced in [this post](https://medium.com/@lynn-kwong/understand-different-orm-object-states-in-sqlalchemy-77c2f1f3908d)
+    to perform bulk inserts with SQLAlchemy ORM where an `Insert` construct is passed
+    to `Session.execute()` with a list of dictionaries to be inserted. In this case,
+    100,000 rows are inserted at the same time. The number 100,000 is hand-picked
+    so it can show the performance difference vividly but won’t let us wait too long
+    a time for slow actions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'This code runs very fast, taking only about 1 second to complete. Since we
+    set `echo=True` for the engine, the SQL sent to the database is also printed in
+    the console:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: Interesting, the `active` field is added automatically even though we didn’t
+    specify it in the dictionaries. The database default value of this field is used
+    by default.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Bulk insert with None values
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In practice, it’s common that some fields have `None` as the value. When this
+    happens for bulk insert, we should be alerted because it will have unexpected
+    results or impact performance significantly.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s update the code above and introduce `None` value for the `active` field.
+    We will set it to be `None` when the `idx` is a multiple of 10\. It’s a silly
+    example, but it demonstrates the purpose very clearly :):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Before the code is run, we should delete the records to avoid violating the
+    unique key on the `name` field. If you want to `cid` to auto increment from 1
+    again, you can truncate the table or simply recreate it:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'When the updated INSERT code with `None` values is executed, you will see a
+    lot of SQL queries emitted, and the time taken is much longer than the previous
+    one:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: The log shows that the bulk INSERT is broken into many small pieces and each
+    of them is executed separately. This happens because fields with `None` values
+    are treated specially by SQLAlchemy.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The rows with `None` values will be separated from those without and grouped
+    separately as well. They are divided into many small groups in order to keep the
+    original sequence of the rows.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Technically, the fields with `None` values will be dropped from the rows to
+    be inserted. However, since the `active` field has a default value in the database,
+    it will be added back with the default value.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The `Insert` construct has an execution option `render_nulls=True` which causes
+    all parameter dictionaries to be treated equivalently assuming the same set of
+    keys in each dictionary. However, this may not be desired because the database
+    defaults will not be applied. It’s only useful when the default values for the
+    related fields are actually `None`. If we set this option for our code (be sure
+    to delete existing records first), we will have an error because the `active`
+    field doesn’t allow `NULL` values.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: As you see, the `None` values are inserted literally as they are, which will
+    be converted to `NULL` values by the database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To solve this problem, we can assign the database default values explicitly
+    to the fields with `None` values and thus avoid assigning `None` to any field.
+    In this way, there will only be a single query emitted to the database for execution:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: The performance of this query is the same as that of the first one.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Alternatively, we can separate the rows into two groups, one with `None` values,
+    and the other one without. This solution is only applicable when the auto-incremented
+    ID is not important, otherwise, you should apply the solution above. You may think
+    of assigning the auto-incremented ID explicitly, however, it’s not applicable
+    when your application is run concurrently as others may insert records at the
+    same time and impact the IDs generated.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'This solution is slightly slower than the previous one as there are two queries
+    to be executed now, rather than one:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Bulk update with primary keys
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: When it comes to bulk updates, there are two types of actions, one with primary
+    keys provided, and the other one without.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'When we simply want to update something, it’s natural to provide the primary
+    key, and thus it’s also simple to do it with SQLAlchemy ORM. We can just pass
+    an `Update` construct together with a list of dictionaries to `Session.execute()`.
+    The dictionaries contain the primary keys and the values to be updated:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The update action is actually much slower than the insert action, even when
+    the primary key is provided because the records need to be updated one by one:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'On the other hand, when the primary keys are not provided in the records to
+    be updated, we cannot use the syntax above. In this case, we should invoke the
+    statement against the `Connection` directly using the `Session.connection()` method:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE17]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The performance is actually similar to the case when primary keys are provided
+    because the `name` field is indexed:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE18]'
+  prefs: []
+  type: TYPE_PRE
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Bulk upserts
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Finally, let’s check how to perform bulk inserts. As SQLAlchemy does not yet
+    have a backend-agnostic upsert construct, we need to implement it using dialect-specific
+    constructs. The general steps to perform upsert actions for MySQL are:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Import the `insert` construct from the MySQL dialect.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Create an INSERT statement that is the same as with the native backend-agnostic
+    SQLAlchemy syntax.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Create an UPDATE statement using `on_duplicate_key_update` method of the INSERT
+    statement created above.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: For more details regarding how to perform upsert in MySQL, please refer to [this
+    post](https://medium.com/@lynn-kwong/how-to-perform-upsert-actions-for-mysql-with-sqlalchemy-orm-c21c438b4efc).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The code to perform bulk upserts is as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE19]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'When the code is run, you will see that all the data to be inserted/updated
+    will be added to the SQL query emitted to the database, and thus results in a
+    super long query to be logged:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE20]'
+  prefs: []
+  type: TYPE_PRE
+- en: If you try to log this query to a file or [the cloud](https://medium.com/gitconnected/how-to-write-logs-to-google-cloud-logging-in-python-46e7b514c60b),
+    you may have some issues as a very long string will be logged. However, the performance
+    is not very bad, it’s slower than simple insert actions but faster than update
+    actions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: This post covers different scenarios for bulk actions with SQLAlchemy ORM, including
+    bulk inserts, updates, and upserts. Generally, insert action is much faster than
+    updates and upserts. However, special attention should be paid when there are
+    `None` values for the rows to be inserted. A good solution is to apply database
+    default values in advance and thus avoid having `None` values in the rows.
+  prefs: []
+  type: TYPE_NORMAL
+- en: On the other hand, if you know there would be no conflicts for the rows to be
+    inserted, use insert rather than upsert. And if the number of rows to be updated
+    is small and can be identified, it would be more efficient to separate upsert
+    into insert and update and execute them separately to maximize performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: With the knowledge introduced in this post, you will then be able to deal with
+    all types of bulk actions in your project with SQLAlchemy ORM. You may even be
+    able to identify some slow code in your repo and improve it accordingly.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Related posts:'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[How to Perform Upsert Actions for MySQL with SQLAlchemy ORM](https://medium.com/@lynn-kwong/how-to-perform-upsert-actions-for-mysql-with-sqlalchemy-orm-c21c438b4efc)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[How to Perform Bulk Inserts With SQLAlchemy 1.4 Efficiently in Python](https://towardsdatascience.com/how-to-perform-bulk-inserts-with-sqlalchemy-efficiently-in-python-23044656b97d)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL

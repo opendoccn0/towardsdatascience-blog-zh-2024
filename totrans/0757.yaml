@@ -1,0 +1,379 @@
+- en: LoRA Fine-Tuning On Your Apple Silicon MacBook
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/lora-fine-tuning-on-your-apple-silicon-macbook-432c7dab614a](https://towardsdatascience.com/lora-fine-tuning-on-your-apple-silicon-macbook-432c7dab614a)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: As models become smaller, we are seeing more and more consumer computers capable
+    of running LLMs locally. This both dramatically reduces the barriers for people
+    training their own models and allows for more training techniques to be tried.
+  prefs: []
+  type: TYPE_NORMAL
+- en: One consumer computer that can run LLMs locally quite well is an Apple Mac.
+    Apple took advantage of its custom silicon and created an array processing library
+    called MLX. By using MLX, Apple can run LLMs better than many other consumer computers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this blog post, I’ll explain at a high-level how MLX works, then show you
+    how to fine-tune your own LLM locally using MLX. Finally, we’ll speed up our fine-tuned
+    model using quantization.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s dive in!
+  prefs: []
+  type: TYPE_NORMAL
+- en: MLX Background
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: What is MLX (and who can use it?)
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: MLX is an open-source library from Apple that lets Mac users more efficiently
+    run programs with large tensors in them. Naturally, when we want to train or fine-tune
+    a model, this library comes in handy.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The way MLX works is by being very efficient with memory transfers between your
+    Central Processing Unit (CPU), Graphics Processing Unit (GPU), and the Memory
+    Management Unit (MMU). For every system architecture, the most time-intensive
+    operations are when you are moving memory between registers. On Nvidia GPUs, they
+    minimize memory transfers by creating huge amounts of SRAM on their devices. For
+    Apple, they designed their silicon so that the GPU and the CPU have access to
+    the same memory via the MMU. Consequently, the GPU won’t have to load data into
+    its memory before acting on it. This architecture is called System on Chip (SOC),
+    and it typically requires you to build your chip internally rather than combine
+    other manufacturers pre-built parts.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by Author - Memory Access Patterns for SOC vs Standard](../Images/0b5aa7801a06e97b4f7aa8f97f99c389.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by Author – Memory Access Patterns for SOC vs Standard
+  prefs: []
+  type: TYPE_NORMAL
+- en: Because Apple now designs its own silicon, it can write low-level software that
+    makes highly efficient use of it. This however means that anyone using a Mac with
+    an Intel processor will not be able to make use of this library.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Installing MLX
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Once you have an Apple Silicon computer, there are a few ways we can install
+    MLX. I’ll show you how to use python virtual environments but note that you can
+    also install this via a separate environment manager like conda.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In our terminal, we’ll start by creating a virtual environment named `venv`
+    and then step into it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Now that our environment is set, we use pip to install:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Running a Simple Inference
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: With our library setup locally, let’s pick a model that we’re going to run.
+    I like to use the Phi family of models, as they are quite small compared to other
+    models (3B parameters vs 7B) yet still have quite good performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We can download the model and inference it using the same terminal command:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: To explain our command here, we are using the built-in `mlx_lm` function to
+    let our library know we’ll be inferencing with a language model. We pass in the
+    model that we’re using with the name appearing as it does in [HuggingFace](https://huggingface.co/microsoft/Phi-3-mini-4k-instruct)
+    (Phi-3 appears this way on HuggingFace). We pass in the maximum tokens we’ll allow
+    in our response, and then finally we pass through the prompt.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by Author - Base Model for "Who was the first president"](../Images/fbddb36faf64ac51243592643ea6cc73.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by Author – Base Model for "Who was the first president"
+  prefs: []
+  type: TYPE_NORMAL
+- en: Fine-Tuning
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Generating Fine-Tuning Dataset
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'To keep our example simple but useful, we are going to fine-tune the model
+    so that it always responds in JSON with the following schema:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'To use MLX for fine-tuning, we need our dataset to be in a schema that it understands.
+    There are 4 formats: `chat`, `tools`, `completions`, and `text`. We’re going to
+    focus on `completions` so that when we prompt the model it will return its answer
+    in JSON format. Completions require that we have our training data use the following
+    pattern:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now that we have an idea of how we pass our data to MLX, we need to find a good
+    fine-tuning dataset. I created the below python script to process the `squad_v2`
+    dataset into the schemas we need it to follow for MLX.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: Importantly, in the `squad_v2` dataset, we have examples in this dataset where
+    the answer is unknown and we tell it specifically to write "I Don’t Know". This
+    helps reduce hallucination by showing the model what to do if it doesn’t know
+    the answer given the context.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'At the end of this step, we now have a dataset like below split into files
+    for training, testing, and validating:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: LoRA Fine-Tuning
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: To fine-tune, we are going to use the built-in LoRA function within MLX. To
+    learn more about the mathematics and theory behind LoRA, [check out my blog post
+    here](https://medium.com/towards-data-science/understanding-low-rank-adaptation-lora-in-fine-tuning-llms-d3dd283f1f0a).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: Running this naively, we see that we can achieve a final validation loss of
+    1.530, which isn’t bad given that we’re only updating the weights of 0.082% of
+    the model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by Author - Output of Fine-Tuning](../Images/8367a25fe9defd92f51b00029bc98546.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by Author – Output of Fine-Tuning
+  prefs: []
+  type: TYPE_NORMAL
+- en: You’ll notice at the end that we’ve saved our new LoRA weights as adapters.
+    Adapters hold the updates we have learned we should make to the weights during
+    fine-tuning. We have separate adapter files, rather than just update the model
+    immediately, because we may have a bad training run or want to keep multiple fine-tunes
+    for different tasks. To give ourselves more options, we typically store the base
+    weights separately from the updates until we want to make the weights a permanent
+    edition via fusing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Inferencing Our Fine-Tuned Model
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now that we have the adapters generated, let’s see how to use them during inference
+    to get better outputs. We want to test that the outputs are coming out as we expected.
+    In our case, we expect that given a prompt the model will give us our answer in
+    the JSON schema we did before.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We again use the `mlx_lm.generate` command, only this time we pass in the additional
+    parameter `adapter-path`. This tells MLX where to find the additional weights
+    and makes sure that we use them when inferencing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: When we run the above command, we see that we get back a response in JSON with
+    the keys we fine-tuned it to include.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by Author - Fine-Tuned Model Output for "Who was the first president"](../Images/3c29204bbf8bf4dcc9a6aba84c767850.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by Author – Fine-Tuned Model Output for "Who was the first president"
+  prefs: []
+  type: TYPE_NORMAL
+- en: Passing More Parameters to LoRA
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We were fortunate that our first-run got the model to follow our formatting
+    pretty well. If we had run into more issues, we would have wanted to specify more
+    parameters for LoRA to take into account. To do so, you create a `lora_config.yaml`
+    file and pass that into the LoRA command like the below. [See an example yaml
+    config file here](https://github.com/matthewjgunton/mlx_json_lora/blob/main/lora_config.yaml).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: Quantizing
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: What is Quantization?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: From the above run, we can see that the model was using substantial resources.
+    It took ~17 seconds to generate each token and used about 7 gigabytes worth of
+    memory at peak. While it may make sense to inference a big model in some cases,
+    for us we are looking to get the most bang for our buck running a LLM locally.
+    Consequently, we’d like to have the model use less memory and run faster. Without
+    changing the model’s architecture, we can optimize here by quantizing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To understand quantizing, let me first explain how we store the model’s parameters.
+    Each parameter is a number, and typically in scientific computing we use the float
+    representation to ensure that our calculations are as accurate as possible ([to
+    learn more about the exact layout here checkout my blog here](https://medium.com/towards-data-science/line-by-line-lets-reproduce-gpt-2-section-2-hardware-optimization-86e71c91d9bb)).
+    Nevertheless, as you can see below this requires a significant number of bits
+    to represent each number.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by Author - IEEE Representation of Floating Point 32 (FP32)](../Images/39df7a9cb33b2e313d64d1e9c559c435.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by Author – IEEE Representation of Floating Point 32 (FP32)
+  prefs: []
+  type: TYPE_NORMAL
+- en: As we tend to use billions of parameters, the size of each parameter has a significant
+    impact on the total memory footprint of the model. Additionally, floating point
+    calculations require more compute than integer calculations typically do. It was
+    these two pressures that led people to experiment with new data types to store
+    the parameters. When we quantize the model, we can go from using floats to using
+    integers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by Author - 8 bit Integer Representation](../Images/d481c40b658ab3eb7184e8e31dea38ae.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by Author – 8 bit Integer Representation
+  prefs: []
+  type: TYPE_NORMAL
+- en: The trade off here is that we are able to do calculations faster and use less
+    memory, but our performance tends to degrade with less precise parameter values.
+    The art here is maintaining as much performance from the base model as possible
+    while speeding it up and making the model take up less space.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Quantizing Our Model
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'To quantize our model, we run the following command:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: We tell the model to quantize by passing the `-q` flag & then specify the bits
+    for each weight with the `--q-bits` flag.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once this is complete, it will create a folder locally called `mlx_model` that
+    stores our new quantized model. It will convert all of the weights stored in HuggingFace
+    to integers represented with 4 bits (one of the largest reductions).
+  prefs: []
+  type: TYPE_NORMAL
+- en: QLoRA
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now that we have our quantized model, we can run QLoRA on it using the same
+    training data and command we used to run LoRA. MLX is smart enough to see that
+    if the weights are quantized it should switch over to using QLoRA.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Our terminal command looks nearly the same as before, but this time we tell
+    it to use the quantized model we have locally as the source rather than the one
+    on hugging face.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Image by Author - Fine-Tuning output from QLoRA Run](../Images/887c72c5176df90c29ce3b86a0ab98fc.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by Author – Fine-Tuning output from QLoRA Run
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now we can inference our QLoRA fine-tuned model and compare:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Image by Author - Fine-Tuned Model Output for "Who was the first president"](../Images/b9c7b2dbd63012ad07745c820d91b5b0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by Author – Fine-Tuned Model Output for "Who was the first president"
+  prefs: []
+  type: TYPE_NORMAL
+- en: Comparing this with the original fine-tune, we can see that the memory usage
+    was significantly lower and the tokens per second generated was also significantly
+    higher. When we send this out to users, they will definitely notice the faster
+    speed. To determine quality, we will have to compare loss between the functions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For the LoRA model, our validation loss at the end was 1.530 while the QLoRA
+    model had a loss of 1.544\. While it is expected that the LoRA model would have
+    a smaller loss, the fact that the QLoRA model isn’t that far away means we did
+    a pretty good job!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Closing
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In closing, this blog showed you how to fine-tune your own LLM locally using
+    your Mac and MLX. As we see more and more computing power brought into consumer
+    hardware, we can expect more and more training techniques to become possible.
+    This can open the door to far more use cases for ML and help us solve more problems.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To see the full-code used for this blog, check out the GitHub repo below:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**GitHub – matthewjgunton/mlx_json_lora**](https://github.com/matthewjgunton/mlx_json_lora)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: It’s an exciting time to be building!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[1] Hannun, A., et al., ["mlx"](https://github.com/ml-explore/mlx) (2024),
+    Github'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[2] Lo, K., et al., ["Phi-3CookBook"](https://github.com/microsoft/Phi-3CookBook)
+    (2024), Github'
+  prefs: []
+  type: TYPE_NORMAL

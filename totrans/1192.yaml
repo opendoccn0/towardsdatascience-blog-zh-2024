@@ -1,0 +1,215 @@
+- en: Transforming Next-Token Prediction into Classification with LLMs
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/transforming-next-token-prediction-into-classification-with-llms-fb4f33a02637](https://towardsdatascience.com/transforming-next-token-prediction-into-classification-with-llms-fb4f33a02637)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Free [link](https://medium.com/towards-data-science/transforming-next-token-prediction-into-classification-with-llms-fb4f33a02637?sk=c5693c58c60d47d6a1846cbafffd1b8a)!
+    Thanks and please enjoy the read. 🙂
+  prefs: []
+  type: TYPE_NORMAL
+- en: Large Language Models (LLMs), trained on vast amounts of internet data, are
+    versatile and can perform a wide range of natural language tasks. One common application
+    is classification, a supervised learning task that categorizes subjects into pre-defined
+    labels. [Zero-shot](https://huggingface.co/tasks/zero-shot-classification) and
+    f[ew-shots classification](https://huggingface.co/blog/few-shot-learning-gpt-neo-and-inference-api)
+    have become popular techniques, enabling LLMs to perform classification tasks
+    with no training data or a few examples. However, for better accuracy, it is demonstrated
+    that instruction fine-tuning can improve the performance by tuning LLMs with curated
+    datasets.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Instruction Fine-Tuning LLMs
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The common practice for instruction fine-tuning involves constructing a dataset
+    consisting of question-and-answer pairs. Pre-trained LLMs are then further fine-tuned
+    using these pairs in a supervised manner.
+  prefs: []
+  type: TYPE_NORMAL
+- en: You can check my previous post for this approach.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Fine-Tuning Large Language Models: A Guide into Distributed Parallel Training
+    with DeepSpeed, Ray…**](https://medium.com/sage-ai/fine-tuning-large-language-models-a-guide-into-distributed-parallel-training-with-deepspeed-ray-784914926a17)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Optionally, one can further improve the performance with [Direct Preference
+    Optimization (DPO),](https://arxiv.org/abs/2305.18290) where the dataset is organized
+    into pairs of preferred and less desirable combinations. It’s no surprise that
+    the [top-ranked open-source LLMs](https://huggingface.co/spaces/open-llm-leaderboard/open_llm_leaderboard)
+    are trained using one of these approaches.
+  prefs: []
+  type: TYPE_NORMAL
+- en: LLMs are Deep Neural Networks
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Intuitively, these approaches use the fact that LLMs operate on a tokens-in,
+    tokens-out architecture. In both instructed and preference datasets, text pairs
+    are converted into tokens. Using cross-entropy loss and the auto-regressive nature
+    of decoder only transformer, where the label token is copied from the input token
+    but shifted by one, the weights of LLMs are updated.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Fundamentally, LLMs are deep neural networks, and it’s possible to modify their
+    architecture for classification tasks. This may seem daunting due to the complexity
+    of LLMs, but let’s break it down from the first principle. LLMs perform next token
+    prediction based on the preceding context tokens. The token generated is one of
+    the tokens in the model’s vocabulary, selected as the highest probability token
+    from the logits of the cross-entropy loss operation.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Given this, can we replace the vocabulary with the classification labels? Yes
+    we can! Instead of predicting the next token from the vocabulary, we are interested
+    in predicting the category of a classification task given preceding context tokens.
+    It is feasible by changing the LLMs’ head, commonly implemented as, `lm_head`
+    . In text generation, the `lm_head` has a shape of `(embedding dimension, vocabulary
+    size)` . For classification, we modify it to `(embedding dimension, number of
+    classification)` .
+  prefs: []
+  type: TYPE_NORMAL
+- en: Train LLMs for Classification Tasks
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Load model and tokenizer
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Let’s conduct an experiment to verify this approach works. First, we will start
+    by using a pre-trained LLM and its tokenizer from HuggingFace. In this study,
+    I choose a lightweight 3.8 billion parameters model, `microsoft/Phi-3-mini-4k-instruct`
+    .
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: To simplify our classification experiment, we’ll choose a binary classification
+    task, knowing that we can extend it to multiple classes later. For binary classification,
+    the number of classes is two, thereby `torch.nn.Linear(hidden_size, 2)`. The `to("cuda:<number>")`
+    function specifies which GPU machine this layer is assigned to. Please ensure
+    that this layer is assigned to the same device where the model is initially loaded
+    using `device_map = "auto".`
+  prefs: []
+  type: TYPE_NORMAL
+- en: Modify LLMs Head
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Another interesting experiment is to decide which layers are needed for fine-tuning.
+    In this post, I will focus on the final normalization layer in the last block
+    based on the assumption that the model has learned the contextual meaning of the
+    tokens from all the other layers. This layer is the penultimate layer prior to
+    the `lm_head` .
+  prefs: []
+  type: TYPE_NORMAL
+- en: First, I freeze all the weights in the layers by specifying `param.requires_grad
+    = False` . Second, I locate the the last normalization layers of the last block
+    and change its weights to tunable by setting `param.requires_grad = True` . The
+    model class in HuggingFace allows one to navigate to any layers using the dot
+    operation as demonstrated in the code snippet below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Define Cross Entropy Loss
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In my previous post, I described that the most import logits of the `lm_head`
+    are associated with the last token of a sentence. This is due to the self-attention
+    mechanism, where the last token has attention scores from all preceding context
+    tokens. Hence, we use `logits[:, -1, :]` .
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Are GPTs Good Embedding Models**](https://towardsdatascience.com/are-gpts-good-embedding-models-28d8ef6f3f63)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: Prepare Dataset
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'The dataset consists of two lists: texts and labels. First, I use the tokenizer
+    to convert the strings in the texts into tokenized IDs. The tokenizer either truncates
+    the tokens that are longer than the defined max length or pads the tokens when
+    they are shorter than the max length.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Second, I use the DataLoader object from torch to iteratively feed the data
+    for model tuning. The BinaryClassification Dataset object inherits from torch’s
+    Dataset object, and we load this dataset into a DataLoader object.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: Putting step 1 and 2 together, this is the complete implementation. I provide
+    an example in the main function to showcase how to instantiate `BinaryClassificationDataset`
+    object, create a `DataLoader` object, and iterate to generate data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: Train the Model
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: After defining the loss function and preparing dataset, we can start training
+    the model. `compute_loss_data_loader` initializes the `losses` to 0\. Given a
+    specified number of batches, `num_batches` , we compute the loss for each batch
+    using the `compute_loss_batch` function. The batched data is provided iteratively
+    with the `DataLoader` object to the `compute_loss_batch` function, and the loss
+    is accumulated for each iteration. For reproducibility, I use `torch.manual_seed(1234)`
+    . In this experiment, I achieved a loss of 0.68.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: Trade-offs
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: It is thrilling that we can repurpose transformers from next token prediction
+    to classification prediction by reasoning through first principles. On the plus
+    side, the pre-trained transformer model captures rich representations of language
+    patterns. However, though lightweight, the model still has 3.8 billion parameters.
+    Readers should be aware of the trade-offs between accuracy and training and inferencing
+    throughput (i.e. generated tokens per second). I suggest starting with a smaller
+    model as a baseline. For example, you can use the `[distilbert-base-uncased](https://huggingface.co/distilbert/distilbert-base-uncased)`
+    model, which has 67 million parameters. Alternatively, you can try other more
+    traditional machine learning models, such as [XGBoost](https://xgboost.readthedocs.io/en/stable/get_started.html).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this blog post, I demonstrate how, using first principles, we can transform
+    the problem of next-token prediction into classification label prediction. I hope
+    this demo equips you with the knowledge to unpack the complex architecture of
+    LLMs and apply the same concept to your domain-specific problems. It’s import
+    to note that transformers may not be the optimized solution for every classification
+    task, and you should train and evaluate your data against other smaller models
+    as well. Thanks for reading, and happy learning!
+  prefs: []
+  type: TYPE_NORMAL

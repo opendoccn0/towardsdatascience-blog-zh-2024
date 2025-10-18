@@ -1,0 +1,559 @@
+- en: 'Need for Speed: Streamlit vs Functool Caching'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/need-for-speed-streamlit-vs-functool-caching-eb3b7426f209](https://towardsdatascience.com/need-for-speed-streamlit-vs-functool-caching-eb3b7426f209)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[Streamlit](https://streamlit.io/) is my default framework for building both
+    proof-of-concept demos and analytical dashboards. The simplicity of the framework
+    allows quick development and easy maintenance. However, the dark side of simplicity
+    is that it comes with in-built design assumptions that make it difficult to use
+    as a top grade production tool. We will cover these in detail later, but the result
+    of these assumptions is how ***slow*** Streamlit can be when processing and rendering
+    your app.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In this post, I want to show you **2 methods to increase the speed of your
+    Streamlit apps**: using the built-in **Streamlit caching functions** and using
+    the built-in **functools caching functions**. Both methods are anchored on the
+    idea of caching, where, if something has already been triggered before, the output
+    is saved to re-use later.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Before getting into the results, I feel it is important to understand 3 basic
+    pieces of theory: how does Streamlit, Streamlit caching, and functools caching
+    work under the hood.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*PS: All images are authored by me, unless otherwise specified.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Streamlit re-executes everything. Every. Single. Time.
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'As mentioned in the introduction, Streamlit is easy to use but simplicity comes
+    at a cost. Streamlit operates on a unique principle that sets it apart from many
+    other web frameworks: **every time a user interacts with the app, the entire script
+    is re-executed from top to bottom**. The ***whoooooole*** thing. This behaviour
+    might seem strange, but it is the key to Streamlit’s simplicity and power.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: One reason why developers designed Streamlit to re-execute every time, was to
+    make it "stateless" by default. Since the script is re-executed entirely each
+    time, there is no need to manage the state between different parts of the app
+    explicitly. Each run of ***the*** ***script starts with a clean slate***, and
+    everything is recalculated based on the current inputs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Being "stateless" is nice, but imagine that you have a function to read data.
+    Unless we do something about it, Streamlit will, *every-single-time*, re-run the
+    read data function. Script re-execution is where we hit speed performance issues.
+    However, there are easy ways to fix this.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Understanding Streamlit caching
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: What is Streamlit caching?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[Streamlit’s caching mechanism](https://docs.streamlit.io/develop/concepts/architecture/caching)
+    allows you to store the results of expensive computations so that they can be
+    reused in subsequent script executions. With caching, if Streamlit knows that
+    a function or object has been previously called, it will skip the execution and
+    return the cached result "instantly", significantly speeding up your app. Basically,
+    you break Streamlit’s stateless execution model, as caching allows certain parts
+    of the app to behave in a stateful manner, so that the results persist across
+    script reruns.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Streamlit provides two primary caching decorators:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**`@st.cache_data`**: This decorator is ideal for caching data-related operations,
+    such as loading datasets or querying a database. This *"is your go-to command
+    for all functions that return data – whether DataFrames, NumPy arrays, str, int,
+    float, or other serializable types." (directly quoted from [3])*'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**`@st.cache_resource`**: This decorator is used for caching resources, such
+    as a machine learning model, where the resource needs to be initialized once and
+    reused multiple times.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: How to invoke Streamlit caching
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: As simple as decorating your function with the **`@st.cache_data`** .
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: ⚠️ **Careful though!** ⚠️
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the function above, we have 5 inputs. Streamlit will consider any combination
+    of these 5 inputs as a new object to cache. For example, if `device_filter=Desktop`
+    or `device_filter=Mobile` , Streamlit will cache 2 different dataframe outputs.
+    You can imagine how this could explode in terms of memory size.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Set constraints to control your caching memory usage
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Here are 2 constraints recommended by Streamlit:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`ttl` = Time To Live. The idea is to force streamlit to use caching limited
+    to a period of time. *"If that time is up and you call the function again, the
+    app will discard any old, cached values, and the function will be rerun."* *(directly
+    quoted from [3])*'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '`max_entries` . *"Sets the maximum number of entries in the cache. The oldest
+    entry will be removed when a new entry is added to a full cache." (directly quoted
+    from [3])*'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: As you can see, Streamlit caching is very easy to use. But, it is important
+    to understand how Streamlit looks at each decorated function to understand if
+    you need constraints for your app. Let’s look now at another way of caching.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Understanding functools caching
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: I learnt about functools.lru_cache from [Fabian Bosler](https://medium.com/@fabianbosler?source=post_page-----8e6c20c6bc49--------------------------------)‘s
+    post [Every Python Programmer Should Know LRU_cache From the Standard Library](https://medium.com/better-programming/every-python-programmer-should-know-lru-cache-from-the-standard-library-8e6c20c6bc49)
+    [1]. *But* this covered only a super simple example showing that it was lightning
+    fast. Then I also discovered a post [comparing functools to streamlit caching](https://medium.com/towards-data-science/improved-caching-produces-a-5000x-performance-boost-on-streamlit-dashboards-4dd0353c4003)
+    by [Marcin Kozak](https://medium.com/@nyggus?source=post_page-----4dd0353c4003--------------------------------)
+    [2], *but again*, it only covered the ‘data read’ part on an ETL. **I wanted to
+    try if I could make it work with a more complicated ETL.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: What is functools caching?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '`functools.lru_cache` is [a built-in Python decorator](https://docs.python.org/3/library/functools.html)
+    and works similar to Streamlit caching in the sense that it stores the results
+    of the function’s calls in a cache. If the function is called again with the *same
+    arguments* (emphasis here on the arguments section), Python will return the result
+    from the cache instead of recomputing it.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The "LRU" stands for **Least Recently Used**, which is a caching strategy that
+    discards the least recently accessed items when the cache reaches its maximum
+    size. In other words, it tries to keep only the most frequently accessed or recent
+    items in memory. That’s pretty cool because you kind of ‘forget’ about the constraints
+    control you would have had to implement in Streamlit (although you can definitely
+    still control the cache size)
+  prefs: []
+  type: TYPE_NORMAL
+- en: How to invoke functools caching
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Using `lru_cache` is as simple as decorating your function with `@lru_cache`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: ⚠️ **Careful though!** ⚠️
+  prefs: []
+  type: TYPE_NORMAL
+- en: Have you detected that the `functools.lru_cache` decorated `filtering_pandas()`
+    function doesn’t have the `df()` dataframe as an input? Compare this function
+    to the one used in the `st.cache_data()` example, and you will see the difference.
+    The reason is because of hashable objects.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Hashable objects. The pain you will suffer if using functools caching.
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '`functools.lru_cache` decorator requires that all the arguments passed to the
+    cached function be hashable. A dataframe is ***NOT*** hashable, because it is
+    mutable. This is one of the pains points in writing functions that are decorated
+    with `functools.lru_cache` .'
+  prefs: []
+  type: TYPE_NORMAL
+- en: I will cover how I approach this problem later.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Benchmarking design exercise
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Having introduced both caching methods, it is time to compare the performance
+    of both. To do this I have created the following benchmarking exercise:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: I have created a set of synthetic dataframes, ranging from 1,000 to 10,000,000
+    rows.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: I have created a typical ETL, where we load the data, filter it, join it with
+    another dataframe and aggregate it based on a segment.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: These ETL functions have been coded up in (1) Pandas (2) Polars (3) cached pandas
+    functions with Streamlit cache (4) cached pandas and cached polars functions with
+    functools cache.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: I wrap these into a Streamlit app, where I capture the execution times of the
+    first run of a given function and when it is re-run again.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Before moving to the results section, I want to show you some specific examples
+    using Streamlit and functools caching.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Streamlit cache pandas example
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Below you can see 2 simple ETL functions. None of them are using the streamlit
+    cache decorator, but we are invoking different functions. For example:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`pandas_etl()` invokes `read_and_combine_csv_files()`'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: But `pandas_etl_streamlit_cached()` invokes `read_and_combine_csv_files_cached()`
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: In reality, you don’t need to create 2 different functions. I have done this
+    to run the benchmark exercise.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Looking at the filtering functions, this is how I coded it up:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Build the basic pandas / python filtering function.** Because I am building
+    a function for Streamlit, I have all those optional parameters which will be what
+    the user inputs (or defaults to `None` if no input).'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Decorate a function that invokes the non-cached function.** As I said, you
+    don’t need this in your final app, but I would recommend benchmarking your cache
+    decorator this way.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: functools.lre_cache pandas or polars example
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Remember the hashable objects? Here is how I deal with functions using `functools.lru_cache`
+    .
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**If you can cache an inmutable object, do it.** For example, ***reading***
+    a dataset from a csv is inmutable.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**If your functions try to do something with a dataframe, you have 2 options:**'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Option A is to hash the dataframe and pass it as an input parameter. This might
+    lower your speed performance as you are hashing the dataframe, but you can save
+    this hashed object in a streamlit session_state variable to re-use later.
+  prefs:
+  - PREF_IND
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Option B is to simply invoke the cached function where your data is being read
+    from and run the whole ETL. This adheres less to programming standards, but if
+    the job is small enough, I don’t see a problem with this.
+  prefs:
+  - PREF_IND
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**If your functions require other inputs, make these inputs inmutable.** This
+    is the same idea as option A if you work with dataframes. For example, lists are
+    mutable, so functools will not like it. But, if you transform a list into a tuple,
+    then it will see it as an inmutable object (you could also hash it, but its an
+    overkill).'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'Check the example below:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'This is how the code above works (although you can follow through the comments):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The read data function is cached. Anytime, whatever function calls this read
+    method, caching will kick in, and no reading will be required.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The example above follows option B, where instead of hashing a dataframe and
+    adding it as an input parameter, I have gone for directly calling the read method.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Finally, even though the inputs to the function and the way pandas uses parameters
+    such as _market*filter*, make it look like lists, what we are actually passing
+    is a tuple with the list inside. This way we "trick" the caching operation to
+    think it is an inmutable object.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Benchmarking results
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: And here is the moment of truth… 🥁🥁🥁
+  prefs: []
+  type: TYPE_NORMAL
+- en: First run
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '*By the way, the absolute execution time numbers themselves don’t matter too
+    much (depends on your machine, etc), but it is good to see what baselines are
+    we dealing with.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The chart below shows how long did running an ETL with the specified number
+    of rows take for each option for the very ***first*** time. Here caching ***hasn’t***
+    kicked in.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Speed of execution for the first run.](../Images/aed7776bdfc40997aa9bf51efc12cae1.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Speed of execution for the first run.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'You can see:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: For smaller datasets, polars vs pandas are indistinguishable (*all frameworks
+    take less than 1 sec*). But **for bigger datasets, just using polars improves
+    efficiency massively** (*see 10m where pandas takes 8 seconds and polars ~1 second*).
+    **We already knew polars was faster than pandas**, but hey, always good to see.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'If we focus on bigger datasets, you can observe that **both caching methods
+    add a bit of latency to the non-cached method.** For example, for the 10m row
+    dataset:'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: pandas takes 8 seconds to run the ETL
+  prefs:
+  - PREF_IND
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: functools takes 9.5 seconds; *16% slower than pandas non-cached*
+  prefs:
+  - PREF_IND
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: streamlit takes 10.5 seconds; _24% slower than pandas non-cached_T**his is because
+    your machine takes some time to cache stuff the first time it sees it.**
+  prefs:
+  - PREF_IND
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Second run**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '*For the second run, we will focus on the bigger datasets. As seen, for smaller
+    ones, you might not even need to bother about all this caching faff.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: When I re-run the full operation a second time, the results are absolutely incredible
+    in terms of speed performance. Let’s compare the speed improvements on pandas
+    and polars separately, as we are interested in knowing the performance boost based
+    on caching, not on polars vs pandas.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Pandas**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Speed improvements for the pandas ETL](../Images/c423b5f450c33f099596e5ea96493cfa.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Speed improvements for the pandas ETL
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Polars**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Speed improvements for the polars ETL](../Images/74a0fcdc52f394be604cff5a2845fe5d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Speed improvements for the polars ETL
+  prefs: []
+  type: TYPE_NORMAL
+- en: Incredible. Functools pushed performance to nearly 0 seconds!! It is amazing!
+    Let’s see the exact numbers being printed by the frameworks.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Relative execution time improvement**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In the table below, you can see the breakdown of the output prints:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Visual view of the execution speeds](../Images/d50bb825e6ce9b5dd13d02b5f4693b25.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Visual view of the execution speeds
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'For polars, we see the same story:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Visual view of the execution speeds](../Images/9b27117c56aad89c9f16f8c14578915a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Visual view of the execution speeds
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Summary
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'In this post we have:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Covered some theory on how does Streamlit, Streamlit caching and functools caching
+    work under the hood.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: In addition, I have provided you with some examples on how to code up Streamlit
+    caching and functools caching.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We finally ran a benchmarking exercise and saw how brutally fast caching is
+    compared to no caching. Specially for functools.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'The TLDR would be:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Streamlit caching is way easier to code but if you do need massive improvement
+    gains or if you are working with polars, functools caching should be your go to
+    option.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '*PS: Streamlit caching does not work with polars.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Where can you find the code?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'In my Github repo: [https://github.com/JoseParrenoGarcia/Streamlit-pretty-dataframes](https://github.com/JoseParrenoGarcia/Streamlit-caching-pandas-polars-benchmarks)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Acknowledgements
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[1] [Fabian Bosler](https://medium.com/@fabianbosler?source=post_page-----8e6c20c6bc49--------------------------------)
+    post [Every Python Programmer Should Know LRU_cache From the Standard Library](https://medium.com/better-programming/every-python-programmer-should-know-lru-cache-from-the-standard-library-8e6c20c6bc49)
+    for making me discover functools caching for python.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[2] [Marcin Kozak](https://medium.com/@nyggus?source=post_page-----4dd0353c4003--------------------------------)
+    post [Improved Caching Produces a 5000x Performance Boost on Streamlit Dashboards](https://medium.com/towards-data-science/improved-caching-produces-a-5000x-performance-boost-on-streamlit-dashboards-4dd0353c4003)
+    for benchmarking performance on "read data".'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[3] [Streamlit official documentation about caching](https://docs.streamlit.io/develop/concepts/architecture/caching)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Further reading
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Thanks for reading the article! If you are interested in more of my written
+    content, here is an article capturing all of my other blogs posts organised by
+    themes: Data Science team and project management, Data storytelling, Marketing
+    & bidding science and Machine Learning & modelling.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**All my written articles in one place**](https://medium.com/@joparga3/all-my-written-articles-in-one-place-24ccd6689f72)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Stay tuned!
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: If you want to get notified when I release new written content, feel free to
+    follow me on Medium or subscribe to my Substack newsletter. In addition, [I would
+    be very happy to chat on Linkedin](www.linkedin.com/in/joseparrenogarcia)!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Get notified with my latest written content about Data Science!**](https://medium.com/@joparga3/subscribe)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[**Jose’s Substack | Jose Parreño Garcia | Substack**](https://joseparreogarcia.substack.com/?r=48950f&utm_campaign=pub-share-checklist)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL

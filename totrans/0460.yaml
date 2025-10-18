@@ -1,0 +1,362 @@
+- en: Generate Music Recommendations Utilizing LangChain Agents
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/generate-music-recommendations-utilizing-langchain-agents-d0e531de95df](https://towardsdatascience.com/generate-music-recommendations-utilizing-langchain-agents-d0e531de95df)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Image from Unsplash by Marcela Laskoski](../Images/784e5e3ccd971705b647b3a6b56efcb2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image from [Unsplash](https://unsplash.com/photos/selective-focus-silhouette-photography-of-man-playing-red-lighted-dj-terminal-YrtFlrLo2DQ)
+    by **[Marcela Laskoski](https://unsplash.com/@marcelalaskoski)**
+  prefs: []
+  type: TYPE_NORMAL
+- en: As we’ve explored in previous articles, Large Language Models (LLMs) contain
+    a vast amount of knowledge and are able to answer questions across many domains
+    just from the data that they have already been fine-tuned on. In the past we’ve
+    analyzed how we can utilize techniques such as [Retrieval Augmented Generation
+    (RAG)](https://towardsdatascience.com/augmenting-llms-with-rag-f79de914e672) to
+    enhance responses by providing access to additional data that can help a model
+    generate more accurate outputs. While RAG and [Fine-Tuning](https://towardsdatascience.com/an-introduction-to-fine-tuning-pre-trained-transformers-models-9ea546611664)
+    can be used to familiarize a model with a specific data/knowledge base, sometimes
+    models need access to data sources that are subject to change.
+  prefs: []
+  type: TYPE_NORMAL
+- en: An example of this is real-time data sources. For instance if we asked a model
+    the weather today, it would be unable to generate a proper response.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![ChatGPT Response (Screenshot by author)](../Images/5011722496175b91e08e3413f4246931.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: ChatGPT Response (Screenshot by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: A large problem with LLMs in general is they don’t have access to external data
+    sources. There’s a certain timeframe on which the model was trained and thus might
+    not have access to the latest and greatest information that we need to provide
+    a proper answer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: How can we augment our LLM with real-time data access? **Agents** are a Generative
+    AI construct that take it a level above simple question answering or text generation.
+    With Agents, we provide access to different tools or APIs and allow the model
+    itself to reason the right course of action to take. In the case of the weather
+    example, we would give our Agent access to a Weather API for instance and allow
+    it to retrieve the necessary data to answer the above question.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the theme of enabling data access, I thought of a problem I have at times.
+    I’m an avid music listener and sometimes I would just like to ask for some top
+    song recommendations from artists that I have heard of. In the past people have
+    built Recommender Engines/Systems to solve personalization use-cases such as this.
+    While this is still applicable, a solution without having to build a specific
+    model or undergo training would be much more for my simple use-case.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this example we take a look at how we can create an Agent using [LangChain](https://www.langchain.com/)
+    and integrate it with the [Spotify API (Spotipy)](https://spotipy.readthedocs.io/en/2.22.1/)
+    to generate music recommendations based off of my queries. Why can’t we use RAG?
+    You could, if you have a large database of all songs already accumulated, but
+    you would have to constantly update and maintain this data source. With Agents
+    we have access to the latest data available via the Spotify API. In use-cases
+    with real-time or any API based data access it’s ideal to go the Agent driven
+    route. Note that in certain use-cases you can even provide access to your RAG
+    workflow via your Agent and let it determine if that’s the right course of action
+    to take. Now that we’ve established the problem, let’s get to building out the
+    solution.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**NOTE**: This article assumes an intermediate understanding of Python, LLMs,
+    and LangChain. A great starter article for LangChain can be found [here](https://towardsdatascience.com/getting-started-with-langchain-a-beginners-guide-to-building-llm-powered-applications-95fc8898732c).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**DISCLAIMER**: I am a Machine Learning Architect at AWS and my opinions are
+    my own.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Table of Contents
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Solution Overview
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Agent Driven Solution a. Setup b. Custom Tool Class c. Agent Creation & Invocation
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Additional Resources & Conclusion
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 1\. Solution Overview
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'For our solution we’ll be working with an Agent Driven approach. Traditional
+    LLMs have a simple flow of thought: question and answer. With Agents a more logical
+    human like approach is introduced centered around reasoning. Specifically we will
+    be exploring a [ReAct](https://arxiv.org/abs/2210.03629) (Reasoning + Acting)
+    Agent in our use-case. With a ReAct Agent, we allow for an observation and thought
+    (Reasoning) before taking an action.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: How do we enable this Agent and how is it different from traditional LLMs? We
+    provide this Agent with [Tools](https://python.langchain.com/docs/modules/agents/tools/)
+    that essentially give access to different data sources such as the Spotify API
+    in this use-case. Within the Tools themselves we give proper natural language
+    understanding on when to use these Tools. The LLM from these instructions will
+    deduce the proper Tool to use depending on the user input.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![High-Level Architecture (Made By Author)](../Images/4bc6e1438ebcf9f9460f219e4e4e7680.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: High-Level Architecture (Made By Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s get an understanding of the stack that we will be using to implement
+    this solution:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**[LangChain](https://www.langchain.com/)**: LangChain is a popular Python
+    framework that helps simplify Generative AI applications by providing ready made
+    modules that help with Prompt Engineering, RAG implementation, and LLM workflow
+    orchestration. In this specific use-case we use LangChain to build out our [ReAct
+    Agent](https://python.langchain.com/docs/modules/agents/agent_types/react).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[Agents](https://python.langchain.com/docs/modules/agents/)**: LangChain
+    provides Agents of different types, in this case we will use a ReAct Agent and
+    provide it with access to the necessary tools in our'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[Tools](https://python.langchain.com/docs/modules/agents/tools/)**: LangChain
+    comes with a variety of built-in tools such as Wikipedia, Google Search, and more.
+    In the case that there’s not native API integration, you can build a custom Tool.
+    For our project we build a custom Tool that integrates with the Spotify API and
+    returns music recommendations.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[Spotipy](https://github.com/spotipy-dev/spotipy/tree/2.22.1) (Spotify API)**:
+    Spotipy is the Spotify open-source Python package that we will use to interact
+    with the service. To get started you will need to create a Spotify project and
+    get your credentials. Please refer to this [guide](https://developer.spotify.com/documentation/web-api/tutorials/getting-started)
+    for setup.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[Bedrock Claude](https://aws.plainenglish.io/hosting-large-language-models-with-amazon-bedrock-95ebdc2b9c00)**:
+    We will utilize Claude via Amazon Bedrock as the LLM that is powering our Agent.
+    Bedrock is also natively integrated with the LLM class within LangChain, making
+    it easier to build out our Agent.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Now that we understand the different parts of our solution, let’s look at how
+    we can build it all out.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2\. Agent Driven Solution
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: a. Setup
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'For this example, we will be working in a [SageMaker Studio Notebook](https://aws.amazon.com/sagemaker/studio/)
+    with a ml.t3.medium instance. You can work in the development environment of your
+    choice as long as you can install the following libraries:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Note that before we get started you need to create a Spotify developer account
+    if you do not have one. Within your Spotify developer account ensure that you
+    have created an app, this will display the credentials that are needed to work
+    with the API. Once this has been created you should be able to visualize your
+    credentials (Settings tab) and API requests within your project on the Dashboard.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Spotify Dashboard (Screenshot by Author)](../Images/4e9193c985778f3254e9cb924802bd69.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Spotify Dashboard (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Within our notebook we then instantiate our client that we will be using to
+    work with Spotify.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now that we have our Spotify client setup we are ready to get to the Agent Orchestration
+    portion.
+  prefs: []
+  type: TYPE_NORMAL
+- en: b. Custom Tool Class
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'As we discussed LangChain Agents need access to Tools that will enable them
+    to work with external data sources. There are many built-in tools such as Wikipedia
+    where you can simply specify the package in LangChain like the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: At the moment, there’s no native integration with the Spotify API, so we need
+    to inherit from the [BaseTool](https://api.python.langchain.com/en/latest/tools/langchain_core.tools.BaseTool.html)
+    class and build a Spotify Tool that we will then give to our Agent.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We define a Spotify Tool that extends the BaseTool class:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Note that we provide a description of when to use this Tool, this allows for
+    the LLM to use natural language understanding to infer what Tool to use when.
+    We also provide a schema of the inputs that the tool should expect. In this case
+    we specify two parameters:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Artists**: The list of artists that we are interested in, based off of this
+    the LLM will recommend more top tracks from that artist.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Number of Tracks**: The number of suggested tracks that I’d like to be displayed.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Now that we’ve given an understanding of what inputs the LLM should look for
+    in the prompt we can define a few different methods for working with the Spotipy
+    package:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: These methods essentially take the artists that you have retrieved and return
+    the top tracks of those artists. Note that currently for the Spotipy API only
+    the top 10 tracks can be retrieved.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We then define a main execution function where we take all the top tracks of
+    the requested artists and parse it for the amount of tracks we have requested
+    in our prompt:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: In the case that you want to bake in extra functionality with the API (building
+    your own playlist), you can define these extra methods within this tool itself.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now that we have defined our custom Tool class, we can focus on stitching it
+    together with the other components to create an Agent.
+  prefs: []
+  type: TYPE_NORMAL
+- en: c. Agent Creation & Invocation
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: While we’ve defined the input/output specs for what our Agent needs, we must
+    define the LLM which will be the brains of the operation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In this case we use [Anthropic Claude](https://www.anthropic.com/news/introducing-claude)
+    via Amazon Bedrock:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: We can then instantiate our Tool class and bring this with the LLM to create
+    our Agent. Note that we specify the Agent type as ReAct, adjust this as needed
+    depending on the type of Agent you are using.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: Once our Agent has been constructed we can run a sample inference (random mix
+    of artists I know) and see the Chain of Thought as we’ve enabled verbosity.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Agent Response One (Screenshot by Author)](../Images/6ca956b7c1fdf67a15201134503a16fa.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Agent Response One (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Agent Response Two (Screenshot by Author)](../Images/848081e7ee86a7fb20b8a9ba76f55593.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Agent Response Two (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Notice that the Agent specifically looks for the two parameters that we have
+    specified to use this Tool, once it has identified those parameters it is able
+    to take the logical course of action and correctly perform inference with the
+    values we have submitted.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Note that in this prompt we directly pass in an array, but you can make this
+    cleaner by structuring your prompt with a LangChain [Prompt Template](https://python.langchain.com/docs/modules/model_io/prompts/).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 3\. Additional Resources & Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[**GenAI-Samples/LangChain-Agents-Spotify/langchain-agents-spotify.ipynb at
+    master ·…**](https://github.com/RamVegiraju/GenAI-Samples/blob/master/LangChain-Agents-Spotify/langchain-agents-spotify.ipynb)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: The code for the entire example can be found at the link above along with my
+    other Generative AI code samples. The power with Agents is that you dictate the
+    backend functionality of what can be retrieved. In this sample, we simply retrieve
+    the top tracks for artists, but you can extend this sample to add features such
+    as directly creating a playlist within your Spotify account itself by adding the
+    appropriate API calls within your Tool. Note that for more real-world or personalized
+    use-cases you can also utilize RAG to give your Agent access to your own data/music
+    and let it derive suggestions from what is accessible there.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I hope this article was a useful introduction into how you can integrate APIs
+    with your Generative AI Agents to solve challenging problems. Stay tuned for more
+    content in this space!
+  prefs: []
+  type: TYPE_NORMAL
+- en: As always thank you for reading and feel free to leave any feedback.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*If you enjoyed this article feel free to connect with me on [LinkedIn](https://www.linkedin.com/in/ram-vegiraju-81272b162/)
+    and subscribe to my Medium [Newsletter](https://ram-vegiraju.medium.com/subscribe).*'
+  prefs: []
+  type: TYPE_NORMAL

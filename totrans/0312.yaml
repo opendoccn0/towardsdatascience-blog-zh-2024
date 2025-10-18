@@ -1,0 +1,714 @@
+- en: 'Deep Dive into LlamaIndex Workflow: Event-Driven LLM Architecture'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/deep-dive-into-llamaindex-workflow-event-driven-llm-architecture-8011f41f851a](https://towardsdatascience.com/deep-dive-into-llamaindex-workflow-event-driven-llm-architecture-8011f41f851a)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Recently, LlamaIndex introduced a new feature called [Workflow](https://docs.llamaindex.ai/en/stable/understanding/workflows/)
+    in one of its versions, providing event-driven and logic decoupling capabilities
+    for LLM applications.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In today’s article, we’ll take a deep dive into this feature through a practical
+    mini-project, exploring what’s new and still lacking. Let’s get started.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Introduction
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Why event-driven?
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: More and more LLM applications are shifting towards intelligent agent architectures,
+    expecting LLMs to meet user requests through calling different APIs or multiple
+    iterative calls.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'This shift, however, brings a problem: as agent applications make more API
+    calls, program responses slow down and code logic becomes more complex.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: A typical example is [ReActAgent](https://docs.llamaindex.ai/en/stable/api_reference/agent/react/#llama_index.core.agent.react.ReActAgent),
+    which involves steps like Thought, Action, Observation, and Final Answer, requiring
+    at least three LLM calls and one tool call. If loops are needed, there will be
+    even more I/O calls.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![A typical ReAct agent will make at least three calls to LLM. Image by Author](../Images/33eb172110b0820e54a61f65798aee48.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: A typical ReAct agent will make at least three calls to LLM. Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Is there a way to optimize this?
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: As shown in the diagram above, in a traditional programming model, all I/O calls
+    are linear; the next task must wait until the previous one is completed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Although mainstream LLMs now support result generation via stream output, in
+    agent applications, we still need to wait for the LLM to finish generating results
+    before returning or moving to the next phase.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Actually, we don’t need all I/O calls to proceed sequentially; they can be
+    executed concurrently, as shown in the diagram below:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![In concurrent programming, multiple steps are executed in parallel. Image
+    by Author](../Images/1796bda31ed43ce6c9dd708bd8f22da0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: In concurrent programming, multiple steps are executed in parallel. Image by
+    Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Does this diagram look familiar? Yes, Python’s `asyncio` package provides the
+    ability to execute I/O-bound tasks concurrently, and nearly all I/O-based APIs,
+    including LLM clients, support concurrent execution.
+  prefs: []
+  type: TYPE_NORMAL
+- en: LlamaIndex’s Workflow also utilizes the principles of concurrent programming.
+    It goes further by not only encapsulating the details of the `asyncio` library
+    but also providing an event mechanism that allows us to decouple different segments
+    of the business process.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now that we understand the background, let’s step through LlamaIndex Workflow
+    with an actual project.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: First Impressions
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Before the main course, let’s have an appetizer by familiarizing ourselves with
+    the elements and basic principles through a simple code example.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Importing necessary packages
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: First, we need to import the necessary tools. Workflow is already included in
+    the latest version of LlamaIndex, no separate installation is needed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Defining some events
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Since Workflow is an event-driven framework, we should start by defining some
+    events.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To avoid inconsistencies, we can first define a `BaseEvent`, ensuring all events
+    use the key `payload` for message passing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Let’s define our first event of the day: `SecondStepEvent`'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Starting simple
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Next, let’s start coding our first Workflow program, which is a subclass of
+    `Workflow` containing two methods:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: The method `start` accepts a `StartEvent` and then returns a `SecondStepEvent`.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The method `second_step` accepts a `SecondStepEvent` and then returns a `StopEvent`.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Let’s get the code up and running to see how it works.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: We have turned on the `verbose` option so that we can see in detail how the
+    code is executed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The result of the execution of our first Workflow program. Image by Author](../Images/872f6d8b6e771d2b3c591b16ab2e987d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The result of the execution of our first Workflow program. Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Trying out the visualization tool
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: LlamaIndex also generously provides a small tool that allows us to see the entire
+    workflow process, which is very intuitive.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Flowchart of the first Workflow code. Image by Author](../Images/b0edfa4b270b8dd0c5510ad788e40070.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Flowchart of the first Workflow code. Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Explaining the principles
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: A quick look at the source code reveals that Workflow internally maintains a
+    `Context`, which not only keeps an event queue but also maintains a dictionary
+    containing each step.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Workflow uses a run_flow loop to listen for events and execute steps. Image
+    by Author](../Images/80d036e8f4c960ad66e15c7c74e2c054.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Workflow uses a run_flow loop to listen for events and execute steps. Image
+    by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: When Workflow is initialized, the `step` decorator analyzes the signature of
+    each method to determine which events it will receive and return, starting to
+    listen to the event queue, and then storing this method in the `step` dictionary.
+  prefs: []
+  type: TYPE_NORMAL
+- en: When the Workflow’s `run` method is launched, it starts a `runflow` loop, initially
+    placing a `StartEvent` in the event queue. If there’s a method that accepts this
+    `StartEvent`, it starts executing and returns the corresponding event, putting
+    it back into the event queue.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The `step` method can also directly call the Context’s `send_event` method to
+    place an event in the queue.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If the runflow loop detects a `StopEvent` in the queue, it exits the flow and
+    returns the final result.
+  prefs: []
+  type: TYPE_NORMAL
+- en: With a basic understanding of the elements and implementation principles, we
+    can now explore the advantages and shortcomings of the Workflow through a hands-on
+    project.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Hands-on Project
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In today’s hands-on project, we will help the supermarket’s purchasing manager
+    create a system to manage SKU inventory based on customer feedback, demonstrating
+    Workflow’s branching and looping control, Streaming events, and concurrent execution
+    features.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Branching and looping control
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In the first version of the feedback monitor, we’ll continuously monitor the
+    latest feedback of a certain SKU, analyze the feedback implied in the input, and
+    then make corresponding actions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The entire code logic is shown in the diagram below:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Flowchart of our FeedbackMonitor program. Image by Author](../Images/7d7b9115bd5b8c22a26cc4d5622da8eb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Flowchart of our FeedbackMonitor program. Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: First, we’ll define an InventoryManager class that uses `async` to implement
+    the place_order and `clear_out` methods.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We also need to implement four events: `LoopEvent`, `GetFeedbackEvent`, `OrderEvent`,
+    and `ClearEvent`, all of which are subclasses of `BaseEvent`, ensuring they follow
+    a unified message-passing interface.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: Next, we start implementing the `FeedbackMonitorWorkflow` class, which contains
+    the core business logic.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: The `begin` method is our entry point, accepting `StartEvent` and `LoopEvent`.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The `StartEvent` is the default event that starts the code, and we pass the
+    SKU through this event.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The `GetFeedbackEvent` triggers the `get_feedback` method to obtain feedback
+    information. For simplicity, we use the `random` method to generate two feedback,
+    "Good" and "Bad", and then return the corresponding `OrderEvent` or `ClearEvent`
+    based on the feedback.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: After a transaction is completed, the `LoopEvent` reinitiates the `begin` method
+    for a new round of looping. To simplify the code, we set only one loop.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: In each loop, the `begin` method returns a `GetFeedbackEvent` to trigger the
+    acquisition of the latest SKU feedback. If all loops are completed, it returns
+    a `StopEvent`.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: When a `OrderEvent` or `ClearEvent` is received, the corresponding `step` method
+    executes the transaction based on the sentiment flag in the message body and returns
+    a `LoopEvent` to start a new loop.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: As you can see, by using events, we can decouple complex loops and branching
+    processes, making it possible for corresponding events to trigger new loops.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s use the `draw_all_possible_flows` tool to see if the flow chart matches
+    our designed business logic diagram.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![We use events to decouple branching and looping control. Image by Author](../Images/cf87db95e72e164eccbdc20786680d03.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: We use events to decouple branching and looping control. Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Is that all? If it’s just about decoupling loops and branching controls, couldn’t
+    I achieve that with some coding tricks?
+  prefs: []
+  type: TYPE_NORMAL
+- en: Yes, but flow control is just the most superficial layer. Next, let’s experience
+    the powerful potential unleashed by combining `asyncio` with Workflow.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Streaming events
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: When building an agent chain, one of the most headache-inducing issues is how
+    to feed back messages during the execution process to users, helping them understand
+    the progress of code execution.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the code above, we use the `print` method to print progress in real-time
+    on the console, but this approach is not feasible for a web applications.
+  prefs: []
+  type: TYPE_NORMAL
+- en: One solution is to launch a separate pipeline to push messages to users in real-time,
+    but when multiple steps are executed concurrently, how to handle this pipeline
+    becomes a challenge.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Fortunately, the Workflow’s Context directly provides a message streaming pipeline,
+    and we can conveniently write messages into this pipeline and handle them uniformly
+    at the calling end through an `async for` loop.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![LlamaIndex Workflow uses a streaming queue to output messages. Image by Author](../Images/3e4b25283aca0f5454bbe7e64af46646.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: LlamaIndex Workflow uses a streaming queue to output messages. Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s modify our previous trading program:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: In the first step, we pass a `Context` type parameter in the signature of the
+    `step` method. This lets Workflow know to pass the current execution context into
+    the `step` method.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Then, we replace the `print` method with the `ctx.write_event_to_stream` method
+    to write messages into the pipeline in real time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Finally, before waiting for the final result, we use the `stream_events` method
+    to iterate over the latest messages from the message pipeline.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![During code execution, Workflow streams out messages through the streaming
+    queue. Image by Author](../Images/7449105de3f2d0024292ce8d91eb0ffe.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: During code execution, Workflow streams out messages through the streaming queue.
+    Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Concurrent execution
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: As mentioned at the beginning of the article, for I/O-bound tasks, we can use
+    the `asyncio` package to make the code execute concurrently, greatly improving
+    the running efficiency. Workflow implements this mechanism for us, encapsulating
+    the `asyncio` execution code, and letting us focus on the code logic.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s explain using the `FeedbackMonitor` project as an example.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![We can let multiple steps execute in parallel to optimize execution time.
+    Image by Author](../Images/5a23ed808b860e82aa7b934ee6dfdb21.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: We can let multiple steps execute in parallel to optimize execution time. Image
+    by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: This time, we’ll upgrade the project, allowing the `FeedbackMonitor` to judge
+    whether it’s Good or Bad not through one source but simultaneously through online,
+    offline, and a machine learning trending predictor.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'First, we add six events: `OnlineEvent`, `OnlineFeedbackEvent`, `OfflineEvent`,
+    `OfflineFeedbackEvent`, `TrendingPredictionEvent`, and `PredictionResultEvent`.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: Then, we write a `ComplexFeedbackMonitor` class as a new Workflow.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: In the `start` method, we use `ctx.send_event` to simultaneously throw out `OnlineEvent`,
+    `OfflineEvent`, and `TrendingPredictionEvent`. Since Workflow determines which
+    messages were thrown out based on the typing annotation of the `step` method,
+    we still need to mark the returned message types.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Next, we implement the `online_feedback`, `offline_feedback`, and `trending_predict`
+    methods to obtain trading signals and return the corresponding events.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We still use the `random` method to simulate customer feedback analysis.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As content from different sources requires different parsing times, we hope
+    to wait until all messages return before making a trading decision. At this point,
+    we can use the `ctx.collect_events` method in the `trading_decision` method.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Each time a new feedback event returns, the `trading_events` method executes
+    once.
+  prefs: []
+  type: TYPE_NORMAL
+- en: But the `ctx.collect_events` method takes all the events we need to wait for
+    as parameters, and its return value remains empty until all feedback events return.
+    At that point, the return value is a list of three feedback events.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can use the `Counter` method to count how many times "Good" and "Bad" appear,
+    then take the most voted mark to make a trading decision.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Finally, let’s use the `draw_all_possible_flows` tool to see how cool our newly
+    designed workflow is:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Workflow executes three asynchronous tasks in parallel and gets the final
+    result. Image by Author](../Images/24217265344235c86aedc0a41488fdee.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Workflow executes three asynchronous tasks in parallel and gets the final result.
+    Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Next, let’s execute this workflow and see.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Detailed process of executing code in parallel with Workflow. Image by Author](../Images/7f4f40caf994c1e9f5fc353c56c00d45.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Detailed process of executing code in parallel with Workflow. Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can observe that the three methods to obtain feedback from different sources
+    are triggered simultaneously but return at different times.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The first two returned events can trigger the `trading_decision` method, but
+    cannot continue to trigger the `TradeEvent`. Only after all three events return
+    and the final trading decision is calculated, is the `TradeEvent` triggered.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As you can see, with the power of Workflow, we can indeed make our code architecture
+    both clear and efficient.
+  prefs: []
+  type: TYPE_NORMAL
+- en: But don’t be too optimistic, because after some time in practice, I think there
+    are still some shortcomings.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Time to Talk about Shortcomings
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: If you review our previous code, you’ll notice that all our code logic is written
+    in the same Workflow, which is fine for simple applications but a disaster for
+    complex real-world applications.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Ideally, we should split different logic into Workflows to maintain the purity
+    of the "single responsibility" principle. The official solution to this requirement
+    is [nested workflows](https://docs.llamaindex.ai/en/stable/understanding/workflows/nested/):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Nested workflows
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Suppose we want to split the trading order logic from the `FeedbackMonitor`
+    into an independent Workflow. How should we call it when we need to place an order?
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The official solution is a nested workflows, i.e., passing another workflow
+    B as a parameter in the `step` method of workflow A. Then, after workflow A is
+    instantiated, add the instance of workflow B. As shown in the following code:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE17]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Wait a minute, if you have Java development experience, will you be surprised
+    to see this code: isn’t this dependency injection?'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Nested Workflow works like "dependency injection". Image by Author](../Images/38a6e8e6ee7d2a91c7ca3e53249ac490.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Nested Workflow works like "dependency injection". Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: It’s indeed similar to dependency injection, but the difference is that we still
+    need to explicitly add the specific workflow instance after the instance is initialized,
+    so there is still coupling, which is the first problem.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Another problem I found during coding is that for nested workflows, I can only
+    call them through the `run` method, not by calling the corresponding `step` method
+    in the nested workflow from an external workflow.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Therefore, this is not a good solution for communication between workflows.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Communicate between Workflows
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: So, is there any way to truly achieve communication between workflows? I searched
+    the API documentation and couldn’t find an official solution, and I noticed that
+    this [issue](https://github.com/run-llama/llama_index/issues/15466) also went
+    unanswered. So I decided to try it myself to see if I could solve it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: After reviewing the source code again, I think the `ctx.send_event` method has
+    some potential, so the first thing I thought of was whether sharing the same Context
+    between two workflows could solve it?
+  prefs: []
+  type: TYPE_NORMAL
+- en: I noticed that instantiating `Context` requires passing in a `workflow` instance
+    and setting a workflow’s own Context can be done by passing it in during the `run`
+    method.
+  prefs: []
+  type: TYPE_NORMAL
+- en: So the code is as follows, keeping the two workflows unchanged, only that the
+    `step` method in the `OrderStation` no longer accepts a `StartEvent` but a specific
+    `TradeEventV2`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE18]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Then I use the `OrderStation` to create a Context instance and pass it into
+    the `FeedbackMonitor` instance during the run method execution, and sure enough,
+    it throws an error:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE19]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![I get an error when I use Context to communicate between two Workflows. Image
+    by Author](../Images/2d8e0291f2c278af77069cc9b6edba1a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: I get an error when I use Context to communicate between two Workflows. Image
+    by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'It seems there is a problem with the method signature validation, let’s try
+    turning off the validation:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE20]'
+  prefs: []
+  type: TYPE_PRE
+- en: Still no luck, it seems this way won’t work.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The trade method in TradeStation is not triggered. Image by Author](../Images/7b94fecd41c4ed452725e4a0caf78fc6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The trade method in TradeStation is not triggered. Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Unbound syntax
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Then, I noticed that the documentation mentioned a kind of [Unbound syntax](https://docs.llamaindex.ai/en/stable/understanding/workflows/unbound_functions/),
+    which seems to be able to decouple each step’s logic from the Workflow. The example
+    code is as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE21]'
+  prefs: []
+  type: TYPE_PRE
+- en: Although we can still only run within one Workflow, it made me feel the feasibility
+    of communication between modules.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Due to the length of the article, I won’t use code to explain here, let me
+    show you a diagram of how to use Unbound syntax for module communication:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![A diagram to describe how Unbound syntax decouples code logic into multiple
+    modules. Image by Author](../Images/f76a98741662e74bc6a7c3aa239d0f41.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: A diagram to describe how Unbound syntax decouples code logic into multiple
+    modules. Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'As shown in the diagram: First, we can define an `Application` class as a Workflow
+    pipeline, and simultaneously define the required events.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Then, each project team can write their own business logic code and use different
+    `step` methods to listen and send messages externally.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Finally, we can call the `run` method of the `Application` in the fastapi API
+    to mobilize various modules to complete the task.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this way, business logic can be split into different modules for development,
+    and then different `step` methods can be called using events.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This indeed achieves the purpose of logic decoupling. However since this method
+    only registers each step to the Workflow in the `step` decorator through the `add_step`
+    method, it still does not achieve real communication between Workflows.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Summary
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The new feature of LlamaIndex’s Workflow, makes parallel execution of RAG, LLM
+    generation, and I/O calls a very simple task, and the event-driven architecture
+    also allows the program to decouple from complex logic control.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In today’s article, I demonstrated several features of Workflow through a FeedbackMonitor
+    project.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In project practice, we also found that Workflow still has shortcomings in communication
+    between modules, and we discussed different solutions including nested workflows
+    and unbound syntax.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Finally, as agent frameworks like Langchain and AutoGen start to propose their
+    own event-driven architectures, I believe Workflow is on the right path and will
+    see long-term development. Let’s keep an eye on it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Enjoyed this read? **[Subscribe now to get more cutting-edge data science tips
+    straight to your inbox!](https://www.dataleadsfuture.com/#/portal/signup)** Your
+    feedback and questions are welcome – let’s discuss in the comments below!
+  prefs: []
+  type: TYPE_NORMAL
+- en: This article was originally published on [Data Leads Future](https://www.dataleadsfuture.com/deep-diving-into-llamaindex-workflow-event-driven-llm-architecture/#/portal/signup).
+  prefs: []
+  type: TYPE_NORMAL

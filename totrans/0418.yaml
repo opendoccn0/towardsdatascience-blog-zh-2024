@@ -1,0 +1,546 @@
+- en: 'FinalMLP: A Simple yet Powerful Two-Stream MLP Model for Recommendation Systems'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/finalmlp-a-simple-yet-powerful-two-stream-mlp-model-for-recommendation-systems-fc21f3e3fb3d](https://towardsdatascience.com/finalmlp-a-simple-yet-powerful-two-stream-mlp-model-for-recommendation-systems-fc21f3e3fb3d)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '*This post was co-authored with Rafael Guedes.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Introduction
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The world has been evolving towards a digital era where everyone has nearly
+    everything they want at a click of distance. These benefits of accessibility,
+    comfort, and a large quantity of offers come with new challenges for the consumers.
+    How can we help them get personalized choices instead of searching through an
+    ocean of options? That is where recommendation systems come in.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Recommendation systems are useful for organizations to increase cross-selling
+    and sales of long-tail items and to improve decision-making by analyzing what
+    their customers like the most. Not only that, they can learn past customer behaviors
+    to, given a set of products, rank them according to a specific customer preference.
+    Organizations that use recommendation systems are a step ahead of their competition
+    since they provide an enhanced customer experience.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this article, we focus on FinalMLP, a new model designed to enhance click-through
+    rate (CTR) predictions in online advertising and recommendation systems. By integrating
+    two multi-layer perceptron (MLP) networks with advanced features like gating and
+    interaction aggregation layers, FinalMLP outperforms traditional single-stream
+    MLP models and sophisticated two-stream CTR models. The authors tested its effectiveness
+    across benchmark datasets and real-world online A/B tests.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Besides providing a detailed view of FinalMLP and how it works, we also give
+    a walkthrough on implementing and applying it to a public dataset. We test its
+    accuracy in a book recommendation setup and evaluate its ability to explain the
+    predictions, leveraging the two-stream architecture proposed by the authors.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 1: FinalMLP - a Two-Stream Recommender Model (image by author with
+    DALL-E)](../Images/3ecafdd61b7734c8963c28b71c46ab56.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 1: FinalMLP – a Two-Stream Recommender Model (image by author with DALL-E)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As always, the code is available on our [GitHub](https://github.com/zaai-ai/lab).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'FinalMLP: (F)eature gating and (IN)teraction (A)ggregation (L)ayers on top
+    of two MLPs'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'FinalMLP [1] is a two-stream Multi-Layer Perceptron (MLP) model built on top
+    of DualMLP [2] to enhance it by introducing 2 new concepts:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Gating-based feature selection** increases the differentiation between the
+    two streams, making each stream focus on learning different patterns from different
+    sets of features. For example, one stream focuses on processing user features,
+    and the other focuses on item features.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Multi-Head Bilinear Fusion** improves how the outputs from both streams are
+    combined by modeling feature interactions. This might not happen using traditional
+    approaches that rely on linear operations like summation or concatenation.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Figure 2: FinalMLP architecture (source)](../Images/a35f7a89974406e86374b18e0aaccf0f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 2: FinalMLP architecture ([source](https://arxiv.org/pdf/2304.00902.pdf))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: How does it work?
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'As mentioned before, FinalMLP is a Two-Stream CTR model composed of two simple
+    and parallel MLP networks to learn feature interactions from different views,
+    and it consists of the following key components:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Feature Embedding** **Layer** is a common way to map high-dimensional and
+    sparse raw features into dense numeric representations. Regardless of whether
+    categorical, numerical, or multi-valued, each feature is transformed into an embedding
+    vector and concatenated before feeding the **Feature Selection** module.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Categorical Features** are transformed into a one-hot feature vector and
+    multiplied by a learnable embedding matrix with vocabulary size *n* and embedding
+    dimension *d* to generate its embeddings [3].'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Numerical Features** can be transformed into embeddings via 1) bucketing
+    numeric values into discrete features and, then, handling them as categorical
+    features or 2) given a normalized scalar value *xj*, the embedding can be given
+    as a multiplication of *xj* with *vj,* a shared embedding vector of all features
+    in field *j* [3]*.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Multi-valued** f**eatures** can be represented as a sequence of values transformed
+    into a one-hot encoded vector of length *k* (*k* is the maximum length of the
+    sequence) and then multiplied by a learnable embedding matrix to generate its
+    embeddings [3].'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 3: Embedding creation for each type of feature (image by author)](../Images/c3dd9902187b1588c26936ebd5b0c987.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 3: Embedding creation for each type of feature (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**The feature Selection Layer** is used to obtain feature importance weights
+    in order to suppress noisy features and make important features have more impact
+    on model predictions.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As mentioned, FinalMLP uses **Gating-based feature selection,** an MLP with
+    a gating mechanism. It receives the embeddings as input and produces a weighting
+    vector with the same dimension as the input. The feature importance weights are
+    obtained by applying a sigmoid function to the weighting vector followed by a
+    multiplier of 2, generating a vector with a range of [0, 2]. The weighted features
+    are then obtained via element-wise product between the feature embedding and the
+    feature importance weights.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This process reduces the homogeneous learning between the two streams, enabling
+    more complementary learning of feature interactions. It is applied to each stream
+    independently to differentiate the feature inputs for each stream and to allow
+    them to focus on the user or item dimension.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 4: Feature selection process with an independent MLP with a gating
+    mechanism for each stream (image by author)](../Images/fb78ca0c7d6be4a02b255b9d28c291f0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 4: Feature selection process with an independent MLP with a gating mechanism
+    for each stream (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Stream-Level Fusion Layer** is required to combine the outputs of both streams
+    to obtain the final predicted probability. Usually, combining both outputs relies
+    on a summation or concatenation operation. However, the authors of FinalMLP propose
+    a bilinear interaction aggregation layer to combine both outputs to get information
+    from feature interaction that a linear combination might fail to obtain.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The authors extended the **Bilinear Fusion** to a **Multi-Head Bilinear Fusion**
+    layer inspired by the attention layer from the transformers’ architecture. It
+    is used to reduce computation complexity and improve the model’s scalability.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The bilinear fusion equation consists of the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Equation 1: Bilinear Fusion Equation](../Images/02f3784a49a34efc7c0d737470286212.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Equation 1: Bilinear Fusion Equation'
+  prefs: []
+  type: TYPE_NORMAL
+- en: where σ is a sigmoid function, *b* is the bias term, and *o1* is the output
+    from one stream. *w1* is a learnable weight to be applied to *o1, o2* is the output
+    from the other stream, and *w2* is a learnable weight to be applied to *o2.* Finally*,
+    w3* is the learnable matrix in the bilinear term that extracts feature interaction
+    information. If *w3* is set to a zero matrix, it degenerates to the traditional
+    concatenation fusion.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The difference between **Bilinear Fusion** and **Multi-Head Bilinear Fusion**
+    is that, instead of applying the bilinear fusion using the whole vector from both
+    streams, it chunks the outputs *o1* and *o2* into *k* subspaces. The bilinear
+    fusion is performed in each subspace, aggregating to feed the sigmoid function
+    to produce the final probability.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 5: Multi-Head Bilinear Fusion in practice (image by author)](../Images/c59a78a4f561d54af1a8727245bc8ff4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 5: Multi-Head Bilinear Fusion in practice (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Creating a Book Recommender model with FinalMLP
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'In this section, we will implement FinalMLP on a public dataset from [Kaggle](https://www.kaggle.com/datasets/arashnic/book-recommendation-dataset)
+    under the License [CC0: Public Domain](https://creativecommons.org/publicdomain/zero/1.0/).
+    This dataset contains information about the user, the book, and the rating the
+    user gives to the book.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The dataset is composed of the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`User-ID` – identifies a user'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`Location` – comma-separated string with the city, state, and country of the
+    user'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`Age` – user’s age'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`ISBN` – book identifiers'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`Book-Rating` – user’s rating for a specific book'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`Book-Title` – title of the book'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`Book-Author` – author of the book'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`Year-of-Publication` – the year when the book was published'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`Publisher` – The editor who published the book'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We will rank the books based on their relevance for each user. After that, we
+    use Normalized Discounted Cumulative Gain (nDCG) to compare our ranking with the
+    actual ranking (sorting the books based on the rating given by the user).
+  prefs: []
+  type: TYPE_NORMAL
+- en: nDCG is a metric for evaluating the quality of recommendation systems by measuring
+    the ranking of results based on their relevance. It considers the relevance of
+    each item and its position in the result list, giving more importance to higher
+    ranks. nDCG is calculated by comparing the Discounted Cumulative Gain (DCG), which
+    discounts gains of lower-ranked items, to the ideal DCG (iDCG), the highest possible
+    DCG given a perfect ranking. This normalized score ranges between 0 and 1, where
+    1 represents the ideal ranking order. Thus, nDCG gives us a way to understand
+    how effectively a system presents relevant information to users.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We start by importing the libraries:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Then, we load the three datasets and merge them into a single dataset:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'After that, we perform some exploratory data analysis to identify issues with
+    the data:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Remove observations where the user did not rate the book.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Check missing values and replace missing `Book-Author` and `Publisher` with
+    `unknown` category.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: Remove observations with missing information about the book.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Replace non-integer `Year-of-Publication` with null values.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: Check `Age`, `Year-of-Publication` and `Book-Rating` distributions to identify
+    anomalies.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Figure 6: Data Distribution (image made by the author)](../Images/843fd71f6c56e32d8f9db4cbabfcbbcd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 6: Data Distribution (image made by the author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Finally, we clean up the data by:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Replacing `age > 100` (which seems an error) with missing values to be handled
+    later.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Limiting the upper bound to 2021 because it was when the dataset was published
+    in Kaggle and replacing `Year-of-Publication <= 0` with missing values to be handled
+    later.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Removing observations with `rating = 0`, since those books were read by the
+    user but not rated.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Creating 3 new features (`city` , `state`, `country`) from `Location`. Since,
+    city is too noisy, we will not use it.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Create a binary label for FinalMLP where we consider books with a rate higher
+    than 7 relevant for the user.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: With the dataset cleaned, we split the data into train, validation, and test
+    by randomly selecting 70% of the users for training, 10% for validation, and 20%
+    for testing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Before feeding the data into the model, we will apply some pre-processing to
+    the data:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We create embeddings using a multilingual encoder for the textual feature `Book-Title`,
+    and we reduce the dimensionality using PCA with 80% of the variance explained.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We use a multilingual encoder because the title is written in different languages.
+    Note that we extract distinct `Book-Title` first in order to not bias the dimensionality
+    reduction if a book was read by more users than another book.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: We fill missing values of numerical features with median values and normalize
+    the data using MinMaxScaler.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'With all the data ready to be fed to FinalMLP, we must create two yaml config
+    files: `dataset_config.yaml` and `model_config.yaml`.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`dataset_config.yaml` is responsible for defining what features will be used
+    in the model. Also, it defines their data type (they are handled differently in
+    the Embedding layer) and the paths to the training, validation, and test sets.
+    You can see the main parts of the configuration file below:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: '`model_config.yaml` is responsible for setting the hyperparameters of the model.
+    You also have to define what stream will handle user features and what stream
+    will handle item features. The file should be defined as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: We go back to Python and load the recently created configuration files. Then,
+    we create feature mappings (i.e., how many categories do we have in each categorical
+    feature, how should it replace missing values in the different features if they
+    exist, etc). We convert the CSVs into h5 files.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: After that, we can start the training process of our model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: Finally, we can predict unseen data; we just need to change the batch size to
+    1 to score all observations.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: We chose a customer with more than one book rated and different ratings for
+    each book to enable a proper rank without ties. Its nDCG score was `0.986362`
+    since we have misplaced 2 books with a distance of 1 position.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We also used Recall to evaluate FinalMLP. Recall is a metric measuring the ability
+    of a system to identify all relevant items from a set, represented as the fraction
+    of relevant items retrieved out of the total relevant items available. When we
+    specify Recall@K, such as Recall@3, we focus on the system’s ability to identify
+    relevant items within the top K recommendations. This adaptation is crucial for
+    evaluating recommendation systems where users primarily focus on the top recommendations.
+    The selection of K (e.g., 3) depends on typical user behavior and the application’s
+    context.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If we look at Recall@3 for this customer, we have 100% since the three more
+    relevant books were placed in the top 3 positions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: We also calculated the nDCG score for the remaining test set and compared the
+    FinalMLP performance against the CatBoost Ranker, as shown in Figure 7\. Although
+    both models performed quite well, FinalMLP for this test set performed slightly
+    better, with an average nDCG per user of `0.963298` while CatBoost Ranker *‘only’*
+    achieved `0.959977`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 7: nDCG comparison between CatBoost Ranker and FinalMLP (image by
+    author)](../Images/cf8813d9b580ff3d7eecce4d7aa55824.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 7: nDCG comparison between CatBoost Ranker and FinalMLP (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In terms of interpretability, this model performs feature selection, which allows
+    us to extract the weighting vectors. However, it is not straightforward to interpret
+    and understand the importance of each feature. Note that after the embedding layer,
+    we end up with a 930-dimensional vector, making it harder to map it back to the
+    original features. Nevertheless, we can try to understand the importance of each
+    stream by extracting the absolute value of the output of each stream after the
+    linear processing given by the linear terms mentioned previously and shown in
+    Equation 2.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Equation 2: Linear Terms](../Images/7fdb27baa0691917a5e25ff8f8fff885.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Equation 2: Linear Terms'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'For that, we need to change the `InteractionAggregation` module and add the
+    following lines of code to extract the linear transformed values after each step:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE17]'
+  prefs: []
+  type: TYPE_PRE
+- en: Once trained, we can predict and plot the absolute values resulting from the
+    linear transformation of each stream. As shown in Figure 8, the Item Stream has
+    more importance than the User Stream. This happens because we have many more features
+    about the item but also due to the user features being quite general.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 8: Importance Comparison between User and Item Stream (image by author)](../Images/1a43f5b39f4d81e03b622dd4ba6abce3.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 8: Importance Comparison between User and Item Stream (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Recommendation systems enhance user experience by providing personalized recommendations
+    and empowering organizations to make data-driven decisions that drive growth and
+    innovation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In this article, we presented one of the most recent models developed for recommendation
+    systems. FinalMLP is a deep learning model with two independent networks. Each
+    network focuses its learning on one of the two different perspectives: the user
+    and the item. The different patterns learned from each network are then fed to
+    a fusion layer that is responsible for combining the learnings of each network.
+    It creates a single view of the user-item pair interaction to produce the final
+    score. The model performed well in our use case, beating the CatBoost Ranker.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Note that the selection of the algorithm might depend on the problem that you
+    are trying to solve and your dataset. It is always good practice to test several
+    methods against each other. You can also consider testing xDeepFM, AutoInt, DHEN,
+    or DLRM.
+  prefs: []
+  type: TYPE_NORMAL
+- en: About me
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Serial entrepreneur and leader in the AI space. I develop AI products for businesses
+    and invest in AI-focused startups.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[Founder @ ZAAI](http://zaai.ai/) | [LinkedIn](https://www.linkedin.com/in/luisbrasroque/)
+    | [X/Twitter](https://x.com/luisbrasroque)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[1] Kelong Mao, Jieming Zhu, Liangcai Su, Guohao Cai, Yuru Li, Zhenhua Dong.
+    FinalMLP: An Enhanced Two-Stream MLP Model for CTR Prediction. arXiv:2304.00902,
+    2023.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[2] Jiajun Fei, Ziyu Zhu, Wenlei Liu, Zhidong Deng, Mingyang Li, Huanjun Deng,
+    Shuo Zhang. DuMLP-Pin: A Dual-MLP-dot-product Permutation-invariant Network for
+    Set Feature Extraction. arXiv:2203.04007, 2022.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[3] Jieming Zhu, Jinyang Liu, Shuai Yang, Qi Zhang, Xiuqiang He. BARS-CTR:
+    Open Benchmarking for Click-Through Rate Prediction. arXiv:2009.05794, 2020.'
+  prefs: []
+  type: TYPE_NORMAL

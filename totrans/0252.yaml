@@ -1,0 +1,452 @@
+- en: Compressing Large Language Models (LLMs)
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/compressing-large-language-models-llms-9f406eea5b5e](https://towardsdatascience.com/compressing-large-language-models-llms-9f406eea5b5e)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: This article is part of a [larger series](https://shawhin.medium.com/list/large-language-models-llms-8e009ae3054c)
+    on using large language models (LLMs) in practice. While the immense scale of
+    LLMs is responsible for their impressive performance across a wide range of use
+    cases, this presents **challenges in their application to real-world problems**.
+    In this article, I discuss how we can overcome these challenges by compressing
+    LLMs. I start with a high-level overview of key concepts and then walk through
+    a concrete example with Python code.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2FFLkUOkeMd5M%3Ffeature%3Doembed&display_name=YouTube&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DFLkUOkeMd5M&image=https%3A%2F%2Fi.ytimg.com%2Fvi%2FFLkUOkeMd5M%2Fhqdefault.jpg&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=youtube](https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2FFLkUOkeMd5M%3Ffeature%3Doembed&display_name=YouTube&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DFLkUOkeMd5M&image=https%3A%2F%2Fi.ytimg.com%2Fvi%2FFLkUOkeMd5M%2Fhqdefault.jpg&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=youtube)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The AI mantra of 2023 was *"Bigger is Better*," where the equation for improving
+    language models was pretty simple: **more data + more parameters + more compute
+    = better performance** [1].'
+  prefs: []
+  type: TYPE_NORMAL
+- en: While this is likely still the case (GPT-5 coming soon?), there are obvious
+    challenges with working with 100B+ parameter models. For example, a 100B parameter
+    model using FP16 requires 200GB *just* for storage!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Needless to say, most consumer devices (e.g. phones, tablets, laptops) can’t
+    handle models this big. ***But.. what if we could make them smaller?***
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Model Compression**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '**Model compression** aims to **reduce the size of machine learning models
+    without sacrificing performance** [2]. This works for (big) neural networks because
+    they are often *over-parameterized* (i.e. consist of redundant computational units)
+    [3].'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The key benefit of model compression is **lower inference costs**. This means
+    wider accessibility of powerful ML models (i.e. running LLMs locally on your laptop),
+    lower-cost integration of AI into consumer products, and on-device inference,
+    which supports user privacy and security [3].
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**3 Ways to Compress Models**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: There is a wide range of techniques for model compression. Here, I will focus
+    on 3 broad categories.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Quantization** – Representing models with lower precision data types'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Pruning** – Removing unnecessary components from a model'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Knowledge Distillation** – Training a smaller model using a bigger one'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '*Note*: these approaches are independent of one another. Thus, **techniques
+    from multiple categories can be combined** for maximum compression!'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**1) Quantization**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: While quantization might sound like a scary and sophisticated word, it is a
+    simple idea. It consists of **lowering the precision of model parameters**. You
+    can think of this as converting a high-resolution image to a lower-resolution
+    one while still maintaining the picture’s core properties.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Quantization analogy. Image by author.](../Images/dc1e650782a0281fda975fc5d2916632.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Quantization analogy. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Two common classes of quantization techniques are **Post-training Quantization
+    (PTQ)** and **Quantization-Aware Training (QAT)**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**1.1) Post-training Quantization (PTQ)**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Given a neural network, **Post-training Quantization (PTQ)** compresses the
+    model by **replacing parameters with a lower-precision data type** (e.g. FP16
+    to INT-8). This is one of the fastest and simplest ways to reduce a model’s computational
+    requirements because it **requires no additional training or data labeling** [4].
+  prefs: []
+  type: TYPE_NORMAL
+- en: While this is a relatively easy way to cut model costs, excessive quantization
+    in this way (e.g., FP16 to INT4) often leads to performance degradation, which
+    limits the potential gains of PTQ. [3]
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**1.2) Quantization-Aware Training (QAT)**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: For situations where greater compression is needed, PTQ’s limitations can be
+    overcome by **training models (from scratch) with lower-precision data types**.
+    This is the idea behind Quantization-Aware Training (QAT) [5].
+  prefs: []
+  type: TYPE_NORMAL
+- en: While this approach is more technically demanding, it can lead to a significantly
+    smaller, well-performing model. For instance, the BitNet architecture used a **ternary
+    data type (i.e. 1.58-bit)** to match the performance of the original Llama LLM
+    [6]!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Of course, a large technical gap exists between PTQ and from-scratch QAT. An
+    approach between the two is **Quantization-aware Fine-tuning**, which consists
+    of additional training of a pre-trained model after quantization [3].
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**QLoRA – How to Fine-Tune an LLM on a Single GPU**](https://towardsdatascience.com/qlora-how-to-fine-tune-an-llm-on-a-single-gpu-4e44d6b5be32)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '**2) Pruning**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The goal of **pruning** is to **remove model components that have little impact
+    on performance** [7]. This is effective because ML models (especially large ones)
+    tend to learn redundant and noisy structures [3].
+  prefs: []
+  type: TYPE_NORMAL
+- en: An analogy here is like clipping dead branches from a tree. Removing them reduces
+    the size of the tree without harming it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Pruning analogy. Image by author.](../Images/bb7d8831b236c77f5e8641b1b9db5be7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Pruning analogy. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Pruning approaches can be categorized into two buckets: **Unstructured** and
+    **Structured Pruning**.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**2.1) Unstructured Pruning**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '**Unstructured pruning** **removes unimportant weights from a neural network**
+    (i.e. setting them to zero). For example, early works such as Optimal Brain Damage
+    and Optimal Brain Surgeon computed a saliency score for each parameter in the
+    network by estimating the impact pruning on the loss function [7].'
+  prefs: []
+  type: TYPE_NORMAL
+- en: More recently, magnitude-based approaches (i.e. removing weights with the smallest
+    absolute value) have become more popular due to their simplicity and scalability
+    [7].
+  prefs: []
+  type: TYPE_NORMAL
+- en: While the granularity of unstructured pruning can significantly decrease parameter
+    count, these **gains require specialized hardware to be realized** [7]. Unstructured
+    pruning results in sparse matrix operations (i.e. multiplying matrixes with lots
+    of zeros), which standard hardware cannot do more efficiently than non-sparse
+    operations.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**2.2) Structured Pruning**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Alternatively, **structured pruning** **removes entire structures from a neural
+    network** (e.g. attention heads, neurons, and layers) [5]. This avoids the spare
+    matrix operation problem because entire matrices can be dropped from the model
+    rather than individual parameters.
+  prefs: []
+  type: TYPE_NORMAL
+- en: While there are various ways to identify structures for pruning, in principle,
+    they all seek to remove structures with the smallest impact on performance. A
+    survey of structured pruning approaches is available in reference [5].
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**3) Knowledge Distillation**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '**Knowledge Distillation** **transfers knowledge from a (larger) teacher model
+    to a (smaller) student model** [5]. One way to do this is to generate predictions
+    with a teacher model and use them to train a student model. Learning from the
+    teacher model’s output logits (i.e., probabilities for all possible next tokens)
+    provides richer information than the original training data, which improves student
+    model performance [8].'
+  prefs: []
+  type: TYPE_NORMAL
+- en: More recent distillation applications **discard the need for logits** altogether
+    and **learn from synthetic data generated from the teacher model**. A popular
+    example is Stanford’s Alpaca model, which fine-tuned the LLaMa 7B (foundation)
+    model using synthetic data from OpenAI’s text-davinci-003 (i.e. the original ChatGPT
+    model), enabling it to follow user instructions [9].
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Example code: Compressing a Text Classifier with Knowledge Distillation +
+    Quantization**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: With a basic understanding of various compression techniques, let’s see a hands-on
+    example of how to do this in Python. Here, we will compress a 100M parameter model
+    that classifies URLs as safe or unsafe (i.e. phishing).
+  prefs: []
+  type: TYPE_NORMAL
+- en: We first use knowledge distillation to compress the 100M parameter model into
+    a 50M parameter one. Then, using 4-bit quantization, we further reduced the memory
+    footprint by 3X, resulting in a **final model that is 7X smaller than our original
+    one**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The example code is available on [GitHub](https://github.com/ShawhinT/YouTube-Blog/tree/main/LLMs/model-compression).
+    The models ([Teacher](https://huggingface.co/shawhin/bert-phishing-classifier_teacher),
+    [Student](https://huggingface.co/shawhin/bert-phishing-classifier_student), [Student-4bit](https://huggingface.co/shawhin/bert-phishing-classifier_student_4bit))
+    and [dataset](https://huggingface.co/datasets/shawhin/phishing-site-classification)
+    are freely available on the Hugging Face Hub.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We start by importing a few helpful libraries.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Then, we load our dataset from the Hugging Face Hub. This includes training
+    (2100 rows), testing (450 rows), and validation (450 rows) sets.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Next, we load in our teacher model. To help speed up training, I loaded the
+    model onto a T4 GPU that was freely available on Google Colab.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: The teacher model is a fine-tuned version of Goolge’s [bert-base-uncased](https://huggingface.co/google-bert/bert-base-uncased)
+    that performs binary classification on phishing website URLs. The code to train
+    the teacher model is available on [GitHub](https://github.com/ShawhinT/YouTube-Blog/tree/main/LLMs/model-compression).
+  prefs: []
+  type: TYPE_NORMAL
+- en: For the student model, we initialize a new model from scratch based on [distilbert-base-uncased](https://huggingface.co/distilbert/distilbert-base-uncased).
+    We modify the architecture by removing two layers and four attention heads from
+    the remaining layers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: Before we can train our student model, we will need to **tokenize the dataset**.
+    This is important because the models expect input text to be represented in a
+    particular way.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here, I pad examples based on each batch’s longest example. This allows the
+    batches to be represented as a PyTorch tensor.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Another important step before training is defining an evaluation strategy for
+    our models during training. Below, I define a function that computes the **accuracy,
+    precision, recall, and F1 score** given a model and dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now, we are ready to begin the training process. To allow our student model
+    to learn from both the ground truth labels in the training set (i.e., hard targets)
+    and the teacher model’s logits (i.e., soft targets), we must construct a special
+    loss function that considers both targets.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is done by **combining the KL divergence** of the student and teacher’s
+    output probability distribution **with the cross entropy loss** of the student’s
+    logits with the ground truth.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: Next, we define our hyperparameters, optimizer, and train/test datasets.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: Finally, we train our student model using PyTorch.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: The training results are shown in the screenshot below. Remarkably, by the end
+    of training, the **student model outperformed the teacher** across all evaluation
+    metrics!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Knowledge distillation training results. Image by author.](../Images/05d53a28f55faa262fa6dfaf3a23a378.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Knowledge distillation training results. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As a final step, we can evaluate the models on the independent validation set,
+    i.e., data not used in training model parameters or tuning hyperparameters.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here, again, we see the student outperform the teacher.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Model performances on the validation set. Image by author.](../Images/7a06f32eccc1c9c9eec50b9a28ba0dfd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Model performances on the validation set. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: So far, we’ve **reduced our model from 109M parameters (438 MB) to 52.8M parameters
+    (211 MB)**. However, we can go one step further and quantize the student model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: First, we push the model of the [Hugging Face Hub](https://huggingface.co/shawhin/bert-phishing-classifier_student).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: Then, we can load it back in using 4-bit quantization. For that, we can use
+    the BitsAndBytes integration in the transformers library.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We set up the config to store model parameters using the **4-bit NormalFloat**
+    **data type** described in the [QLoRA](https://medium.com/towards-data-science/qlora-how-to-fine-tune-an-llm-on-a-single-gpu-4e44d6b5be32)
+    paper and the **bfloat16** **for computation** [10].
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: We can then evaluate our quantized model on the validation set.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Student model performance on the validation set after quantization. Image
+    by author.](../Images/d5b58917dbf1b205f695a0351034a7d2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Student model performance on the validation set after quantization. Image by
+    author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once again, we see a small performance improvement after compression (down to
+    62.7MB). An intuitive explanation for this is **Occam’s Razor principle**, which
+    states that **simpler models are better**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this case, the model may be overparameterized for this binary classification
+    task. Thus, simplifying the model results in better performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Recap
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: While modern large language models (LLMs) demonstrate impressive performance
+    on various tasks, their scale presents challenges in deploying them in real-world
+    settings.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Recent innovations in model compression techniques help mitigate these challenges
+    by reducing the computational cost of LLM solutions. Here, we discussed three
+    broad categories of compression techniques (Quantization, Pruning, and Knowledge
+    Distillation) and walked through an example implementation in Python.
+  prefs: []
+  type: TYPE_NORMAL
+- en: More on LLMs 👇
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Large Language Models (LLMs)**](https://shawhin.medium.com/list/8e009ae3054c)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '**My website**: [https://www.shawhintalebi.com/](https://www.shawhintalebi.com/)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[1] [Scaling Laws for Neural Language Models](https://arxiv.org/abs/2001.08361)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[2] [A Survey of Model Compression and Acceleration for Deep Neural Networks](https://arxiv.org/abs/1710.09282)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[3] [Model Compression in Practice: Lessons Learned from Practitioners Creating
+    On-device Machine Learning Experiences](https://machinelearning.apple.com/research/model-compression-in-practice)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[4] [Model Compression for Deep Neural Networks: A Survey](https://arxiv.org/abs/1710.09282)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[5] [A Survey on Model Compression for Large Language Models](https://arxiv.org/abs/2308.07633)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[6] [The Era of 1-bit LLMs: All Large Language Models are in 1.58 Bits](https://arxiv.org/abs/2402.17764)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[7] [To prune, or not to prune: exploring the efficacy of pruning for model
+    compression](https://arxiv.org/abs/1710.01878)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[8] [Distilling the Knowledge in a Neural Network](https://arxiv.org/abs/1503.02531)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[9] [Alpaca: A Strong, Replicable Instruction-Following Model](https://crfm.stanford.edu/2023/03/13/alpaca.html)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[10] [QLoRA: Efficient Finetuning of Quantized LLMs](https://arxiv.org/abs/2305.14314)'
+  prefs: []
+  type: TYPE_NORMAL

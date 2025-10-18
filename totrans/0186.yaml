@@ -1,0 +1,933 @@
+- en: 'Build Machine Learning Pipelines with Airflow and Mlflow: Reservation Cancellation
+    Forecasting'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/build-machine-learning-pipelines-with-airflow-and-mlflow-reservation-cancellation-forecasting-da675d409842](https://towardsdatascience.com/build-machine-learning-pipelines-with-airflow-and-mlflow-reservation-cancellation-forecasting-da675d409842)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: These days, companies require engineering skills for the development and deployment
+    of Machine Learning models into production.
+  prefs: []
+  type: TYPE_NORMAL
+- en: A **Machine Learning Engineer** should now possess the capability to handle
+    the entire model life cycle, covering aspects like *experiment tracking*, *orchestrator*,
+    *CI/CD*, *version control*, and *model registry* – from data extraction to productionization.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In this article, **we’ll dive into a machine-learning assignment I conducted
+    for a leader in the short-term rental industry,** using two widely used tools
+    in the industry: **Airflow** and **Mlflow**.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: This article not only guides readers through the resolution of a real-case Machine
+    Learning project but also provides public access to the entire repository for
+    later use in machine learning projects.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**GitHub – jeremyarancio/reservation_cancellation_prediction: Predict if a
+    reservation will be…**](https://github.com/jeremyarancio/reservation_cancellation_prediction)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Photo by EJ Strat on Unsplash](../Images/075b844ae2ad743ebd99e67f1b10fb22.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Photo by [EJ Strat](https://unsplash.com/@xoforoct?utm_source=medium&utm_medium=referral)
+    on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Overview
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '**The Project**'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Exploratory Data Analysis**'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Configurations**'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Steps**'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Build DAGs with Airflow**'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Conclusions**'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The Project
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The company is a leader in the short-term homestay management industry. To find
+    the next Senior Machine Learning engineer, they provided an assignment to evaluate
+    the candidate’s ability to build robust machine learning infrastructures.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'A [publicly available dataset](https://www.sciencedirect.com/science/article/pii/S2352340918315191)
+    was provided, containing **hotel reservations** separated into two categories:
+    *bookings that effectively arrived; and those that were canceled*.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The objective of the assignment was the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Based on reservation characteristics, predict if it is likely to be canceled.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Dataset partial visualization of all observations. From paper [1]](../Images/3af2ffe1af20cb8e63ebd5f90bb5f0f2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Dataset partial visualization of all observations. From [paper](https://www.sciencedirect.com/science/article/pii/S2352340918315191)
+    [1]
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now the assignment is clear, it’s time to perform exploratory data analysis.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Exploratory Data Analysis
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: To perform the EDA, we’ll use **Jupyter Notebook** with **Pandas**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**No data transformation will be performed in a notebook**, the reason being
+    the same preprocessing and feature engineering steps will be reproduced during
+    the training phase, but also inferences.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Even if we haven’t even started the project, we already think about the production
+    architecture and how the model will be used once deployed. Remember that a model
+    has no value if it remains in a notebook.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The dataset is composed of nearly 120,000 reservations for 2 different hotels:
+    a resort hotel (79,330) and a city hotel (40,060). Our exploration showed that
+    the dataset was already quite clean, but some elements are worth being pointed
+    out.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Missing values
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We start by replacing missing values for each feature.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: '*Agent* and *Company* features indicate whether the reservation was made through
+    a travel agency or a company, and they are represented by unique IDs. Given that
+    there is no ID assigned as 0, it is safe to replace any NaN values in these features
+    with 0.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Concerning the *children* feature*,* regarding the low number of missing values,
+    we’ll simply consider them equal to 0.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Finally, missing countries will be replaced by the categorical value *Unknown.*
+  prefs: []
+  type: TYPE_NORMAL
+- en: Data leakage
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: After exploring the features, we noticed that some were strongly associated
+    with the target _is*canceled,* leading to a risk of **data leakage.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Data leakage** happens when the training dataset contains information about
+    the target that is no longer present during predictions once the model is deployed.
+    The following [article](https://www.kaggle.com/code/alexisbcook/data-leakage)
+    explains well the concept of data leakage.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In our example, two features, namely _deposit*type* and _reservation*status*,
+    give information about the target but are less likely to be present in production.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Sample of the dataset containing data leakage. Image by author.](../Images/aa7cfe28349e80a2090341ba6a274262.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Sample of the dataset containing data leakage. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: While it is obvious the _reservation*status* is linked with the target feature,
+    it also seems **the deposit wasn’t refunded in case of cancelation**. To confirm,
+    we calculate the proportion of canceled reservations when the deposit wasn’t refunded,
+    and it exceeds **99%**, pointing towards a clear causal relationship.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Those features will have to be removed during the feature engineering step.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Categorical values
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Half of the features are categorical, meaning they need to be transformed into
+    numerical values to be considered by the model. A simple way to encode those features
+    is to use the **[Ordinal Encoder](https://scikit-learn.org/stable/modules/generated/sklearn.preprocessing.OrdinalEncoder.html)**
+    from Sklearn.
+  prefs: []
+  type: TYPE_NORMAL
+- en: It converts each unique category into a unique ID. However, what happens during
+    an inference if the encoder prepared during training encounters a category it
+    has never encountered before?
+  prefs: []
+  type: TYPE_NORMAL
+- en: Lucky for us, Sklearn came with an option to **handle unknown values**, replacing
+    them with a default one.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Yet, certain categorical values exhibit **high cardinality**, involving numerous
+    unique categories, which can result in what is commonly referred as the _[Curse
+    of Dimensionality](https://en.wikipedia.org/wiki/Curse_of_dimensionality)_.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To solve this issue, we use the **[Target Encoder](https://scikit-learn.org/stable/modules/generated/sklearn.preprocessing.TargetEncoder.html)**
+    from Sklearn, which encodes categories based on their influence on the target.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Target encoding algorithm, j representing a category. Image by author.](../Images/5d858d30035318c37e2221561f7cf092.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Target encoding algorithm, j representing a category. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Important note:** these encoders will be prepared using the **training dataset**,
+    exported as artifacts, and subsequently employed during model evaluations and
+    inferences. Therefore, it is imperative that the feature engineering step takes
+    place after the data is split into train and test sets.'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We have briefly talked about the EDA. You’ll find more analysis in the exploratory
+    notebook located at `notebooks/0_exploratory_data_analysis` in the GitHub repository.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now let’s dig into building machine-learning pipelines that will:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Preprocess the data,**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Perform feature engineering,**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Train and evaluate the model,**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Register a new model version if it performs better than the deployed one,**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Perform inferences using the trained model and encoders.**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Machine learning pipelines. Image by author.](../Images/9787fee0f753cb0b737c809816092120.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Machine learning pipelines. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We’ll use **Airflow** coupled with **Mlflow** to build those pipelines, two
+    tools widely used in the industry today in Machine Learning.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Configurations
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this section, we’ll walk through the configuration of Airflow and Mlflow
+    for this project. To keep it simple, we’ll set up these tools locally.
+  prefs: []
+  type: TYPE_NORMAL
+- en: You can skip this section if you’re not interested in reproducing this work.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Mlflow
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Mlflow is an experiments tracking and model registry tool widely used in the
+    industry to develop and deploy Machine Learning models in production.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Quickstart: Install MLflow, instrument code & view results in minutes**](https://mlflow.org/docs/latest/getting-started/quickstart-1/index.html)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: To run it locally, you first need to install Mlflow in your environment using
+    the command `pip install mlflow` .
+  prefs: []
+  type: TYPE_NORMAL
+- en: We then start a new tracking server locally by configuring the path where experiments
+    and registered models will be stored. To do so, you can type the following command
+    in the shell.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: This will start the Mlflow UI under the port `8000`, giving you a visual of
+    your ML experimentations.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Mlflow UI relative to the project. Image by author.](../Images/272d34184f273bfe7991369d36c4b7c4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Mlflow UI relative to the project. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Mlflow is now set up.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Airflow
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Airflow is an industry-first-choice orchestrator. It was initially developed
+    to build data engineering pipelines but with the expansion of Machine Learning
+    in business, it started to be used to manage ML workflows as well.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We’ll install the standalone version that will run in your repository.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Quick Start – Airflow Documentation**](https://airflow.apache.org/docs/apache-airflow/stable/start.html)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: To install the library, you first need to indicate the airflow path containing
+    the database and the **dags**, referring to the pipelines as **Directed Acyclic
+    Graph.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: We then install Airflow following the instructions from the official documentation.
+    Airflow uses constraint files to enable reproducible installation, using `pip`
+    .
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: You can then open a new terminal and run the airflow UI as a standalone application.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: On the first installation, this will create the `airflow` directory with config
+    files and a local database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Airflow local directory. Image by author.](../Images/2dc1ffcbb1c46f652fda69816b7967ac.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Airflow local directory. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The first airflow UI launch usually comes with a bunch of examples. We don’t
+    want them. In the `airflow.cfg` file, set `load_examples` to `False` .
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Also, be sure to indicate the path to the dags folder:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: You’re now set up with Mlflow and Airflow. Let’s build some pipelines now!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Steps
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'We’ll build the pipeline module by module, which we call **step**. Preprocessing,
+    training, inference, and so on. The primary advantage lies in the modularity it
+    offers: **independence, portability, and testability**.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Each step is a Python class containing two main methods: `__init__` and `__call__`
+    . Here’s an example:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: The `__init__` method accepts as input all necessary data paths, including *output
+    paths*, to execute the step. Additionally, specific options like _training*mode*
+    can be incorporated, indicating whether this step is intended for the training
+    or inference phase.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The `__call__` executes the step and accepts as inputs the incoming data paths
+    and additional data coming from the previous step, like **ids**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Since the size of the data that flows between steps is limited depending on
+    the database *(64kB for mySQL for example!)*, each step accepts and returns *string
+    values*, such as **data path** or **ids**, but not data!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Data and artifact paths. Image by author.](../Images/f2ec42fb5dc5f06cc2915a75f75173fe.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Data and artifact paths. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Data preprocessing
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: During the **data preprocessing** step, the data is cleaned and missing values
+    are replaced following our initial exploratory data analysis. The data is then
+    split into a **train** and a **test** set.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*But why split the data now and not during the training phase only?*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'As we described previously in this article, some features are categorical values.
+    To transform these features into numerical values, we’ll use encoders: Ordinal
+    and Target encoders from Sklearn. These encoders will be `fit()` to the data during
+    the **feature engineering** step.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: However, if these encoders are fitted on the entire dataset, it will insert
+    bias during the evaluation stage. Therefore, we split the data during the preprocessing
+    before the **feature engineering** step could see the data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: As you might have noticed, the PreprocessStep class accepts a `PreprocessingData`
+    object as input, which is a dataclass we designed to encapsulate all the requirements
+    for this step.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: Once the data is cleaned and split, the **feature engineering** step takes place.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Feature engineering
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We describe feature engineering as the stage where features (columns in this
+    case) are modified, fused, or deleted for the model training or inference.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The feature engineering step is divided into two parts.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We first remove the features having a causality relationship with the target.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We then transform the categorical values into numerical values using the Ordinal
+    and Target Encoders from Sklearn.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'However, this step poses several challenges since it carries **three distinct
+    processes**:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The **training phase** in which encoders are tuned on the training data, then
+    saved as artifacts.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The **evaluation phase** in which encoders are loaded and then applied to the
+    test dataset.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The **inference phase** mirrors the evaluation phase, with the only distinction
+    being the absence of a *target*.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: To save and load the tuned encoders, we create a *dataclasse* object containing
+    both encoders, their respective features, and the target features required by
+    the Target encoder.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: The `FeatureEngineeringStep` class is built as follows.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The class contains additional methods we’ll not explain in detail in this article:
+    `fit_transform()` or `fit()` , but feel free to check the [script](https://github.com/jeremyarancio/vacasa_assignment/blob/master/steps/feature_engineering_step.py)
+    in the Github repository.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: Once the dataset is prepared, we can then go to the **training** stage (or **inference**
+    in case of inference pipeline).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Training
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: For the **training** stage, we train the cancelation predictor with the **[Gradient
+    Boosting Classifier](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.GradientBoostingClassifier.html)**
+    algorithm from the Sklearn library. It’s usually a good choice when working with
+    tabular data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'A requirement for this project is the parametrization of the pipeline: for
+    example, any model parameterization should be done without modifying the training
+    script. Therefore, we add `params` as a variable of the `__init__` method, containing
+    the parameters required by the model.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: All parameters of the entire project are stored in a single `config` file to
+    avoid floating variables in the code.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: Since the `TrainStep` is invoked in the pipeline script, updating the pipeline
+    to run a new model parametrization becomes a straightforward process, simplifying
+    experimentation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Regarding the **metrics**, we choose **Precision, Recall,** and **ROC-AUC**
+    to evaluate our model performances, which is common in **classification tasks**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To log these metrics and the model once trained, we use **Mlflow.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: Before starting to log, we need to indicate the Mlflow server we created on
+    the port `8000` . We also need to indicate the name of the project, also called
+    *Experiment*.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If not already existing, you need to create a new experiment. In this case,
+    it is named "cancelation_estimator"
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: After training the model, the run will be saved, and a unique ID will be assigned
+    to it. This run serves as the reference for retrieving metrics and artifacts generated
+    during the process.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Consequently, if we intend to use any components of this run, such as registering
+    the model or obtaining the best run, we need to return the `run_id` within the
+    pipeline, using **Xcoms.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: In Airflow, **Xcoms** (short for "cross-communications") are a mechanism that
+    let **Steps** talk to each other, as by default, **Steps** are entirely isolated
+    and may be running on entirely different machines.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Let’s talk now about the artifact.
+  prefs: []
+  type: TYPE_NORMAL
+- en: An artifact, whether compressed or not, is a folder encompassing the model (or
+    any objects like data or encoders) and all the necessities for its execution.
+    This includes scripts, the `requirements.txt` file, and more… Mlflow provides
+    different artifact templates to run the trained model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Since we used Sklearn, let’s use the `sklearn` artifact from [Mlflow](https://mlflow.org/docs/latest/python_api/mlflow.sklearn.html)
+    to log the model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: Similarly, in certain scenarios, customization of the artifact may be necessary.
+    It can be easily done using `mlflow.pyfunc.PythonModel` . Check an example of
+    a custom artifact in the repository located at `steps/utils/_artifact.py` or check
+    the official [documentation](https://mlflow.org/docs/latest/python_api/mlflow.pyfunc.html?highlight=pythonmodel#creating-custom-pyfunc-models).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here’s the complete script to train and evaluate the model, log metrics, and
+    log the model into an artifact. The `run_id` is returned to be passed as an **Xcom**
+    value to the next step.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: If we now look at the Mlflow UI, we can spot our run last run containing the
+    logged metrics and artifact.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author.](../Images/c5e11f1c54c81f039aa2d0e64d6cedb2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If we click on the run, we access the run card with further details. This run
+    card is fully customizable adding scalability and customizability to your project.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author.](../Images/104bc6d09ede613aab90d874690627f4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: On the upper left, we notice the `run_id` , the unique run identifier. We will
+    use this ID to retrieve the model and all the metrics from this run to register
+    and load the model artifact during inference.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Register the model
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: During Machine Learning, runs are compared then the best one is selected to
+    be saved in the **model registry**. The model registry is the last step before
+    deploying a model in production. It tracks model versions, enabling continuous
+    development in projects.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this project, we will automatically register a new model if its performances
+    exceed the one already in the model registry. If no model has been registered,
+    we take care of creating a new model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To decide if a model should be registered, we will compare a specific metric,
+    such as **roc-auc**. We add customization to the pipeline by adding options to
+    the `__init__` method, which will be called in the *dag* script.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We also add `criteria` , a coefficient to consider if the new metric is significantly
+    better than the one already registered. It simply follows this equation: `if metric
+    > registered_metric * (1 + criteria)` .'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE17]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'For this step, we need two things: the `active_run_id` provided after the **training**
+    step, and the`last_registered_model_version_run_id` to get all the information
+    on the existing model in the model registry.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Here’s the `__call__`method of the `ConditionStep` class:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE18]'
+  prefs: []
+  type: TYPE_PRE
+- en: Once this step is done, if the model is validated, it is registered into the
+    Mlflow models registry.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author.](../Images/8e1390c651e34e2df16c4b1a8edd24bf.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Inference
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Finally, the last module of our pipelines: the **Inference** step.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: This stage loads the model artifact from the model registry and runs batch predictions
+    on **preprocessed data**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In theory, this **step** should load the model from a deployed endpoint, but
+    for the sake of simplicity, we haven’t considered cloud deployment in this project.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: By using the Sklearn artifact provided by Mlflow, we can easily load and perform
+    batch prediction using `model.predict(batch)` .
+  prefs: []
+  type: TYPE_NORMAL
+- en: The prediction is then outputted as the dag’s output using`return` . We can
+    also imagine storing the data directly into a database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE19]'
+  prefs: []
+  type: TYPE_PRE
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We are now done with each step that composes the training and the inference
+    pipeline. Let’s connect them using **Airflow**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Build DAGs with Airflow
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The process of building dags is now straightforward.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Airflow dags are composed of **Operators**, objects designed to perform a task,
+    such as `BashOperator` or `PythonOperator` . There are various types of operators
+    handled by Airflow.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The library also provides hooks for the pipeline author to define their own
+    parameters, macros, and templates, such as *Mlflow* or *Sagemaker*.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'This is why using an orchestrator in your project is so handy: from one place,
+    you control every step of your pipeline, each of them requiring its own requirements
+    or computation resource.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: To build a dag with Airflow, we need to instantiate the `DAG` class object using
+    `with` . For our purpose, we don’t need to schedule the pipeline, meaning that
+    the pipeline will run only if triggered manually.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE20]'
+  prefs: []
+  type: TYPE_PRE
+- en: Don’t hesitate to check the official [documentation](https://airflow.apache.org/docs/apache-airflow/stable/tutorial/fundamentals.html)
+    to dig more into the tool. The possibilities Airflow provides are quite wide.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE21]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Here’s how the training pipeline script is built:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We import every **step** class object **** and initialize them using their respective
+    `__init__` method.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: We initialize the dag using `with DAG()` and compose it with `PythonOperator`
+    .
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Since we used the `__call__` method, the instantiate **step** class object becomes
+    a callable. We input the required parameters using `op_kwargs`, which accepts
+    a `dict` object.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: You notice that the argument input of the `validation_task` is actually the
+    output of the last step. If you come back the `TrainingStep` class, we outputted
+    the `mlflow_run_id` required by the `ConditionStep` class. The output value is
+    stored as an **Xcom.** *See the image below.*
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Finally, we organize the task using the `>>` operator
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '![Xcom value](../Images/e213331be81454203d7e9760b5c5e404.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Xcom value
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The pipeline looks like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author.](../Images/c6d37f0f3cf12239c608ae67444ec5b0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Notes**: Debugging Arflow dags is super easy with logs. Don’t hesitate to
+    add logging to your code as much as possible to be able to debug quickly whatever
+    happens in production once deployed.'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Training step logs in Airflow. Image by author.](../Images/31d70844c9ab3dc0de5a1ba42a90087e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Training step logs in Airflow. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We do the same with the **inference pipeline:**
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE22]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'If we run this pipeline, we get the prediction of the provided batch as an
+    Xcom value:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Inference pipeline output. Image by author.](../Images/d3c916e844987b49fb2f40d1c7846af0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Inference pipeline output. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusions
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: This concludes this article on building a machine learning pipeline using Airflow
+    coupled with Mlflow.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Not only did we train a model to predict at **82% Precision** if a reservation
+    will be canceled, but we also **built a complete and robust pipeline for the preprocessing,
+    training, and inference stages**. This enables the project to be reproducible,
+    makes model experimentations fast, deployment easier thanks to the model registry,
+    and reduces the risk of data inadequacy by making the **preprocessing** and **feature
+    engineering** steps modular and used in both pipelines.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This project served as an opportunity to experiment with **Airflow** and **Mlflow**
+    in a real-world scenario. The primary challenge in Machine Learning is not so
+    much about the models or their performances, **but rather about how to develop
+    and deploy these models robustly.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: I hope this article was informative.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I would like to add that the architectural design outlined in this article is
+    highly contingent on the project requirements and can vary based on business or
+    development needs. For instance, the inference pipeline was constructed with the
+    **preprocessing** and **feature engineering** step directly integrated to ensure
+    the data is correctly processed for model predictions. However, in scenarios where
+    a feature store is employed as an intermediate stage before the model "sees" the
+    data, the need for these preprocessing steps in the inference pipeline may be
+    eliminated, requiring only the inference step. Additionally, how predictions are
+    displayed can also differ, whether it’s through an API or directly stored in a
+    database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For these reasons, coding each step as a modular and independent class object
+    makes the pipeline manageable and adaptable to almost any scenario.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Going further
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Some parts of the work can be improved :'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The data analysis can be pushed further and the **[Shap](https://github.com/shap/shap)**
+    library could be used to understand the model predictions and estimate the importance
+    of its features.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Exceptions**, along with **data validation** using **Pydantic**, can be configured
+    to manage errors originating from outside the pipeline, such as issues with the
+    ingested data. This challenge is quite common in production environments.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We can incorporate **Data Version Control ([DVC](https://dvc.org/))** and/or
+    leverage a **Feature Store** to monitor the data used for training models and
+    its lineage. This can be seamlessly implemented thanks to the Airflow orchestrator.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Since the code is highly modular, it provides an ideal setup for unit tests
+    and integration tests as part of a CI/CD process.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Code repository
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'You can find the entire code structure on the following link:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**GitHub – jeremyarancio/reservation_cancellation_prediction: Predict if a
+    reservation will be…**](https://github.com/jeremyarancio/reservation_cancellation_prediction)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you liked this article, **[feel free to join my newsletter](https://medium.com/@jeremyarancio/subscribe).
+    I share my content about Machine Learning, MLOps, and entrepreneurship.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: You can reach out to me on [Linkedin](https://www.linkedin.com/in/jeremy-arancio/),
+    or check my [Github](https://github.com/JeremyArancio).
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you’re a business and want to implement Machine Learning into your product,
+    you can also **[book a call](https://topmate.io/jeremyarancio/555697)**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: See you around and happy coding!
+  prefs: []
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[1] – Nuno Antonio, Ana de Almeida, Luis Nunes, **Hotel booking demand datasets**,
+    Data in Brief, Volume 22, 2019, Pages 41–49, ISSN 2352–3409, [https://doi.org/10.1016/j.dib.2018.11.126](https://doi.org/10.1016/j.dib.2018.11.126),
+    (license: CC BY 4.0 DEED).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL

@@ -1,0 +1,384 @@
+- en: Boost Your Python Code with CUDA
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/boost-your-python-code-with-cuda-8bbdd08fc51e](https://towardsdatascience.com/boost-your-python-code-with-cuda-8bbdd08fc51e)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: I’ve written about the Python library Numba before. Check my article out using
+    the link below,
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Python on Steroids: The Numba Boost**](https://ai.gopubby.com/python-on-steroids-the-numba-boost-d3c35fbde47f)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: The TL;DR of the above was that I showed how to realise significant speed up
+    in your Python code using Numba. Numba is a high-performance Python library designed
+    to optimize your code for speed. At its core, Numba is a Just-In-Time (JIT) compiler
+    that translates a subset of Python and NumPy code into fast machine code. This
+    process is automatic and dynamic, allowing Python developers to gain real performance
+    improvements with minimal changes to their original Python code.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The regular Numba JIT compiler is all about optimising code run-time for your
+    CPU, but if you are lucky enough to have access to a GPU, in this article, I’ll
+    show you how you can use Numba again, this time with its CUDA JIT, to accelerate
+    your Python code even further by targeting the GPU to run code on.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Pre-requisites
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: To use NVIDIA CUDA on your system, you will need the following:-
+  prefs: []
+  type: TYPE_NORMAL
+- en: CUDA-capable GPU
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: CUDA drivers appropriate to your operating system
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: CUDA Toolkit (available at [https://developer.nvidia.com/cuda-downloads](https://developer.nvidia.com/cuda-downloads))
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: For comprehensive instructions, you’re best to visit the official Installation
+    guide at Nvidia. Click [here](https://docs.nvidia.com/cuda/) for that.
+  prefs: []
+  type: TYPE_NORMAL
+- en: It would also be useful to get acquainted with some terminology specific to
+    the GPU world. For example,
+  prefs: []
+  type: TYPE_NORMAL
+- en: '***host***: a synonym for the CPU'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '***device*:** a synonym for the GPU'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '***host memory*:** your system’s main memory (RAM)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '***device memory*:** the onboard memory on your GPU card'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '***kernel*:** a GPU function launched by the host and executed on the device'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '***device function*:** a GPU function executed on the device which can only
+    be called from the device (i.e. from a kernel or another device function)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '***Streaming Multiprocessors***: These are the fundamental computational units
+    within an NVIDIA GPU architecture. They are responsible for executing the instructions
+    of threads in parallel, making GPUs highly effective at parallel processing tasks.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Understanding the Memory Hierarchy in GPUs
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'To fully understand how Numba CUDA programming works, learning the memory hierarchy
+    and GRid layout system as they apply to GPUs is worthwhile. Unlike CPUs, which
+    have a single, unified memory space, GPUs have a hierarchical memory architecture
+    that consists of:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Registers**: Small, fast on-chip memory that stores temporary results and
+    variables.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Shared Memory:** A small, fast on-chip memory shared among threads within
+    a block.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Global Memory:** A large, off-chip memory that stores data and program instructions.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Texture Memory**: A read-only memory that stores 2D arrays and is optimized
+    for texture mapping.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Constant Memory:** A small, read-only memory that stores constants and is
+    optimized for broadcasting.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Understanding the Grid system in GPUs**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Another very important idea to grasp is that of the Grid System. In GPU programming,
+    the grid system is a fundamental concept that allows developers to organize and
+    execute parallel computations on the GPU. The grid system consists of:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Grid. A 1D, 2D or 3D array of blocks.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The Block. A group of threads that are executed together. Each block can contain
+    a certain number of threads, and all threads within a block can cooperate using
+    shared memory. Threads within a block are typically arranged in 1D, 2D, or 3D
+    structures.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The Thread. The smallest unit of execution. A thread is akin to a single instruction
+    stream running on the GPU. Each thread performs computations on a specific portion
+    of the data.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: How the Grid Works
+  prefs: []
+  type: TYPE_NORMAL
+- en: The grid can be defined in 1, 2, or 3 dimensions, depending on the problem you’re
+    solving. For example, if you’re processing a 2D image, you might choose a 2D grid
+    to better map the computational tasks to the data structure.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Each block in the grid can also be 1D, 2D, or 3D. The block dimensions define
+    the number of threads per block.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: When you launch a CUDA kernel, you specify the grid and block dimensions. The
+    CUDA runtime distributes the threads across the available Streaming Multiprocessors
+    (SMs) on the GPU. Each block is assigned to an SM, and the threads within the
+    block are distributed among the cores of that SM.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Cuda has several built-in values that can help you determine block and thread
+    positions on the grid. To keep things simple, let’s consider a 2D block arrangement.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by Author](../Images/f95ba8832edb6283cd05d7e308b6765a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Setting up our dev environment
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Before we get to the coding, let’s set up a separate development environment
+    for our work. I use conda for this, but you can use whatever method you know and
+    suits you best.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now that our environment is set up, we can install the required libraries and
+    software.
+  prefs: []
+  type: TYPE_NORMAL
+- en: According to the Numba requirements for Cuda programming, as I have CUDA 12
+    installed, I needed the following libraries,
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: I also need these,
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Numba CUDA in use
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: For our tests, I’ll repeat some of the programming snippets I used in my Numba
+    JIT article, and we’ll see how much of an improvement we can squeeze out of converting
+    them to use Numba CUDA.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Example 1 – Simple for loop test**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Numba JIT version**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: Recall that the first time Numba encounters a function, it takes some time to
+    compile it before running it. Therefore, I run the function once for the compilation
+    stage, then call it again in a loop 5 times and take the average time per run
+    in the loop. This should give a fair comparison between run times.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**The Numba CUDA version**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: Straight away, we see a 6x improvement on a piece of code that was already quick.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The CUDA code is more complex; most of which comes from the mapping we must
+    do when allocating the for-loop processes to threads on the GPU.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I also received the following warning message when the code ran…
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: So, there’s scope for playing around with some of the numbers to see if the
+    runtime can be improved further. For example, the warning message disappeared
+    when I changed the `threads_per_block` variable from 256 to 64\. This ***increases***
+    the number of blocks per grid, which is counter-intuitive.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Example 2 – recursive functions**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Numba can also speed up recursive function calling. Rather than go down the
+    Fibonacci road, we’ll try a similar algorithm you might not have heard of before
+    called Lucas numbers. Lucas numbers are similar to Fibonacci numbers, following
+    the same recursive pattern but starting with different initial values. The Lucas
+    sequence starts with 2 and 1 instead of 0 and 1 for the Fibonacci sequence. The
+    nth Lucas number can be defined recursively as L(n)=L(n−1)+L(n−2) with base cases
+    *L*(0)=2 and L(1)=1.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Numba JIT Version**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Numba Cuda version**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: Approximately a 7x speed up on the original Numba JIT code that time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Example 3 – image processing**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this test, we take an image of the Taj Mahal and convert it to greyscale.
+    On my system, the original colour image (PNG format) was 3.7 MB in size.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Numba JIT version**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: The output is:-
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Original image by Yury Taranik (licensed from Shutterstock)](../Images/2170780a286af794a8656f5837a5842e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Original image by Yury Taranik (licensed from Shutterstock)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Numba CUDA version**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: And the output?
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Original image by Yury Taranik (licensed from Shutterstock)](../Images/b6ef5d1aa06727308d3fb4f902730c8e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Original image by Yury Taranik (licensed from Shutterstock)
+  prefs: []
+  type: TYPE_NORMAL
+- en: It only doubled the run time speed on this occasion, but it’s still pretty impressive.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Summary
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In this article, I’ve described how, with little effort, you can squeeze even
+    more performance from your Python code – if you have access to a GPU.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The above timing improvements may not seem ***that*** impressive. But bear in
+    mind that the base level we were starting from was already an incredibly improved
+    position over our initial non-optimised code using Numba JIT.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For example, look at the progression in the runtime of the Lucas number calculation
+    from Regular code -> Numba JIT -> Numba CUDA
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: That’s almost a 300x speed-up on the non-optimised code.
+  prefs: []
+  type: TYPE_NORMAL
+- en: _OK, that’s all for me just now. I hope you found this article useful. If you
+    did, please check out my profile page at [this link](https://medium.com/@thomas_reid).
+    From there, you can see my other published stories and subscribe to get notified
+    when I post new content._
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '***I know times are tough and wallets constrained, but if you got real value
+    from this article, please consider* [buying me a wee dram](https://ko-fi.com/taupirho).**'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: If you liked this content, I think you’ll find these articles interesting, too.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Need for Speed: cuDF Pandas vs. Pandas**](https://towardsdatascience.com/need-for-speed-cudf-pandas-vs-pandas-16b87009aefa)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[**Python’s Parallel Paradigm Shift**](https://towardsdatascience.com/pythons-parallel-paradigm-shift-2bb40d3c2dd0)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL

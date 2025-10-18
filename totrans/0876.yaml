@@ -1,0 +1,426 @@
+- en: 'Paper Walkthrough: U-Net'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/paper-walkthrough-u-net-98877a2cd33c](https://towardsdatascience.com/paper-walkthrough-u-net-98877a2cd33c)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Introduction to U-Net
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: When we talk about image segmentation, we should not forget about U-Net, a neural
+    network architecture that was first proposed by Ronneberger et al. [1] back in
+    2015\. This model was initially intended to perform segmentation tasks on medical
+    images. Later on, other researchers found that this architecture could actually
+    be used for general semantic segmentation tasks as well. Furthermore, it is also
+    possible to utilize the model for other things like super resolution (i.e., upscaling
+    low resolution image into a higher one) and diffusion (i.e., generating images
+    from noises). In this article, I would like to show you how to implement U-Net
+    from scratch using PyTorch. You can see the entire U-Net architecture in Figure
+    1\. By looking at this structure, I think it is pretty straightforward how this
+    network got its name.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 1\. The U-Net architecture [1].](../Images/2ab00e4b5870c45e54fd21bfa2bd860e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Figure 1\. The U-Net architecture [1].
+  prefs: []
+  type: TYPE_NORMAL
+- en: There are several key components in the architecture. First, there is a Contracting
+    Path, which is also known as the Encoder. This component is responsible for gradually
+    shrinking the spatial dimension of the input image from 572×572 to 64×64\. However,
+    notice that the number of channels in each downsampling stage doubles instead
+    to compensate the information loss caused by the spatial dimension reduction.
+    In contrast, the Expansive Path (Decoder) expands the feature map into a larger
+    spatial dimension while reducing the number of channels. Despite the symmetrical
+    architecture, it is important to note that the output produced by the final upsampling
+    stage is different from the input in terms of the image resolution.
+  prefs: []
+  type: TYPE_NORMAL
+- en: There are two types of connections connecting the Encoder and the Decoder, namely
+    the Bottleneck and the Residual-Like path. The Bottleneck part of the network
+    corresponds to everything between the last pooling layer and the first transpose
+    convolution layer, i.e., the lowermost part of the network shown in Figure 1\.
+    Meanwhile, the Residual-Like paths are the gray-colored arrows that help the network
+    to preserve high-resolution features from the Encoder (since relying solely on
+    the Bottleneck would result in significant loss of spatial information). Additionally,
+    the reason that I name it Residual-Like is essentially because it differs from
+    the one proposed in ResNet. In that architecture, we perform element-wise summation
+    in the merging process, whereas in the case of U-Net we concatenate the two tensors
+    instead.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Implementing U-Net with PyTorch
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'There are three imports that I do for this project: the base PyTorch module
+    (`torch`) for standard mathematical functionalities, the `nn` submodule for loading
+    neural network layers, and the `summary()` function taken from `torchinfo` to
+    print out the details of a model.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: The Encoder
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now that the modules have been successfully loaded, we can actually start coding.
+    Let’s begin with the Encoder first. In Figure 2 below, all components belong to
+    the Encoder are highlighted in green. If you take a closer look at these Encoder
+    stages, you can see that each of those comprises of two consecutive convolution
+    layers with 3×3 kernels followed by a 2×2 maximum-pooling layer. Since the process
+    done in all these stages are basically the same, we can just wrap each stage together
+    and repeat the process four times.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 2\. The Encoder part of U-Net comprises of four downsampling stages
+    [2].](../Images/0c1a200fe233ab1020b3cd262ebc4de6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Figure 2\. The Encoder part of U-Net comprises of four downsampling stages [2].
+  prefs: []
+  type: TYPE_NORMAL
+- en: The stack of two convolution layers is implemented in the `DoubleConv()` class
+    shown in Codeblock 2 and 3 below. Here I initialize both layers (`conv_0` and
+    `conv_1`) as well as their corresponding batch normalization layers (`bn_0` and
+    `bn_1`). In fact, the use of batch normalization is not mentioned in the original
+    U-Net paper. However, I will implement it anyway since it usually allows the model
+    to obtain better accuracy. In this article I will only focus on demonstrating
+    how to implement the U-Net architecture. So, if you want to actually train this
+    model, it will be a good idea if you do it both with and without batch normalization
+    to see if my hypothesis is correct. Furthermore, if you decide not to use batch
+    normalization, ensure that you change the `bias` parameter of the convolution
+    layers to `True` (at the line marked with `#(1)` and `#(2)` in Codeblock 2). This
+    is essentially because if you use batch normalization, there will be no point
+    of using bias term for the convolution as the normalization layer will cancel
+    the biases out.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'As all layers as well as the ReLU activation function have been initialized,
+    now we need to string them together with the `forward()` function. Just a quick
+    reminder: the correct layer sequence when working with CNNs is Conv-BN-ReLU, and
+    this is exactly the structure that I implement below. In order to make the process
+    clearer, here I also print out the tensor dimension after each convolution operation.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: We can run the Codeblock 4 to check whether our `DoubleConv()` works properly.
+    Here I set the network to accept 1-channel image and output 64-channel image as
+    written at the line marked with `#(1)`. The tensor of random numbers (`#(2)`),
+    which we assume it to be an image, has the dimension of 1×1×572×572\. Each axis
+    of this tensor represents the number of images in a single batch, the number of
+    color channels, image height and image width, respectively.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: The above output shows that both the height and width of the input image got
+    reduced by two pixels after each convolution layer, in which it exactly matches
+    with the one written in the first two convolution processes in Figure 1 (572 to
+    570 and 570 to 568). This reduction is primarily due to the 3×3 kernel size and
+    the absence of padding prior to the convolution operation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Previously I have mentioned that every single downsampling stage consists of
+    two convolution layers and a single max-pooling layer. At this point we have successfully
+    implemented the two convolutions inside the `DoubleConv()` class, but we haven’t
+    put the pooling operation just yet. Now what I am going to do here is to create
+    a new class named `DownSample()` which encapsulates both the convolutions and
+    the pooling. The detailed code for this is shown in Codeblock 5 below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: I think everything inside the `__init__()` function in the above code is pretty
+    straightforward. First, we use the `DoubleConv()` class which the number of input
+    and output channels are adjustable (`#(1)`), and second, we use `nn.MaxPool2d()`
+    layer with the value of 2 for both the `kernel_size` and `stride` parameters (`#(2)`).
+    With this pooling configuration, the spatial dimension produced is going to be
+    two times smaller.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Taking a closer look at the `forward()` function, especially at the line marked
+    by `#(3)`, you can see that we return both the output of the double convolution
+    layer (`convolved`) and the output of the pooling layer (`maxpooled`). The reason
+    that I do this is because we have two branches in every single downsampling stage:
+    `convolved` is the tensor to be transferred directly to the upsampling stage in
+    the Decoder, while `maxpooled` is the one to be brought into the subsequent layer.
+    In the figure below, `convolved` is highlighted in pink while `maxpooled` is highlighted
+    in cyan.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 3\. The feature maps to be transferred directly to the decoder through
+    Residual-Like connections (pink) and the ones to be fed into the subsequent layers
+    (cyan) [2].](../Images/268508b15b5e2e0dbbe3a0058540559e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Figure 3\. The feature maps to be transferred directly to the decoder through
+    Residual-Like connections (pink) and the ones to be fed into the subsequent layers
+    (cyan) [2].
+  prefs: []
+  type: TYPE_NORMAL
+- en: Next, we are going to check if the `DownSample()` class we just created works
+    properly by running the Codeblock 6 below. Here I assume that we are initializing
+    the very first downsampling stage, which includes the two convolutions as well
+    as the pooling layer. It is written in Figure 1 that the output of this stage
+    should have the height and width of 284 with 64 channels. And we got it correct.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Decoder
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now let’s jump into the counterpart of the Encoder, the Decoder. This part of
+    U-Net essentially reverses the downsampling process done by the Encoder. Hence,
+    the processes inside the Decoder are also known as upsampling. The four upsampling
+    stages in the architecture are highlighted in orange in Figure 4 below. Every
+    single upsampling stage comprises of a transpose convolution layer which is then
+    followed by two consecutive standard convolution layers. In the case of U-Net,
+    transpose convolution is responsible for doubling up the spatial dimensions of
+    an image while at the same time it also halves the number of channels. Meanwhile,
+    the use of standard convolution layers in the subsequent step is to maintain the
+    channel count while refining the features.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 4\. The four upsampling stages in the Decoder [2].](../Images/13d165b33d7c52339170a7c7411b2657.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Figure 4\. The four upsampling stages in the Decoder [2].
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'However, it is actually not as trivial as it says because we do also need to
+    think about how the Residual-Like paths are connected to each upsampling stage.
+    The main idea is actually simple: just concatenate. But what makes it somewhat
+    tricky is that the feature map produced in each downsampling stage is larger than
+    that of the one produced in the upsampling stage. For instance, if you look at
+    the first (uppermost) Residual-Like path in Figure 1, you will see that the feature
+    map from the Encoder has the spatial dimension of 568×568 whereas the one in the
+    Decoder is 392×392\. Therefore, in order to make concatenation possible to be
+    done, feature maps from the Encoder need to be cropped so that the size of the
+    two tensors matches. In the Codeblock 7 below, I create a function named `crop_image()`
+    to do so.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'This function accepts two tensors: `original` and `expected` (`#(1)`). The
+    former refers to the tensor coming from the Encoder, while the latter corresponds
+    to the tensor that is already in the Decoder. So basically, I want the size of
+    the `original` tensor to be cropped such that it has the same size with the `expected`
+    tensor. At the line marked with `#(2)` and `#(3)`, I use simple indexing to get
+    the width of both images. In this case, we don’t need to take the height since
+    it is just the same as the width. Next, we calculate the width difference between
+    the `original` and the `expected` images to determine how much of the `original`
+    image should be cropped (`#(4)`). At line `#(5)`, we divide `difference` by two
+    because we want to use the resulting number as the padding, ensuring the cropped
+    region is symmetrical on all sides. Finally, we actually crop the `original` image
+    using the code at line `#(6)`.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once the `crop_image()` function is finished, we can move on to the `UpSample()`
+    class, which encapsulates the entire upsampling stage. You can see in Codeblock
+    8 below that I initialize another `DoubleConv()` block after an `nn.ConvTranspose2d()`
+    layer. Since we want the resulting image to be spatially twice as large as the
+    input, we need to set both `kernel_size` and `stride` to 2 as written at line
+    `#(1)`. Figure 5 illustrates how transpose convolution layer works in case you’re
+    not yet familiar with it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Figure 5\. An example of a transpose convolution operation on 2×2 input image
+    with 2×2 kernel and stride 2 (results in 4×4 image) [3].](../Images/e135100593b5ee3c78eb443798d6222e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Figure 5\. An example of a transpose convolution operation on 2×2 input image
+    with 2×2 kernel and stride 2 (results in 4×4 image) [3].
+  prefs: []
+  type: TYPE_NORMAL
+- en: To the `forward()` function of the `UpSampling()` class, we can see in Codeblock
+    9 that it accepts two inputs, where `x` is the tensor from the main flow and `connection`
+    is the one coming directly from the Encoder (`#(1)`). Initially, we apply transpose
+    convolution to tensor `x` (`#(2)`). Then, we put both `connection` and `x` into
+    the `crop_image()` function such that the spatial dimension of `connection` is
+    going to be the same as `x` (`#(3)`). As the cropping is done, the two tensors
+    are concatenated along the channel dimension. To achieve this, we need to use
+    `torch.cat()` with `dim=1` (`#(4)`). Finally, we pass the tensor through the `DoubleConv()`
+    block before returning it (`#(5)`).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now let’s check whether our `UpSample()` class works properly by running the
+    following codeblock. For this example, I will simulate the first upsampling stage,
+    where the tensor coming from the Bottleneck is denoted as `x` (`#(2)`), while
+    the one coming from the last downsampling stage is denoted as `connection` (`#(3)`).
+    Here, I set the `UpSampling()` stage to accept image with 1024 channels and return
+    512 channels (`#(1)`). If our implementation is correct, the resulting image should
+    have a height and width of 52.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: In the output above, we can observe that after the tensor `x` is processed with
+    transpose convolution, its dimension change from 1×1024×28×28 (`#(1)`) to 1×512×56×56
+    (`#(3)`). The tensor `connection` initially has dimensions of 1×512×64×64 (`#(2)`)
+    and is successfully cropped to 1×512×56×56 (`#(4)`). At this point, since both
+    `x` and `connection` have 512 channels, the total number of channels becomes 1024
+    after they are concatenated (`#(5)`). Finally, the tensor is transformed to 1×512×52×52
+    (`#(6)`), which matches our expectations.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Complete U-Net Architecture
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: So far, we have created the `DoubleConv()`, `DownSample()`, and `UpSample()`
+    classes. What we are going to do afterwards is use them all to construct the entire
+    U-Net architecture. Have a look at Codeblock 11 below to see how I do that.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: At the line marked with `#(1)`, I set the default number of input channels to
+    1 and the number of classes to 2, matching the original U-Net architecture as
+    explained in the paper (refer to Figure 1 to verify this in the first and last
+    layers). In other words, this model by default accepts a grayscale image and outputs
+    a binary segment. Nevertheless, it is definitely possible to change this number
+    if you want to utilize the model for a more complex segmentation task.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Next, we create the encoder by stacking four downsampling stages (`#(2)`). Here
+    you need to ensure that the number of input channels of a `DownSample()` stage
+    is the same as the number of output channels of the previous stage. This principle
+    also applies to the upsampling stages in the Decoder (`#(4)`). However, while
+    the number of channels typically increases as the network deepens in the Encoder,
+    it decreases in the Decoder as we move towards the output.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'For the Bottleneck, we are going to employ a `DoubleConv()` block as it is
+    essentially just a stack of two convolution layers (`#(3)`). Finally, we use standard
+    `nn.Conv2d()` for the output layer with a kernel size of 1×1 and the number of
+    output channels set to the number of classes (`#(5)`). – By the way if you’re
+    new to image segmentation models, the number of classes essentially corresponds
+    to the number of channels in the output layer, with every single channel represents
+    a specific segment. For instance, if you have segments for the sky, ground, and
+    object, you would need to set the number of output channels to 3: one channel
+    for the sky, one for ground, and one for the object. This can be thought of as
+    classifying each pixel in the output image as belonging to one of these classes.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now as all U-Net components have been initialized, we can define the flow of
+    the network in the following `forward()` function.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'There are several things I want to emphasize in the code. First, remember that
+    the downsampling stages return two outputs: `convolved` and `maxpooled` (at line
+    `#(1)` to `#(4)`). Later in the upsampling stages, we pair `x` with `convolved_3`
+    (at line `#(5)`), `upsampled_0` with `convolved_2` (at line `#(6)`), and so on
+    for the remaining stages. This pairing is essential because the output of each
+    upsampling stage is produced by combining the feature map from the previous stage
+    with the corresponding feature map from the Encoder.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can test the `UNet()` class we just created using the following codeblock.
+    You can see the output that every single tensor dimension in the flow matches
+    with the dimension written in the original paper (refer to Figure 1). This essentially
+    means that we have correctly implement the U-Net architecture.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: In order to display the detailed architecture, including the parameter count,
+    model size, etc., we can use the `summary()` function we imported earlier.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE17]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE18]'
+  prefs: []
+  type: TYPE_PRE
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: This concludes our exploration of the U-Net architecture. Feel free to leave
+    a comment if you notice any mistake, especially regarding the implementation.
+    I would be very happy to hear your feedback.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For your reference, all codes used in this article can be accessed on my GitHub
+    repo, [which you can find it here](https://github.com/MuhammadArdiPutra/medium_articles/blob/main/Paper%20Walkthrough%20-%20U-Net.ipynb).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thank you for reading!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[1] Olaf Ronneberger et al. U-Net: Convolutional Networks for Biomedical Image
+    Segmentation. Arxiv. [https://arxiv.org/pdf/1505.04597](https://arxiv.org/pdf/1505.04597)
+    [Accessed August 21, 2024].'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[2] Image created originally by author based on [1].'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[3] Image created originally by author.'
+  prefs: []
+  type: TYPE_NORMAL

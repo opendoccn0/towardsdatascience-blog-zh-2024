@@ -1,0 +1,286 @@
+- en: Optimizing Multi-task Learning Models in Practice
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/optimizing-multi-task-learning-models-in-practice-bde4f18f0bd8](https://towardsdatascience.com/optimizing-multi-task-learning-models-in-practice-bde4f18f0bd8)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Photo by Laura Rivera on Unsplash](../Images/fbaaf0048817e0d21741ad0394335b3b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Photo by [Laura Rivera](https://unsplash.com/@laurar1vera?utm_source=medium&utm_medium=referral)
+    on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Why Multi-task learning**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Multi-task learning
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Multi-task learning (MTL) [1] is a field in machine learning in which we utilize
+    a single model to learn multiple tasks simultaneously.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Multi-task learning model (Image by the author)](../Images/40086ff265c55b79d700f10281dc2fdd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Multi-task learning model (Image by the author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: In theory, the approach allows knowledge sharing between tasks and achieves
+    better results than single-task training. Moreover, as the model tries to learn
+    a representation to optimize multiple tasks, there is a lower chance of overfitting
+    and, hence, better generalization.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Multitask Learning is an approach to inductive transfer that improves generalization
+    by using the domain information contained in the training signals of related tasks
+    as an inductive bias. It does this by learning tasks in parallel while using a
+    shared representation; what is learned for each task can help other tasks be learned
+    better. [2]
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: In practice, large recommendation and search systems often measure user satisfaction
+    based on multiple metrics, such as stay time, click-through rate, and long-click
+    rate. Each metric can be easily measured and optimized, but building many models
+    is challenging and resource-intensive.
+  prefs: []
+  type: TYPE_NORMAL
+- en: MTL is a good approach to solving these high-dimensional problems. Moreover,
+    MTL utilizes resources better; it reduces the serving computation N times by combining
+    N tasks.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Challenges
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: However, training and tuning MTL models requires effort as they are sensitive
+    to task correlation. When 2 tasks are loosely correlated or even have conflicting
+    goals, one task’s knowledge may harm the learning process of the other and vice
+    versa. This phenomenon is called **negative transfer**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For example, in e-commerce, it’s common to combine click-through rate (CTR)
+    and conversion rate (CVR) predictions into one single model. At first glance,
+    the tasks seem to have a strong correlation. However, many items were designed
+    as clickbait, so they will have high CTR but low CVR. Therefore, training MTL
+    models with such samples will result in low performance in the CVR prediction.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this article, I will introduce some practical optimizations for MTL to learn
+    multiple tasks and transfer knowledge effectively. Let’s begin!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Multi-gate Mixture-of-Experts (MMOE)
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: As we have mentioned above, MTL models are especially sensitive toward task
+    relations. Therefore, it’s essential to understand the tradeoff between task objectives
+    and task relation. The paper [3] proposed to explicitly learn the task correlation
+    with Multi-gate Mixture-of-Experts (MMOE).
+  prefs: []
+  type: TYPE_NORMAL
+- en: MMOE was inspired by the Mixture-of-Experts structure, which selects the subnets
+    based on input data. This not only increases the modelling power but also introduces
+    sparsity into gating networks, reducing computation costs. This is referred to
+    as One-gate MOE (OMOE).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![One-gate Mixture-of-Experts network [4]](../Images/036f09702fd7056a6d09a00bab3aeaef.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: One-gate Mixture-of-Experts network [4]
+  prefs: []
+  type: TYPE_NORMAL
+- en: To further improve OMOE, the authors added separate gating networks for each
+    specific task. Each gating network is simply a linear transformation combined
+    with a softmax layer. We refer to it as multi-gate mixture of experts (MMOE).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Compared to OMOE, MMOE allows each task to utilize the experts differently.
+    Therefore, when the correlation between tasks is low, the tasks can decide to
+    use less input from the shared experts and use more from other experts.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Multi-gate Mixture-of-Experts network [4]](../Images/f72a33ec4ee894833cf6f9a60f7f5364.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Multi-gate Mixture-of-Experts network [4]
+  prefs: []
+  type: TYPE_NORMAL
+- en: To prove the role of gate networks, the authors built a synthetic dataset with
+    tasks having different degrees of correlation. As we can observe from the image
+    below, the performance of OMOE and MMOE is close when tasks are related or identical.
+    However, when the correlation is low, MMOE is consistently superior.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The average performance of MMoE, OMoE, and Shared-Bottom on synthetic data
+    with different correlations [4]](../Images/3f7ac61253dfd4f4b494c9b5e2fd298e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The average performance of MMoE, OMoE, and Shared-Bottom on synthetic data with
+    different correlations [4]
+  prefs: []
+  type: TYPE_NORMAL
+- en: GradNorm
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: While MMOE focuses on optimizing network structure, another important aspect
+    of MTL is weighted losses. For MTL, the loss is the weighted sum of all tasks’
+    losses. These weights play an essential role in updating the model parameters,
+    especially the shared parameters.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Multi-task weighted loss (Image by the author)](../Images/ff1fe050d8e0ae54920ad8f09d732742.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Multi-task weighted loss (Image by the author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: A naive approach is to set an equal weight for each task (w_i =1), but this
+    is suboptimal as each task’s loss may have different scales. For example, our
+    MTL model predicts a person’s age and their house’s price in USD. The Mean squared
+    error loss of the house price prediction task is much bigger than that of the
+    age prediction task, hence likely to dominate the gradient update on shared layers.
+    This may cause a drop in the age prediction task.
+  prefs: []
+  type: TYPE_NORMAL
+- en: GradNorm[4] introduced a new optimization, gradient loss, in which backpropagation
+    is applied on w_i only. The more imbalanced the gradient update between tasks
+    is, the bigger the gradient loss is. This ensures that each task contributes equally
+    to updating the shared layers W.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Simple Gradient loss (Image by the author)](../Images/fc4343101aa42b87ad61a1157b324f93.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Simple Gradient loss (Image by the author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: The authors even went a step further and optimised gradient loss based on each
+    task’s learning rate. The inverse learning rate is defined as follows.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Task inverse learning rate (Image by the author)](../Images/19c0606cf32ad3ee9e5b58f4d06d54ec.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Task inverse learning rate (Image by the author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Intuitively, if a task’s loss decreases faster, it also converges more quickly.
+    If a task is converged faster than others, we should deprioritize it. Hence, it
+    should contribute less to the gradient update of shared layers. Based on this
+    intuition, we add the inverse learning rate to the original formula.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![GradNorm loss (Image by the author)](../Images/8873a94772980cd496ac276d87e5e35e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: GradNorm loss (Image by the author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: The authors used a synthetic dataset with different task scales to illustrate
+    how the solutions work. With equal weighting, the big-scale tasks will dominate
+    the gradient update on shared parameters. Using GradNorm, small-scale tasks are
+    prioritized, hence, their weights are significantly bigger than large-scale ones.
+    The optimization consistently outperformed the equal-weighting baseline.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Gradient norm on a toy 10-task system [4]](../Images/74213cac1c810d0a41ff29e35b13b227.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Gradient norm on a toy 10-task system [4]
+  prefs: []
+  type: TYPE_NORMAL
+- en: Gradient-Blending
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this paper [5], the authors also posed concerns about the different convergence
+    speeds of tasks when training a multimodal network. Namely, training a model using
+    multimodal features (e.g. video, audio, etc.) should outperform unimodal approaches
+    as we use more information as input. However, in reality, the best unimodal often
+    beats the multimodal.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'After investigation, the reasons can be listed as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The multi-modal network has more parameters compared to the uni-modal and, hence,
+    is more prone to overfitting.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Different modalities generalize and overfit at different rates, so naively training
+    them together has suboptimal results.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The authors suggested using joint training of different modalities with weights
+    tuned according to tasks’ generalization and overfitting rates. The rates can
+    be defined as follows.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Measure a task'' overfitting and generalization rate (Image by the author)](../Images/37e6d2123215264c4aa94a809d14f0d2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Measure a task’ overfitting and generalization rate (Image by the author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: At time step t, the weight loss of task i is defined as follows.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Task weight estimation (Image by the author)](../Images/e220f5a73fe484010edeeffd513f6733.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Task weight estimation (Image by the author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: As we can see, when the task is overfitting (smaller _**G_i***, bigger* **O_i***),*
+    **w_i**_ will be penalized and become smaller.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The weight updates can be computed once or multiple times after every n epoch.
+    This solution is shown to outperform different optimizations on many multimodal
+    benchmark datasets.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The solution (G-Blend) works on different multi-modal problems [5]](../Images/e7dcc45a481f2a1007e2927b1391744c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The solution (G-Blend) *works on different multi-modal problems [5]*
+  prefs: []
+  type: TYPE_NORMAL
+- en: Reference
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[1] [https://en.wikipedia.org/wiki/Multi-task_learning](https://en.wikipedia.org/wiki/Multi-task_learning)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[2] Caruana, Rich. "Multitask learning." *Machine learning* 28 (1997): 41–75.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[3] Ma, Jiaqi, et al. "Modeling task relationships in multi-task learning with
+    multi-gate mixture-of-experts." *Proceedings of the 24th ACM SIGKDD international
+    conference on knowledge discovery & data mining*. 2018.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[4] Chen, Zhao, et al. "Gradnorm: Gradient normalization for adaptive loss
+    balancing in deep multitask networks." *International conference on machine learning*.
+    PMLR, 2018.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[5] Wang, Weiyao, Du Tran, and Matt Feiszli. "What makes training multi-modal
+    classification networks hard?." *Proceedings of the IEEE/CVF conference on computer
+    vision and pattern recognition*. 2020.'
+  prefs: []
+  type: TYPE_NORMAL

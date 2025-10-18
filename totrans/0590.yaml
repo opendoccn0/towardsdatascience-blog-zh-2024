@@ -1,0 +1,466 @@
+- en: How to Improve LLMs with RAG
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/how-to-improve-llms-with-rag-abdc132f76ac](https://towardsdatascience.com/how-to-improve-llms-with-rag-abdc132f76ac)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: This article is part of a [larger series](https://shawhin.medium.com/list/large-language-models-llms-8e009ae3054c)
+    on using large language models in practice. In the [previous post](https://towardsdatascience.com/qlora-how-to-fine-tune-an-llm-on-a-single-gpu-4e44d6b5be32),
+    we fine-tuned Mistral-7b-Instruct to respond to YouTube comments using QLoRA.
+    Although the fine-tuned model successfully captured my style when responding to
+    viewer feedback, its responses to technical questions didn’t match my explanations.
+    Here, I’ll discuss how we can improve LLM performance using retrieval augmented
+    generation (i.e. RAG).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The original RAG system. Image from Canva.](../Images/883f1a0b046090f06081491eba20e773.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The original RAG system. Image from Canva.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Large language models (LLMs) have demonstrated an impressive ability to store
+    and deploy vast knowledge in response to user queries. While this has enabled
+    the creation of powerful AI systems like ChatGPT, compressing world knowledge
+    in this way has **two key limitations**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**First**, an LLM’s knowledge is static, i.e., not updated as new information
+    becomes available. **Second**, LLMs may have an insufficient "understanding" of
+    niche and specialized information that was not prominent in their training data.
+    These limitations can result in undesirable (and even fictional) model responses
+    to user queries.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: One way we can mitigate these limitations is to **augment a model via a specialized
+    and mutable knowledge base**, e.g., customer FAQs, software documentation, or
+    product catalogs. This enables the creation of more robust and adaptable AI systems.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Retrieval augmented generation**, or **RAG**, is one such approach. Here,
+    I provide a high-level introduction to RAG and share example Python code for implementing
+    a RAG system using LlamaIndex.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2FYlz779Op9Pw%3Ffeature%3Doembed&display_name=YouTube&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DYlz779Op9Pw&image=https%3A%2F%2Fi.ytimg.com%2Fvi%2FYlz779Op9Pw%2Fhqdefault.jpg&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=youtube](https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2FYlz779Op9Pw%3Ffeature%3Doembed&display_name=YouTube&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DYlz779Op9Pw&image=https%3A%2F%2Fi.ytimg.com%2Fvi%2FYlz779Op9Pw%2Fhqdefault.jpg&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=youtube)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**What is RAG?**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The basic usage of an LLM consists of giving it a prompt and getting back a
+    response.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Basic usage of an LLM i.e. prompt in, response out. Image by author.](../Images/e52a1c0422cd4805c032b17d31e17eca.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Basic usage of an LLM i.e. prompt in, response out. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**RAG works by adding a step to this basic process**. Namely, a retrieval step
+    is performed where, based on the user’s prompt, the relevant information is extracted
+    from an external knowledge base and injected into the prompt before being passed
+    to the LLM.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Overview of RAG system. Image by author.](../Images/2c8690feec70f37963061e4d905eccd8.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Overview of RAG system. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Why we care**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Notice that RAG does not fundamentally change how we use an LLM; it’s still
+    *prompt-in and response-out*. RAG simply augments this process (hence the name).
+  prefs: []
+  type: TYPE_NORMAL
+- en: This makes **RAG a flexible and (relatively) straightforward way to improve
+    LLM-based systems**. Additionally, since knowledge is stored in an external database,
+    updating system knowledge is as simple as adding or removing records from a table.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Why not fine-tune?**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Previous articles in this series discussed [fine-tuning](https://towardsdatascience.com/fine-tuning-large-language-models-llms-23473d763b91),
+    which adapts an existing model for a particular use case. While this is an alternative
+    way to endow an LLM with specialized knowledge, empirically, **fine-tuning seems
+    to be less effective than RAG** **at doing this** [1].
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**How it works**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'There are 2 key elements of a RAG system: a **retriever** and a **knowledge
+    base**.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Retriever**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: A retriever takes a user prompt and returns relevant items from a knowledge
+    base. This typically works using so-called **text embeddings**, numerical representations
+    of text in concept space. In other words, these are **numbers that represent the
+    *meaning* of a given text**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Text embeddings can be used to compute a similarity score between the user’s
+    query and each item in the knowledge base. The result of this process is a **ranking
+    of each item’s relevance to the input query**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The retriever can then take the top k (say k=3) most relevant items and inject
+    them into the user prompt. This augmented prompt is then passed into the LLM for
+    generation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Overview of retrieval step. Image by author.](../Images/eb8ab3b723fb141d1122480c0b971751.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Overview of retrieval step. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Knowledge Base**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The next key element of a RAG system is a knowledge base. This **houses all
+    the information you want to make available to the LLM**. While there are countless
+    ways to construct a knowledge base for RAG, here I’ll focus on building one from
+    a set of documents.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The process can be broken down into **4 key steps** [2,3].
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Load docs** – This consists of gathering a collection of documents and ensuring
+    they are in a ready-to-parse format (more on this later).'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Chunk docs—**Since LLMs have limited context windows, documents must be split
+    into smaller chunks **(e.g.,** 256 or 512 characters long).'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Embed chunks** – Translate each chunk into numbers using a text embedding
+    model.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Load into Vector DB**— Load text embeddings into a database (aka a vector
+    database).'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '![Overview of knowledge base creation. Image by author.](../Images/de4d3df3d814e42d661915bcd26ee9c0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Overview of knowledge base creation. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Some Nuances**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: While the steps for building a RAG system are conceptually simple, several nuances
+    can make building one (in the real world) more complicated.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Document preparation**—The quality of a RAG system is driven by how well
+    useful information can be extracted from source documents. For example, if a document
+    is unformatted and full of images and tables, it will be more difficult to parse
+    than a well-formatted text file.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Choosing the right chunk size**—We already mentioned the need for chunking
+    due to LLM context windows. However, there are 2 additional motivations for chunking.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**First**, it keeps (compute) costs down. The more text you inject into the
+    prompt, the more compute required to generate a completion. The **second** is
+    performance. Relevant information for a particular query tends to be localized
+    in source documents (often, just 1 sentence can answer a question). Chunking helps
+    minimize the amount of irrelevant information passed into the model [4].'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Improving search** – While text embeddings enable a powerful and fast way
+    to do search, it doesn’t always work as one might hope. In other words, it may
+    return results that are "similar" to the user query, yet not helpful for answering
+    it, e.g., "*How’s the weather in LA?*" may return "*How’s the weather in NYC?*".'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The simplest way to mitigate this is through good document preparation and chunking.
+    However, for some use cases, additional strategies for improving search might
+    be necessary, such as using **meta-tags** for each chunk, employing **hybrid search**,
+    which combines keyword—and embedding-based search, or using a **reranker**, which
+    is a specialized model that computes the similarity of 2 input pieces of text.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Example code: Improving YouTube Comment Responder with RAG**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: With a basic understanding of how RAG works, let’s see how to use it in practice.
+    I will build upon the example from the [previous article](https://towardsdatascience.com/qlora-how-to-fine-tune-an-llm-on-a-single-gpu-4e44d6b5be32),
+    where I fine-tuned Mistral-7B-Instruct to respond to YouTube comments using QLoRA.
+    We will use LlamaIndex to add a RAG system to the fine-tuned model from before.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The example code is freely available in a [Colab Notebook](https://colab.research.google.com/drive/1peJukr-9E1zCo1iAalbgDPJmNMydvQms?usp=sharing),
+    which can run on the (free) T4 GPU provided. The source files for this example
+    are available at the [GitHub repository](https://github.com/ShawhinT/YouTube-Blog/tree/main/LLMs/rag).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 🔗 [Google Colab](https://colab.research.google.com/drive/1peJukr-9E1zCo1iAalbgDPJmNMydvQms?usp=sharing)
+    | [GitHub Repo](https://github.com/ShawhinT/YouTube-Blog/tree/main/LLMs/rag)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Imports**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We start by installing and importing necessary Python libraries.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Setting up Knowledge Base**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We can configure our knowledge base by defining our embedding model, chunk size,
+    and chunk overlap. Here, we use the ~33M parameter [bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5)
+    embedding model from BAAI, which is available on the Hugging Face hub. Other embedding
+    model options are available on this [text embedding leaderboard](https://huggingface.co/spaces/mteb/leaderboard).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Next, we load our source documents. Here, I have a folder called "*[articles](https://github.com/ShawhinT/YouTube-Blog/tree/main/LLMs/rag/articles)*,"
+    which contains PDF versions of 3 Medium articles I wrote on [fat tails](https://towardsdatascience.com/pareto-power-laws-and-fat-tails-0355a187ee6a).
+    If running this in Colab, you must download the articles folder from the [GitHub
+    repo](https://github.com/ShawhinT/YouTube-Blog/tree/main/LLMs/rag) and manually
+    upload it to your Colab environment.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For each file in this folder, the function below will read the text from the
+    PDF, split it into chunks (based on the settings defined earlier), and store each
+    chunk in a list called *documents*.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: Since the blogs were downloaded directly as PDFs from Medium, they resemble
+    a webpage more than a well-formatted article. Therefore, some chunks may include
+    text unrelated to the article, e.g., webpage headers and Medium article recommendations.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the code block below, I refine the chunks in documents, removing most of
+    the chunks before or after the meat of an article.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Finally, we can store the refined chunks in a vector database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Setting up Retriever**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: With our knowledge base in place, we can create a retriever using LlamaIndex’s
+    *VectorIndexRetreiver(),* which returns the top 3 most similar chunks to a user
+    query.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: Next, we define a query engine that uses the retriever and query to return a
+    set of relevant chunks.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Use Query Engine**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now, with our knowledge base and retrieval system set up, let’s use it to return
+    chunks relevant to a query. Here, we’ll pass the same technical question we asked
+    ShawGPT (the YouTube comment responder) from the [previous article](https://medium.com/towards-data-science/qlora-how-to-fine-tune-an-llm-on-a-single-gpu-4e44d6b5be32).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: The query engine returns a response object containing the text, metadata, and
+    indexes of relevant chunks. The code block below returns a more readable version
+    of this information.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Adding RAG to LLM**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We start by downloading the [fine-tuned model](https://medium.com/towards-data-science/qlora-how-to-fine-tune-an-llm-on-a-single-gpu-4e44d6b5be32)
+    from the Hugging Face hub.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: As a baseline, we can see how the model responds to the technical question without
+    any context from the articles. To do this, we create a prompt template using a
+    lambda function, which takes in a viewer comment and returns a prompt for the
+    LLM. For more details on where this prompt comes from, see the [previous article](https://towardsdatascience.com/qlora-how-to-fine-tune-an-llm-on-a-single-gpu-4e44d6b5be32#5aad)
+    of this series.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: Next, we can pass this prompt to the model using the code below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here’s the model’s response (no context).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: Although the response’s style and formatting are great, the model’s explanation
+    of fat-tailedness differs from how I defined it in my [video](https://www.youtube.com/playlist?list=PLz-ep5RbHosVrT89BRNX-IGKHYxvx9wqi)
+    and [blog series](https://towardsdatascience.com/pareto-power-laws-and-fat-tails-0355a187ee6a).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s see what happens to the model’s response when we include the appropriate
+    context. To do this, we create another prompt template, which can also take in
+    context from the RAG system.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: Next, we pass the prompt with context from the query engine and the view comment
+    to the model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE17]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here’s the new response (with context).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE18]'
+  prefs: []
+  type: TYPE_PRE
+- en: This does a much better job of capturing my explanation of fat tails than the
+    no-context response and even calls out the niche concepts of Mediocristan and
+    Extremistan.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Google Colaboratory**](https://colab.research.google.com/drive/1peJukr-9E1zCo1iAalbgDPJmNMydvQms?usp=sharing)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '**What’s next?**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Here, I gave a beginner-friendly introduction to RAG and shared a concrete example
+    of how to implement it using LlamaIndex. RAG allows us to improve an LLM system
+    with updateable and domain-specific knowledge.
+  prefs: []
+  type: TYPE_NORMAL
+- en: While much of the recent AI hype has centered around building AI assistants,
+    a powerful (yet less popular) innovation has come from text embeddings (i.e. the
+    things we used to do retrieval). In the next article of this series, I will explore
+    **text embeddings** in more detail, including how they can be used for **semantic
+    search** and **classification tasks**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**More on LLMs 👇**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Large Language Models (LLMs)**](https://shawhin.medium.com/list/8e009ae3054c)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Resources
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '**Connect**: [My website](https://shawhintalebi.com/) | [Book a call](https://calendly.com/shawhintalebi)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Socials**: [YouTube 🎥](https://www.youtube.com/channel/UCa9gErQ9AE5jT2DZLjXBIdA)
+    | [LinkedIn](https://www.linkedin.com/in/shawhintalebi/) | [Instagram](https://www.instagram.com/shawhintalebi)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Support**: [Buy me a coffee](https://www.buymeacoffee.com/shawhint) ☕️'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Get FREE access to every new story I write**](https://shawhin.medium.com/subscribe)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[1] [RAG > FT (empirical)](https://github.com/openai/openai-cookbook/blob/main/examples/Question_answering_using_embeddings.ipynb)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[2] [LlamaIndex Webinar: Building LLM Apps for Production, Part 1 (co-hosted
+    with Anyscale)](https://www.youtube.com/watch?v=efbn-3tPI_M)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[3] [LlamaIndex doc](https://docs.llamaindex.ai/en/stable/understanding/loading/loading.html)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[4] [LlamaIndex Webinar: Make RAG Production-Ready](https://www.youtube.com/watch?v=Zj5RCweUHIk&list=WL&index=4)'
+  prefs: []
+  type: TYPE_NORMAL

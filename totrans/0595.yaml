@@ -1,0 +1,270 @@
+- en: How to Low-Pass Filter in Google BigQuery
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/how-to-low-pass-filter-in-google-bigquery-3eefa082b497](https://towardsdatascience.com/how-to-low-pass-filter-in-google-bigquery-3eefa082b497)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: When working with time-series data it can be important to apply filtering to
+    remove noise. This story shows how to implement a low-pass filter in SQL / BigQuery
+    that can come in handy when improving ML features.
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Filtering of time-series data is one of the most useful preprocessing tools
+    in Data Science. In reality, data is almost always a combination of signal and
+    noise where the noise is not only defined by the lack of periodicity but also
+    by not representing the information of interest. For example, imagine daily visitation
+    to a retail store. If you are interested in how seasonal changes impact visitation,
+    you might not be interested in short-term patterns due to weekday changes (there
+    might be an overall higher visitation on Saturdays compared to Mondays, but that
+    is not what you are interested in).
+  prefs: []
+  type: TYPE_NORMAL
+- en: time-series filtering is a cleaning tool for your data
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Even though this might look like a small issue in the data, noise or irrelevant
+    information (like the short-term visitation pattern) certainly increases your
+    feature complexity and, thus, impacts your model. If not removing that noise,
+    your model complexity and volume of training data should be adjusted accordingly
+    to avoid overfitting.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 1: Synthetic data representing a mix of a fast and a slow oscillating
+    signal. The blue signal represents a potential noisy time-series feature while
+    the red signal represents the filtered version representing the seasonal information
+    of interest.](../Images/5ec370f706ab5c1a45a79e1f3354b82e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 1:** Synthetic data representing a mix of a fast and a slow oscillating
+    signal. The blue signal represents a potential noisy time-series feature while
+    the red signal represents the filtered version representing the seasonal information
+    of interest.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'This is where *filtering* comes to the rescue. Similar to how one would filter
+    outliers from a training set or less important metrics from a feature set, time-series
+    filtering removes noise from a time-series feature. To put it short: time-series
+    filtering is a cleaning tool for your data. Applying time-series filtering will
+    restrict your data to reflect only the frequencies (or timely patterns) you are
+    interested in and, thus, results in a cleaner signal that will enhance your subsequent
+    statistical or machine-learning model (see Figure 1 for a synthetic example).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: What is a Filter?
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: A detailed walkthrough of what a filter is and how it works is beyond the scope
+    of this story (and a very complex topic in general). However, on a high level,
+    filtering can be seen as a modification of an input signal by applying another
+    signal (also called *kernel* or filter function) to it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Since the key purpose of a filter is to restrict the data to a certain pattern
+    (and so remove the pattern representing noise), it is essential to ensure the
+    kernel is designed in a way that it resonates with the signal that is worth keeping
+    (the signal of interest). After successfully defining the kernel, the combination
+    of the original input signal and the kernel will provide the cleaned version of
+    the signal (a process called *convolution*).
+  prefs: []
+  type: TYPE_NORMAL
+- en: It is important to highlight that this combination between signal and kernel
+    can be either applied as a windowed function or via a Fourier transformation.
+    Since the implementation of a Fourier transformation requires complex numbers,
+    which are to date not natively supported in Google BigQuery, this story will focus
+    on the first approach using a windowed function.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Put short and very simplified: a time-series filter can also be seen as *just*
+    a time-wise multiplication of an input signal with a pre-defined kernel.**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Why Filtering Features for Machine Learning?**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: As mentioned above, allowing for a lot of noise in input features to a machine
+    learning model is not recommended. Noise will harm the data quality and, thus,
+    have an immediate impact on the resulting model (garbage in, garbage out).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'However, even when additional time-series patterns are not strictly noisy but
+    represent a mixture of different information, it can be good practice to separate
+    that information into different features for many reasons:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Feature Importance**: Separation allows the investigation of feature importance
+    and model explainability separately per time-series information. Daily variability
+    could be more or less important than seasonality. But without splitting that information
+    into separate features, it will be challenging to investigate.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Sensitive Loss Function:** Ensure the model learns what it is supposed to
+    learn. If the aim is to train a model predicting the seasonal impact on the retail
+    market, you might want to remove any daily variance from the features. Otherwise,
+    the loss function might be sensitive to the daily variance and update weights
+    based on the wrong information.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Overfitting:** Even though it is so easy to just provide more features or
+    increase model complexity to handle complex input features, it should be good
+    practice to focus on feature engineering first to prevent overfitting.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Example Use Case: Predict Restaurant Visitation'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: To provide a real-world application of filtering, we will take the use case
+    to build a model that predicts restaurant visitation (Figure 2). When thinking
+    about this use case in the US, there might be a correlation between certain food
+    type consumption and the seasonal temperature. Therefore, weather data could be
+    a potential predictor of restaurant visitation (among a lot of other features).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 2: Schematic showcasing a potential product that predicts visitation
+    to a restaurant.](../Images/02d35e9b8d5045d6e534fd3aedd67963.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 2:** Schematic showcasing a potential product that predicts visitation
+    to a restaurant.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: However, weather data consists of both, long-term (climate) and short-term (weather)
+    data. Depending on your detailed modeling approach, applying filtering and removing
+    the short-term patterns in your data might be beneficial.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Implement a Windowed Filter in Google BigQuery
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Now that we have defined a potential use case, we will go step-by-step through
+    how to fetch data, define a filter, and apply filtering in Google Bigquery.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 1\. Fetch Weather Data
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '![Figure 3: This plot shows the average daily temperature (Celsius) for NYC
+    Central Park for the year 2022\. Data has been exported from the Global Historical
+    Climatology Network and processed according to the query below.](../Images/cd0899a1cfd8227b983212f4fddf2b25.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 3:** This plot shows the average daily temperature (Celsius) for NYC
+    Central Park for the year 2022\. Data has been exported from the [Global Historical
+    Climatology Network](https://www.ncei.noaa.gov/products/land-based-station/global-historical-climatology-network-daily)
+    and processed according to the query below.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The first step is to source weather data. You can source any data you are interested
+    in. For simplicity, here we will fetch weather data that is publicly available
+    in BigQuery (see code below). To do so, we define the time range and location
+    for which we would like to source weather data. The query below shows how easy
+    fetching that data can be and Figure 3 plots the resulting average temperature
+    for the year 2022 for New York City Central Park. Please keep in mind that a detailed
+    walkthrough of the code below is beyond the scope of this story since it "just"
+    fetches example data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Even though this code is quite long, it simply fetches some data we want to
+    filter (here: data for the closest weather station to NYC Central Park for the
+    year 2022) and does some transformation to it (create average temperature per
+    day). If you have your own data you want to filter, you can just ignore this code
+    and move on with your data.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2\. Define Filter Function
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Now that we have data that we want to filter, we need to define the Kernel/filter
+    function. Unfortunately, BigQuery does not natively support complex numbers which
+    makes a more useful implementation of a filter using Fourier and inverse Fourier
+    transformation very complicated. However, as we learned before, it is possible
+    to implement a filter using a windowed function with real numbers. Hence, we will
+    define a Kernel in the form of a [Hann window](https://en.wikipedia.org/wiki/Hann_function)
+    as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: This code defines a temporary function called "Hann" that takes an input value
+    x and transforms it into its representation of a Hann window of the length 28\.
+    You must adjust the *28* here if you are interested in a different filter length
+    or parameterize that input, too. The remaining math follows the formula for the
+    Hann window (fetched from [Wikipedia](https://en.wikipedia.org/wiki/Hann_function)).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 3\. Apply Filter
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now that we have data we want to filter and we have a filter function defined
+    (the Kernel above), we can put all of this together and create a windowed function
+    that multiplies the Kernel with the data similar to a moving average (just weighted
+    by the Hann function). Figure 4 shows the result of the code below when the Hann
+    window is applied to the weather data and that it will result in a smoothed line
+    representing more long-term weather trends.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Even though the code above looks quite complex, it actually performs a fairly
+    straightforward multiplication via a windowed function. As a first step, it only
+    fetches the data. First, the weather data, and second it creates the filter function.
+    Then, to be able to apply the windowed function per date later, we create an index
+    based on the row_number ordered by the date.
+  prefs: []
+  type: TYPE_NORMAL
+- en: After that preprocessing is done, we can apply the windowed function that creates
+    for every date a window of the preceding 14 and the following 13 days. Basically,
+    for every day it creates a vector corresponding to the kernel length (the Hann
+    window). As the very last step, the kernel is multiplied with each vector for
+    each day and summed up resulting in the smoothed/filtered signal as shown in Figure
+    4.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In most of the cases, Data Scientists are not working with clean data. It is
+    more common that the data to work with is superimposed of the signal of interest
+    and some form of noise. Cleaning that data can enhance subsequent statistical
+    and machine-learning models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As shown above, cleaning time-series data using a filter in Bigquery is feasible
+    and extremely powerful and provides a workaround if a Fourier transformation is
+    not possible. In addition, this filtering has a very short runtime and is fairly
+    scalable. The resulting signal represents less noise and more signal of interest
+    and, thus, reduces feature complexity and overfitting of any subsequent modeling
+    approach.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*All images, unless otherwise noted, are by the author.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '***Please check out [my profile page](https://medium.com/@benjamin.thuerer/about),
+    follow me, or [subscribe to my email list](https://medium.com/@benjamin.thuerer/subscribe)
+    if you would like to know what I write about or if you want to be updated on new
+    stories.***'
+  prefs: []
+  type: TYPE_NORMAL

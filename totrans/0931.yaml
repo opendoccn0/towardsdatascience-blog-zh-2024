@@ -1,0 +1,640 @@
+- en: QLoRA – How to Fine-Tune an LLM on a Single GPU
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/qlora-how-to-fine-tune-an-llm-on-a-single-gpu-4e44d6b5be32](https://towardsdatascience.com/qlora-how-to-fine-tune-an-llm-on-a-single-gpu-4e44d6b5be32)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: This article is part of a [larger series](https://shawhin.medium.com/list/large-language-models-llms-8e009ae3054c)
+    on using large language models (LLMs) in practice. In the [previous post](https://towardsdatascience.com/how-to-build-an-ai-assistant-with-openai-python-8b3b5a636f69),
+    we saw how to fine-tune an LLM using OpenAI. The main limitation to this approach,
+    however, is that OpenAI’s models are concealed behind their API, which limits
+    what and how we can build with them. Here, I’ll discuss an alternative way to
+    fine-tune an LLM using open-source models and QLoRA.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Photo by Dell on Unsplash](../Images/8857fddd7b30fe6ab29463bb9c5622cd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Photo by [Dell](https://unsplash.com/@dell?utm_source=medium&utm_medium=referral)
+    on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Fine-tuning** is when we **take an existing model and tweak it for a particular
+    use case**. This has been a critical part of the recent explosion of AI innovations,
+    giving rise to ChatGPT and the like.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Although fine-tuning is a simple (and powerful) idea, applying it to LLMs isn’t
+    always straightforward. The key challenge is that **LLMs are (very) computationally
+    expensive** (i.e. they aren’t something that can be trained on a typical laptop).
+  prefs: []
+  type: TYPE_NORMAL
+- en: For example, standard fine-tuning of a 70B parameter model requires over 1TB
+    of memory [1]. For context, an A100 GPU comes with up to 80GB of memory, so you’d
+    (at best) need over a dozen of these $20,000 cards!
+  prefs: []
+  type: TYPE_NORMAL
+- en: While this may deflate your dreams of building a custom AI, don’t give up just
+    yet. The open-source community has been working hard to make building with these
+    models more accessible. One popular method that has sprouted from these efforts
+    is **QLoRA (Quantized Low-Rank Adaptation)**, **an efficient way to fine-tune
+    a model without sacrificing performance**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2FXpoKB3usmKc%3Ffeature%3Doembed&display_name=YouTube&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DXpoKB3usmKc&image=https%3A%2F%2Fi.ytimg.com%2Fvi%2FXpoKB3usmKc%2Fhqdefault.jpg&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=youtube](https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2FXpoKB3usmKc%3Ffeature%3Doembed&display_name=YouTube&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DXpoKB3usmKc&image=https%3A%2F%2Fi.ytimg.com%2Fvi%2FXpoKB3usmKc%2Fhqdefault.jpg&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=youtube)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**What is Quantization?**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: A key part of QLoRA is so-called **quantization**. While this might sound like
+    a scary and sophisticated word, it is a simple idea. When you hear "*quantizing*,"
+    think of **splitting a range of numbers into buckets**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For example, there are infinite possible numbers between 0 and 100, e.g. 1,
+    12, 27, 55.3, 83.7823, and so on. We could *quantize* this range by splitting
+    them into buckets based on whole numbers so that (1, 12, 27, 55.3, 83.7823) becomes
+    (1, 12, 27, 55, 83), or we could use factors of ten so that the numbers become
+    (0, 0, 20, 50, 80). A visualization of this process is shown below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Visualization of quantizing numbers via whole numbers or 10s. Image by author.](../Images/ce1a87633bb604438eba49e8849e7b1e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Visualization of quantizing numbers via whole numbers or 10s. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Why we need it**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Quantization allows us to **represent a given set of numbers with less *information***.
+    To see why this is important, let’s (briefly) talk about how computers work.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Computers encode *information* using binary digits (i.e. bits). For instance,
+    if I want a computer to remember the number 83.7823, this number needs to be translated
+    into a string of 1s and 0s (aka a bit string).
+  prefs: []
+  type: TYPE_NORMAL
+- en: One way of doing this is via the **single-precision floating-point format**
+    (i.e. **FP32**), which represents numbers as a sequence of 32 bits [2]. For example,
+    83.7823 can be represented as 01000010101001111001000010001010 [3].
+  prefs: []
+  type: TYPE_NORMAL
+- en: Since a string of 32 bits has 2³² (= 4,294,967,296) unique combinations that
+    means we can represent 4,294,967,296 unique values with FP32\. Thus, if we have
+    numbers from 0 to 100, the **bit count sets the precision for representing numbers
+    in that range**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: But there is **another side of the story**. If we use 32 bits to represent each
+    model parameter, each parameter will take up 4 bytes of memory (1 byte = 8 bits).
+    Therefore, a 10B parameter model will consume 40 GB of memory. And if we want
+    to do full parameter fine-tuning, **that will require closer to 200GB of memory!**
+    [1]
+  prefs: []
+  type: TYPE_NORMAL
+- en: This presents a dilemma for fine-tuning LLMs. Namely, **we want high precision**
+    for successful model training, **but we need to use as little memory as possible**
+    to ensure we don’t run out of it. Balancing this tradeoff is a key contribution
+    of QLoRA.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**QLoRA**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '**QLoRA (or Quantized Low-Rank Adaptation)** combines 4 ingredients to get
+    the most out of a machine’s limited memory **without sacrificing model performance**.
+    I will briefly summarize key points from each. More details are available in the
+    QLoRA paper [4].'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Ingredient 1: 4-bit NormalFloat**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: This first ingredient takes the idea of quantization near its practical limits.
+    In contrast to the typical 16-bit data type (i.e., half-precision floating point)
+    used for language model parameters, QLoRA uses a special data type called **4-bit
+    NormalFloat**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As the name suggests, this data type encodes numbers with just 4 bits. While
+    this means we only have 2⁴ (= 16) buckets to represent model parameters, 4-bit
+    NormalFloat uses a **special trick to get more out of the limited information
+    capacity**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The naive way to quantize a set of numbers is what we saw earlier, where we
+    split the numbers into **equally-spaced** **buckets**. However, a more efficient
+    way would be to use **equally-sized buckets**. The difference between these two
+    approaches is illustrated in the figure below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Difference between equally-spaced and equally-sized buckets](../Images/cbedf5b5ca077fb6e6f7f82f12d287cc.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Difference between equally-spaced and equally-sized buckets
+  prefs: []
+  type: TYPE_NORMAL
+- en: More specifically, 4-bit NormalFloat employs an information-theoretically optimal
+    quantization strategy for normally distributed data [4]. Since model parameters
+    tend to clump around 0, this is an effective strategy for representing LLM parameters.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Ingredient 2: Double Quantization**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Despite the unfortunate name, **double quantization** generates memory savings
+    by **quantizing the quantization constants** (see what I mean).
+  prefs: []
+  type: TYPE_NORMAL
+- en: To break this down, consider the following quantization process. Given an FP32
+    tensor, a simple way to quantize it is using the mathematical formula below [4].
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Simple quantization formula from FP32 to Int8\. Example from [4]. Image by
+    author.](../Images/4217cb82f6bdd0b3431e55bfcd41c031.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Simple quantization formula from FP32 to Int8\. Example from [4]. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here we are converting the FP32 representation into an Int8 (8-bit integer)
+    representation within the range of [-127, 127]. Notice this boils down to **rescaling
+    the values** in the tensor *X^(FP32)* and **then rounding them** to the nearest
+    integer. We can then simplify the equation by defining a scaling term (or quantization
+    constant) *c^FP32 = 127/absmax(X^FP32))*.
+  prefs: []
+  type: TYPE_NORMAL
+- en: While this naive quantization approach isn’t how it’s done in practice (remember
+    the trick we saw with 4-bit NormalFloat), it does illustrate that the **quantization
+    comes with some computational overhead** to store the resulting constants in memory.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We could minimize this overhead by doing this process just once. In other words,
+    compute one quantization constant for all the model parameters. However, this
+    is not ideal since **it is (very) sensitive to extreme values**. In other words,
+    one relatively large parameter value will skew all the others because of the *absmax()*
+    function in *c^FP32*.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Alternatively, we could partition the model parameters into smaller blocks for
+    quantization. This reduces the chances that a large value will skew other values
+    but comes with a larger memory footprint.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To mitigate this memory cost, we can (again) **employ quantization**, but now
+    **on the constants generated from this block-wise approach**. For a block size
+    of 64, an FP32 quantization constant adds 0.5 bits/parameter. By quantizing these
+    constants further, to say 8-bit, we can reduce this footprint to 0.127 bits/parameter
+    [4].
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Visual comparison of standard vs block-wise quantization. Image by author.](../Images/d5a60ca09fcd60ca813e7701c00bb85b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Visual comparison of standard vs block-wise quantization. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Ingredient 3: Paged optimizers**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: This ingredient uses Nvidia’s unified memory feature to help avoid out-of-memory
+    errors during training. It transfers "pages" of memory from the GPU to the CPU
+    when the GPU hits its limits. This is **similar to how memory is handled between
+    CPU RAM and machine storage** [4].
+  prefs: []
+  type: TYPE_NORMAL
+- en: More specifically, this memory paging feature moves pages of optimizer states
+    to the CPU and back to the GPU as needed. This is important because there can
+    be intermittent memory spikes during training, which can kill the process.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Ingredient 4: LoRA**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '**LoRA (Low-rank Adaptation)** is a Parameter Efficient Fine-tuning (PEFT)
+    method. The key idea is instead of retraining all the model parameters, LoRA **adds
+    a relatively small number of trainable parameters while keeping the original parameters
+    fixed** [5].'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Since I covered the details of LoRA in a [previous article](https://towardsdatascience.com/fine-tuning-large-language-models-llms-23473d763b91#8e86)
+    of this series, I will just say we can use it to reduce the number of trainable
+    parameters by 100–1000X without sacrificing model performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Fine-Tuning Large Language Models (LLMs)**](https://towardsdatascience.com/fine-tuning-large-language-models-llms-23473d763b91)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '**Bringing it all together**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now that we know all the ingredients of QLoRA, let’s see how we can bring them
+    together.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To start, consider a **standard fine-tuning process**, which consists of retraining
+    every model parameter. What this might look like is using FP16 for the model parameters
+    and gradients (4 total bytes/parameters) and FP32 for the optimizer states, e.g.
+    momentum and variance, and parameters (12 bytes/parameter) [1]. So, a **10B parameter
+    model would require about 160GB of memory to fine-tune**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Using LoRA**, we can immediately reduce this computational cost by decreasing
+    the number of trainable parameters. This works by freezing the original parameters
+    and adding a set of (small) adapters housing the trainable parameters [5]. The
+    computational cost for the model parameters and gradients would be the same as
+    before (4 total bytes/parameters) [1].'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The **savings**, however, **comes from the optimizer states**. If we have 100X
+    fewer trainable parameters and use FP16 for the adapter, we’d have an additional
+    0.04 bytes per parameter in the original model (as opposed to 4 bytes/parameter).
+    Similarly, using FP32 for the optimizer states, we have an additional 0.12 bytes/parameter
+    [4]. Therefore, **a 10B parameter model would require about 41.6GB of memory to
+    fine-tune**. A significant savings, but still a lot to ask for from consumer hardware.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**QLoRA** takes things further by quantizing the original model parameters
+    using Ingredients 1 and 2\. This reduces the cost from 4 bytes/parameter to about
+    1 byte/parameter. Then, by using LoRA in the same way as before, that would add
+    another 0.16 bytes/parameter. Thus, **a 10B model can be fine-tuned with just
+    11.6GB of memory!** This can easily run on consumer hardware like the free T4
+    GPU on Google Colab.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: A visual comparison of the 3 approaches is shown below [4].
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Visual comparison of 3 fine-tuning techniques. Based on the figure in [4].
+    Re-illustrated by author.](../Images/38bccd06dbfdda07cdb175bfe71e4d04.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Visual comparison of 3 fine-tuning techniques. Based on the figure in [4]. Re-illustrated
+    by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Example Code: Fine-tuning Mistral-7b-Instruct to respond to YouTube comments**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Now that we have a basic understanding of how QLoRA works let’s see what using
+    it looks like in code. Here, we will use a 4-bit version of the Mistral-7B-Instruct
+    model provided by [TheBloke](https://huggingface.co/TheBloke/Mistral-7B-Instruct-v0.2-GPTQ)
+    and the Hugging Face ecosystem for fine-tuning.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This example code is available in a [Google Colab notebook](https://colab.research.google.com/drive/1AErkPgDderPW0dgE230OOjEysd0QV1sR?usp=sharing),
+    which can run on the (free) GPU provided by Colab. The [dataset](https://huggingface.co/datasets/shawhin/shawgpt-youtube-comments)
+    is also available on Hugging Face.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 🔗 [Google Colab](https://colab.research.google.com/drive/1AErkPgDderPW0dgE230OOjEysd0QV1sR?usp=sharing)
+    | [Training Dataset](https://huggingface.co/datasets/shawhin/shawgpt-youtube-comments)
+    | [GitHub Repo](https://github.com/ShawhinT/YouTube-Blog/tree/main/LLMs/qlora)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Imports**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We import modules from Hugging Face’s *transforms*, *peft*, and *datasets* libraries.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Additionally, we need the following dependencies installed for some of the previous
+    modules to work.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Load Base Model & Tokenizer**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Next, we load the quantized model from Hugging Face. Here, we use a version
+    of [Mistral-7B-Instruct-v0.2 prepared by TheBloke](https://huggingface.co/TheBloke/Mistral-7B-Instruct-v0.2-GPTQ),
+    who has freely quantized and shared thousands of [LLMs](https://huggingface.co/TheBloke).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Notice we are using the "Instruct" version of Mistral-7b. This indicates that
+    the model has undergone **instruction tuning**, **a fine-tuning process** that
+    **aims to** **improve model performance in answering questions and responding
+    to user prompts**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Other than specifying the model repo we want to download, we also set the following
+    arguments: _device*map*, _trust_remote*code*, and *revision*. _device*map* lets
+    the method automatically figure out how to best allocate computational resources
+    for loading the model on the machine. Next, _trust_remote*code=False* prevents
+    custom model files from running on your machine. Then, finally, *revision* specifies
+    which version of the model we want to use from the repo.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Once loaded, we see the 7B parameter model only takes us **4.16GB of memory**,
+    which can easily fit in either the CPU or GPU memory available for free on Colab.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Next, we load the tokenizer for the model. This is necessary because the model
+    expects the text to be encoded in a specific way. I discussed [tokenization](https://towardsdatascience.com/fine-tuning-large-language-models-llms-23473d763b91#4457)
+    in [previous articles](https://towardsdatascience.com/cracking-open-the-openai-python-api-230e4cae7971#c72b)
+    of this series.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Using the Base Model**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Next, we can use the model for text generation. As a first pass, let’s try to
+    input a test comment to the model. We can do this in 3 steps.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**First**, we craft the prompt in the proper format. Namely, Mistral-7b-Instruct
+    expects input text to start and end with the special tokens [INST] and [/INST],
+    respectively. **Second**, we tokenize the prompt. **Third**, we pass the prompt
+    into the model to generate text.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The code to do this is shown below with the test comment, "*Great content, thank
+    you!*"
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: The response from the model is shown below. While it gets off to a good start,
+    the response seems to continue for no good reason and doesn’t sound like something
+    I would say.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: Prompt Engineering
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: This is where **prompt engineering** is helpful. Since a [previous article](https://medium.com/towards-data-science/prompt-engineering-how-to-trick-ai-into-solving-your-problems-7ce1ed3b553f)
+    in this series covered this topic in-depth, I’ll just say that prompt engineering
+    involves **crafting instructions that lead to better model responses**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Typically, writing good instructions is something done **through trial and error**.
+    To do this, I tried several prompt iterations using [together.ai](https://www.together.ai/),
+    which has a free UI for many open-source LLMs, such as Mistral-7B-Instruct-v0.2.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once I got instructions I was happy with, I created a prompt template that automatically
+    combines these instructions with a comment using a lambda function. The code for
+    this is shown below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: We can see the power of a good prompt by comparing the new model response (below)
+    to the previous one. Here, the model responds concisely and appropriately and
+    identifies itself as *ShawGPT*.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Prepare Model for Training**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Let’s see how we can improve the model’s performance through fine-tuning. We
+    can start by enabling gradient checkpointing and quantized training. **Gradient
+    checkpointing** is a memory-saving technique that clears specific activations
+    and recomputes them during the backward pass [6]**.** **Quantized training** is
+    enabled using the method imported from *peft*.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: Next, we can set up training with LoRA via a configuration object. Here, we
+    target the **query layers** in the model and use an **intrinsic rank of 8**. Using
+    this config, we can create a version of the model that can undergo fine-tuning
+    with LoRA. Printing the number of trainable parameters, we observe a more than
+    100X reduction.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Prepare Training Dataset**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now, we can import our training data. The dataset used here is available on
+    the HuggingFace Dataset Hub. I generated this dataset using comments and responses
+    from my [YouTube channel](https://www.youtube.com/@ShawhinTalebi). The code to
+    prepare and upload the dataset to the Hub is available at the [GitHub repo](https://github.com/ShawhinT/YouTube-Blog/tree/main/LLMs/qlora).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: Next, we must prepare the dataset for training. This involves ensuring examples
+    are an appropriate length and are tokenized. The code for this is shown below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: Two other things we need for training are a **pad token** and a **data collator**.
+    Since not all examples are the same length, a pad token can be added to examples
+    as needed to make it a particular size. A data collator will dynamically pad examples
+    during training to ensure all examples in a given batch have the same length.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Fine-tuning the Model**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In the code block below, I define hyperparameters for model training.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: While several are listed here, the two I want to highlight in the context of
+    QLoRA are *fp16* and *optim*. ***fp16=True*** has the trainer use FP16 values
+    for the training process, which results in significant memory savings compared
+    to the standard FP32\. _**optim="paged_adamw_8bit"**_ enables Ingredient 3 (i.e.
+    paged optimizers) discussed previously.
+  prefs: []
+  type: TYPE_NORMAL
+- en: With all the hyperparameters set, we can run the training process using the
+    code below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: Since we only have 50 training examples, the process runs in about 10 minutes.
+    The training and validation loss are shown in the table below. We can see that
+    both losses monotonically decrease, indicating stable training.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Training and Validation loss table. Image by author.](../Images/278cf4a79b0bb38fe48c086eae7ca359.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Training and Validation loss table. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Loading Fine-tuned model**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The final model is freely available on the [HF hub](https://huggingface.co/shawhin/shawgpt-ft).
+    If you want to skip the training process and load it directly, you can use the
+    following code.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Using the Fine-tuned Model**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We can use the fine-tuned model for inference in the same way as before. Here
+    is the fine-tuned model’s response to the same test comment as before (i.e. "*Great
+    content, thank you!*").
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE17]'
+  prefs: []
+  type: TYPE_PRE
+- en: The response is much more concise and even adds a disclaimer that it is an AI.
+    If we want to remove this disclaimer, we can easily do that using basic string
+    manipulation in Python.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'As another example, let’s try a more technical test comment: "*What is fat-tailedness?*"
+    The model’s response is given below.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE18]'
+  prefs: []
+  type: TYPE_PRE
+- en: The response is similar to what we saw in the [previous article](https://medium.com/towards-data-science/how-to-build-an-ai-assistant-with-openai-python-8b3b5a636f69)
+    of this series with the fine-tuned OpenAI model. It gives a concise and appropriate
+    explanation of fat-tailedness, but this isn’t [how I explain fat-tailedness](https://medium.com/towards-data-science/pareto-power-laws-and-fat-tails-0355a187ee6a).
+  prefs: []
+  type: TYPE_NORMAL
+- en: While we could attempt to capture this specialized knowledge via further fine-tuning,
+    a simpler approach would be to **augment the fine-tuned model using external knowledge**
+    from my [article series](https://medium.com/towards-data-science/pareto-power-laws-and-fat-tails-0355a187ee6a)
+    on fat tails (and other data science topics).
+  prefs: []
+  type: TYPE_NORMAL
+- en: This brings up the idea of **Retrieval Augmented Generation** (i.e. **RAG**),
+    which will be discussed in the next article of this series.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**YouTube-Blog/LLMs/qlora at main · ShawhinT/YouTube-Blog**](https://github.com/ShawhinT/YouTube-Blog/tree/main/LLMs/qlora)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '**What’s Next?**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: QLoRA is a fine-tuning technique that has made building custom large language
+    models more accessible. Here, I gave an overview of how the approach works and
+    shared a concrete example of using QLoRA to create a YouTube comment responder.
+  prefs: []
+  type: TYPE_NORMAL
+- en: While the fine-tuned model did a qualitatively good job mimicking my response
+    style, it had some limitations in understanding specialized data science knowledge.
+    In the [next article of this series](https://medium.com/towards-data-science/how-to-improve-llms-with-rag-abdc132f76ac),
+    we will see how we can overcome this limitation by improving the model with RAG.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**More on LLMs 👇**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Large Language Models (LLMs)**](https://shawhin.medium.com/list/8e009ae3054c)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Resources
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '**Connect**: [My website](https://shawhintalebi.com/) | [Book a call](https://calendly.com/shawhintalebi)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Socials**: [YouTube 🎥](https://www.youtube.com/channel/UCa9gErQ9AE5jT2DZLjXBIdA)
+    | [LinkedIn](https://www.linkedin.com/in/shawhintalebi/) | [Instagram](https://www.instagram.com/shawhintalebi)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Support**: [Buy me a coffee](https://www.buymeacoffee.com/shawhint) ☕️'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Get FREE access to every new story I write**](https://shawhin.medium.com/subscribe)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[1] [Memory Optimization with ZeRO](https://arxiv.org/pdf/1910.02054.pdf)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[2] [FP32](https://en.wikipedia.org/wiki/Single-precision_floating-point_format)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[3] [Float Converter](https://www.h-schmidt.net/FloatConverter/IEEE754.html)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[4] [QLoRA: Efficient Finetuning of Quantized LLMs](https://arxiv.org/abs/2305.14314)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[5] [LoRA paper](https://arxiv.org/abs/2106.09685)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[6] [Gradient Checkpointing](https://docs.aws.amazon.com/sagemaker/latest/dg/model-parallel-extended-features-pytorch-activation-checkpointing.html)'
+  prefs: []
+  type: TYPE_NORMAL

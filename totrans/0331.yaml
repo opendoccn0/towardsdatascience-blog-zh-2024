@@ -1,0 +1,352 @@
+- en: Deploying Large Language Models with SageMaker Asynchronous Inference
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/deploying-large-language-models-with-sagemaker-asynchronous-inference-c00038b70b3e](https://towardsdatascience.com/deploying-large-language-models-with-sagemaker-asynchronous-inference-c00038b70b3e)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: LLMs continue to burst in popularity and so do the number of ways to host and
+    deploy them for inference. The challenges with LLM hosting have been well documented
+    particularly due to the size of the model and ensuring optimal usage of the hardware
+    that they are deployed on. LLM use-cases also vary. Some may require real-time
+    based response times, while others have a more near real-time based latency requirement.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For the latter and for more offline inference use-cases, [SageMaker Asynchronous
+    Inference](https://docs.aws.amazon.com/sagemaker/latest/dg/async-inference.html)
+    serves as a great option. With Asynchronous Inference, as the name suggests we
+    focus on a more near real-time based workload where the latency is not necessary
+    super strict, but still requires an active endpoint that can be invoked and scaled
+    as necessary. Specifically within LLMs these types of workloads are becoming more
+    and more popular with use-cases such as Content Editing/Generation, Summarization,
+    and more. All of these workloads don’t need sub-second responses, but still require
+    a timely inference that they can invoke as needed as opposed to a fully offline
+    nature such as that of a [SageMaker Batch Transform](https://towardsdatascience.com/sagemaker-batch-transform-d94dbaf889f6).
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this example, we’ll take a look at how we can use the [HuggingFace Text Generation
+    Inference Server](https://github.com/huggingface/text-generation-inference) in
+    conjunction with SageMaker Asynchronous Endpoints to host the [Flan-T-5-XXL Model](https://huggingface.co/google/flan-t5-xxl).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**NOTE**: This article assumes a basic understanding of Python, LLMs, and Amazon
+    SageMaker. To get started with Amazon SageMaker Inference, I would reference the
+    following [guide](https://aws.amazon.com/blogs/machine-learning/part-2-model-hosting-patterns-in-amazon-sagemaker-getting-started-with-deploying-real-time-models-on-sagemaker/).
+    We will cover the basics of SageMaker Asynchronous Inference, but for a deeper
+    introduction refer to the starter example [here](https://github.com/aws/amazon-sagemaker-examples/blob/main/async-inference/Async-Inference-Walkthrough-SageMaker-Python-SDK.ipynb)
+    that we will be building off of.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**DISCLAIMER**: I am a Machine Learning Architect at AWS and my opinions are
+    my own.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Table of Contents
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: When to use SageMaker Asynchronous Inference
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: TGI Asynchronous Inference Implementation a. Setup & Endpoint Deployment b.
+    Asynchronous Inference Invocation c. AutoScaling Setup
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Additional Resources & Conclusion
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 1\. When to use SageMaker Asynchronous Inference
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'SageMaker Inference currently has [four different options](https://docs.aws.amazon.com/sagemaker/latest/dg/deploy-model.html#deploy-model-options)
+    that you can utilize depending on your use-case. There are three endpoint driven
+    options and one for complete offline inference:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Endpoint Driven Options**:'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[SageMaker Real-Time Inference](https://docs.aws.amazon.com/sagemaker/latest/dg/realtime-endpoints.html)**:
+    For sub-second/millisecond latency and high throughput workloads. This endpoint
+    can utilize CPU, GPU, or Inferentia Chips, and apply AutoScaling at a hardware
+    level to scale up your infrastructure. Common use-cases include Ad-Tech based
+    predictions, Real-Time Chatbots, and more.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[SageMaker Serverless Inference](https://docs.aws.amazon.com/sagemaker/latest/dg/serverless-endpoints.html)**:
+    Best for spiky, intermittent workloads that can tolerate a cold-start (can mitigate
+    with [Provisioned Concurrency](https://aws.amazon.com/blogs/machine-learning/announcing-provisioned-concurrency-for-amazon-sagemaker-serverless-inference/)).
+    Here you don’t manage any infrastructure behind your endpoint and scaling is taken
+    care off for you.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[SageMaker Asynchronous Inference](https://docs.aws.amazon.com/sagemaker/latest/dg/async-inference.html)**:
+    This is the option we’ll be considering today, and with Asynchronous Inference
+    you ideally have near real-time based latency requirements and will still have
+    dedicated hardware that you define for your endpoint. Unlike Real-Time Inference,
+    however with Asynchronous Inference you have the option to be able to scale down
+    to 0 instances behind an endpoint. With Asynchronous Inference, you can use the
+    built-in queue to manage your requests and scale depending on how full this queue
+    is.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Offline Inference**:'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[SageMaker Batch Transform](https://docs.aws.amazon.com/sagemaker/latest/dg/batch-transform.html)**:
+    Best to utilize when you have a dataset and just need the outputs returned as
+    a dataset. There is no persistent endpoint and this is completely offline inference.
+    A common use-case is to run Batch Transform jobs at a certain scheduled time if
+    you know you have datasets that you need inference to be conducted on at a certain
+    cadence.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: For this use-case we specifically focus on Asynchronous Inference, an option
+    that can almost serve as a bit of a marriage between Batch Transform and Real-Time
+    Inference. Due to it’s near real-time capabilities and ability to scale down to
+    zero instances, it can serve as an efficient way to host LLMs for use-cases that
+    might not require an immediate generation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Examples of these use-cases include: Summarization, Content Generation, Editing,
+    and more. These use-cases all may require invocation at a variable time thus leading
+    to the need for a persistent endpoint, but also don’t require the response time
+    of Real-Time Inference. With Asynchronous Inference we can address these types
+    of use-cases from both a performance and cost based angle.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: For today’s example, we’ll take the popular Flan Model and adopt it to SageMaker
+    Asynchronous Inference. Creating a SageMaker Asynchronous Inference Endpoint is
+    very similar to our Real-Time Endpoint creation. The main varying point is the
+    invocation requires an S3 path to your input data rather than passing in the payload
+    directly as you do with real-time inference.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![General Asynchronous Architecture (By Author)](../Images/b342dffe5b0be7f2f7ff4e2ee8332674.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: General Asynchronous Architecture (By Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Note that within the Asynchronous Endpoint there is also an internal queue.
+    For every inference, SageMaker queues the request and returns the output location
+    in S3\. When configuring AutoScaling for Asynchronous Endpoints you can scale
+    depending on the number of requests within this queue. You can also optionally
+    integrate [SNS Topics](https://docs.aws.amazon.com/sns/latest/dg/sns-create-topic.html)
+    to receive successful or erroneous inference notifications as opposed to directly
+    polling from the output S3 path.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now that we’ve got a better understanding of what Asynchronous Inference is
+    let’s get to the implementation!
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2\. TGI Asynchronous Inference Implementation
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: We’ll be working in the new [SageMaker Studio](https://docs.aws.amazon.com/sagemaker/latest/dg/studio-updated.html)
+    environment on a Base Python3 Kernel with a ml.c5.xlarge instance. For working
+    with Asynchronous Inference we will be using the familiar [Boto3 AWS Python SDK
+    and higher-level SageMaker Python SDK](https://towardsdatascience.com/sagemaker-python-sdk-vs-boto3-sdk-45c424e8e250)
+    for orchestration.
+  prefs: []
+  type: TYPE_NORMAL
+- en: a. Setup & Endpoint Deployment
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: With Asynchronous Inference we first need to define an output S3 path for where
+    our data will be stored.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: We can then take this S3 Path and specify an [Asynchronous Inference configuration](https://docs.aws.amazon.com/sagemaker/latest/APIReference/API_AsyncInferenceConfig.html).
+    In this case we don’t specify an SNS topic, but you optionally can include this
+    incase you want to be notified of your successful and erroneous invocations through
+    this service.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Once this has been defined we can directly grab the deploy SageMaker code from
+    the HuggingFace Hub link for the Flan T-5-XXL Model. This code will be utilizing
+    the [Text Generation Inference](https://towardsdatascience.com/deploying-large-language-models-with-huggingface-tgi-981747c669e3)
+    model server under the hood which comes with built-in optimizations such as Tensor
+    Parallelism.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: We then can deploy this SageMaker Model object along with our Asynchronous Config
+    to create an endpoint.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: In the Console/UI you can see that the Endpoint is specified to be an Asynchronous
+    type.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Endpoint Created (Screenshot by Author)](../Images/8f986263ce828378668b24126d302b88.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Endpoint Created (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: b. Asynchronous Inference Invocation
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: To invoke the endpoint with a singular payload you can use the same "[.predict](https://sagemaker.readthedocs.io/en/stable/api/inference/predictors.html)"
+    built-in method as you would with Real-Time Inference.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: If we want to scale Asynchronous Inference for realistic use-cases however,
+    we will want to invoke the endpoint with data from S3\. The idea with Asynchronous
+    Inference is you can have multiple requests stored within your input S3 bucket
+    and the invocation will return a corresponding S3 output file with the result
+    for each data point. Note once again that this is different from Batch Transform
+    where the entire dataset is processed and there is no endpoint to invoke on demand.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Here we create an artificial dataset with the same datapoint and push it to
+    S3 for the sake of this demo. The following code will create a local directory
+    with your input files:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: We use the already provided utility function in the [intro notebook](https://github.com/aws/amazon-sagemaker-examples/blob/main/async-inference/Async-Inference-Walkthrough-SageMaker-Python-SDK.ipynb)
+    to upload these local files to S3 for inference.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: We can then run a sample inference on this S3 path with the "[invoke_endpoint_async](https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/sagemaker-runtime/client/invoke_endpoint_async.html)"
+    API call via the Boto3 SDK.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: Once again we use a provided utility function to observe the outputs of the
+    output file once it has been generated. Note this may take a little with the LLM
+    to actually perform inference and then have the S3 file created. Thus, in the
+    provided function we poll the data file till there are contents present that we
+    can display.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We can then run through all our sample data points to conduct inference across
+    all input files:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Inference (Screenshot by Author)](../Images/16df19cc8067d4e4f13358e19219205a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Inference (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: c. AutoScaling Setup
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: With Asynchronous Inference, AutoScaling is also setup via [Application AutoScaling](https://docs.aws.amazon.com/autoscaling/application/userguide/what-is-application-auto-scaling.html)
+    as it is with Real-Time Inference. The difference here is there are new metrics
+    that you can scale on.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'As we understand within Asynchronous Inference there is already an internal
+    queue that is implemented. For AutoScaling, we can scale in and out depending
+    on the number of items in this queue which is captured as the following CloudWatch
+    metric: "ApproximateBackLogSize". These requests are either currently being processed
+    or are yet to be processed.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We set up the policy very similarly to how we do with Real-Time Inference once
+    again using the Boto3 SDK. Notice that we define our minimum instance count to
+    zero, this is only supported in Asynchronous Inference.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: Once we have specified the minimum and maximum instance count, we can then define
+    the cooldown periods for both scaling out and in. Notice that here we specify
+    the "MetricName" to be the "ApproximateBackLogSize" metric.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: To test AutoScaling we can send requests over a certain duration, note that
+    according to our scaling policy the target value will be five invocations or requests
+    that are still being or yet to be processed within the queue behind our endpoint.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Note that after we’ve stopped sending requests for a while, the instance count
+    will scale down to zero, with the queue being completely empty:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![AutoScaling (Screenshot by Author)](../Images/2c559faaf58228404fb1a1c7791d4696.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: AutoScaling (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 3\. Additional Resources & Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[**SageMaker-Deployment/LLM-Hosting/Async-Inference-LLM/async-llm-tgi.ipynb
+    at master ·…**](https://github.com/RamVegiraju/SageMaker-Deployment/blob/master/LLM-Hosting/Async-Inference-LLM/async-llm-tgi.ipynb)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: The code for the entire example can be found at the link above. SageMaker Asynchronous
+    Inference is a feature that can be used for specific LLM use-cases that aren’t
+    fully Real-Time or Batch in nature. I hope this article was a useful introduction
+    into another way to host and deploy LLMs for inference at scale, stay tuned for
+    more content in this area!
+  prefs: []
+  type: TYPE_NORMAL
+- en: As always thank you for reading and feel free to leave any feedback.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*If you enjoyed this article feel free to connect with me on [LinkedIn](https://www.linkedin.com/in/ram-vegiraju-81272b162/)
+    and subscribe to my Medium [Newsletter](https://ram-vegiraju.medium.com/subscribe).*'
+  prefs: []
+  type: TYPE_NORMAL

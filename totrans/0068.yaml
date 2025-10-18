@@ -1,0 +1,755 @@
+- en: A Simple Strategy to Improve LLM Query Generation
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/a-simple-strategy-to-improve-llm-query-generation-3178a7426c6f](https://towardsdatascience.com/a-simple-strategy-to-improve-llm-query-generation-3178a7426c6f)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: In March 2024, I wrote a [tutorial on Real Python](https://realpython.com/build-llm-rag-chatbot-with-langchain/)
+    detailing the steps to build a retrieval-augmented generation (RAG) chatbot using
+    [LangChain](https://www.langchain.com/). The chatbot, formally named the Hospital
+    System Chatbot, uses [Neo4j](https://neo4j.com/) to retrieve data from a synthetic
+    hospital system dataset with information about patients, patient reviews, hospital
+    locations, visits, insurance payers, and physicians.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The Hospital System Chatbot [agent](https://python.langchain.com/v0.1/docs/modules/agents/)
+    is hosted via FastAPI, and can be accessed through a [Streamlit](https://streamlit.io/)
+    app – all packaged up with Docker Compose:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![A demo of the Hospital System Chatbot. Image by Author.](../Images/1b7e7d88f30ed82668f4b51ce4f75b5e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: A demo of the Hospital System Chatbot. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: All code is available on [GitHub](https://github.com/hfhoffman1144/langchain_neo4j_rag_app),
+    and anyone can read about the project in detail on [Real Python](https://realpython.com/build-llm-rag-chatbot-with-langchain/).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**GitHub – hfhoffman1144/langchain_neo4j_rag_app: A knowledge graph RAG app
+    using LangChain and…**](https://github.com/hfhoffman1144/langchain_neo4j_rag_app)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Since writing the tutorial, I’ve maintained the project on GitHub to improve
+    the Hospital System Chatbot’s capabilities and make it more production-ready.
+    For instance, I’ve added unit tests, refactored code to correct for deprecated
+    features, created deployments with GitHub actions, and most recently integrated
+    dynamic few-shot prompting to improve Cypher query generation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this tutorial, we’ll focus on improving the Hospital System Chatbot’s ability
+    to generate (Cypher) queries through dynamic few-shot prompting. This technique
+    will take us closer to a more accurate, production-ready chatbot that we can seamlessly
+    update over time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Chatbot Overview
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Let’s start with a brief overview of the Hospital System Chatbot. For a deep
+    dive into the chatbot or a primer on Neo4j and LangChain, see the original [Real
+    Python tutorial](https://realpython.com/build-llm-rag-chatbot-with-langchain/).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'At its core, the Hospital System Chatbot is a [LangChain agent](https://python.langchain.com/v0.1/docs/modules/agents/)
+    with access to multiple tools to help it answer questions about a synthetic hospital
+    system dataset, originally derived from a popular [health care dataset](https://www.kaggle.com/datasets/prasad22/healthcare-dataset)
+    on Kaggle. Here’s a summary of the project’s current features:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Tool calling:** The chatbot agent uses multiple [tools](https://python.langchain.com/v0.1/docs/modules/tools/)
+    such as LangChain [chains](https://python.langchain.com/v0.1/docs/modules/chains/)
+    for [RAG](https://python.langchain.com/v0.2/docs/tutorials/rag/) and (simulated)
+    API calls.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**RAG over unstructured data:** The chatbot can answer questions about patient
+    experiences based on their reviews. Patient reviews are embedded using [OpenAI
+    embedding models](https://platform.openai.com/docs/guides/embeddings/what-are-embeddings)
+    and stored in a [Neo4j vector index.](https://neo4j.com/labs/genai-ecosystem/vector-search/?gad_source=1&gclid=CjwKCAjwqre1BhAqEiwA7g9Qhoe4G13k_iVZ4UPSzLeunhZnE6ZRvNJmH5X3ooyPP3w0_6JjtXvEsRoCSysQAvD_BwE)
+    Currently, the RAG over unstructured data is bare-bones and doesn’t implement
+    advanced RAG techniques like reranking or query transformation.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**RAG over structured data ([Text-to-Cypher](https://bratanic-tomaz.medium.com/)):**
+    The chatbot can answer questions about structured hospital system data stored
+    in a Neo4j graph database. If the chatbot agent thinks it can respond to an input
+    natural language query by querying the Neo4j graph, it will *try to generate*
+    and run a Cypher query.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Serving via FastAPI and Streamlit:** The chatbot agent is hosted via an asynchronous
+    FastAPI endpoint and accessible through a Streamlit app.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Everything is packaged up and orchestrated with Docker Compose- more details
+    about how to run the chatbot are in the README.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**langchain_neo4j_rag_app/README.md at main · hfhoffman1144/langchain_neo4j_rag_app**](https://github.com/hfhoffman1144/langchain_neo4j_rag_app/blob/main/README.md)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'In this tutorial, we’ll focus on improving **RAG over structured data.** To
+    see an example, suppose we ask the chatbot the following question:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The Hospital System Chatbot answering a question. Image by Author.](../Images/e89f4f73288dbf9ad898043eceb92aa2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The Hospital System Chatbot answering a question. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To answer the question *how many hospitals are in the hospital system?*, the
+    underlying LangChain agent has to first invoke the query generation tool. Here’s
+    what that looks like in the API logs:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The Hospital System Chatbot invoking a tool. Image by Author.](../Images/914d242f6d6f5b864c3d465e9fd09133.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The Hospital System Chatbot invoking a tool. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this case, the agent invoked the `explore_hospital_database` tool which is
+    a LangChain chain that generates Cypher queries and runs them on a Neo4j database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To correctly answer our question, the `explore_hospital_database` has to generate
+    and run a Cypher query like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: This simple Cypher query counts the number of hospital nodes in the Neo4j database.
+    If the tool can successfully generate and run this query in the database, the
+    results are returned to the agent and displayed to the user.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For anyone interested in diving deeper into Text-To-Cypher, or exploring how
+    to integrate LLMs with Neo4j, I highly recommend reading [Tomaz Bratanic’s](https://bratanic-tomaz.medium.com/)
+    articles.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: In remainder of this tutorial, we’ll focus on improving the agent’s ability
+    to generate Cypher queries through dynamic few-shot prompting. To motivate why
+    we need this, let’s first explore some major limitations of database query generation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Problem With Query Generation
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: LLM query generation tasks like Text-To-SQL and Text-To-Cypher are popular because
+    of their potential to abstract away complex query logic. For non-technical stakeholders,
+    LLM query generation can help answer critical questions without needing to understand
+    a query language, request a report from an analyst, or wait for someone to build
+    a dashboard. Instead, the stakeholder prompts a chatbot with a natural language
+    query, and the results are returned in a digestible text summary.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'At a high level, a database query generation workflow looks something like
+    this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![LLM database query generation workflow. Image by Author.](../Images/379b5bb7478096141ceac41c90d68a29.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: LLM database query generation workflow. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Here’s a breakdown of the steps:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Natural Language Query:** The user first enters a natural language query,
+    like *Show me the average billing amount by state,* into an interface like a chatbot.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Prompt:** The user’s natural language query is injected into a prompt that
+    tells the LLM to generate a database query to answer the natural language query.
+    The prompt needs to include information about the database such as schema definitions,
+    column definitions, and example queries.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**LLM:** The prompt is given to an LLM that attempts to generate and run a
+    query in the database.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Summarized Response:** If the query executes, the LLM returns the results
+    to the user in a digestible text summary.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The main issue with this approach is that the prompt must contain enough information
+    about the database to generate an accurate query. This task is challenging because
+    most real-world databases have complex designs. For example, transactional databases
+    and data warehouses often store hundreds or thousands of interconnected tables,
+    while a graph database can have hundreds of node and relationship types.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Because of this, it’s challenging, if not impossible, for a static prompt to
+    contain enough information about the database and example queries for the LLM
+    to consistently generate accurate queries. Even if we can fit a complete database
+    description within the LLM’s context window, it might still struggle from a lack
+    of relevant query examples.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To see this shortcoming, consider the Neo4j schema for the hospital system
+    dataset:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The Hospital System graph database schema. Image by Author](../Images/dd66ff90ffa18d2142fd3a3704ff8dbf.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The Hospital System graph database schema. Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Each node and relationship can also have properties. For instance, the `Visit`
+    node has the following properties:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Visit node properties. Image by Author.](../Images/dc92369d196bc7d9770ffc06cfacc1e3.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Visit node properties. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This Neo4j database is relatively simple with six distinct node and relationship
+    types. Although you can still write complex queries on this schema, a real-world
+    database will be much more intricate and require more complex queries. Given the
+    schema information and a few examples, we might expect an LLM to perform well
+    at generating queries for this database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now suppose we create the following prompt for the LLM that generates Cypher
+    queries for this data:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: This prompt has two parameters – `schema` and `question`. The `schema` parameter
+    should contain all of the node and relationship definitions in the graph, and
+    the `question` parameter is the user’s natural language query. As you can see,
+    there are no examples of queries in this prompt.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'With this prompt, we can ask the chatbot basic questions about the hospital:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Asking the Hospital System Chatbot a query-generation question. Image by
+    Author.](../Images/7a8d6a7b29b9a5c076017904a2a8ea8c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Asking the Hospital System Chatbot a query-generation question. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The chatbot successfully generated a query to count the number of hospitals
+    in the system using only the above prompt. Now, let’s see what happens when we
+    ask the chatbot a slightly more complicated question:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Asking the Hospital System Chatbot a query-generation question that it can''t
+    answer. Image by Author.](../Images/8c598c13818fb5d24469a8b175674c69.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Asking the Hospital System Chatbot a query-generation question that it can’t
+    answer. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In response to this question, the Cypher generation chain generated and attempted
+    to execute this Cypher query:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'There are two issues with this query:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The LLM ignored the information in the prompt stating that `Visit statuses
+    are one of: ''OPEN'', ''DISCHARGED''`. Instead, it tried to filter the visit status
+    to `closed`.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The LLM tried to use a function called `between()` which doesn’t exist in Neo4j.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'These results are quite concerning, and this isn’t an isolated example. Without
+    any Cypher examples in the prompt, the Cypher generation chain has no chance of
+    generating accurate queries in many scenarios:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The Cypher generation chain, and subsequently the Hospital System Chabot,
+    struggling to generation Cypher queries for various question. Image by Author.](../Images/179f5b7a6af34c850e48727083b561f2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The Cypher generation chain, and subsequently the Hospital System Chabot, struggling
+    to generation Cypher queries for various question. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We can improve the Cypher chain’s query generation accuracy by including example
+    questions and corresponding Cypher queries in the prompt. Here’s an updated version
+    of the prompt:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'This new prompt includes four example questions along with their corresponding
+    Cypher statements. Let’s see how this improves answers to the previous questions:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Asking the Hospital System Chatbot the same questions as before but with
+    a new Cypher generation prompt. Image by Author.](../Images/500b0c3e618b1f170268dc7587f419ea.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Asking the Hospital System Chatbot the same questions as before but with a new
+    Cypher generation prompt. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'And the other two questions:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Asking the Hospital System Chatbot the same questions as before but with
+    a new Cypher generation prompt. Image by Author.](../Images/cda6299cac9ce1e56659da6378abbc34.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Asking the Hospital System Chatbot the same questions as before but with a new
+    Cypher generation prompt. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: While the examples in the updated prompt helped the Cypher generation chain
+    answer a few more questions, it still struggles to answer questions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We could continue adding more example questions to the prompt, but there are
+    two fundamental flaws with fixed prompts for query generation:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Many of the example queries included in the prompt are not relevant to the current
+    natural language query given by the user.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: If we continue to add example queries to the prompt, we’ll incur more costs
+    and eventually surpass the LLM’s context window.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: If we want the LLM to generate reliable quieres, we need a better strategy –
+    this is where dynamic few-shot prompting comes in.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Dynamic Few-Shot Prompting
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'In database query generation, dynamic few-shot prompting is a technique that
+    updates the prompt with example database queries relevant to the user’s current
+    natural language query. The following diagram illustrates the general workflow
+    for dynamic few-shot prompting in query generation:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Dynamic few-shot prompting for database query generation. Image by Author.](../Images/b1d8a1d28669ae35e064c01fd64db6c2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Dynamic few-shot prompting for database query generation. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Dynamic few-shot prompting adds a few additional steps on top of the original
+    query generation workflow:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Example Database Queries:** Natural language queries are embedded and stored
+    along with database queries as metadata in a vector index, allowing us to search
+    for semantically relevant natural language queries and extract their corresponding
+    database query.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Vector Index:** At inference time, we run the user’s natural language query
+    through the vector index to extract semantically similar natural language queries
+    and their respective database queries. Ideally, this gives us a set of example
+    database queries relevant to answering the current natural language query.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Prompt:** We inject the natural language query and relevant example database
+    queries into the prompt, creating a prompt that changes with the user’s natural
+    language query.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: When done correctly, dynamic few-shot prompting overcomes the limitations of
+    our original query generation strategy. Namely, we don’t have to store hundreds
+    or thousands of static (and potentially irrelevant) example database queries in
+    the prompt. Instead, the examples are updated based on the current natural language
+    query.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Dynamic Few-Shot Prompting:** a prompting technique that dynamically selects
+    examples based on an input and formats them into a final prompt for a model.'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Moreover, this strategy allows us to iteratively improve our chatbot’s query
+    generation accuracy. If the chatbot generates an incorrect database query for
+    a given natural language query, and we know the correct database query, we can
+    add the example to our vector index.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To see how this works in more detail, let’s look at the code changes made to
+    the Hospital System Chatbot to implement dynamic few-shot prompting.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Implementation
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Let’s walk through the main code updates to the Hospital System Chatbot – the
+    complete code is available on [GitHub](https://github.com/hfhoffman1144/langchain_neo4j_rag_app/tree/main).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Out of the box, LangChain does not support dynamic few-shot prompting for Cypher
+    query generation, so we have to modify the `[[GraphCypherQAChain](https://python.langchain.com/v0.2/docs/integrations/graphs/neo4j_cypher/)](https://python.langchain.com/v0.2/docs/integrations/graphs/neo4j_cypher/)`
+    class – a class that creates a Text-To-Cypher chain. We first need to add a retriever
+    attribute to `GraphCypherQAChain` that will retrieve example database queries
+    to inject into the prompt:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here, we’ve added a `cypher_example_retriever` attribute that is an optional
+    LangChain `[VectorStoreRetriever](https://python.langchain.com/v0.1/docs/modules/data_connection/retrievers/)`.
+    We’ll use `cypher_example_retriever` to inject semantically-relevant Cypher queries
+    into our prompt.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, we need to modify the `.from_llm()` classmethod that we’ll use to instantiate
+    `GraphCypherQAChain`:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: The primary change to`.from_llm()` is that we create a different `cypher_generation_chain`
+    if the user specifies a `cypher_example_retriever` attribute. This chain passes
+    the `question` input through `cypher_example_retriever` to extract relevant example
+    Cypher queries from the vector index. We format the example queries with a utility
+    function called `format_retrieved_documents()`, and pass the `schema`, `question`,
+    and `example_queries` into the prompt.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If the code that creates `cypher_generation_chain` looks unfamiliar, check out
+    the LangChain docs on the [LangChain Expression Language (LCEL).](https://python.langchain.com/v0.1/docs/expression_language/)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'These are the primary changes to `GraphCypherQAChain` needed to implement dynamic
+    few-shot prompting. Next, we create an instance of `GraphCypherQAChain` to use
+    as a tool for the hospital agent:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: After importing dependencies and loading environment variables, we instantiate
+    a `Neo4jGraph` object that connects to our Neo4j database. We then define `cypher_example_index`
+    – a `Neo4jVector` object that connects to the vector index that stores example
+    Cypher queries.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Here’s a description of each argument to `.from_existing_graph()`:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`embedding` – The embedding model used to embed our example natural language
+    queries. We’ll use `OpenAIEmbedding()`.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`url`, `username`, `password` – Credentials needed to connect to the Neo4j
+    database.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`index_name` – The name of the vector index. We’ll name our index *questions.*'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`node_label` – The name to give the nodes that store example queries. We’ll
+    name these nodes *Question.*'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`text_node_property`—The name of the node property to give to the natural language
+    query/question. We’ll use *question.*'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`embedding_node_property` – The name of the property that stores the embedded
+    question.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: If the `index_name` doesn’t already exist in the graph, `.from_existing_graph()`
+    creates a new one. Otherwise, it references the existing index.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We then create a retriever object, `cypher_example_retriever`, from `cypher_example_index`
+    that we’ll use to search for semantically-relevant questions. By passing `search_kwargs={"k":
+    8}` to `.as_retriever()`, we instantiate a retriever that fetches the top 8 most
+    similar questions to the input. The `k` parameter can be tuned to optimize query
+    generation performance.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'After this, we define the prompt used by the Cypher generation LLM:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: The only difference between this prompt and the original is that we’ve included
+    a parameter, `example_queries`, that we’ll use to store the example Cypher queries
+    retrieved from the vector index. We also need to define a prompt to summarize
+    the Cypher query results as an answer to the user’s question, but we won’t cover
+    that here since it’s the same as in the original chain.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, we instantiate the Cypher generation chain:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here, we’ve instantiated a `GraphCypherQAChain` object and passed in the `cypher_example_retriever`
+    to retrieve semantically relevant Cypher query examples and inject them into the
+    prompt.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Lastly, we include `hospital_cypher_chain` as a tool for the final chatbot agent.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: Our chatbot agent can now call the `explore_hospital_database` tool with dynamic-few
+    shot prompting to answer questions requiring Cypher queries.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Adding Cypher Examples
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'To add Cypher examples to the `questions` index, we can use the retriever’s
+    `.add_texts()` method:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here, we connect to our Neo4j Cypher example index using `Neo4jVector.from_existing_graph()`.
+    We then add an example question and its corresponding Cypher query using `.add_texts()`.
+    The `texts` argument specifies the property we want to embed – the user’s natural
+    language question/query in this case. We also need to store the Cypher query as
+    metadata so that when searching for semantically similar questions, we extract
+    their corresponding Cypher queries.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'After running this, we should see a new `Question` node in the Neo4j database:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![A Question node in the Neo4j database. Image by Author.](../Images/9c691de298680924277d59eb1920e67b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: A `Question node in the Neo4j database. Image by Author.`
+  prefs: []
+  type: TYPE_NORMAL
+- en: This `Question` node has properties `id`, `question`, `cypher`, and `embedding`.
+    The `embedding` property is the vectorized version of the `question`, and it’s
+    what we search over when looking for relevant questions to the user’s input query.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now that we’ve built a Cypher generation chain that leverages dynamic few-shot
+    prompting, we need an easy way to provide it with examples – that’s what we’ll
+    cover next.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Self-Service Portal
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Now that we’ve built a Cypher generation chain that leverages dynamic few-shot
+    prompting, we need an easy way to provide it with examples. Of course, we could
+    load a predefined dataset of example queries, but we also want to build a system
+    that allows us to correct query generation errors as they happen without having
+    to run or change any code. We can accomplish this with a self-service portal.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**langchain_neo4j_rag_app/cypher_example_portal at main · hfhoffman1144/langchain_neo4j_rag_app**](https://github.com/hfhoffman1144/langchain_neo4j_rag_app/tree/main/cypher_example_portal)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'The self-service portal is a UI that allows us to upload Cypher queries to
+    the vector index. To see how this might work, let’s ask the chatbot a question
+    that it currently can’t answer:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Asking the Hospital System Chatbot a question it can''t answer. Image by
+    Author.](../Images/05f6516863dff25693e4b6ea46bbe332.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Asking the Hospital System Chatbot a question it can’t answer. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'If we know how to answer this question, we can use the self-service portal
+    to update the Cypher example vector index:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The Cypher Example Self-Service Portal. Image by Author.](../Images/550a9ef254039e052e8c3ed396ae97bb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The Cypher Example Self-Service Portal. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this first input box, we enter the question the chatbot can’t generate a
+    correct Cypher query. To show that the LLM isn’t just copying example queries,
+    we’ve slightly changed the question.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In the second input box, we enter the Cypher query that helps the LLM answer
+    this question. Next, we press the *Validate* button to execute input checks:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Cypher Example Self-Service Portal input checks. Image by Author.](../Images/0733deac18d2363f16075d4ca4175044.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Cypher Example Self-Service Portal input checks. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The first input check informs us that the example question doesn’t exist in
+    the vector index, so we’re not adding a duplicate. The self-service portal then
+    executes the query to ensure it’s valid. Lastly, the portal displays an existing
+    example question that has the highest semantic similarity to the example question
+    we want to upload. This allows us to verify that we’re not uploading an example
+    question with the same semantic meaning as an existing question.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'After we press the *Upload* button, the example question is added to the index:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Cypher Example Self-Service Portal submitted question. Image by Author.](../Images/91f5535d483da692ad9b008fa9366fe0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Cypher Example Self-Service Portal submitted question. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now we can go back to the chatbot and ask the same question it previously wasn’t
+    able to answer:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![This Hospital System Chatbot successfully answering a question because of
+    dynamic few-shot prompting. Image by Author.](../Images/eea6df5764c87446520f88e7fcaa786f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: This Hospital System Chatbot successfully answering a question because of dynamic
+    few-shot prompting. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Nice! The Cypher example retriever successfully extracted and injected our
+    new example into the prompt, allowing the Cypher generation chain to generate
+    the correct query. We can also ask slight variations of the example question to
+    see how the chatbot responds:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![This Hospital System Chatbot successfully answering questions because of
+    dynamic few-shot prompting. Image by Author.](../Images/6ded1fefa4a030b56698b15f504fceed.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: This Hospital System Chatbot successfully answering questions because of dynamic
+    few-shot prompting. Image by Author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: By adding one example to the index, we’ve enabled the chatbot to correctly respond
+    to a new class of questions. Imagine how much we could improve the performance
+    by adding more examples!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Considerations and Closing Remarks
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this tutorial, we improved the Hospital System Chatbot by implementing dynamic
+    few-shot prompting for Cypher query generation. This enhancement allows the chatbot
+    to generate more accurate and relevant Cypher queries by dynamically selecting
+    and injecting example queries into the prompt based on the user’s current natural
+    language query.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Key Considerations:'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '**Context Window Limitations**: While dynamic few-shot prompting helps alleviate
+    the issue of context window limitations by only including relevant examples, it’s
+    still essential to monitor and manage the size of the prompt to ensure it remains
+    within the LLM’s context window.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Quality of Examples**: The accuracy of query generation heavily relies on
+    the quality and relevance of the example queries stored in the vector index. Continuously
+    curating and updating the example set is crucial for maintaining and improving
+    performance.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Security**: Ensure that the database connection used by the chatbot has narrowly-scoped
+    credentials to prevent any unauthorized data access or modifications. Implementing
+    robust security measures is essential for protecting sensitive data.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**User Feedback Loop**: Implementing a self-service portal allows users to
+    provide feedback and correct errors in query generation, creating a continuous
+    improvement loop that enhances the chatbot’s capabilities over time.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Performance Monitoring**: Implementing monitoring tools to track the performance
+    and accuracy of the query generation process can help identify areas for improvement
+    and ensure the chatbot meets user expectations.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: By implementing dynamic few-shot prompting and continuously iterating on the
+    system, we can build a more accurate, reliable, and production-ready Hospital
+    System Chatbot. This approach not only enhances the chatbot’s current performance
+    but also provides a framework for ongoing improvement and scalability.
+  prefs: []
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '*Build an LLM RAG Chatbot With LangChain –* [https://realpython.com/build-llm-rag-chatbot-with-langchain/](https://realpython.com/build-llm-rag-chatbot-with-langchain/)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL

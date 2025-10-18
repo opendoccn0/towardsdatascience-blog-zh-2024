@@ -1,0 +1,455 @@
+- en: How to Create a Powerful AI Email Search for Gmail with RAG
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/how-to-create-a-powerful-ai-email-search-for-gmail-with-rag-88d2bdb1aedc](https://towardsdatascience.com/how-to-create-a-powerful-ai-email-search-for-gmail-with-rag-88d2bdb1aedc)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: In this article, I will show you how you can develop the [MailDiscoverer](https://maildiscoverer.streamlit.app/)
+    application to search Gmail emails using RAG. First, I will show you how to set
+    up the authentication pipeline to access user’s emails (if consent is given).
+    The emails are then embedded using an OpenAI text embedder and stored in a Pinecone
+    vector database. This allows a user to ask questions regarding the emails, and
+    the RAG system will retrieve the most relevant emails and provide an answer to
+    the question.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Learn how to develop a RAG system to search for your emails. Image by ChatGPT.
+    OpenAI. (2024). ChatGPT (4o) [Large language model]. https://chatgpt.com/c/66dd8280-5bc4-8012-9e7e-68fd66ccbfeb](../Images/3dec31a820e32a1cb2b43651a727adff.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Learn how to develop a RAG system to search for your emails. Image by ChatGPT.
+    OpenAI. (2024). *ChatGPT* (4o) [Large language model]. [https://chatgpt.com/c/66dd8280-5bc4-8012-9e7e-68fd66ccbfeb](https://chatgpt.com/c/66dd8280-5bc4-8012-9e7e-68fd66ccbfeb)
+  prefs: []
+  type: TYPE_NORMAL
+- en: The application developed in this article can be found [on Streamlit](https://maildiscoverer.streamlit.app/).
+    My GitHub repository for this code [is also available](https://github.com/EivindKjosbakken/maildiscoverer).
+  prefs: []
+  type: TYPE_NORMAL
+- en: The video below showcases how the application works. After logging in and uploading
+    your emails, you can ask a question about them, and the application will provide
+    an answer and showcase the most relevant emails used to provide the answer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.loom.com%2Fembed%2Fa16c5aec830e40b2b1375609e62680d5&display_name=Loom&url=https%3A%2F%2Fwww.loom.com%2Fshare%2Fa16c5aec830e40b2b1375609e62680d5%3Fsid%3Dc5177ecd-af15-4cb4-9f8b-4d60a0adcf17&image=https%3A%2F%2Fcdn.loom.com%2Fsessions%2Fthumbnails%2Fa16c5aec830e40b2b1375609e62680d5-d2d1e7f7b020fbdc.gif&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=loom](https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.loom.com%2Fembed%2Fa16c5aec830e40b2b1375609e62680d5&display_name=Loom&url=https%3A%2F%2Fwww.loom.com%2Fshare%2Fa16c5aec830e40b2b1375609e62680d5%3Fsid%3Dc5177ecd-af15-4cb4-9f8b-4d60a0adcf17&image=https%3A%2F%2Fcdn.loom.com%2Fsessions%2Fthumbnails%2Fa16c5aec830e40b2b1375609e62680d5-d2d1e7f7b020fbdc.gif&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=loom)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Motivation
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'My motivation for this article is that I often search for old emails and spend
+    a lot of time attempting to find them. A solution to this problem is to develop
+    a RAG system where you upload your emails, embed the text contents in the email,
+    and prompt the system to find emails. For example, I can ask: "Have I received
+    an email from Microsoft lately?" and the system will find the most relevant emails
+    and respond using the text in those emails. Additionally, a link to check out
+    each email is also important.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: I have previously written [an article](https://towardsdatascience.com/how-to-make-a-rag-system-to-gain-powerful-access-to-your-data-caf4bb9186ea)
+    on developing a similar tool, showing how to create a RAG system to access your
+    data. This article differs in that I am directly accessing emails through the
+    [Google Gmail API](https://developers.google.com/gmail/api/guides) (which is much
+    more user-friendly than downloading and then uploading your emails). I am also
+    using [Pinecone](https://www.pinecone.io/) for my vector database, which allows
+    you to host the vector database on a server for free (up to a natural maximum
+    usage limit).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Table of contents
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: · [Motivation](#65d2) · [Table of contents](#a484) · [Plan](#b540) · [Add Gmail
+    integration to access emails](#0a47) ∘ [Gain access to Gmail API](#270f) ∘ [Logging
+    in a user and obtaining consent](#81ec) ∘ [Retrieving emails](#0167) · [Storing
+    the emails in a vector database](#2b99) · [Conclusion](#332f)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Plan
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'The list below is my plan for developing this [Streamlit](https://streamlit.io/)
+    application:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Add Gmail integration so I can access user’s mails
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: embed all emails and store them in the database for the user
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Add a prompt field for the user
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Respond to the user prompt with an answer, and the most relevant emails used
+    to provide the answer
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'To follow this tutorial, you can download the following packages with pip:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Add Gmail integration to access emails
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Gain access to Gmail API
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The first step in developing the MailDiscoverer application is to have access
+    to a user’s mail. For this, you can use the [Google Gmail API](https://developers.google.com/gmail/api/guides),
+    which allows you to have users log into their Google account and consent to the
+    application accessing their emails. The login through Google adds authenticity,
+    and you do not have to worry about developing the authentication pipeline yourself.
+    Furthermore, the Google Gmail API is free up to a relatively large usage limit,
+    making it a good option for accessing user’s emails.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To have access to the Gmail API, you must:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Go to the [Google Cloud Console](https://console.cloud.google.com/)
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Activate the Gmail API
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'Go to the "Credentials" page and add an OAuth 2.0 Client ID. Make it a web
+    application, and set Authorized redirect URIs to [http://localhost:8080](http://localhost:8080)
+    (note that the port here is important. Furthermore, when hosting your application,
+    you will need to change this URI to match your application URI). NOTE: make sure
+    to run Streamlit on the same port you write here (for example, to run Streamlit
+    on port 8080: *streamlit run main.py – server.port 8080*)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Download your credentials.json file (you will need it in your programming folder
+    later).
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'Go to the OAuth consent screen page, and create your app. Fill in all the required
+    information, and add the two scopes: [[https://www.googleapis.com/auth/](https://www.googleapis.com/auth/userinfo.email)userinfo.email](https://www.googleapis.com/auth/userinfo.email)
+    (access user’s email address) and [https://www.googleapis.com/auth/gmail.readonly](https://www.googleapis.com/auth/gmail.readonly)
+    (read user’s emails)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: You should now have access to the Gmail API, and I will show you how to utilize
+    it with Python.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Logging in a user and obtaining consent
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'To authenticate a user, I use the following code. First, define your imports:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Then, define your constants. Remember to change the last four constants matching
+    those in the *credentials.json* file you downloaded earlier.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'I also import my Client ID and Client secret (note that these are sensitive
+    variables, so I store them in the *.streamlit/secrets.toml* file, and when hosting
+    my streamlit application, I make sure to define the variables in the secret variables
+    section):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Then you can define the Client Config you need to authenticate a user (this
+    config essentially verifies that you are the author of the application you registered
+    on Google Gmail API):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'With Streamlit, you can now verify a user with (explanation of code is given
+    below):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: This was a lot of code, so let me explain. First, I have the _get_user*info*
+    function, which returns the user’s email if logged in with credentials. Secondly,
+    the _authorize_gmail*api* function first checks if a user already has credentials
+    (a *tokens.json* file). If so, we do not need to log the user in. Then, I initialize
+    a flow with my config file, where a flow is used to authenticate users with Gmail’s
+    authentication system. Using the flow, you then retrieve the authorization URL,
+    which takes the user to a Google page where they can log in and consent to the
+    scopes provided (reading their email address and reading their emails). The last
+    code in this function with st.markdown is a nice green button in Streamlit. After
+    the user enters the authorization URL, and logs in, they will be returned to your
+    app (defined by the redirect URI), together with a code in their URL, this code
+    will be used to authenticate the user is who they say they are.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The _authenticate*user* function retrieves the code in the URL (which appears
+    after the user logs in and is redirected back to the application) and sends this
+    to Google for authentication. If Google authenticates the code, you will receive
+    credentials in return, which you can store, and your user will be authenticated.
+    This allows your application to access the data they consented your application
+    to access. The last two if statements in the code are used to trigger the functions
+    I explained above.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![This is how the login and logout buttons will look if you implemented the
+    code above. After pressing the Login button, a green button will appear which
+    lets users authenticate using Google. After authenticated, they are returned back
+    to the application with a code in the URI, which you can use to obtain credentials
+    for a user, officially authenticating them, and which allows your application
+    to access the data they consented your application to access. Image by the author.](../Images/ed7234fb21bdc0614359635880cfdf80.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: This is how the login and logout buttons will look if you implemented the code
+    above. After pressing the Login button, a green button will appear which lets
+    users authenticate using Google. After authenticated, they are returned back to
+    the application with a code in the URI, which you can use to obtain credentials
+    for a user, officially authenticating them, and which allows your application
+    to access the data they consented your application to access. Image by the author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'You can log a user out with:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: Implementing this authentication flow was quite difficult, especially for production
+    use (running it locally is easier, but the code above works in both local testing
+    and production). But using the code above, you should be able to authenticate
+    your users using their Gmail. Let me know if you have any questions regarding
+    this part!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Retrieving emails
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'After authenticating the user, you can access their emails since you have read
+    permissions. The functions below allow you to access a user’s emails:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: The first function, __get_email*body,* is a helper function to retrieve the
+    full text contents of an email (which might look confusing since you have to decode
+    the mail and so on), but it works as intended. The second function first retrieves
+    mails from the user with the second line in the function. Since many results can
+    be retrieved, a *nextPageToken* is used, which allows us to extract all the results.
+    After retrieving the emails and storing them in the _all*emails* variable, you
+    extract the desired contents from the email, like the text content, ID, date,
+    sender, subject, and a link to open the mail. Additionally, I use a progress bar
+    in Streamlit to allow users to see how much more time it takes to retrieve the
+    emails.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Addressing privacy concerns
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Considering the privacy of users is critical when developing an application
+    like this. When you want to deploy an application that utilizes user’s emails,
+    Google must verify your application, which includes showing how your application
+    utilizes user’s data, adding a privacy policy (mine is [[here](https://maildiscoverer.streamlit.app/terms_of_service)](https://maildiscoverer.streamlit.app/privacy_page)),
+    adding a terms of service (mine is here) and guaranteeing that you will not misuse
+    user’s data. It is important to take privacy concerns seriously, and treat user’s
+    data with care when developing an application such as the one discussed in this
+    article. I have made sure to follow all of Google’s requirements for treating
+    sensitive information, and I naturally guarantee I will not misuse any of the
+    data stored with this application.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the next section, I will discuss storing the emails in a vector database.
+    There are several elements you should take into consideration when doing this.
+    First of all, disclose to your user that you are collecting and storing the information
+    (for example, in the privacy policy). Secondly, make sure you safely store the
+    information by either using a reputable database (I use Pinecone, a service I
+    trust will treat the data properly), or if you are storing the data in your own
+    hosted database, make sure the database is secure.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Storing the emails in a vector database
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Since I have already _get_email_body about storing data in a vector database
+    to quickly access it with a RAG system, I will not go in-depth on that topic in
+    this article. I will, however, summarize how I approached the problem.
+  prefs: []
+  type: TYPE_NORMAL
+- en: First, I decided to use [Pinecone](https://www.pinecone.io/) since it is a tool
+    I am already familiar with. Plenty of other vector databases are out there, so
+    feel free to choose the one you prefer. Pinecone is quite nice if you want to
+    easily deploy your app, as you can quickly store your data in the cloud (with
+    an index stored on the cloud). Furthermore, Pinecone has a good free tier, meaning
+    you can use Pinecone a lot before you have to pay for it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![This flowchart highlights the steps in responding to a user''s questions
+    regarding their emails. First, the user logs in and permits the application to
+    read their emails. These emails are then embedded and stored in a vector database.
+    A user can then ask questions regarding their email. The most relevant emails
+    to that question are retrieved, and GPT-4o mini uses these most relevant emails
+    to respond to the user''s question. Image by the author,](../Images/1e7034a1106b90e246e80469607e3e50.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: This flowchart highlights the steps in responding to a user’s questions regarding
+    their emails. First, the user logs in and permits the application to read their
+    emails. These emails are then embedded and stored in a vector database. A user
+    can then ask questions regarding their email. The most relevant emails to that
+    question are retrieved, and GPT-4o mini uses these most relevant emails to respond
+    to the user’s question. Image by the author,
+  prefs: []
+  type: TYPE_NORMAL
+- en: After retrieving the emails following the last chapter in this article, I embedded
+    them using the *text-embedding-3-small* text embedding model from OpenAI. Again,
+    you can use any model you desire here, but the one I used has solid results and
+    was cheap. You then gather all the information you want to store in the vector
+    database, which in this case is the email information (date, sender, subject,
+    text) and the embedding.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To find relevant emails from a given query, you then embed the query using the
+    same embedding method you used to embed the emails. This embedding is then compared
+    using the vector database, and the top k most similar emails are returned, where
+    k is a number you decide for yourself. After retrieving the most relevant emails,
+    you then get the text from those emails and input that text, as well as the user’s
+    question, into an LLM, such as GPT-4o mini, which will provide an answer to the
+    user’s question, given the most relevant emails you gave as context.
+  prefs: []
+  type: TYPE_NORMAL
+- en: It is also important to ensure that when you store vectors in the database,
+    you can separate information based on the user. In this case, the user email will
+    be a unique property (which is why we retrieved the email earlier), so make sure
+    to store each email in the database with the email address of the accompanying
+    owner. When searching for the most relevant emails to a given query, you then
+    only search for emails with the same user.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![This image shows how the application retrieves the emails of a user (in this
+    case, for my email, which I have hidden for privacy purposes), and then embeds
+    the emails. Image by the author,](../Images/39b2256e682f92f761dad65f728d7640.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: This image shows how the application retrieves the emails of a user (in this
+    case, for my email, which I have hidden for privacy purposes), and then embeds
+    the emails. Image by the author,
+  prefs: []
+  type: TYPE_NORMAL
+- en: Application performance
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: I also want to include a section on how well the application performs. To do
+    this, I will show you several concrete examples of how the email can answer prompts
+    from users. Unfortunately, I will not be able to share all my emails to verify
+    the results, but I will show how the application can correctly answer questions
+    from the user. You are naturally welcome to try out the application yourself to
+    verify that it works.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Test 1
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'For my first test, I prompted MailDiscoverer to see if I have received any
+    security alerts for my Google account lately (for example, if a new device has
+    logged in to my account). I enter the following prompt:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The application responds with the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: This is correct; I got these alerts on those exact dates. I will note, however,
+    that I had also received some GitHub dependable alerts (about outdated packages
+    on my repositories), which the language model did not include in its response.
+    However, these emails were included as part of the most relevant emails.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Test 2
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: I also want to test how well the application works to answer specific questions.
+    AWS recently invited me to apply for 300 dollars in credits on their website.
+    I thus prompted the application to find out how many dollars I could get from
+    applying to AWS.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'I prompt the model with the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The model responds with:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: Which is the correct answer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thoughts on tests
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'I applied a simple test to verify the system’s performance, which performed
+    well. Overall, from both these tests and testing the application during development,
+    the application performs well and solves the issue I want to solve: accessing
+    information in emails faster. Since I do not want to share all of my emails, it
+    is difficult to have fully transparent tests, but if you want to verify the application’s
+    performance, you are more than welcome to try it out yourself on the [MailDiscoverer
+    website](https://maildiscoverer.streamlit.app/).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'In this article, I have discussed my application, [MailDiscoverer](https://maildiscoverer.streamlit.app/),
+    which makes emails more accessible to users. With the application, you can ask
+    questions about your emails, and the application will respond to your question
+    and link to the most relevant emails used to answer the question. First, I discussed
+    my motivation for creating this application: I spend a lot of time searching for
+    old emails from time to time. Furthermore, I discussed how you can set up the
+    Google Gmail API to access users’ emails with their consent. I then showed how
+    you can retrieve those emails. I also discussed using a vector database like Pinecone
+    to store emails and quickly search for the most relevant mail to a given query.
+    This can be used in a RAG system to provide users answers to their questions regarding
+    their emails. Lastly, I applied two simple tests to the system to verify its performance.
+    On the prompts I entered, the application successfully extracted the correct answers.'
+  prefs: []
+  type: TYPE_NORMAL

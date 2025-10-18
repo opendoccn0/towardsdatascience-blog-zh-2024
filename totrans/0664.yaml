@@ -1,0 +1,198 @@
+- en: Improving CLIP performance in training-free manner with few-shot examples
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/improving-clip-performance-in-training-free-manner-with-few-shot-examples-a59f6b29cdc8](https://towardsdatascience.com/improving-clip-performance-in-training-free-manner-with-few-shot-examples-a59f6b29cdc8)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: This is the 3rd article on how to improve CLIP performance on classification.
+    You can find the first [[here](https://medium.com/towards-data-science/improving-performance-and-explainability-of-zero-shot-clip-33e579d3f4bb)](https://medium.com/towards-data-science/simple-way-of-improving-zero-shot-clip-performance-4eae474cb447)
+    and the second one here. In the first two articles our focus was on zero-shot
+    classification where we discovered that leveraging a large language model (LLM)
+    to tailor prompts could enhance CLIP’s zero-shot classification performance. In
+    this article we will explore how CLIP’s classification performance can be further
+    enhanced when provided with a few visual examples for each class. Before proceeding,
+    I recommend refreshing your understanding of CLIP from my first article of this
+    series.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Introduction
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The zero-shot classification abilities of CLIP are constrained by the knowledge
+    it acquires during pre-training. Consequently, if we aim to classify data that
+    are rare or absent in CLIP’s pre-training data the classification performance
+    may be not satisfactory. While assembling an extensive dataset can be challenging,
+    obtaining a few examples for each class is typically feasible. One approach to
+    enhance CLIP’s performance is to incorporate small adapters on top and train them
+    with the few-shot images while keeping CLIP’s original weights frozen. However,
+    there are instances where training even small adapters may not always be viable.
+    Alternatively, we can leverage CLIP in a training-free manner while still benefiting
+    from the new knowledge in the few-shot examples. In this article, we will explore
+    how to achieve this using a method called Tip-Adapter [1].
+  prefs: []
+  type: TYPE_NORMAL
+- en: Cached model
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The main idea behind performing training-free classification is to utilize a
+    cached model. This approach entails encoding the available few-shot training images
+    using CLIP’s visual encoder and storing these encodings. During testing, this
+    cached model, which includes associated labels, can be employed to calculate similarities
+    between the test image and the cached images within the image space. As we have
+    multiple images available per class, we can aggregate the similarities across
+    different labels and utilize them as indicators to determine which labels in the
+    embedding space the test image is closest to. This is illustrated in the figure
+    below. Note how this process resembles the k-nearest neighborhood model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Cached model at test time (figure by author)](../Images/f6eae87d101818a1ade468614ce8a2d8.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Cached model at test time (figure by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In formulas we have:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/1d9ea0854bce9beb2491fbf3481a4462.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Here the *A* (affinity matrix) is basically what we have shown in the diagram,
+    however it’s slightly reformulated adding a modulating hyperparameter *beta* that
+    controls the sharpness of the similarities and an exponential function to make
+    the affinities not negative. At the end, however, it is like calculating the cosine
+    similarities between the images. For example, if the images have a similarity
+    of 0.1 and 0.8, with the above formula they become: for beta=2: np.exp(-beta *(1–0.1))
+    = 0.16, np.exp(-beta* (1–0.8)) = 0.67. for beta=5: np.exp(-2 *(1–0.1)) = 0.01,
+    np.exp(-2* (1–0.8)) = 0.36. for beta=1: np.exp(-2 *(1–0.1)) = 0.40, np.exp(-2*
+    (1–0.8)) = 0.81.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thus, if we increase beta, the similarities get further apart while for smaller
+    beta they get closer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The matrix *A* is of shape (1 x NK) where N is the number of classes and K number
+    of examples (shots) for each class. If we then sum the similarities (affinity
+    matrix) by class, which can be simply done by multiplying the Affinity matrix
+    by one-hot encoded matrix L_train (NK x N) with value of 1 at the class index
+    and 0 otherwise, we get a (1 x N) matrix where each entry is the total similarity
+    of the test image to the images belonging to a certain class.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/90f1cceeb1902756c8a712362bc89fea.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Cached model by itself is however less useful as we still aim to leverage CLIP’s
+    zero-shot multimodal capabilities. To achieve this, we merge the logits from the
+    cached model in the image space with the logits from CLIP’s zero-shot predictions
+    in the image-text space. As we discussed in previous articles, zero-shot prediction
+    involves embedding all textual prompts into a matrix *W* of shape (N x C) where
+    C represents the number of CLIP hidden dimensions. Multiplying this matrix by
+    the test image of shape (1 x C) yields the similarities between the image and
+    each textual prompt, resulting in a similarity matrix with the same shape as the
+    similarities by class mentioned earlier (1 x N). Therefore, we combine these two
+    matrices in a residual manner as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/71e901b5281bc55dfd9902bacfdfd50d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: With *alpha* being __ a parameter that controls how much importance give to
+    the cached model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Implementation
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Dataset download steps
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: First of all we need to download the data and have a procedure to create few-shot
+    examples. We are not going to do this from scratch and will reuse the available
+    code from other work.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s start by downloading Oxford pets dataset together with train test splits
+    on from [here](https://github.com/gaopengcuhk/Tip-Adapter/blob/main/DATASET.md#oxfordpets).
+    (License: The dataset is available to download for commercial/research purposes)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Install `Dassl` package to conveniently select few-shot examples from oxford
+    pets dataset. The installation is described [here](https://github.com/KaiyangZhou/Dassl.pytorch).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Create a folder called "datasets" in your working directory with `oxford_pets.py`
+    file and copy the code from [here](https://medium.com/r?url=https%3A%2F%2Fgithub.com%2Fgeekyutao%2FTaskRes%2Fblob%2Fmain%2Fdatasets%2Foxford_pets.py).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'By now you should have the following directory structure:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '|— Data/ |— -oxford_pets/ |— Dassl.pytorch/ |— Working_dir/ |— – datasets/
+    | – – – oxford_pets.py |— – main.py (code below)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Method
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: First, we import some packages, the CLIP model and define the `config` file
+    with the name of the dataset, the path to it, the number of shots per class and
+    the batch size.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now let’s create the cached model and extract the CLIP textual features with
+    the prompt *"a photo of a {class}, a type of pet."* for each type of pets in the
+    dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Finally, let’s compute our results:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: From above we get 83.619 accuracy for zero-shot CLIP and 84.955 with the cached
+    model of 8 examples per class. This might seem like not a big improvement, however
+    it may vary depending on the dataset. In this case, the high accuracy of CLIP’s
+    zero-shot predictions indicates that the model’s pre-trained knowledge already
+    adeptly distinguishes between various types of pets. However, on a different dataset
+    where CLIP’s zero-shot accuracy is lower, leveraging the cached model could potentially
+    result in a much more significant performance enhancement.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusions
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this third article of the series on CLIP zero-shot prediction we have seen
+    how we can improve zero-shot capabilities of CLIP when we have some examples per
+    class available in a training-free manner, without training any additional parameters.
+    We have shown that on Oxford pets dataset we can get a boost of almost 1.5% with
+    8 examples per class.
+  prefs: []
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[1] [2111.03930.pdf (arxiv.org)](https://arxiv.org/pdf/2111.03930.pdf) [2]
+    [https://github.com/gaopengcuhk/Tip-Adapter](https://github.com/gaopengcuhk/Tip-Adapter)'
+  prefs: []
+  type: TYPE_NORMAL

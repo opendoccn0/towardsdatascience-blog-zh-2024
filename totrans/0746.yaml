@@ -1,0 +1,1978 @@
+- en: LLM Routing – Intuitively and Exhaustively Explained
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/llm-routing-intuitively-and-exhaustively-explained-5b0789fe27aa](https://towardsdatascience.com/llm-routing-intuitively-and-exhaustively-explained-5b0789fe27aa)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Dynamically Choosing the Right Language Model on Every Query
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '!["Harmony" by Daniel Warfield using Midjourney. All images by the author unless
+    otherwise specified. Article originally made available on Intuitively and Exhaustively
+    Explained.](../Images/bb4b2946cba171469f2b90a84903dfed.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '"Harmony" by Daniel Warfield using Midjourney. All images by the author unless
+    otherwise specified. Article originally made available on [Intuitively and Exhaustively
+    Explained](https://iaee.substack.com/).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this article we’ll discuss "LLM routing", an advanced inferencing technique
+    which can automatically choose the right language model, out of a selection of
+    language models, for a given prompt; improving the performance, speed, and cost
+    in LLM-powered systems.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We’ll explore four approaches to LLM routing: three from academia and one from
+    industry, in order to form a thorough understanding of the concept and technology.
+    In doing so we’ll explore a variety of modeling strategies which are useful in
+    important AI use cases, like self-evaluation, autonomous systems, and decision
+    making in the face of uncertainty.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Who is this useful for?** Anyone who wants to forge a deeper understanding
+    of AI, and some of the core approaches necessary to make cutting edge AI powered
+    systems.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**How advanced is this post?** Earlier sections of this article are accessible
+    to readers of all levels. Later sections are geared more towards data scientists
+    and developers with some level of experience.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Pre-requisites:** The earlier sections are accessible to readers of all levels,
+    but later sections have some supporting content which may prove necessary for
+    some less experienced readers.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Disclaimer:** During the time of writing, I am not affiliated with unify.ai.
+    All opinions throughout this article are my own and are unsponsored.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'A Problem: There Are a Lot of Language Models'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Here’s [a list of 132,781 generative language models](https://huggingface.co/models?pipeline_tag=text-generation)
+    (at the time of writing). How do you choose the right one?
+  prefs: []
+  type: TYPE_NORMAL
+- en: One might choose to use whatever most people say the best model is. Maybe GPT-4o,
+    Claude Opus, or Gemini Pro. You can pass all your queries through a big fancy
+    language model and you’ll get back state of the art responses. Let’s imagine what
+    some of those questions and answers might look like.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Using a best in class, expensive, multi-trillion parameter language model to
+    answer 2+2=4 seems like a waste of resources. The issue is, in many AI powered
+    applications, we have no idea if a user will ask a simple or difficult question.
+    If we want a user to get a good response then we have to assume every query will
+    be difficult, and thus we need to use a big fancy model on even the simplest of
+    queries.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The idea of LLM routing is to analyze queries coming in, and then decide which
+    LLM might be best suited to answer that query.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: The power of LLM routing chiefly comes into play when one wants to reduce cost
+    while maintaining performance. There are a lot of different papers and products
+    exploring the idea of LLM Routing in different ways. Let’s start with AutoMix.
+  prefs: []
+  type: TYPE_NORMAL
+- en: AutoMix and the LLM Cascade
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Before we discuss AutoMix, I invite you to think about how you might solve
+    an LLM routing problem. Let’s say you have three models: Claude Haiku, Sonnet,
+    and Opus, each with very different cost to performance tradeoffs.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![A high-level breakdown of the performance tradeoff of different Anthropic
+    models, and how they compare with a few other popular LLMs, across a variety of
+    benchmarks. From the Claude 3 Model Family paper.](../Images/c1a5d4087a1ba9785efb91c77c825164.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: A high-level breakdown of the performance tradeoff of different Anthropic models,
+    and how they compare with a few other popular LLMs, across a variety of benchmarks.
+    From the [Claude 3 Model Family](https://www-cdn.anthropic.com/de8ba9b01c9ab7cbabf5c33b80b7bbc618857627/Model_Card_Claude_3.pdf)
+    paper.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Imagine you were tasked to build a system that could answer incoming queries
+    correctly while minimizing cost. What approach would you take?
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Your first intuition might be to develop something called a "LLM cascade" which
+    is exactly what is proposed in both the [FrugalGPT](https://arxiv.org/pdf/2305.05176)
+    and [AutoMix](https://arxiv.org/pdf/2310.12963) papers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In an LLM cascade you pass a query to the least expensive LLM you have, then
+    ask that same model if the query was answered adequately. If the small model judged
+    that it’s own answer was correct, then you return the answer from the small model
+    to the user. If the small model’s answer was not deemed correct, you try the same
+    process with a larger model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![(1) we pass a query to a small LLM, which (2) generates a response. (3) We
+    then ask the same small LLM if the question was answered correctly. (4) if it
+    was, return the result. (5) if the small LLM was incorrect, we try again but with
+    a larger LLM.](../Images/f129b0c8cd6febfaa3b9b7ee3caba268.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: (1) we pass a query to a small LLM, which (2) generates a response. (3) We then
+    ask the same small LLM if the question was answered correctly. (4) if it was,
+    return the result. (5) if the small LLM was incorrect, we try again but with a
+    larger LLM.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This approach can be practical because smaller models can be much, much less
+    expensive than larger models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Even though using and evaluating the small model can add cost, that additional
+    cost is much less than the cost savings of ocassionally not using the larger model.](../Images/371bf6b9c9e17fe1de61e34038175a86.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Even though using and evaluating the small model can add cost, that additional
+    cost is much less than the cost savings of ocassionally not using the larger model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Naturally, an LLM cascade is very dependent on both the users queries and the
+    models chosen, which is where the simplicity of the approach can be a tremendous
+    asset. Because there is no training involved it’s incredibly easy to set up and
+    modify a cascade at will.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you can whip this up in 5 minutes and see a 10x reduction in LLM inference
+    cost with negligible performance impact, then that’s pretty neat. However, an
+    issue with this simple approach is that you are likely to see a significant performance
+    drop.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The issue lies in self-evaluation. A lot of the time our smaller language model
+    will be able to tell if it got the answer wrong, but sometimes the smaller model
+    won’t be able to detect its own mistakes.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Notice how in step (2) the small model said that stonehenge was 10 years
+    old. In step (3), the small model thought the result sounded plausible and chose
+    to return that result rather than pass the result to the larger model.](../Images/253362da1adc5f25d9c0cd565c781bed.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Notice how in step (2) the small model said that stonehenge was 10 years old.
+    In step (3), the small model thought the result sounded plausible and chose to
+    return that result rather than pass the result to the larger model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Because LLM cascades rely on self-evaluations to decide whether to continue
+    to a larger model or return the current response, a poor self-evaluation can significantly
+    inhibit the quality of the final output. AutoMix employs something called a "Partially
+    Observable Markov Decision Process" based on "Kernel Density Estimation" to alleviate
+    this problem. Let’s unpack those ideas:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: A High-Level Intro to POMDPs
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: A "Partially Observable Markov Decision Process" (POMDP) is an extension of
+    something called a "Markov Decision Process" (MDP).
+  prefs: []
+  type: TYPE_NORMAL
+- en: A Markov Decision Process (MDP) is a way of modeling the types of states a system
+    can be in, and the actions that system can take to transition between states.
+    Say you have a robot, for instance, and you want to allow that robot to navigate
+    through an environment.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Imagine we want to get the robot to the goal. Robot image generated with
+    MidJourney.](../Images/aaf4d4c7209639a88c87d5e4348694f7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Imagine we want to get the robot to the goal. Robot image generated with MidJourney.
+  prefs: []
+  type: TYPE_NORMAL
+- en: You can construct a graph of the possible states that robot can occupy, as well
+    as the cost to transition between states.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![We can put several pre-defined states within the space. We can also define
+    a cost of every transition, like the distance traveled, which we would like to
+    minimize.](../Images/542a9dabd0579d1c77d18f20be617139.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: We can put several pre-defined states within the space. We can also define a
+    cost of every transition, like the distance traveled, which we would like to minimize.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once the graph is set up, you can analyze that graph to calculate the best course
+    of action.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The best course of action to reach the goal, by traversing through states,
+    with respect to minimizing total distance covered.](../Images/42580238ccf98131d8044a736bf86009.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The best course of action to reach the goal, by traversing through states, with
+    respect to minimizing total distance covered.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is called a "Markov Decision Process", and is a super powerful tool in
+    modeling complex systems.
+  prefs: []
+  type: TYPE_NORMAL
+- en: One problem with a classic Markov Decision Process is instability. Imagine we
+    tell our robot to follow the plan to reach the goal, and then the robot’s wheel
+    slips halfway down a hallway; resulting in the robot turning slightly. If we continue
+    executing our pre-defined instructions as before, the robot will get stuck in
+    a corner rather than reach its destination.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Imagine the robot slips, and turns slightly. Because the robot executed the
+    defined steps to reach state 2, it believes it''s in state 2\. If the robot continues
+    to execute the original plan, it will go further and further off course.](../Images/038e49e69b48f69fe07fe489350917c1.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Imagine the robot slips, and turns slightly. Because the robot executed the
+    defined steps to reach state 2, it believes it’s in state 2\. If the robot continues
+    to execute the original plan, it will go further and further off course.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '"Partially Observable" Markov Decision Processes (POMDP) are designed to alleviate
+    this problem. The idea of a POMDP is that we assume we never know the true state
+    of the robot, but rather we can make observations and form a probabilistic belief
+    about the state of the system.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: If we slap some sensors on our robot, and have it navigate our environment,
+    we can use our sensors to check if we think the robot has ended up in the correct
+    spot. The sensor might not be able to perfectly identify where we are, but we
+    can use our best guess to make a reasonable decision.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The robot makes an observation about its surroundings then decides on an
+    action based on a guess about it''s true state.](../Images/cb760be00c17edba9035dad76410a1ac.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The robot makes an observation about its surroundings then decides on an action
+    based on a guess about it’s true state.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s explore how AutoMix employs POMDP’s to support the LLM Cascade. In doing
+    so, we’ll explore some of the inner workings of POMDP’s more in depth.
+  prefs: []
+  type: TYPE_NORMAL
+- en: AutoMix’s POMDP Supported LLM Cascade
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Full Code for the AutoMix Portion of this article can be found here:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**MLWritingAndResearch/AutoMix.ipynb at main · DanielWarfield1/MLWritingAndResearch**](https://github.com/DanielWarfield1/MLWritingAndResearch/blob/main/AutoMix.ipynb)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Recall that an LLM Cascade uses self evaluation to either return the response
+    from a smaller language model or pass the prompt to a larger model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Recall the diagram of an LLM cascade from earlier in the article, where (1)
+    we pass a query to a small LLM, which (2) generates a response. (3) We then ask
+    the same small LLM if the question was answered correctly. (4) if it was, return
+    the result. (5) if the small LLM was incorrect, we try again but with a larger
+    LLM.](../Images/f129b0c8cd6febfaa3b9b7ee3caba268.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Recall the diagram of an LLM cascade from earlier in the article, where (1)
+    we pass a query to a small LLM, which (2) generates a response. (3) We then ask
+    the same small LLM if the question was answered correctly. (4) if it was, return
+    the result. (5) if the small LLM was incorrect, we try again but with a larger
+    LLM.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The main idea of AutoMix is, instead of taking the self-evaluations of a model
+    at face value, we turn them into a probabilistic "observation" which hints at
+    the performance of the LLM, then we use that probabilistic observation to decide
+    what action we should take.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To turn a binary "yes or no" self-evaluation into a probability, the authors
+    of AutoMix ask the language models to self-evaluate numerous times with a high
+    temperature setting. Temperature increases how erratic a language models responses
+    are by allowing an LLM to accept output that is occasionally less optimal. If
+    we choose a very high temperature rating, and ask the model to self-evaluate a
+    few times, it allows us to build a probability distribution of self evaluation
+    based on how many times the model says the answer was acceptable or not.
+  prefs: []
+  type: TYPE_NORMAL
+- en: First, we can use langChain’s `with_structured_output` to get a binary true
+    or false evaluation for if an LLM thinks the answer is correct.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Then we can have a model answer some question
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: We can use the evaluator we defined to ask the model to evaluate it’s own answer
+    a few times, and construct a normal distribution based on how many true and false
+    self evaluations there were.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![This curve can be thought of as the confidence that the LLM answered the
+    question correctly. The model appears to be unsure as to whether it''s own answer
+    was correct or incorrect, as the probability that the answer was correct is near
+    0.5](../Images/09af104442ff7311c45ba0173a5e1645.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: This curve can be thought of as the confidence that the LLM answered the question
+    correctly. The model appears to be unsure as to whether it’s own answer was correct
+    or incorrect, as the probability that the answer was correct is near 0.5
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Without using a POMDP, one could simply apply a threshold to these probabilities
+    and use them to make decisions about how to navigate through the cascade, possibly
+    seeing an improvement over using individual self evaluation results. However,
+    self evaluations are know to be noisy and unreliable. Let’s do some self-evaluations
+    on several answers and overlay the distributions of correct and incorrect answers
+    to explore just how noisy self-evaluation can be:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here, the first three answers are correct answers to the riddle, while the final
+    two answers are incorrect answers to the riddle. We can plot these distributions
+    to see how well our auto-evaluation strategy can separate good and bad answers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![The probability distribution of self-evaluations for wrong answers (solid)
+    and correct answers (dotted)](../Images/bcfa45b0a29d5a2992c193416a630261.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The probability distribution of self-evaluations for wrong answers (solid) and
+    correct answers (dotted)
+  prefs: []
+  type: TYPE_NORMAL
+- en: And… It did a pretty bad job. The distributions for good and bad answers are
+    all mixed up. Language models are frustratingly bad at knowing if their own answers
+    are wrong or not. If we use this self-evaluation strategy as-is, our LLM cascade
+    will likely make wrong decisions; sometimes triggering expensive models when it
+    shouldn’t and sometimes returning bad responses when it shouldn’t.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is where the "partially observable" aspect of POMDPs comes in. Instead
+    of assuming the self-evaluations we’re constructing are accurate, we can treat
+    it like an observation and use that observation to try to predict if an answer
+    is really good or not.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the AutoMix paper they do that through a process called Kernel Density Estimation
+    (KDE). Say you have a model, and you have a handful of examples where you know
+    the model answered the question correctly and incorrectly. You can do self-eval
+    on question-answer pairs to figure out where self-evaluations typically end up
+    when the models answer is actually correct or incorrect.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In other words, we’re going to build a dataset of self-evaluation scores where
+    we know the model’s answer is right, and another set where we know the models
+    answer is wrong, then we’re going to use that data to make routing decisions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here I’m constructing a synthetic dataset of self-evaluations for correct and
+    incorrect answers, but you might imagine running the `gaussianize_answer` function
+    we previously defined on a bunch of questions and answers to create this dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Imagine we had 150 question and answer pairs, where 50 of them were actually
+    bad answers (true_performance=0) and 100 of them were actually good answers (true_performance=1).
+    Then we ran self-evaluation to construct a probability of if each of those answers
+    were right, and plotted the mean of those distributions (self_eval)](../Images/d128ebef609be565ee7ec129c943f29f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Imagine we had 150 question and answer pairs, where 50 of them were actually
+    bad answers (true_performance=0) and 100 of them were actually good answers (true_performance=1).
+    Then we ran self-evaluation to construct a probability of if each of those answers
+    were right, and plotted the mean of those distributions (self_eval)
+  prefs: []
+  type: TYPE_NORMAL
+- en: The idea of kernel density estimation (KDE) is to turn these individual examples
+    into smooth density distributions such that we can use them to calculate the probability
+    of a truly good answer. In other words, we want to be able to say "I know self-eval
+    said there was a 50% chance the answer is good, but based on a dataset of self-evaluations
+    I know that almost certainly means the answer is wrong because bad answers at
+    a self evaluation of 0.5 are way more dense than good answers at 0.5". KDEs allow
+    us to do that.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To construct a KDE you first put a gaussian (a.k.a. kernel, a.k.a bell curve)
+    on every point in a distribution:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![gaussians centered on every point in the distribution of self evaluations
+    for answers that are actually good](../Images/1a639c7cc26985add0737bd27ca4ff92.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: gaussians centered on every point in the distribution of self evaluations for
+    answers that are actually good
+  prefs: []
+  type: TYPE_NORMAL
+- en: Then we can add them all up to create a smooth volume of predictions. The more
+    predictions there are in a region, the larger the volume is.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Volume of predictions from distribution](../Images/f6ed80cae8152041c7c6c4da286fd2a5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Volume of predictions from distribution
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this graph the y axis doesn’t really mean anything. The more data you have,
+    the taller this graph will be, meaning the y axis is dependent on both density
+    and the number of total predictions. Really, we’re just interested in density,
+    so we can calculate the area under the curve of the sum of gaussians then divide
+    by that area. That will mean, regardless of how many predictions you have the
+    area under the curve will always be 1, and the height of the curve will be the
+    relative density of one region vs another, rather than being influenced by the
+    number of samples you have.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![](../Images/72c0dbe84c25f3b184c1109d0dae2e4a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: And thus we’ve constructed a KDE. I know I’ve been throwing terms around like
+    crazy , so I want to take a moment to reiterate what this graph represents.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We start with a bunch of answers to questions by an LLM, and we get each of
+    those dots in the graph above by asking the LLM to self evaluate a few times with
+    a high temperature on the same question and answer, turning each answer into a
+    probability. Self-evaluations are often noisy and inconsistent, so what we would
+    like to do is find what self-evaluation scores are the most likely to actually
+    correspond to a correct answer. To do that, we’re looking at the self-evaluation
+    scores of actually good answers, and finding the region in which self-evaluation
+    scores are more dense. If we have a self evaluation score which lies in a region
+    where there is a high density of actual good answers, then it’s probably more
+    likely to be a good self-evaluation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: All that code we made to construct the kernel density estimation can be replaced
+    with `scipy.stats.gaussian_kde`. We can use that function for the self evaluation
+    of both truly good answers and truly bad answers to get an idea of which self-evaluation
+    values are more likely given a good or bad answer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![The kernel density estimation for good answers and bad answers, overlayed.](../Images/a81a5c2516df75c7568db7c2e90b8481.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The kernel density estimation for good answers and bad answers, overlayed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: So, if we had a self evaluation of 60%, for instance, we could calculate the
+    probability of if it would actually be a good answer by comparing the relative
+    densities of good and bad answers in that region.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![At a self-evaluation of 60%, poor answers are more dense than good answers,
+    so we might say the probability of a good answer is based on the relative size
+    of those densities.](../Images/f6ac71883659eec9afc46dc72638efbd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: At a self-evaluation of 60%, poor answers are more dense than good answers,
+    so we might say the probability of a good answer is based on the relative size
+    of those densities.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can sweep through the entire x axis and calculate the probability that an
+    answer is good, based on the ratio of densities of the known training data, across
+    all possible self-evaluation results
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![](../Images/0e763dfa4725f968bb8d91328fb127ee.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: This is pretty nifty, but you might notice a problem. At a self-evaluation score
+    of 0.2, for instance, the probability (based on the ratio of densities) is 100%
+    not because there are a lot of examples of good predictions at that point, but
+    because there aren’t any samples in that region.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To deal with this, the AutoMix paper also talks about constructing a KDE across
+    all the data, and only keeping results that have self-evaluations that lie within
+    dense regions of the dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![As well as calculating the probability of an answer being correct based on
+    the ratio of densities (top) we can also construct a density plot across all data,
+    effectively allowing us to know where our probabilities are derived from sufficient
+    data.](../Images/07dfd82beef95778c0b28e3a428c328c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: As well as calculating the probability of an answer being correct based on the
+    ratio of densities (top) we can also construct a density plot across all data,
+    effectively allowing us to know where our probabilities are derived from sufficient
+    data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: So, we can say a self-evaluation is good if the probability of a prediction
+    is good *and* if the self evaluation exists within a region where there is a fair
+    amount of training data. Even though the probability might be high at 0.2, we
+    know there’s no data at that point, so we would be skeptical of that self-evaluation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: With LLMs, there is generally a tradeoff between cost and performance. We might
+    be willing to accept different probabilities that an answer is good depending
+    on the cost and performance constraints of our use case. We can balance cost and
+    performance by changing the threshold at which we decide to call the larger LLM
+    given a smaller LLM’s self-evaluation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![We probably only want self-evaluation results that are within a region of
+    self-evaluation scores that have training examples, so that we''re making decisions
+    based on known data (bottom graph), but we might be willing to tolerate lower
+    probabilities of correct output at a lower cost in some use cases (top graph).](../Images/c085cc539e724194a5516f2f91f90f18.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: We probably only want self-evaluation results that are within a region of self-evaluation
+    scores that have training examples, so that we’re making decisions based on known
+    data (bottom graph), but we might be willing to tolerate lower probabilities of
+    correct output at a lower cost in some use cases (top graph).
+  prefs: []
+  type: TYPE_NORMAL
+- en: So, based on training data we created of self-evaluations, paired with annotations
+    of if the answers that were self-evaluated were good or bad, we can build a probability
+    distribution of if the answer is actually good or bad, and have a degree of confidence
+    based on the density of our training data within that region. We can use this
+    data to make decisions, thus allowing us to make "observations" about what we
+    think our true performance likely is.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'I’ll be skipping some fairly verbose code. Feel free to check out the full
+    code:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**MLWritingAndResearch/AutoMix.ipynb at main · DanielWarfield1/MLWritingAndResearch**](https://github.com/DanielWarfield1/MLWritingAndResearch/blob/main/AutoMix.ipynb)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Imagine we have three LLMS with different abilities to self-evaluate.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Three different models where, when you ask them to self evaluate, some are
+    more able to distinguish good from bad answers much better than others. We know
+    that by comparing the KDEs of these three models. Notice how the KDE for the small
+    model is much more overlapped than the KDE for the large model.](../Images/f27f42a3b4921b83b96e6118e6b9aaf4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Three different models where, when you ask them to self evaluate, some are more
+    able to distinguish good from bad answers much better than others. We know that
+    by comparing the KDEs of these three models. Notice how the KDE for the small
+    model is much more overlapped than the KDE for the large model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Based on this data, you could use this information to say "I have __% confidence
+    that this answer is actually correct, based on a comparison of a given self evaluation
+    with a dataset of self-evaluations on answers of known quality."
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Ability to evaluate confidence because of the KDEs. Essentially, this graph
+    is comparing a models self-evaluation score for some new answer with the self-evaluation
+    scores the model gave for known good and bad answers.](../Images/a1dca44f12935675e6e23f16ca2f02cd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Ability to evaluate confidence because of the KDEs. Essentially, this graph
+    is comparing a models self-evaluation score for some new answer with the self-evaluation
+    scores the model gave for known good and bad answers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can feed a query to our tiniest model, have it self-evaluate, and decide
+    if the self evaluation is good enough based on our KDEs for that model. If it’s
+    not, we can move onto a bigger model. We do that until we’re happy with our output.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Using KDEs to make decisions about routing, which is the POMDP. Code can
+    be found here](../Images/e1800994deaec987c44152b419806efc.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Using KDEs to make decisions about routing, which is the POMDP. Code can be
+    found [here](https://github.com/DanielWarfield1/MLWritingAndResearch/blob/main/AutoMix.ipynb)
+  prefs: []
+  type: TYPE_NORMAL
+- en: You might notice text about "reward" and "cost" in that output. In LLM routing
+    there’s a fundamental tradeoff between performance and cost. If you want better
+    performance it’ll be more expensive. If you want lower cost you need to deal with
+    less performance. AutoMix uses the parameter λ (lambda) to control that tradeoff.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We want to consistently achieve high performance at a low cost, but are willing
+    to balance between the two based on λ. If we care more about performance we might
+    use a small λ value, and if we care more about cost we might choose a large λ
+    value. This tradeoff is defined in the reward function:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The reward function of AutoMix. If you have a high probability that the model
+    is right then the reward goes up. If you have a high cost, the reward goes down.](../Images/3ac98dc675967654552597d79da40392.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The reward function of AutoMix. If you have a high probability that the model
+    is right then the reward goes up. If you have a high cost, the reward goes down.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This can actually get pretty complicated. Formally, in a POMDP we need to account
+    for all probabilities and all costs of all models when making a decision. I’m
+    planning on tackling POMDPs more in depth at some point in the future, and this
+    article has taken long enough to come out, so I simply made the reward function
+    equal to the probability of the current output being good minus λ times the cost
+    of the next model. So, instead of looking at all possibilities of all future models,
+    I’m simply saying "is the current output good enough vs the cost to try again
+    with the next model, based on λ".
+  prefs: []
+  type: TYPE_NORMAL
+- en: Again, full code can be found [here](https://github.com/DanielWarfield1/MLWritingAndResearch/blob/main/AutoMix.ipynb).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'And here’s a few examples of it in action:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Here, we simulated sending a query to our smallest model, it answering that
+    query, and self evaluating with a score of 0.84\. Because our self-evaluation
+    dataset has data in the region of 0.84, and good answers are more dense in that
+    region than wrong answers ("probability correct", being a ratio of those densities)
+    we say that it''s not worth the cost to escalate to a larger LLM.](../Images/9a206e3d2ea5c34ea851aacf71847347.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Here, we simulated sending a query to our smallest model, it answering that
+    query, and self evaluating with a score of 0.84\. Because our self-evaluation
+    dataset has data in the region of 0.84, and good answers are more dense in that
+    region than wrong answers ("probability correct", being a ratio of those densities)
+    we say that it’s not worth the cost to escalate to a larger LLM.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![After passing the query to the first LLM we get a very high self-evaluation,
+    which is suspiciously high given that very few actually good answers acheived
+    anywhere near a similar score within our dataset. Being skeptical, we pass the
+    query to the second LLM, which self evaluates at a point where there is a lot
+    of data, but that data is for poor answers, so the second LLM''s answer is probably
+    wrong. We then escalate to the third model, which has a high probability of being
+    correct in a dense region within our training data, so we say that answer is probably
+    good.](../Images/4685af19c91e28891acc9ad8a3dbcecd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: After passing the query to the first LLM we get a very high self-evaluation,
+    which is suspiciously high given that very few actually good answers acheived
+    anywhere near a similar score within our dataset. Being skeptical, we pass the
+    query to the second LLM, which self evaluates at a point where there is a lot
+    of data, but that data is for poor answers, so the second LLM’s answer is probably
+    wrong. We then escalate to the third model, which has a high probability of being
+    correct in a dense region within our training data, so we say that answer is probably
+    good.
+  prefs: []
+  type: TYPE_NORMAL
+- en: And, ta-da, we have made an AutoMix style POMDP that allows us to balance cost
+    and performance tradeoffs by routing to different LLMs in a cascade. Let’s check
+    out a different example of LLM Routing which approaches the problem in a few different
+    ways.
+  prefs: []
+  type: TYPE_NORMAL
+- en: A Few Approaches from RouteLLM
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[The Route LLM paper](https://arxiv.org/pdf/2406.18665) presents a few compelling
+    approaches to LLM Routing:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Similarity Weight Ranking
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Matrix Factorization
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: BERT Classification
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Causal LLM Classification
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We’re going to focus on Similarity Weight Ranking and BERT Classification in
+    this article, but before we dive in I’d like to talk about how RouteLLM differs
+    from AutoMix in terms of the data it uses.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'RouteLLM: A Different Approach to Data'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The AutoMix approach we discussed previously focuses on being able to whip up
+    an LLM router with very little data. With only a few tens, or perhaps hundreds,
+    of examples of questions and answers you can use that data to build out density
+    estimations and develop AutoMix. This is incredibly powerful because, starting
+    from just a few LLMs and a dream, you can create all the data necessary to build
+    AutoMix by yourself in an afternoon.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'RouteLLM takes a much more "big data" approach to LLM Routing by building sophisticated
+    models which make intricate routing decisions. This is a double-edged sword: You
+    might end up with heightened performance, but at an additional cost to get things
+    set up.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Instead of looking at self-evaluation results, like what is done in AutoMix,
+    RouteLLM analyzes the query itself and attempts to make decisions based on which
+    models are better at certain types of queries. To make this more nuanced assessment,
+    they use a ton of data. Specifically:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The bulk of the data used in RouteLLM is 80k examples of human preference data
+    from [chatbot arena](https://lmsys.org/blog/2023-07-20-dataset/), which allows
+    humans to rank the relative performance of two random LLMs with one another on
+    a given query.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: They use the multiple choice dataset [MMLU](https://paperswithcode.com/dataset/mmlu)
+    to automatically evaluate if a model was correct or incorrect, with a high degree
+    of certainty, on a given prompt
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The [Nectar](https://huggingface.co/datasets/berkeley-nest/Nectar) dataset contains
+    GPT-4’s ranking of several smaller models responses.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The data pre-processing of RouteLLM is a fascinating topic, which we’ll briefly
+    discuss before getting into how they actually create routers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Code for the RouteLLM exploration is available here:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**MLWritingAndResearch/RouteLLM_BT.ipynb at main · DanielWarfield1/MLWritingAndResearch**](https://github.com/DanielWarfield1/MLWritingAndResearch/blob/main/RouteLLM_BT.ipynb)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Join IAEE](../Images/12a5c73bc326b1f879c7d2a4aa02bbe1.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '[Join IAEE](https://iaee.substack.com/)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Turning Sparse Preference Data into Routing Data
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The primary dataset used in the RouteLLM paper is from "Chatbot Arena". Chatbot
+    arena allows users to ask a question to multiple chatbots and rate which one they
+    find to be the best answer to the query. The RouteLLM paper uses this to train
+    a model for routing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![An example of what users see when interacting with Chatbot Arena](../Images/2c897170dcb0b6ba4d80ba1264e11d35.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: An example of what users see when interacting with [Chatbot Arena](https://lmarena.ai/)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Data from these comparisons is made available on the [lmsys/lmsys-arena-human-preference-55k](https://huggingface.co/datasets/lmsys/lmsys-arena-human-preference-55k)
+    dataset, which tabulates approximately 55 thousand of these comparisons.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![A screenshot from the lmsys-arena-human-preference-55k dataset. each row
+    features some random pair of models, the prompt specified by the user, response
+    from the two models, and the humans evaluation of the results. The RouteLLM paper
+    mentioned an 80k version of this data, but I found no such dataset. Dataset licensed
+    under apache 2.0](../Images/2876d2b416c8a14885614d70f5c75bf1.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: A screenshot from the [lmsys-arena-human-preference-55k](https://huggingface.co/datasets/lmsys/lmsys-arena-human-preference-55k)
+    dataset. each row features some random pair of models, the prompt specified by
+    the user, response from the two models, and the humans evaluation of the results.
+    The RouteLLM paper mentioned an 80k version of this data, but I found no such
+    dataset. Dataset licensed under apache 2.0
+  prefs: []
+  type: TYPE_NORMAL
+- en: One problem with this dataset is label sparsity. If we look at how often each
+    model appears in the dataset, it’s pretty infrequent.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE17]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![The frequency in which a particular model appears is very low, due to the
+    fact that there are so many models being evaluated.](../Images/51434721918cb44791b09ab3e3bb2506.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The frequency in which a particular model appears is very low, due to the fact
+    that there are so many models being evaluated.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thus, it’s very hard to make a sophisticated model that can route to this or
+    that model specifically, because we don’t have a lot of data on each specific
+    model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To get around this issue, the authors of RouteLLM chose to use an approach called
+    "Elo Scoring". Elo scoring is a popular approach in ranking players in games which
+    have head-to-head competitions, like Chess. If you have several examples where
+    `playerA wins & PlayerB looses` , `PlayerC wins & PlayerB looses` , `PlayerC wins
+    & PlayerD looses` , you can use Elo Scoring to create a score for each player,
+    and thus rank the players from worst to best.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To implement Elo Ranking in this context, you might give each model a default
+    score of 1000, then iterate through all the comparisons in the dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Recall that the arena 55k dataset has many examples of head to head comparisons
+    between models](../Images/ef916ea1bf1f168b27cfbc92ed817b42.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Recall that the arena 55k dataset has many examples of head to head comparisons
+    between models
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Any time one model wins over another model, you might increase the score of
+    the winning model and decrease the score of the losing model. In Elo Ranking,
+    the magnitude of the score change has to do with the difference between the score
+    of the two models: If one model is much better than another model and wins, then
+    the scores ought not to change much because it was obvious that a much higher
+    ranked model should win. However, if a model with a low score wins against a model
+    with a high score, the change in ranking ought to be more significant as that
+    result implies their scores are very wrong. Typically, there’s also a limit to
+    the magnitude of the score change, so scores don’t deviate wildly based on lucky
+    victories.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here I’m implementing Elo Ranking on the chatbot arena dataset to rank the LLMs
+    in order of performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE18]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![The resulting Elo Ranking](../Images/6bfe543eac2010bb7854bce9a1811779.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The resulting Elo Ranking
+  prefs: []
+  type: TYPE_NORMAL
+- en: The reason we’re bothering to calculate Elo scores is to allow us to group models
+    into "weak" and "strong" categories. Instead of routing to a particular model,
+    the goal of RouteLLM is to decide that a model should be sent to a stronger but
+    more expensive model, or a weaker but less expensive model. Thus, we can train
+    off of groups of these models rather than routing to an individual model, mitigating
+    the problem of label sparsity.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Here is an example of how one might create a group of strong and weak models:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE19]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![](../Images/dd1d7596fb60ed6ce1d9077b309715f5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '[PRE20]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![](../Images/087671c266038b7477a3016b3941d9a7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: This is not all the data that the RouteLLM team used, they also constructed
+    similar data from other sources, but for our purposes this is the gist of it.
+    Now that we have the data, let’s explore how RouteLLM approached routing!
+  prefs: []
+  type: TYPE_NORMAL
+- en: RouteLLM – Similarity Matching with a Bradley-Terry Model
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'The RouteLLM paper actually explores four different approaches to LLM Routing.
+    We’ll only be discussing two: "Similarity Matching with a Bradley-Terry Model"
+    and "BERT Classification"'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The idea of "Similarity Matching with a Bradley-Terry Model" is somewhat similar
+    to the approach we discussed previously in AutoMix, in that the Bradley-Terry
+    model is a lightweight modeling strategy which can be executed on the fly. The
+    difference from AutoMix is that this approach uses more data to make decisions,
+    and uses embeddings (rather than self-evaluation in a cascade) to make routing
+    decisions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If that made sense to you, great. If not, that’s ok. In the following sections
+    we’ll unpack how Similarity Matching with a Bradley-Terry Model works.
+  prefs: []
+  type: TYPE_NORMAL
+- en: An Overview of the Approach
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The whole idea of similarity matching hinges on the use of a type of model called
+    an encoder. An encoder takes some arbitrary text and distills it into a numerical
+    representation which somehow represents the text’s meaning.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The general idea of an encoder, from my article on CLIP](../Images/4d320426dbb1a76b714a9af8398d19eb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The general idea of an encoder, from my article on [CLIP](https://medium.com/towards-data-science/clip-intuitively-and-exhaustively-explained-1d02c07dbf40)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Encoders are popularly used in approaches like "Retrieval Augmented Generation"
+    Which uses the results from an encoder to find which information is similar to
+    other information.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Using encodings to find relevant information to a prompt. From my article
+    on RAG](../Images/8b682987306dc5e43791e6e2d42317d4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Using encodings to find relevant information to a prompt. From my article on
+    [RAG](https://medium.com/towards-data-science/retrieval-augmented-generation-intuitively-and-exhaustively-explain-6a39d6fe6fc9)
+  prefs: []
+  type: TYPE_NORMAL
+- en: The idea, in the context of routing, is to look through all our question examples
+    and calculate an embedding.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![After we''ve used ELO ranking to rank models into good and bad tiers, we
+    can say each question requires a small or large model to answer. We can then take
+    the text of the questions and pass them through an encoder.](../Images/63f3f05cab8fdfa8546048a01ab34746.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: After we’ve used ELO ranking to rank models into good and bad tiers, we can
+    say each question requires a small or large model to answer. We can then take
+    the text of the questions and pass them through an encoder.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Then, when a new question comes in, we compare how close the embedding is to
+    the questions in our dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![We can encode some new query (with the same encoder), and compare how similar
+    or different the new encoding is with every query in the dataset. Because encoders
+    are designed to assign similar things similar vectors, we can use this to search
+    for similar questions in the dataset.](../Images/22ebac6c39be3dbf9d85158c8495d949.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: We can encode some new query (with the same encoder), and compare how similar
+    or different the new encoding is with every query in the dataset. Because encoders
+    are designed to assign similar things similar vectors, we can use this to search
+    for similar questions in the dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can then use the closeness of the embeddings to decide if a small or large
+    model is more appropriate.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Here, the encoded representation of the query is most similar to the second
+    question, which required a large model to answer correctly. So, we might choose
+    to use a large model to answer this question.](../Images/8e1559bf25251fe31118cc2e99607216.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Here, the encoded representation of the query is most similar to the second
+    question, which required a large model to answer correctly. So, we might choose
+    to use a large model to answer this question.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Of course, we could pretty much stop there. If more of the similar questions
+    require a large model, then use a large model. The Authors of AutoMix decided
+    to go with a slightly more sophisticated approach called a Bradley-Terry model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Bradley-Terry Model
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: I’ll likely be covering Bradley-Terry models and their applications in a dedicated
+    article sometime soon. For now, we can cover the idea from a high level.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Essentially, a Bradley-Terry model is a lightweight model that can be rapidly
+    trained to make a prediction between a pairwise comparison. It can take many forms,
+    but the most naive and simplistic form is this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The most simplistic form of the Bradley-Terry model.](../Images/b220b443e70d4b856659d0325b968f9c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The most simplistic form of the Bradley-Terry model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Essentially, we can say how likely two mutually exclusive things are to happen
+    (thing *i* vs thing *j*) if we know the probabilities of thing *i* happening and
+    thing *j* happening.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is cool but it isn’t really a model, it’s just a function. The Bradley-Terry
+    Model comes into play when we add in a few parameters.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![One paramaterized form of the Bradley-Terry model. This form is used in RouteLLM,
+    as well as being the one originally proposed by Bradley and Terry.](../Images/f61c75763df5f94477733d0754ae56a0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: One paramaterized form of the Bradley-Terry model. This form is used in RouteLLM,
+    as well as being the one originally proposed by Bradley and Terry.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is useful because if we know the probability of "thing *i* vs thing *j"*
+    happening (think the probability that we need a big vs a small model), then we
+    can learn the parameters βi and βj that work best across numerous examples.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The AutoMix paper chooses to use a slightly different form, which is essentially
+    equivalent, and swaps out the symbol ξ for β
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The form used in the AutoMix paper. This is essentially equivilent to the
+    form previously discussed, only with a few symbols replaced and moved around.
+    Source.](../Images/6ad2f8d76bfa6e8035bb6e70d7deb1f5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The form used in the AutoMix paper. This is essentially equivilent to the form
+    previously discussed, only with a few symbols replaced and moved around. [Source](https://arxiv.org/pdf/2406.18665).
+  prefs: []
+  type: TYPE_NORMAL
+- en: The important thing to know now is that this equation has parameters which we
+    can learn to allow the Bradley-Terry model to output a probability of something
+    happening. So, if we know the probability firsthand (how probable it is that a
+    large model should be chosen, which we know as 100% or 0% based on human preference
+    data) we can learn parameters ξwi and ξli to build a model that can learn to output
+    that probability.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If this doesn’t make complete sense, don’t worry, we’ll wash over it a few times
+    in the following sections.
+  prefs: []
+  type: TYPE_NORMAL
+- en: An Overview of AutoMix’s Use of The Bradley-Terry Model
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: From AutoMixe’s prospective, we know the probability that a given query should
+    use a large or small model. We know this because we’ve grouped models into large
+    and small categories, and have the humans preferences.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Recall we have this data where humans said this or that model was better.
+    We also grouped models into strong and weak groups based on their elo score.](../Images/ef916ea1bf1f168b27cfbc92ed817b42.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Recall we have this data where humans said this or that model was better. We
+    also grouped models into strong and weak groups based on their elo score.
+  prefs: []
+  type: TYPE_NORMAL
+- en: So, when we get a new query, the idea is to find the queries in the dataset
+    which are the most similar, use those similar queries to train a Bradley-Terry(B-T)
+    model, and then use that Bradley-Terry model to make a prediction as to weather
+    the new query should use a small or large model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![We know the probability that a large model should have been chosen, because
+    we have preference data. We also know how similar a query was to queries in the
+    dataset because we have distance from encodings. The idea is to use these probabilities,
+    weighted by similarity to the users query, to train a Bradley-Terry model. Once
+    trained, this BT model will give us a probability of if a large or small model
+    should be chosen for the user''s query.](../Images/639660ac0a1ca73d8237b1d193254a2b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: We know the probability that a large model should have been chosen, because
+    we have preference data. We also know how similar a query was to queries in the
+    dataset because we have distance from encodings. The idea is to use these probabilities,
+    weighted by similarity to the users query, to train a Bradley-Terry model. Once
+    trained, this BT model will give us a probability of if a large or small model
+    should be chosen for the user’s query.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This approach is more sophisticated than just saying "this query is similar,
+    so we should use the same size model", because it allows us to make adjustments
+    based on the proximity of the new query to many queries in the dataset. We can
+    use "kind of similar" queries to update our model "a little bit", and "more similar
+    queries" to update our model "more".
+  prefs: []
+  type: TYPE_NORMAL
+- en: The way they did that in the AutoMix paper is by turning proximity to the query
+    into a weight, then using those weights to dictate how much a given example in
+    our dataset can impact the training of the Bradley-Terry(B-T) model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s work through and implement this approach with code.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Implementing AutoMix’s Bradley-Terry Model
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Again, full code can be found [here](https://github.com/DanielWarfield1/MLWritingAndResearch/blob/main/RouteLLM_BT.ipynb).
+  prefs: []
+  type: TYPE_NORMAL
+- en: First, recall that we previously calculated which models were strongest and
+    which models were weakest, and grouped them into two groups. Let’s first create
+    a dataframe consisting of the prompts and if strong or weak models should be chosen
+    on similar prompts.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE21]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![All the queries (in this called a prompt), and if a strong or weak model
+    was judged by a human to be better.](../Images/343b9709846a1e91a9cb52bee5eb4d5a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: All the queries (in this called a prompt), and if a strong or weak model was
+    judged by a human to be better.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We need to take all the queries in the dataset and calculate embeddings. When
+    we get some new query in the we’ll calculate an embedding for it in a similar
+    way.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE22]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![](../Images/8909faf12e26527939a7830310e28375.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: So, we have a big list of embeddings for our training data, and we will have
+    an embedding from a new query. Now let’s define a way to calculate similarity.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We do this using cosine similarity, which is the type of "distance" that AI
+    encoders are typically based off of. With cosine similarity, Vectors that are
+    pointing in similar directions are considered close, and vectors pointing in different
+    directions are considered to be far apart.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![In cosine similarity, Vector A would be deemed "close" to vector B, and vector
+    A would be "far" from vector C. This is because Vectors A and B are facing similar
+    ways, while A and C are facing different ways.](../Images/3edadc89babd8bc244e73a6c0eee75b0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: In cosine similarity, Vector A would be deemed "close" to vector B, and vector
+    A would be "far" from vector C. This is because Vectors A and B are facing similar
+    ways, while A and C are facing different ways.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We can calculate the cosine similarity using the following expression:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Cosine similarity. Basically, this math is saying that the cosine similarity
+    is equal to the dot product of two vectors (the sum of all their elements multiplied
+    together) divided by both of the vector''s magnitude.](../Images/eee41822080db29e4a8682571aab43a7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Cosine similarity. Basically, this math is saying that the cosine similarity
+    is equal to the dot product of two vectors (the sum of all their elements multiplied
+    together) divided by both of the vector’s magnitude.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This doesn’t really mean much on its own. We don’t care how big or small these
+    numbers are, but rather how big they are *relative to each other*. I want to know
+    the **** most similar queries out of all my queries in my dataset, so I can make
+    a routing decision.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thus, the authors of AutoMix chose to normalize these similarity scores, squashing
+    all values into a range from 0 to 1, where 1 is the closest item.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The expression of similarity in the RouteLLM paper. This is basically just
+    saying the similarity of the preference data with the users query is equal to
+    the cosine similarity divided by the maximum cosine similarity across all preference
+    data.](../Images/f8fc852870cd657b574b2cb89a6d145f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The expression of similarity in the RouteLLM paper. This is basically just saying
+    the similarity of the preference data with the users query is equal to the cosine
+    similarity divided by the maximum cosine similarity across all preference data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Then, because researchers love math, they calculate a weight with the following
+    expression:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![From the RouteLLM paper. the actual weight for a particular preference example
+    is equal to some constant γ raised to 1 plus the similarity computed in the previous
+    expression.](../Images/1ea1c15fad6375a39b93d85135de743b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: From the RouteLLM paper. the actual weight for a particular preference example
+    is equal to some constant γ raised to 1 plus the similarity computed in the previous
+    expression.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'why? I don’t care. This article is like two months late. It’s probably practically
+    useful when actually training the Bradley-Terry model. They recommend a value
+    of γ=10\. Here’s my implementation of weight calculation given an embedding for
+    a new query and a bunch of existing embeddings:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE23]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![In this example we created a sample of a query embedding, and 10 samples
+    of query embeddings for data that might be in the human preference set. We then
+    calculated weights, where larger weights imply that that embedding was more similar
+    to the query.](../Images/48b856af7284978be851c26e60741d48.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: In this example we created a sample of a query embedding, and 10 samples of
+    query embeddings for data that might be in the human preference set. We then calculated
+    weights, where larger weights imply that that embedding was more similar to the
+    query.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Anyway.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We now have a weight for each element in the dataset based on how similar that
+    element is to a new query asked by the user.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Using these weights we can train the Bradley-Terry (B-T) model, which will ultimately
+    be the thing that gives us our routing decision.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Recall the high-level approach, using the preference data and its similarity
+    to a user''s query to make a routing decision via a BT model.](../Images/639660ac0a1ca73d8237b1d193254a2b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Recall the high-level approach, using the preference data and its similarity
+    to a user’s query to make a routing decision via a BT model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To do that, we’ll use the following optimization function proposed by the RouteLLM
+    paper.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Optimizing the Bradley-Terry model, from the RouteLLM paper](../Images/be91584806665b169ebc67751655ef5b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Optimizing the Bradley-Terry model, from the [RouteLLM paper](https://arxiv.org/pdf/2406.18665)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s unpack this element by element.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '"argmin" means we want to search for the minimum value of this function by
+    changing the value of ξ (in this case ξwi and ξli)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Optimization, in this case, means we''re minimizing the cumulative value
+    of this.](../Images/044af60e7b7100bc41f78bd2a386b656.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Optimization, in this case, means we’re minimizing the cumulative value of this.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This function accounts for every element within our table of preference data.
+    We’ll tally up some score for all the data in our preference dataset, and attempt
+    to minimize the total score.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Recall we have that big table of human judgements of LLM responses. That''s
+    Dpref. This expression means we''ll be iterating through that table and accumulating
+    an aggregate score.](../Images/976b2be6c10990c1c5bcfef8f9ada81d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Recall we have that big table of human judgements of LLM responses. That’s Dpref.
+    This expression means we’ll be iterating through that table and accumulating an
+    aggregate score.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For a given preference instance *i,* we’re going to scale the importance by
+    the weight of that instance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![if the particular question was similar to the query we''re trying to build
+    a routing decision for, wi will be a big number. Otherwise, wi will be a small
+    number. This means training the B-T model is influenced by how similar the users
+    query was to the data in the dataset.](../Images/990167894705584d67ebd463c56e95b4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: if the particular question was similar to the query we’re trying to build a
+    routing decision for, wi will be a big number. Otherwise, wi will be a small number.
+    This means training the B-T model is influenced by how similar the users query
+    was to the data in the dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'And this is the meat of what we’re really minimizing:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/d440b23310f397378d3381f2c9222fe0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The function ℓ is called "binary cross entropy". I don’t think we need to get
+    into the weeds, but it’s a very common function in data science. If you have something
+    that is supposed to be a 0 or a 1, and a prediction like 0.1 or 0.9, the binary
+    cross entropy function will give you a big number if your prediction is far away
+    from what it should have been, and a small number if it’s close.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here, *li* is what a particular prediction should have been (we know the router
+    should have predicted for a big or small model because we have the preference
+    data. This might be a 1 or a 0)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/639bfe2db080fe422d7bcb9e235cd3d3.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: and we’re comparing that to the output of our Bradley-Terry (B-T)model, which
+    gives us a probability.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![it''s worth noting, the authors of AutoMix did some weird stuff in terms
+    of learning ξ values, which is why they have w and l subscripted, presumably for
+    the ξ value corresponding to the winning and losing model in this particular example.
+    I''m ignoring a lot of that and just using a ξ value for large models and a ξ
+    value for small models.](../Images/55f865390d5bfbe1a9b46557a68dbb8b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: it’s worth noting, the authors of AutoMix did some weird stuff in terms of learning
+    ξ values, which is why they have *w* and *l* subscripted, presumably for the ξ
+    value corresponding to the winning and losing model in this particular example.
+    I’m ignoring a lot of that and just using a ξ value for large models and a ξ value
+    for small models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In implementing the B-T model, I just had two ξ values: one for if the model
+    should be big, and one for if the model should be small. Then I use those two
+    parameters in the Bradley-Terry (B-T) model to give me a probability. These are
+    initialized as random values in the beginning.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The Bradley-Terry model, predicting the probability that a large model should
+    be called.](../Images/b96b2b4f4c451783ee39d2377582b4ca.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The Bradley-Terry model, predicting the probability that a large model should
+    be called.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![I started with two random values of ξ, one which makes it more likely if
+    a large model should be chosen and one that makes it more likely that a small
+    model should be chosen. I admit, this is a bit silly. At this point I could have
+    just optimized a single parameter ξ which represented the difference of these
+    two values.](../Images/97a45a20ccc1031b078f8986bf8241fd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: I started with two random values of ξ, one which makes it more likely if a large
+    model should be chosen and one that makes it more likely that a small model should
+    be chosen. I admit, this is a bit silly. At this point I could have just optimized
+    a single parameter ξ which represented the difference of these two values.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Then I compared the output of the B-T model to what the probability ideally
+    should have been using binary cross entropy, resulting in a loss value we want
+    to minimize
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![let''s say we want to optimize our Bradley Terry model against one of our
+    questions in our preference data. Let''s say we know that question should have
+    been answered by a large language model (because we know the human preference)
+    and we calculated the weight of that question to be 0.7 based on it''s similarity
+    to a new query by the user.](../Images/027477f670b3f5055b1aa65b5f6f2a0f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: let’s say we want to optimize our Bradley Terry model against one of our questions
+    in our preference data. Let’s say we know that question should have been answered
+    by a large language model (because we know the human preference) and we calculated
+    the weight of that question to be 0.7 based on it’s similarity to a new query
+    by the user.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![We can evaluate the B-T model based on the current ξ values](../Images/017e5b585f12ca7b0724f4aa5898c4af.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: We can evaluate the B-T model based on the current ξ values
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![And calculate a loss value to the predicted value using binary cross entropy](../Images/c24efb8a870902b4147819c802cfe52a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: And calculate a loss value to the predicted value using binary cross entropy
+  prefs: []
+  type: TYPE_NORMAL
+- en: I scaled that loss value by how similar that example in the preference data
+    was to the original query. I then also scaled it by a small learning rate so that
+    each example in the data has only an incremental impact on the parameters.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![using the loss, the weight (which is 0.7 in this example) and a small constant
+    value of 0.001 to compute δ (delta). This represents how much we should adjust
+    our ξ parameters based on this particular example of preference data.](../Images/83046e7da884f06dba16657ff78ca6a9.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: using the loss, the weight (which is 0.7 in this example) and a small constant
+    value of 0.001 to compute δ (delta). This represents how much we should adjust
+    our ξ parameters based on this particular example of preference data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I then updated the ξ values in the Bradley-Terry (B-T) model to be less wrong,
+    based on this δ value.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If we iterate this process over all the preference, we’ll eventually find ξ
+    values which minimize the loss for the B-T model with respect to all the preference
+    data and how similar it is to the user’s query.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Here’s the code:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE24]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![here the coefficient for the large model is much larger, implying that the
+    Bradley-Terry model would very confidently choose the large model based on this
+    randomized data. Here the loss is going up because it''s not really loss but reward,
+    the way I defined it in the code. The rend result is functionally equivalent.](../Images/9b9e817f32675f19d2a4996c90953d79.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: here the coefficient for the large model is much larger, implying that the Bradley-Terry
+    model would very confidently choose the large model based on this randomized data.
+    Here the loss is going up because it’s not really loss but reward, the way I defined
+    it in the code. The rend result is functionally equivalent.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**And now for the upshot**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can compute these BT coefficients *every time a new query comes in*. So we’re
+    not defining a large routing model, we’re using the similarity of a new query
+    to define a new model *every time we want to make a routing decision.* When we
+    get a new query the embedding will be different, which means the weights will
+    be different, which means the optimization will be different, which means the
+    coefficients will be different, which means the prediction by the BT model will
+    be different.
+  prefs: []
+  type: TYPE_NORMAL
+- en: So, we’re training a new, tiny routing model every time we want to decide where
+    a particular query should go. Pretty neat!
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Only Problem
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Super cool—I think this approach is really compelling. The only issue is, I
+    couldn’t get it to work. I defined some code that iterated through the training
+    data and used the BT model to come up with routing decisions from data in the
+    training set. The BT model failed to make any substantive decisions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE25]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![The BT model should be making decisions, but it''s predicting nearly the
+    same value every time.](../Images/816af7b746c400337fd91654d999d6d6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The BT model should be making decisions, but it’s predicting nearly the same
+    value every time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: It’s entirely possible I messed up some aspect of the implementation, but I
+    decided not to dig further as the result of a test I conducted.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Basically, we have all these fancy "Bradley-Terry optimization based on closeness"
+    shenanigans, but at the end of the day we need to be able to distinguish between
+    queries that have similar or different requirements. Ideally, when we get a query,
+    we want to be able to say "this query is similar to this bunch of queries, and
+    all of these queries require a large model". So, there should be some substantive
+    difference between the embeddings for queries which require a large model, and
+    embeddings which require a small model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I whipped up a quick function that took a question, and found how close that
+    question was to all other questions in the human evaluated preference data. For
+    this system to work, the embeddings for questions that require the same model
+    should be closer than questions that require a different model. However, in my
+    testing there was no notable distinction.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE26]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![When you look at individual embeddings of questions in the dataset, the distance
+    of their embeddings is similar to other questions which have the same or different
+    model requirements. This means the encoder isn''t good at organizing data for
+    this task.](../Images/421a1f08ef8bac5913cf2cacb0f47b9d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: When you look at individual embeddings of questions in the dataset, the distance
+    of their embeddings is similar to other questions which have the same or different
+    model requirements. This means the encoder isn’t good at organizing data for this
+    task.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Again, it’s entirely possible I messed something up, but I find it very unlikely
+    that a two parameter model could stand any chance at untangling this virtually
+    perfectly overlapped set of distributions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In my personal opinion, I think this approach relies too much on OpenAI’s encoders
+    to embed text as a vector (they used *text-embedding-3-small*, which I tested
+    in my development). While off-the-shelf encoders are amazing at organizing information,
+    they’re not magic. The encoder wasn’t trained on organizing queries based on *this
+    task specifically.* As a result, I personally think it’s dubious to expect any
+    simple model that uses an off the shelf encoder to magically be able to perfectly
+    separate data spatially in a way that a Bradley-Terry model could work with.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I do think, however, using a Bradley-Terry model in this fashion, in conjunction
+    with an encoder designed specifically for this task, could be a very compelling
+    approach. I may experiment with that some time in the future, but for now feel
+    free to check out my article on CLIP, which contains a lot of the core ideas around
+    creating encoders.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**CLIP, Intuitively and Exhaustively Explained**](https://towardsdatascience.com/clip-intuitively-and-exhaustively-explained-1d02c07dbf40)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Let’s move into our last major approach, which is mentioned in both RouteLLM
+    and the industrial example we’ll be exploring.
+  prefs: []
+  type: TYPE_NORMAL
+- en: LLM Routing With BERT
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Before we really get into this approach, I want to briefly cover what a BERT
+    style model is.
+  prefs: []
+  type: TYPE_NORMAL
+- en: A Brief Introduction to BERT
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[**BERT – Intuitively and Exhaustively Explained**](https://towardsdatascience.com/bert-intuitively-and-exhaustively-explained-48a24ecc1c8a)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '"BERT" stands for Bidirectional Encoder Representations from Transformers.
+    Essentially, it’s very similar to a classic transformer like GPT or Claude or
+    whatever, except a bert-style model is designed to *understand* text rather than
+    *generate* it.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: This change in priorities allows BERT-style models to be trained on different
+    types of data, and also allows BERT to employ subtle modeling tricks which can
+    encourage better comprehension of text. As a result, BERT style models have been
+    very successful in things like classifying if a review was positive or negative,
+    or understanding if certain text should follow other text.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This skill, of knowing if sentence A should follow sentence B, is a big concept
+    for BERT style models, and is called "textual entailment".
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE27]'
+  prefs: []
+  type: TYPE_PRE
+- en: We can essentially hijack this skill of BERT style models to do LLM Routing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Essential Idea of Routing with BERT
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Let’s take a quick look at a diagram of a BERT style model. This is from [my
+    article on BERT](https://medium.com/towards-data-science/bert-intuitively-and-exhaustively-explained-48a24ecc1c8a).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![A way of visualizing a BERT style model, from my article on BERT](../Images/9e2e0f2c8839e927e44881af077e5f73.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: A way of visualizing a BERT style model, from [my article on BERT](https://medium.com/towards-data-science/bert-intuitively-and-exhaustively-explained-48a24ecc1c8a)
+  prefs: []
+  type: TYPE_NORMAL
+- en: There’s a lot of stuff going on here that we don’t really have to get into for
+    this article. Basically, to train a BERT style model you give it two sentences,
+    like "I am sad" and "I ate a bagel but I’m still hungry", and you pass those into
+    the input of the model. You might occasionally mask out random words, in this
+    case the word "am" is masked, but we don’t have to worry about that.
+  prefs: []
+  type: TYPE_NORMAL
+- en: what’s important for us is the [CLS] token. This token is a random vector that’s
+    passed into the input, and is then passed through the model. After the [CLS] token
+    has passed through the model, it’s used to make a prediction of if the two input
+    sentences belong to each other or not. In the diagram above, it’s being used to
+    predict that the two sentences do belong together.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The entire idea of the [CLS] token, and really the entire idea of BERT, is to
+    make a model that is forced to intimately understand text and make a classification
+    based on that text. In order for a BERT-style model to be able to say "this sentence
+    follows that sentence", the BERT-style model has to be able to understand sentences.
+    We can then use a BERT-style model’s implicit and general-purpose understanding
+    of text and modify the model slightly so it can be applied to a specific task,
+    in oure case LLM Routing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Both RouteLLM and the example from industry we’ll be exploring employ BERT
+    style models. Let’s dive into them both:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: RouteLLM’s approach to BERT-based routing
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'RouteLLM uses the following expression to describe how they employ a BERT style
+    model:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/de3ba228d4c106d123d3efa4108e6edb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Basically, they just stuck a neural network onto the [CLS] output of a BERT
+    model, and have that neural network predict which model should be routed to. They
+    then fine tune the entire model, both the BERT style model as well as this tiny
+    neural network, based on the human preference data from chatbot arena.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'And… that’s it. It’s funny, the bigger the models get, the simpler the descriptions
+    often are. Here’s the lion’s share of what the RouteLLM authors have to say about
+    it, it’s only one paragraph:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The description of using a BERT classifier from the RouteLLM paper](../Images/693317fface200d823014d0293360aaa.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The description of using a BERT classifier from the [RouteLLM paper](https://arxiv.org/pdf/2406.18665)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'I have an article on fine-tuning if you want to get a bit more in the weeds
+    on this subject:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**LoRA – Intuitively and Exhaustively Explained**](https://towardsdatascience.com/lora-intuitively-and-exhaustively-explained-e944a6bff46b)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'Fine tuning is also a fundamental part of the typical training process in BERT
+    style models, which I discuss at length in the BERT article:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**BERT – Intuitively and Exhaustively Explained**](https://towardsdatascience.com/bert-intuitively-and-exhaustively-explained-48a24ecc1c8a)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: BERT-based LLM Routing is also done in the industrial example, which I’d like
+    to discuss next.
+  prefs: []
+  type: TYPE_NORMAL
+- en: BERT Style LLM Routing in Unify.ai
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: unify.ai is a company run by a professional friend of mine, and he was kind
+    enough to peel back the veil and explain to me how exactly their technology works.
+    Again, this article is not sponsored in any way, I just think it’s a cool application
+    of the technology.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'unify.ai has two things going for it: it’s a central API for talking with a
+    variety of different LLMs, which is cool.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![source](../Images/ce53905ce03ff50b967ba4a92a23c073.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '[source](https://unify.ai/)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: But, more importantly for us, they also have routers that allow you to dynamically
+    choose which LLM you’re talking to based on the query.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![source](../Images/1ab4f950551088936d1042f52c4d6f33.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '[source](https://unify.ai/)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'They really think of LLM routing as a give and take between three key constraints:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Cost: how much will an answer cost'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Quality: how good will your answer be'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Throughput: how quickly will you get your answer'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: And they essentially allow you to dial in those preferences and get a router
+    between multiple LLMs based on your needs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s discuss how Unify approaches predicting Quality.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Quality Prediction via BERT in Unify.ai
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In the Unify implementation of LLM Routing, it starts with a big list of questions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The fundamental input to train a router in Unify is a big list of questions.
+    You can modify these questions to create a router which is tailored to a specific
+    use case. The default router is trained from queries in the OpenHermes dataset.](../Images/e44a9af6c1bdbb5592e35520c4b133d6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The fundamental input to train a router in Unify is a big list of questions.
+    You can modify these questions to create a router which is tailored to a specific
+    use case. The default router is trained from queries in the [OpenHermes](https://huggingface.co/datasets/teknium/OpenHermes-2.5)
+    dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Each of these questions is then passed to some set of language models to generate
+    answers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Naturally all of these models could probably answer all of these questions
+    perfectly. This is just an example.](../Images/ed41e9dbbe864f5485188e13f766e485.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Naturally all of these models could probably answer all of these questions perfectly.
+    This is just an example.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once each model has created answers based on the dataset of questions provided,
+    they use GPT-4 to judge whether answers to questions were Irrelevant, Bad, Satisfactory,
+    Very Good or Excellent. These are mapped to a 0–1 score for that particular LLM
+    answer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![From Questions to Training Data using LLM as a judge. Our quality model will
+    be tasked with which models should be given which scores given a query.](../Images/b9ee33729898f79fbd1f774829e92efa.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: From Questions to Training Data using LLM as a judge. Our quality model will
+    be tasked with which models should be given which scores given a query.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Under the hood, the list of models gets initialized as a vocabulary of vectors,
+    and then are appended to the query to form the input to the model. Given this
+    input of a model, query pair, the model is tasked with predicting the score. In
+    actually predicting the score, they essentially just put a dense network onto
+    the CLS token.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Training a BERT router based on our evaluated data. Essentially, we initialize
+    a random vector for every model we might choose to route to, and stick that vector
+    onto the end of the input. After that''s passed through the BERT model, we take
+    the [CLS] output, which is a special output in BERT style models in the form of
+    avector, and pass that through a neural network to make a prediction of quality.
+    The model is fine tuned based on the LLM as a judge data to be good at this task.](../Images/c21e6604aec5e30e907c472eea35eb99.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Training a BERT router based on our evaluated data. Essentially, we initialize
+    a random vector for every model we might choose to route to, and stick that vector
+    onto the end of the input. After that’s passed through the BERT model, we take
+    the [CLS] output, which is a special output in BERT style models in the form of
+    avector, and pass that through a neural network to make a prediction of quality.
+    The model is fine tuned based on the LLM as a judge data to be good at this task.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I find this approach of summarizing models as a representative vector to be
+    particularly interesting as it allows the BERT model to compare different LLMs,
+    and how they differ in terms of performance across the same types of questions,
+    throughout the training process. This, in theory, could result in some level of
+    understanding of specific LLMs and how they differ from one another.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Along with constructing BERT-style models for quality prediction, Unify also
+    records real-time metrics in terms of cost-per-token and time-per-token metrics
+    for a variety of models hosted on a variety of cloud services.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Unify keeps real-time metrics of a variety of LLMs hosted on a variety of
+    providers endpoints, allowing unify to route queries not only to specific models,
+    but specific endpoints in which models might be hosted. Image provided by the
+    Unify team.](../Images/75d6a5801bd403fee56c575fa5a7d50e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Unify keeps real-time metrics of a variety of LLMs hosted on a variety of providers
+    endpoints, allowing unify to route queries not only to specific models, but specific
+    endpoints in which models might be hosted. Image provided by the Unify team.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'paired with cost per token rates for each of these endpoints, Unify maximizes
+    the following reward function when making a routing decision based on a query:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/208e77b042d4922f7bf319c871edd7e2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Where:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Quality:** The quality prediction by the BERT style model, for a given query
+    and model'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**ITL:** Inter-Token Latency, how long it takes for each token to be generated
+    by the model on average'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**TTFT:** Time To First Token, the time it takes the first token to be generated.
+    This can be a useful metric in specific use cases which benefit from immediate
+    response, like chat applications'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Cost:** The cost of the model to generate a token'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: When a new query comes in, the Unify router takes into account the predicted
+    quality of each LLM, as well as real time metrics about cost and availability,
+    in order to make routing decisions between both models and endpoints.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'In this article we covered four approaches to LLM Routing, all with the same
+    goal: to try to make better LLM powered systems by optimally choosing the right
+    language model to send a given query.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The first approach featured an LLM cascade supported by kernel density estimations,
+    to give us an idea of how accurate self-evaluations might be based on real data.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The second approach used textual encoders to try to route based on similarity
+    of a query to a dataset of queries that have known best models based on human
+    preference data. The end routing decision was predicted based on the probability
+    output of a Bradley-Terry model which was optimized against how similar the user’s
+    query was to all the data.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The third approach used the same data as the second approach, but used a BERT-style
+    model to make a classification of if a big or small model should be used based
+    on the query
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The fourth approach also used a BERT-style model, but with a slightly more sophisticated
+    input structure, allowing it to route to specific LLMs. It also accounted for
+    real time metrics, allowing a practitioner to balance performance, cost, and speed.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Join Intuitively and Exhaustively Explained
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'At IAEE you can find:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Long form content, like the article you just read
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Thought pieces, based on my experience as a data scientist, engineering director,
+    and entrepreneur
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: A discord community focused on learning AI
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Regular Lectures and office hours
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Join IAEE](../Images/798fca3775b863e99a5e0b3799221d00.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '[Join IAEE](https://iaee.substack.com/)'
+  prefs: []
+  type: TYPE_NORMAL

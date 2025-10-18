@@ -1,0 +1,565 @@
+- en: 'Small Language Models: Using 3.8B Phi-3 and 8B Llama-3 Models on a PC and Raspberry
+    Pi'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/small-language-models-using-3-8b-phi-3-and-8b-llama-3-models-on-a-pc-and-raspberry-pi-9ed70127fe61](https://towardsdatascience.com/small-language-models-using-3-8b-phi-3-and-8b-llama-3-models-on-a-pc-and-raspberry-pi-9ed70127fe61)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Image by Jelleke Vanooteghem, Unsplash](../Images/48467afd47f2196a4609d2f55e3e7b7a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by [Jelleke Vanooteghem](https://unsplash.com/@ilumire), Unsplash
+  prefs: []
+  type: TYPE_NORMAL
+- en: Nowadays, we can observe an interesting twist in developing new AI models. For
+    a long time, it has been known that bigger models are "smarter" and capable of
+    doing more complex things. But they are also more computationally expensive. Big
+    device manufacturers like Microsoft, Google, and Samsung have already started
+    to promote new AI features to their clients, but it is clear that if millions
+    of users massively use AI on their phones or laptops, the computational cloud
+    costs could be enormous. What is the solution? The obvious way is to run a model
+    on-device, which has advantages in latency (no network connection is required,
+    and the model can be accessed immediately), privacy (no need to process user responses
+    in the cloud), and, naturally, computation costs. Using local AI models is important
+    not only for laptops and smartphones but also for autonomous robots, smart home
+    assistants, and other edge devices.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'At the time of making this article, at least two models were announced that
+    were specially designed for on-device running:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Google’s [Gemini Nano](https://deepmind.google/technologies/gemini/nano/). The
+    model was announced in December 2023; it has [two versions](https://en.wikipedia.org/wiki/Gemini_(language_model))
+    with 1.8B and 3.25B parameters. According to the [developer.android.com](https://developer.android.com/ai/aicore)
+    webpage, the model will be a part of the Android OS and will be available via
+    the AI Edge SDK. However, this model is not open and probably will not be accessible
+    on platforms like HuggingFace.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Microsoft’s [Phi-3](https://azure.microsoft.com/en-us/blog/introducing-phi-3-redefining-whats-possible-with-slms/).
+    The model was released in April 2024\. It is a 3.8B model that is available in
+    two context-length variants, with 4K and 128K tokens (according to Microsoft,
+    7B and 14B models will also be available soon). The model was optimized for NVIDIA
+    and ONNX runtime, and it can also run on a CPU. Last but not least, the Phi-3
+    model is open and can be downloaded.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: At the time of writing this text, Google’s Gemini Nano is in the "early access
+    preview" state and is not [available](https://huggingface.co/microsoft/Phi-3-mini-4k-instruct-gguf)
+    for public testing. Microsoft’s Phi-3 is available on HuggingFace, and we can
+    easily use it. As a baseline, I will use an 8B [Llama-3](https://ai.meta.com/blog/meta-llama-3/)
+    model, which is the newest model from Meta, also released in 2024.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Methodology
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'I will test 3.8B and 8B language models using different prompts with increasing
+    complexity, from "easy" to "hard":'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Simple prompt: answering a user’s simple question.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Text processing: summarization and making an answer for incoming messages.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Tools and agents: answering questions that require external tools.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: To test the models, I will use an open-source [LlamaCpp](https://github.com/abetlen/llama-cpp-python)
+    library and an open-source [GenAI ONNX](https://github.com/microsoft/onnxruntime-genai/tree/main)
+    library from Microsoft. I will test both models on my desktop PC and Raspberry
+    Pi, and we will be able to compare their performance and system requirements.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s get started!
+  prefs: []
+  type: TYPE_NORMAL
+- en: 1\. Install
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '**1.1 Raspberry Pi**The goal of this article is to test the model’s performance
+    on edge devices, and I will use a Raspberry Pi for that:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Raspberry Pi 5, Image Source Wikipedia](../Images/53672c746b7e36fee561a1549bb28a32.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Raspberry Pi 5, Image Source [Wikipedia](https://en.wikipedia.org/wiki/Raspberry_Pi)
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Raspberry Pi is a cheap (about $100) credit card-size single-board ARM-based
+    computer running 64-bit Linux. It has no moving parts, requires only 5V DC power,
+    and has plenty of hardware interfaces (GPIO, Serial, I2C, SPI, HDMI), which makes
+    the Raspberry Pi interesting for robots or smart home devices. But how well can
+    it work with small language models? Let’s figure it out.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Raspberry Pi has its own [Debian-based OS](https://www.raspberrypi.com/software/operating-systems/)
+    made by the Raspberry Pi Foundation, which can be good for basic scenarios and
+    home use, but I’ve found that the newest libraries and software packages are tricky
+    to install. I tried to install the [ONNX GenAI](https://github.com/microsoft/onnxruntime-genai)
+    runtime on the Raspberry Pi OS, but the installation failed. The ONNX GenAI is
+    a new project, and it has a lot of dependencies that do not work "out of the box."
+    In theory, it is possible to find a way to build the newest CMake and GCC with
+    C++20 support from the source, but in my case, it just was not worth the time.
+    So, I decided to use the latest **Ubuntu OS**, which has better software support
+    and fewer compatibility problems. Ubuntu has [official support](https://ubuntu.com/download/raspberry-pi)
+    for the Raspberry Pi as well, so the installation works smoothly:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Raspberry Pi OS Installer, Image by author](../Images/8f52dd7c8b985d82e2789d17b806b678.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Raspberry Pi OS Installer, Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: The code presented in this article is cross-platform, and readers who don’t
+    have a Raspberry Pi can also test the Phi-3 and Llama-3 models on Windows, OSX,
+    or other Linux environments.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**1.2 LlamaCpp**We can use Phi-3 and Llama-3 models with an open-source [LlamaCpp-Python](https://github.com/abetlen/llama-cpp-python)
+    library. LlamaCpp is written in pure C/C++ without any dependencies, and it works
+    on all modern architectures, including CPU, CUDA, and Apple Silicon. We can easily
+    build it for the Raspberry Pi:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'When the installation is done, we also need to download both models:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**1.3 ONNX Generative AI**Another way to use a Phi-3 model is to use Microsoft’s
+    open-source [GenAI ONNX](https://github.com/microsoft/onnxruntime-genai) library.
+    ONNX (Open Neural Network Exchange) is an open format designed to represent machine
+    learning models. Microsoft has a well-written [tutorial](https://github.com/microsoft/onnxruntime-genai/blob/main/examples/python/phi-3-tutorial.md)
+    about using Phi-3 with ONNX. Alas, on a Raspberry Pi, it does not work. *Pip*
+    cannot find a proper installer for the ARM64 `onnxruntime-genai` package, and
+    we need to build it from the source. Before compiling the *onnxruntime-genai*,
+    we need to install the *onnxruntime* package and copy its library files to the
+    source folder:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'When the compilation is done, we can install a new wheel using *pip*:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'As a last step, we need to download the Phi-3 ONNX model:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now, all components are installed, and we are ready for testing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2\. Inference
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: As was written before, I will be using two libraries for running out models,
+    LlamaCpp and ONNX – let’s create Python methods for it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s start with **LlamaCpp**:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'When the model is loaded, we can run the generation stream:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'As for **ONNX**, the process is generally the same, though the code is slightly
+    bigger:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: 3\. Testing The Prompts
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now, let’s see how the Phi-3 model works. As a baseline, I will compare it to
+    the [Llama-3 8B](https://huggingface.co/QuantFactory/Meta-Llama-3-8B-Instruct-GGUF)
+    model, which is the newest small-size model at the time of writing this article.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Before using the models, let’s create helper functions for making a prompt
+    in the required formats:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now, let’s test different prompts with the Phi and Llama models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**3.1 Basic Prompt**As a warm-up, let’s ask a simple question:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: Both models made correct answers, which was expected, there was nothing complex
+    in it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**3.2 Answering The Message**As we can see, basic prompts work well. However,
+    mobile users will likely not ask about the distance to the Moon too often 🙂 Let’s
+    make a more realistic test and ask both models **** to answer a message.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'It was straightforward to find a proper example. I opened LinkedIn and easily
+    found spam mail. I saved it as a Python string (here, a person’s name changed):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: Apparently, some recruiters never read people’s profiles and send broadcast
+    messages, relying on pure luck. I don’t live in the US; I have never used Ethereum;
+    I never worked as a TypeScript developer, and this language is not listed in my
+    skills list. Without any use of ML, I can easily treat it as spam.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s ask both models to write a polite answer:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The answers from both models were surprisingly good:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: As we can see, both models correctly determined the sender and receiver names
+    and provided, in general, a good answer. A Llama-3 model slightly "hallucinated"
+    and wrote about my Typescript and blockchain experience which I don’t have, so
+    the Phi-3 answer was actually more accurate. And subjectively, Phi-3’s style with
+    its sentences like "*I wish your team continued success in their endeavors*" was
+    more interesting to read.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**3.3 Using Tools**Now, let’s try more complex things – how about using the
+    tools? It’s a powerful approach that allows the model to find a proper "instrument"
+    for performing a task. But it also requires a model to obey strict syntax rules,
+    which can be challenging for small 3.8B and 8B models.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s say we have a smart home assistant that can perform three tasks:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: I can ask an assistant about the current weather. In this case, a model should
+    use the online forecast tool.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: I can ask the assistant to switch on or off the light; in this case, a model
+    can trigger a specific action, like sending a signal to the specific pin (we are
+    using a Raspberry Pi that has a GPIO port for connecting external hardware).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Last but not least, we can ask some generic questions, like the previously mentioned
+    distance to the Moon. In this case, the model will use its knowledge as a "knowledge
+    base."
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Firstly, I tried to use tools in LangChain, but it did not work. Apparently,
+    LangChain is mostly tested with the OpenAI API, and I did not find an easy way
+    to customize the prompts for Llama-3 or Phi-3 models without going very deep into
+    the LangChain code. Using a LangChain prompt as a reference, I created my own
+    prompt with the tools I needed:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: You should always think about what to do step by step. First, find an appropriate
+    tool, then use it to find an answer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Begin! ALWAYS use $JSON_BLOB format when responding.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '"""'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now, let's try this prompt with our models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'A **Llama-8B** produced the correct answer in 1 of 3 cases:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: '#> {'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#>    "action": "Knowledge Base",'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#>    "value": "The average distance from Earth to the Moon is approximately
+    384,400 kilometers (238,900 miles)."'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#> }'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#> [PRE17]'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#> {'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#>    "action": "Weather Forecast",'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#>    "value": "London"'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#> }'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#> [PRE18]'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#> {'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#>     "action": "Knowledge Base",'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#>     "value": "The current weather in London is mostly cloudy with a high
+    temperature of 12°C (54°F) and a low of 9°C (48°F). There''s a moderate chance
+    of light rain throughout the day."'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#> }'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#> [PRE19]'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As we can see, these requests are challenging for a small model. Only the second
+    answer was 100% correct. In the first answer, the model "forgot" to wrap a JSON
+    answer into the “` brackets. The second answer is right. The third answer was
+    incorrect; the model first generated the right response but then added "hallucinated"
+    data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Surprisingly, I did not expect any good answer from a smaller 3.8B **Phi-3
+    model**, but its response was actually better:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE20]'
+  prefs: []
+  type: TYPE_PRE
+- en: '#> {'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#>    "action": "Light On",'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#>    "value": "kitchen"'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#> }'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#> [PRE21]'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#> {'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#>     "action": "Weather Forecast",'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#>     "value": "London"'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#> }'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '#> [PRE22]'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Surprisingly, the 3.8B Phi-3 model answered 2 questions from 3 correctly, while
+    the 8B Llama-3 model generated only 1 correct answer. However, as we can see,
+    both models can strongly hallucinate while processing complex requests, and I
+    would be too scared to use tools like this in production. Small models can perform
+    well at processing "plain text" messages but are not so good at making responses
+    with complex syntax and different parameters.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 4\. Performance
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Finally, let’s compare the model’s performance. How well can AI models work
+    on low-power edge hardware without top CUDA devices? To find the difference, I
+    will run both models on the Raspberry Pi 4 and on my 2.5-year-old Ryzen-9 desktop
+    with an 8 GB GPU – not a top configuration for today, but it works fine for most
+    tasks.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To test the performance, I ran a "spam message response" task again. The **inference
+    speed** **on a desktop PC** looks like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/bd77a9876003b03dec6a82d4a4c8885c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: As we can see, for running a model on a CPU, LlamaCpp is faster compared to
+    ONNX. A 3.8B Phi-3 is slightly faster compared to an 8B Llama model, but it is
+    not drastically different. A Phi-3 GPU speed is really good – even on my 8 GB
+    card (which is an absolute minimum for AI tasks in 2024), the computation time
+    is only 1.45 seconds. So, a Phi-3 model can perform really well on a modern laptop
+    with a discrete graphics card or on special NPU (Neural Processing Unit) hardware.
+    And even CPU performance is acceptable – 25 seconds is enough time for a human
+    to read the response; it does not have to be instant.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now, let’s look at the speed of the **Raspberry Pi 4**:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/66c873298a2190795cbaf2b142bdafd0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Alas, the result is drastically worse. It took 5.6 minutes for Llama-8B on a
+    Raspberry Pi 4 to process the same message. A 3.8B Phi-3 model works faster and
+    has a smaller memory footprint, though almost a 4-minute delay is still too long.
+    As for the ONNX, it did not work properly on the ARM architecture at all. I don’t
+    know the reason, but the ONNX performance was about 10 times slower compared to
+    LlamaCpp.
+  prefs: []
+  type: TYPE_NORMAL
+- en: A Raspberry Pi 4 is not the newest model on the market, and a Raspberry Pi 5
+    should be about 2.5x faster. Still, even 2 minutes for a request is too long,
+    so I don’t see an easy way to run a 3.8B model on a device like this. As for modern
+    smartphones, they are fast enough (4435 GFLOPS for Samsung S24 vs. 25 GFLOPS on
+    a Raspberry Pi 5 according to online benchmarks), so I expect a Phi-3 model to
+    work well on modern iOS and Android phones.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'In this article, I tested modern 3.8B and 8B language models on my desktop
+    PC and on the Raspberry Pi 4\. As we can see, the results are interesting:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: From a functionality perspective, a Phi-3 3.8B model works well for language-processing
+    tasks; it can write answers to incoming mail messages and do other similar tasks
+    like text summarization. This can be especially useful on smartphones because
+    typing a long message on a tiny keyboard is exhausting. However, models can sometimes
+    "hallucinate" and produce incorrect information. "Mobile AI" is going to be widespread
+    soon, and it can be a source of confusion for millions of people. Users should
+    have the habit of double-checking all AI-generated messages before sending them.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: For more complex tasks like using agents and tools, both models did not perform
+    well, and I was not able to achieve stable results. But this can be improved with
+    fine-tuning, especially for domain-specific tasks like smart home assistants,
+    where the number of possible commands is not that large.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: From a performance perspective, a 3.8B model works surprisingly fast. Even on
+    my 2.5-year-old GPU, it can write an answer to the message in less than 2 seconds.
+    The same or even better results should be possible on the newest laptops or phones
+    equipped with modern neural processing units (NPUs). But edge devices like the
+    Raspberry Pi are substantially slower; they have enough RAM to run the models,
+    but the response speed is too slow.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Thanks for reading. If you enjoyed this story, feel free [to subscribe](https://medium.com/@dmitryelj/membership)
+    to Medium, and you will get notifications when my new articles will be published,
+    as well as full access to thousands of stories from other authors. You are also
+    welcome to connect via [LinkedIn](https://www.linkedin.com/in/dmitrii-eliuseev/),
+    where I periodically publish smaller posts that are not big enough for a full
+    article. If you want to get the full source code for this and other posts, feel
+    free to visit my [Patreon page](https://www.patreon.com/deliuseev).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Those who are interested in using language models and natural language processing
+    are also welcome to read other articles:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[GPT Model: How Does it Work?](https://towardsdatascience.com/gpt-model-how-does-it-work-74bbcc2e97d1)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[16, 8, and 4-bit Floating Point Formats – How Does it Work?](https://towardsdatascience.com/16-8-and-4-bit-floating-point-formats-how-does-it-work-d157a31ef2ef)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[Process Pandas DataFrames with a Large Language Model](https://towardsdatascience.com/process-pandas-dataframes-with-a-large-language-model-8362468aca47)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[A Weekend AI Project (Part 1): Running Speech Recognition and a LLaMA-2 GPT
+    on a Raspberry Pi](https://towardsdatascience.com/a-weekend-ai-project-running-speech-recognition-and-a-llama-2-gpt-on-a-raspberry-pi-5298d6edf812)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[A Weekend AI Project (Part 2): Using Speech Recognition, PTT, and a Large
+    Action Model on a Raspberry Pi](https://towardsdatascience.com/a-weekend-ai-project-using-speech-recognition-ptt-and-a-large-action-model-on-a-raspberry-pi-ac8d839d078a)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[A Weekend AI Project (Part 3): Making a Visual Assistant for People with Vision
+    Impairments](https://towardsdatascience.com/a-weekend-ai-project-making-a-visual-assistant-for-people-with-vision-impairments-df0b9f0b8c23)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[CodeLlama vs. CodeGemma: Using Open Models for AI Coding Assistance](https://towardsdatascience.com/codellama-vs-codegemma-using-open-models-for-ai-coding-assistance-da446c9157b8)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL

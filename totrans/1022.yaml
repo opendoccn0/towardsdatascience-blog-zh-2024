@@ -1,0 +1,409 @@
+- en: 'Spatial Index: R Trees'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/spatial-index-r-trees-5ac6ad36ca20](https://towardsdatascience.com/spatial-index-r-trees-5ac6ad36ca20)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: If you have been following the [Spatial Index Series](https://pyblog.medium.com/list/index-express-a3c24005a27a),
+    it started with the need for multi-dimensional indexes and an introduction to
+    [space-filling curves](https://medium.com/towards-data-science/spatial-index-space-filling-curves-e67baec2186a),
+    followed by a deep dive into [grid systems](https://medium.com/towards-data-science/spatial-index-grid-systems-f02880fb147a)
+    (GeoHash and Google S2) and [tessellation](https://medium.com/towards-data-science/spatial-index-tessellation-aca39463fe9f)
+    (Uber H3).
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this post, let’s explore the [R-Tree](https://en.wikipedia.org/wiki/R-tree)
+    data structure (data-driven structure), which is popularly used to store multi-dimensional
+    data, such as data points, segments, and rectangles.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 1\. R-Trees and Rectangles
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: For example, consider the plan of a university layout below. We can use the
+    R-Tree data structure to index the buildings on the map.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To do so, we can place rectangles around a building or group of buildings and
+    then index them. Suppose there’s a much bigger section of the map signifying a
+    larger department, and we need to query all the buildings within a department.
+    We can use the R-Tree to find all the buildings within (partially or fully contained)
+    the larger section (query rectangle).
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the above figure, the red rectangle represent the query rectangle, used to
+    ask the R-Tree to get all the buildings that intersect with the query rectangle
+    (`R2, R3, R6`).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2\. R-Tree – Intuition
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The main idea in R-trees is the [minimum bounding rectangles](https://en.wikipedia.org/wiki/Minimum_bounding_rectangle).
+    We’ll come to what "minimum" implies in a second.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The inner node of an R-tree is as follows: We start with the root node, representing
+    the large landscape. The inner nodes are guideposts that hold pointers to the
+    child nodes we need to go down to in the tree. i.e. each entry of a node points
+    to an area of the data space (described by MBR).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: For instance, think of a [Binary Search Tree](https://en.wikipedia.org/wiki/Binary_search_tree).
+    From the root node, we make a decision to go left or right. The R-tree is similar,
+    but more of an [M-way tree](https://www.pyblog.xyz/b-tree), where each node can
+    have multiple entries as seen above. Instead of having integer or string values
+    (one-dimensional), the inner nodes consist of entries (multi-dimensional). In
+    the example, there are 4 entries of rectangles.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2.1\. MBR – Minimum Bounding Rectangle
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Minimum Bounding Rectangles, `R1, R2, R3, R4`, contain the objects which are
+    stored in the sub-trees in a minimal way. For instance, say we have 3 rectangles
+    `R11, R12, R13`. `R1` is the smallest rectangle that can be created to completely
+    contain all three rectangles, hence the name "minimum."
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2.2\. Search Process and Overlapping MBRs
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'The search process in an R-tree is simple: for a query object/query rectangle;
+    at an inner node, it is the decision to check if any of the entries in a node
+    intersect with the query rectangle.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: For example, consider a query rectangle `Q1`. It’s clear that R1 intersects
+    with `Q1`, so we would follow down the tree from `R1`. Similarly, `Q2` intersects
+    with `R2`. However, in scenarios where the query rectangle intersects with multiple
+    entries/rectangles (`Q3` with `R2, R3, R4`), all the intersecting rectangles have
+    to be searched. This can happen if the indexing is not optimized and has to be
+    avoided as it defeats the purpose of indexing in the first place.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2.3\. R-Tree – Properties
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Here’s a bit of a larger example of an R-tree.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Every node in an R-tree has between `m` and `M` entries. More specifically,
+    each node has between `m ≤ ⌈M/2⌉ and M` entries. The node has at least 2 entries
+    unless it’s a leaf.
+  prefs: []
+  type: TYPE_NORMAL
+- en: By now, if you also read the blog post on [B-Trees and B+ Trees](https://www.pyblog.xyz/b-tree),
+    you’ll see that an R-Tree is quite similar to a B+ Tree. It uses a similar idea
+    to split the space at each (inner) node into multiple areas. However, B+ Trees
+    mostly work with one-dimensional data, and the data ranges do not overlap.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 3\. Search using an R-Tree
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Now that we know the idea behind R-Trees and the search process, Let’s put
+    a clear-cut definition to the search process:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Goal: Find all rectangles that overlap with the given rectangle `S` (query
+    rectangle).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Let `T` denote the node (at the current level/sub-tree).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'S1 (Search in sub-trees): If `T` is not a leaf, check all the entries `E` in
+    `T`. If the MBR of `E` overlaps with `S`, then continue the search in the sub-tree
+    to which `E` points.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'S2 (Search in Leaves): If `T` is a leaf node, inspect all entries of `E`. All
+    entries that overlap with `S` are part of the query result.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 4\. Inserting to an R-Tree
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Coming to inserts, consider a leaf node (MBR) as shown below with 3 entries/objects,
+    `R1`, `R2`, and `R3`. Let’s assume that the leaf is not full yet (MBR has a threshold
+    capacity on the number of objects it can hold).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Say, there’s a new rectangle `R4` coming and it has to be inserted inside the
+    leaf node. As you can see, in order to capture the new objects, the MBR is adjusted,
+    i.e., enlarged to minimally contain `R1` to `R4`. Going on and inserting another
+    object `R5`, the MBR is once again adjusted.
+  prefs: []
+  type: TYPE_NORMAL
+- en: On an insert, when the MBR is updated, i.e., contains more objects, the new
+    MBR has to be updated not only for the node but also propagated to other lower
+    levels and potentially (not always) up to the root node. This is to reflect that
+    the sub-tree now contains more information.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 4.1\. Choice for Insert
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Unlike the example, it’s not always clear in which node/sub-tree an object
+    should be inserted. Here: `MBR1`, `MBR2`, or `MBR3`.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The question is, in which MBR should we insert `R1` into? Setting aside any
+    rules or justification for a second, `R1` can be inserted into any MBR.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Inserting into `MBR1` would need to immensely grow/expand `MBR1` to fully contain
+    `R1`. The implication? Say there’s a query rectangle `Q1`. After leading down
+    the sub-tree to `MBR1`, we find that there’s nothing (no objects). This is because,
+    to contain `R1`, we have expanded `MBR1` so much that there is a lot of space
+    without any objects. So, it’s fair to conclude that one criterion to add is to
+    insert into MBRs that need to expand the least.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Going by that, inserting into `MBR2` is a better option as opposed to `MBR1`.
+    Similarly, `MBR3` may not be a bad option either, depending on the expansion factor.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Stating the obvious (for implementation), the minimum-bounding-rectangle (MBR)
+    is defined as the rectangle that has the maximal and minimal values of all rectangles
+    in each dimension.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Summarizing the insertion into R-Tree so far:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In principle, a new rectangle can be inserted into any node.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: If the node is full, a split needs to be performed (more on that in the next
+    section).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: If not, the MBR may have to be adjusted/expanded to accommodate new objects
+    (as seen ).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Observations:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Extending bounding boxes is a critical factor for the performance of the R-Tree.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Try to minimize overlap (of the MBRs).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Try to minimize spread (the size of the MBR, as seen in section 4.1).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 4.2\. Insert – Algorithm
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Here’s the algorithm proposed by the author of the R-Tree paper "[A Dynamic
+    Index Structure for Spatial Searching](https://www.researchgate.net/publication/221213205_R_Trees_A_Dynamic_Index_Structure_for_Spatial_Searching),"
+    by A. Guttman, 1984.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The rest of this section is mostly going over snippets of code and explanations
+    from this paper, but with more examples and visualization.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Algorithm: Search for leaf to insert ([ChooseLeaf](https://en.wikipedia.org/wiki/Hilbert_R-tree#Insertion)):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'CS1: Let `N` be the root.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'CS2:'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: If `N` is a leaf, return `N`.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'If `N` is not a leaf: Search for an entry in `N` whose rectangle (MBR) requires
+    the least area increase in order to accommodate the new rectangle. In the case
+    where there are multiple options, consider an entry that has the smallest (in
+    area) MBR.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'CS3: Let `N` be the child node, then continue to step CS2 (repeat).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: A much simpler example of 8 objects, each object with one multidimensional attribute
+    (Range or line-segments on x-axis) and one identity (Color). To insert these objects
+    one by one in an empty R-tree of degree `M = 3` (maximum number of entries at
+    each node) and `m ≥ M/2` (minimum number of entries at each node = 2).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Observation: in the case where the selected leaf is already full, a splitting
+    operation is performed. Let’s understand the overflow problem better (the split
+    problem):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 4.3\. Handling Overflow
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In the case a node/leaf is full and a new entry cannot be stored anymore, a
+    split needs to be performed, just as for a B+ Tree. The difference is that the
+    split can be done arbitrarily and not only in the middle as for a B+ Tree.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 4.3.1\. The Split Problem
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Given `M + 1` entries in a node (exceeded maximum capacity per node), which
+    two subsets of these entries should be considered as new and old nodes?
+  prefs: []
+  type: TYPE_NORMAL
+- en: To better understand the split problem, let’s take a step back and consider
+    4 rectangles (`R1, R2, R3, R4`) that need to be assigned to two nodes (MBRs) in
+    a meaningful way.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Why is one better than the other? As mentioned before (Section 4.1), the area
+    of expansion of the poor split is much larger compared to the good split (despite
+    the overlap). This leads to more empty spaces in the node/MBR that do not have
+    any objects.
+  prefs: []
+  type: TYPE_NORMAL
+- en: A realistic use case for an R-Tree is `M = 50` and there are `2^(M-1)` possibilities.
+    Hence, a naive approach to look at all possible subsets and choose the best one
+    is not practical (too expensive!).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '4.3.2\. The Split Problem: Quadratic Cost'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Search for split with smallest possible area
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Cost is Quadratic in `M` and linear in number of dimensions `d`.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Idea:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Search for pairs of entries that would cause the largest MBR area if placed
+    in the same node. Then put these entries in two different nodes
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Then: Consider all remaining entries and consider the one (among the 2 nodes)
+    for which the increase in area (of MBR) has the largest possible difference between
+    the two nodes.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: This entry is assigned to the node with the smallest increase. Repeat until
+    all entries are assigned
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: In this example, two nodes, `MBR1` and `MBR2`, are created. `R1` and `R2` in
+    the same MBR would lead to creating the largest MBR. `R3` is then inserted into
+    `MBR1` and not `MBR2`, as the area increase of `MBR1` is smaller compared to `MBR2`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Method "AdjustTree," is called whenever a new entry is inserted. It is responsible
+    for adapting the parent’s MBR and propagating the changes bottom up, handling
+    splits as well as changes to MBRs. In the worst case, the propagation can be up
+    to the root node.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 5\. R-Tree Variants
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: R-trees do not guarantee good worst-case performance, but generally speaking,
+    they perform well with real-world data. Addressing this specific problem, the
+    [Priority R-tree](https://en.wikipedia.org/wiki/Priority_R-tree) is a worst-case
+    [asymptotically optimal](https://en.wikipedia.org/wiki/Asymptotically_optimal_algorithm)
+    alternative to the spatial tree R-tree, which is essentially a hybrid between
+    a k-dimensional tree ([k-d tree](https://en.wikipedia.org/wiki/K-d_tree)) and
+    an R-tree.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Another commonly used variant is the [R*-Tree](https://en.wikipedia.org/wiki/R*-tree),
+    which uses the same algorithm as the regular R-tree for query and delete operations.
+    However, while inserting, the R*-tree uses a combined strategy: for leaf nodes,
+    overlap is minimized, and for inner nodes, enlargement and area are minimized,
+    making the tree construction slightly more expensive.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The [R+-Tree](https://en.wikipedia.org/wiki/R%2B_tree), on the other hand, solves
+    one main problem to ensure nodes do not overlap with each other, leading to better
+    point query performance. However, it does so by inserting an object into multiple
+    leaves if necessary, which is a disadvantage due to duplicate entries and larger
+    tree size.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The [Hilbert R-Tree](https://en.wikipedia.org/wiki/Hilbert_R-tree) uses [space-filling
+    curves](https://www.pyblog.xyz/spatial-index-space-filling-curve), specifically
+    the Hilbert curve, to impose a linear ordering on the data rectangles. It has
+    two variants: Packed Hilbert R-trees, suitable for static databases in which updates
+    are very rare, and dynamic Hilbert R-trees, suitable for dynamic databases where
+    insertions, deletions, or updates may occur in real time.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 6\. Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: R-trees have come a long way since the first paper was published in 1984\. Today,
+    their applications span over multi-dimensional indexes, computer graphics, video
+    games, spatial data management systems, and many more.
+  prefs: []
+  type: TYPE_NORMAL
+- en: On the flip side, R-trees can degrade badly with discrete data. Hence, it’s
+    highly recommended to understand the data representation before using R-trees.
+    R-trees are also relatively slow when there’s a very high mutation rate, i.e.,
+    where the index changes often; this is because of the higher cost for constructing
+    and updating the index (due to tree rebalancing) and they are more optimized for
+    various search operations. Lastly, R-trees can be a poor algorithm choice when
+    primarily dealing with points as opposed to polygons/regions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 7\. References
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Unless otherwise noted, all images are by the author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE

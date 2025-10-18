@@ -1,0 +1,570 @@
+- en: Building a Random Forest by Hand in Python
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/building-a-random-forest-by-hand-in-python-187ac0620875](https://towardsdatascience.com/building-a-random-forest-by-hand-in-python-187ac0620875)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Photo by FlyD on Unsplash](../Images/b901d6ea5c62b0cafaa801adbf4259c2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Photo by [FlyD](https://unsplash.com/@flyd2069?utm_source=medium&utm_medium=referral)
+    on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
+  prefs: []
+  type: TYPE_NORMAL
+- en: From [drug discovery](https://www.sciencedirect.com/science/article/abs/pii/S0957417416306819)
+    to [species classification](https://www.mdpi.com/2072-4292/4/9/2661), [credit
+    scoring](https://journals.sagepub.com/doi/abs/10.1177/2278533718765531) to [cybersecurity](https://www.sciencedirect.com/science/article/pii/S1877050916311127)
+    and more, the random forest is a popular and powerful algorithm for modeling our
+    complex world. Its versatility and predictive prowess would seem to require cutting-edge
+    complexity, but if we dig into what a random forest actually is, we see **a shockingly
+    simple set of repeating steps.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'I find that the best way to learn something is to play with it. So to gain
+    an intuition on how random forests work, let’s build one by hand in Python, starting
+    with a decision tree and expanding to the full forest. We’ll see first-hand how
+    flexible and interpretable this algorithm is for both classification and regression.
+    And while this project may sound complicated, there are really only a few core
+    concepts we’ll need to learn: 1) how to iteratively partition data, and 2) how
+    to quantify how well data is partitioned.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Background
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Decision tree inference
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: A decision tree is a supervised learning algorithm that identifies **a branching
+    set of binary rules that map features to labels** in a dataset. Unlike algorithms
+    like logistic regression where the output is an equation, the decision tree algorithm
+    is [nonparametric](https://machinelearningmastery.com/parametric-and-nonparametric-machine-learning-algorithms/),
+    meaning it doesn’t make strong assumptions on the relationship between features
+    and labels. This means that decision trees are free to grow in whatever way best
+    partitions their training data, so the resulting structure will vary between datasets.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'One major benefit of decision trees is their explainability: each step the
+    tree takes in deciding how to predict a category (for classification) or continuous
+    value (for regression) can be seen in the tree nodes. A model that predicts whether
+    a shopper will buy a product they viewed online, for example, might look like
+    this.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/bb7f53e787c9a83d2f204b5a1f2c459b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Starting with the **root**, each node in the tree asks a binary question (e.g.,
+    *"Was the session length longer than 5 minutes?"*) and passes the feature vector
+    to one of two child nodes depending on the answer. If there are no children –
+    i.e., we’re at a **leaf node** – then the tree returns a response.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/a7887a044cce7eb931ac812481a6a157.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: (We’ll focus on classification in this blog post, but a decision tree regressor
+    would look identical but with continuous values returned rather than class labels.)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Decision tree training
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '*Inference*, or this prediction process, is pretty straightforward. But *building*
+    this tree is much less obvious. How is the binary rule in each node determined?
+    Which features are used in the tree, and in what order? Where does a threshold
+    like 0.5 or 1 come from?'
+  prefs: []
+  type: TYPE_NORMAL
+- en: To understand how decision trees are built, let’s imagine we’re trying to partition
+    a large dataset of shapes (squares and triangles) into smaller datasets of *only
+    squares* or *only triangles* based on their features. In the ideal case, there’s
+    some categorical feature that perfectly separates the shapes.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/cdb3178ca1014aa1588fb959d94561f5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: But it’s never *that* easy. If you’re lucky, maybe there’s a continuous feature
+    that has some threshold that perfectly separates the shapes instead. It takes
+    a couple tries to find the exact threshold, but then you have your perfect split.
+    (Phew!)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/003cbd397852f4e97322653639f3778a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Well… it’s never really that easy, either. In this toy example, all triangles
+    and squares are identical, meaning it’s trivial to separate their feature vectors.
+    (Find one rule that works for one triangle and it works for all triangles!)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**But in the real world, features don’t map so neatly to labels.** Going back
+    to our e-commerce example, a feature like *time spent on the site* in a session
+    might not be able to perfectly partition the classes at any threshold.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/decb0a7d59a41d587cfb268a2254449f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'So what do we do if no feature at any threshold can perfectly split our data?
+    In this case, **we need a way to quantify how *"mixed"* a set of labels is.**
+    One common metric is **[Gini impurity](https://en.wikipedia.org/wiki/Decision_tree_learning#Gini_impurity)**,
+    which is calculated with the following equation:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/8ec85ce3e26a1fd26557589f18708bc5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Here, *pk* is the probability of a randomly-drawn sample belonging to class
+    *k* among our *m* classes. For our squares and triangles, since we only have two
+    classes and the probabilities must sum to 1, we can just define the whole equation
+    in terms of *pk*.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/4e93dc03e3db37f804ac37d5dabf8d7c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Below is a visual representation of the Gini impurity as a function of *p*✓,
+    the probability of randomly selecting a positive label from the set. [1] (We’ve
+    just replaced *pk* with *p*✓ to indicate that the checkmarks are the positive
+    class.) The lowest impurity is when the elements in the set are either all *not*
+    checkmarks (i.e., x’s) or all checkmarks. The impurity peaks when we have equal
+    numbers of x’s and checkmarks.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image adapted from Data Science for Business: What You Need to Know about
+    Data Mining and Data-Analytic Thinking](../Images/dc91c3328483f902926c04e9898600b1.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Image adapted from *[Data Science for Business: What You Need to Know about
+    Data Mining and Data-Analytic Thinking](https://www.oreilly.com/library/view/data-science-for/9781449374273/)*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: When identifying rules to partition our classes, then, we can simply **select
+    a split such that we *minimize the weighted Gini impurity* of the subsets.** (Each
+    subset has its own impurity, so we take the average weighted by the number of
+    samples in each subset.) For a given feature, we can split the data on all possible
+    values of that feature, record the weighted Gini impurity of the subsets, and
+    then select the feature value that resulted in the lowest impurity.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Below, splitting the feature *Age of account* on 35 days best separates users
+    who buy a product from those who don’t (in an imaginary dataset).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/1bf6611986e033c0c9834dd251dd583e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can repeat this process for all features and **select the feature whose optimal
+    split resulted in the lowest impurity.** Below, we see that the optimal split
+    for *Session length* results in a lower Gini impurity than the best splits for
+    *Age of account* and *Is frequent shopper*. *Is frequent shopper* is a binary
+    feature, so there’s only one value to split with.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/2aa05f5bdfce75dd90e82b40b4c1c660.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Splitting on *Session length > 5 min* therefore becomes the first fork in
+    our decision tree.** We then repeat our process of iterating through features
+    and values and choosing the feature that best partitions the data for each subset,
+    then *their* subsets, and so on until we either have perfectly partitioned data
+    or our tree reaches a maximum allowed depth. (More on that in the next section.)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Below is the tree we saw earlier but with the training data displayed in each
+    node. Notice how the positive and negative classes become progressively separated
+    as we move down the tree. Once we reach the bottom of the tree, the leaf nodes
+    output the majority class – the *only* class, in our case – in their data subset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/189518d0cc5bca7c38fcba02c6c89d3d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Random forests
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The decision tree above partitions the data until the subsets contain only labels
+    of one class (i.e., Gini impurity = 0). While this maximizes our model’s ability
+    to explain its training data, we risk **overfitting** our model to our data. **Think
+    of it like the model *memorizing* every feature-label combination rather than
+    learning the *underlying patterns*.** An overfit model struggles to generalize
+    to new data, which is usually our goal with modeling in the first place.
+  prefs: []
+  type: TYPE_NORMAL
+- en: There are a few ways to combat overfitting. One option is to **limit the depth
+    of the tree**. If we limited the above tree to only two levels, for example, we
+    would end the left branch at the *Is frequent shopper* split.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/62856e66ac4bb1a57c7ad5d1a5fa2c6d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The leaf nodes on the left branch now have mixed labels in their subsets. Allowing
+    for this "impurity" might seem suboptimal, but it’s a strong defense against noisy
+    features: **if *Time idle* and *Age of account* had predictive power in our training
+    data just due to chance, a model that excluded those features would be better
+    at generalizing to new data.**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Limiting tree depth works well, but we can pair it with an even stronger strategy:
+    **[ensemble learning](http://www.scholarpedia.org/article/Ensemble_learning)**.
+    In machine learning – [and in animal collectives](https://medium.com/towards-data-science/fish-schools-as-ensemble-learning-algorithms-4ab5da240e62)
+    – **aggregating a *set* of predictions often achieves higher accuracy than any
+    individual prediction.** Errors in individual models cancel out, allowing a clearer
+    look at the underlying patterns in the data being modeled.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/8e216e69e2d69fdb14f38e796e0424fd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: This sounds great, but there needs to be *variation* in model predictions for
+    an ensemble to be useful. The algorithm we described in the last section – splitting
+    on all values of all features to get the lowest Gini impurity – is deterministic.
+    For a given dataset, our algorithm always outputs the same decision tree [2],
+    so training 10 or 100 trees as an ensemble wouldn’t actually accomplish anything.
+    So how is a forest any better than an individual tree?
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is where *randomness* comes in. **Both *the way our data is split* and
+    *the data itself* varies between trees in a random forest**, allowing for variation
+    in model predictions and greater protection against overfitting.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s start with the data. We can protect against outliers hijacking our model
+    with meaningless correlations by **[bootstrapping](https://en.wikipedia.org/wiki/Bootstrapping_(statistics))**
+    our data, or *sampling with replacement*. The idea is that outliers are rare,
+    so they’re less likely to be randomly selected than samples reflecting genuine
+    relationships between features and labels. Bootstrapping lets us give each decision
+    tree in our forest a slightly different dataset that should **still contain the
+    same general trends.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/569ed7f3ec49b2cf8c4261e0fb86ce21.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: The second way is that random forests randomly select only a subset of the features
+    when evaluating how to split the data. scikit-learn’s `RandomForestClassifier`,
+    [for example](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestClassifier.html),
+    only considers the square root of the number of features when searching for the
+    thresholds that minimize Gini impurity.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'These methods might seem strange – why wouldn’t we use all our features, and
+    why would we purposely duplicate and drop rows in our data? And indeed, each individual
+    tree we produce this way often has significantly *worse* predictive power than
+    a normal decision tree. But when we aggregate dozens of these Swiss-cheese trees,
+    a surprising result emerges: a forest that is collectively *more accurate* than
+    our original decision trees.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Photo by Saad Salim on Unsplash](../Images/e0c298997bd29f8f878026f0b0281f39.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Photo by [Saad Salim](https://unsplash.com/@saadx?utm_source=medium&utm_medium=referral)
+    on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Implementation
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Let’s now implement a random forest in Python to see for ourselves. We’ll start
+    with the nodes of a tree, followed by a decision tree and finally a random forest.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Node
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Let’s start with a class that will serve as a node in our decision tree. The
+    class will have the following attributes used for **training**:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: A subset of data (or entire dataset for the root node)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The proportion of positive labels and Gini impurity of this subset
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Pointers to left and right child nodes, set to `None` if the node is a leaf
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'The class will also have the following attributes for **classifying new data**:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: A feature name and threshold, used to point the input towards the left or right
+    child node (if the node is not a leaf)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Which label to return (if the node is a leaf)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We can construct a `Node` class that meets these criteria with the below code.
+    While the [source code in GitHub](https://github.com/mgsosna/ML_projects/tree/master/random_forest)
+    has more thorough docstrings and input validation, I’ll share a slimmed down version
+    here for readability. Note that we’ll call this file `node.py` and reference it
+    in later files.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: So far the code is fairly lightweight. We instantiate the node by specifying
+    a dataframe (`df`) and the column containing labels (`target_col`). We create
+    empty attributes for the left and right child nodes (`self.left`, `self.right`)
+    and the feature and threshold values used for inference. Finally, we calculate
+    *pk* (the proportion of 1’s in target column) and the Gini impurity with the `_set_pk`
+    and `_set_gini` methods, respectively.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now let’s add the logic for iterating through the values of a feature and identifying
+    the threshold that minimizes the Gini impurity in the child nodes. The function
+    `split_on_feature` runs the helper function `_process_split` on each unique value
+    in a feature. If any values are left after removing nulls (for leaf nodes, the
+    list will be empty), we return the Gini impurity, feature threshold, and left
+    and right child nodes for the split that resulted in the lowest impurity.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here’s `_process_split`, which does the actual work. We split `self.df` on the
+    feature threshold, end early if either child dataset is empty, create child nodes
+    with the subsets, and finally calculate the weighted Gini impurity.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Let’s quickly test it out. Below, we instantiate a node and have it find the
+    optimal split for the data. `split_on_feature` returns the weighted Gini impurity
+    of 0.0 in the child nodes because we can perfectly partition the labels at a value
+    of 2 (the second returned value). The third and fourth values are the left and
+    right child nodes from the partitioning.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: Decision tree
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The next step is to arrange nodes in a tree to best partition training data
+    and most accurately classify new data. Let’s start with the basic structure, then
+    the ability to train the classifier (i.e., build the tree) and generate predictions.
+    We store our `decision_tree.py` file in the same directory as `node.py` and import
+    `Node` from the file.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Our `DecisionTree` class begins with the root node, which is a `Node` we instantiate
+    with `df` and `target_col`. `feature_select` controls the proportion of features
+    we use when training the trees of a random forest; we’ll default to 100% of features
+    for the base decision tree class. `max_depth` specifies the maximum depth our
+    tree can grow, which helps prevent overfitting.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now let’s write the logic to build the tree. Proving that all that Leetcode
+    I studied is useful outside of just coding interviews, we use a stack to perform
+    a depth-first traversal, iteratively calling `_process_node` on each node and
+    appending its children to the stack. We also keep an eye on our current depth
+    to ensure we don’t exceed `self.max_depth`. Once we’ve processed all nodes, we
+    return our `DecisionTree` instance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: What actually happens in `_process_node`? We start by randomly selecting a subset
+    of features (or just all of them if `self.feature_select` is 1.0), followed by
+    iterating through those features and calling the node’s `split_on_feature` method
+    to find that feature’s optimal split. We then find the feature whose split resulted
+    in the lowest Gini impurity in the child nodes and compare it to our current node’s
+    impurity. If the best split resulted in a lower impurity, we return the child
+    nodes; if not, we return `None` to indicate we should stop traversing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: The above code allows us to build a tree. Now let’s write the code for generating
+    predictions. Our `classify` function is just a wrapper around the helper `_classify`
+    and lets us generate predictions on a dataframe of feature vectors (rather than
+    just one at a time). The real work is done in `_classify`, which recursively moves
+    to the left or right child node depending on how the feature vector compares to
+    the node’s threshold. A leaf node has `None` for its `feature` and `threshold`
+    attributes, so we then return a label of `1` if the node’s *pk* is greater than
+    0.5, else `0`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: Random Forest
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We have everything we need for a decision tree classifier! The hardest work
+    – by far – is behind us. Extending our classifier to a random forest just requires
+    generating multiple trees on bootstrapped data, since we’ve already implemented
+    randomized feature selection in `_process_node`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: So let’s create a `random_forest.py` file that contains a `RandomForest` class.
+    As always, we instantiate the class with a dataframe (`df`) and target column,
+    and like the `DecisionTree` class we have a `feature_select` and `max_depth` parameter.
+    Instantiation now also takes an `n_trees` parameter.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Training is straightforward: we create `n_trees` bootstrapped dataframes, instantiate
+    a `DecisionTree` for each one, then call `.build_tree` to train each decision
+    tree.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Classification is also simple: we have each tree in the forest classify the
+    inputted `feature_df`, then return the most common predicted label for each row.
+    I found that the easiest way to do this was to cast the `preds` list to a dataframe
+    and then take the mode.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: And… that’s it! If we run the script [run.py](https://github.com/mgsosna/ML_projects/blob/master/random_forest/run.py),
+    we can compare the accuracies of our `DecisionTree` classifier, the average tree
+    in a `RandomForest`, the full `RandomForest`, and scikit-learn’s `RandomForestClassifier`
+    for good measure. The results will vary by dataset, number of trees per forest,
+    etc., but we can see that our lone decision tree has higher accuracy than the
+    average tree in the forest, and that the full random forest is substantially stronger
+    than individual trees. Unsurprisingly, scikit-learn has the highest accuracy…
+    but we didn’t do too badly!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Photo by Todd Quackenbush on Unsplash](../Images/c29a9bac7c46ee8cd7cf24e085507605.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Photo by [Todd Quackenbush](https://unsplash.com/@toddquackenbush?utm_source=medium&utm_medium=referral)
+    on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusions
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'In this post, we covered one of the most popular and powerful algorithms in
+    machine learning: the random forest. We started with the theory, explaining how
+    decision trees use metrics such as Gini impurity to identify the value of a feature
+    that best splits a dataset. We then showed how we can build a tree by iteratively
+    identifying the feature whose optimal split most reduces Gini impurity until the
+    classes are either perfectly separated or we reach a maximum accepted depth. We
+    explained how a random forest is constructed with dozens of decision trees, random
+    feature selection, and bootstrapped datasets. Finally, we wrote some code to test
+    the theory.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you’re hungry for more, there are plenty of mini projects to try. You could
+    visualize how the same feature can be used multiple times in a tree if it has
+    a highly non-linear relationship with the target variable. We didn’t cover regression
+    in this post, but it wouldn’t take much effort to modify our code to handle a
+    continuous target. It’d be interesting to see how the predictive power of the
+    vanilla `DecisionTree`, the average random forest tree, and the full forest diverge
+    as a function of the amount of data and number of columns. Finally, if anyone
+    wants to parallelize how `RandomForest` trains trees, feel free to submit a PR.
+    😜
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thanks for reading! Matt
+  prefs: []
+  type: TYPE_NORMAL
+- en: 1\. Decision tree training
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: This figure was a serious labor of love. Figuring out how to get the curve (and
+    circles) to transition from one color to another was tricky, but surprisingly
+    the hardest part was dealing with the spacing of the x’s and checkmarks to keep
+    them cleanly within the circles but not too bunched up. I changed the icons and
+    colors of this figure so many times that I ended up [writing a script](https://github.com/mgsosna/python-art/tree/main/color-transition)
+    to generate it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here’s a version of the figure I had for a while before I thought I needed a
+    clearer visual distinction from the toy example (partitioning shapes) and the
+    main example in the post (e-commerce).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/d088527933e577b9448d860645e2aa26.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2\. Random forests
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: You can see for yourself how `sklearn` outputs identical decision trees for
+    a given dataset with the below code. Note that we need to specify the same `random_state`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE

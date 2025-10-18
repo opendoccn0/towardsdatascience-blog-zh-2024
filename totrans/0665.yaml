@@ -1,0 +1,509 @@
+- en: Improving RAG Answer Quality Through Complex Reasoning
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/improving-rag-answer-quality-through-complex-reasoning-2608ec6c2a65](https://towardsdatascience.com/improving-rag-answer-quality-through-complex-reasoning-2608ec6c2a65)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: TLDR;
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this article, we will explore multi-hop retrieval and how it can be leveraged
+    to build RAG systems that require complex reasoning
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We will see the technique by building a Q&A chatbot in the healthcare domain
+    using Indexify, OpenAI, and DSPy.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: How the multi-hop chain-of-thought RAG efficiently answers complex questions.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Introduction
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Retrieval-Augmented Generation (RAG) systems have emerged as a powerful approach
+    to building LLM-powered applications. RAG systems operate by first retrieving
+    information from external knowledge sources using a retrieval model, and then
+    using this information to prompt LLMs to generate responses.
+  prefs: []
+  type: TYPE_NORMAL
+- en: However, a basic RAG system (also known as naive RAG) may face challenges when
+    dealing with complex queries that require reasoning over multiple pieces of information.
+    This is where multi-hop retrieval comes into play.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In multi-hop retrieval, the system gathers information across multiple steps
+    or "hops" to answer complex questions or gather detailed information. This technique
+    is common in advanced question-answering systems, where multiple sources or documents
+    contain the necessary information to answer a question.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Building a multi-hop retrieval is a key challenge in natural language processing
+    (NLP) and information retrieval because it requires the system to understand the
+    relationships between different pieces of information and how they contribute
+    to the overall answer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this article, my goal is to showcase the process for building a multi-hop
+    retrieval system using DSPy and Indexify. I will use the technique in a RAG system
+    for the healthcare domain, and demonstrate how it improves response quality.
+  prefs: []
+  type: TYPE_NORMAL
+- en: What Is Multi-Hop Retrieval?
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: To understand multi-hop retrieval better, **let’s look at one example first.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Note that the retrieval step below does not have access to the Internet and
+    is dependent on the context you provide.**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Suppose you have a query: "Who was the captain of India in the T20 World Cup
+    2024 co-hosted by the West Indies and the United States?"'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s say we feed this question to a vector database, and we get two nearest
+    matching context passages that can solve this question:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '"After Virat Kohli stepped down as India’s T20 captain **in 2021** following
+    the unsuccessful 20-over World Cup format, the animosity between…"'
+  prefs: []
+  type: TYPE_NORMAL
+- en: And
+  prefs: []
+  type: TYPE_NORMAL
+- en: '"Rohit Sharma has been named **the new captain of India’s T20 side**, replacing
+    Virat Kohli, the cricket board said after the side was dumped out …"'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Nowhere in these two passages is it mentioned exactly who was captain of the
+    team in the 2024 World Cup, but if we were to choose one, we would answer "Rohit
+    Sharma" since:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Virat Kohli stepped down in 2021, and
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Rohit Sharma took over as the new captain.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: So, it’s highly likely that Rohit Sharma is still the captain in 2024\. Again,
+    based on the available context, one could say we had to **hop two times** before
+    reaching the answer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This logical thinking is normal to us since we are humans, but it’s a big task
+    for machine learning models. Thanks to LLMs, we can now easily solve such questions
+    using multi-hop retrieval.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by the author.](../Images/b0fd0be27c0d98ee4b29bb7cdf1c9803.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by the author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Some applications of multi-hop retrieval include:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Healthcare Bots:** Finding and querying over patients’ admission data.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Text Summarizers:** Summarizing large amounts of text efficiently.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Question-Answering Bots:** Providing answers to various types of queries.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Legal Industry:** Creating a retrieval model for legal cases.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**HR Industry:** Finding perfect candidates for a job by matching certain filters.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Problem Statement
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this experiment, I will build a Multi-Hop Question-Answering chatbot using
+    Indexify, OpenAI, and DSPy (a Declarative Sequencing Python framework). DSPy is
+    a framework that enables declarative programming of language models (LMs), replacing
+    traditional prompting with composable modules. The framework is extremely useful
+    for building LLM-powered applications that involve complex reasoning.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Architecture Overview
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Indexify
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[Indexify](https://getindexify.ai/) is a highly scalable data framework designed
+    to build ingestion and extraction pipelines for unstructured data. These pipelines
+    are defined using declarative configuration. Each stage of the pipeline can perform
+    structured extraction using any AI model or transform ingested data. The pipelines
+    start working immediately upon data ingestion into Indexify, making them ideal
+    for interactive applications and low-latency use cases.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Indexify solves a major problem affecting RAG systems: scalable and predictable
+    parsing of unstructured data.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: OpenAI
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'We will be using OpenAI’s API to generate responses. You can also use their
+    APIs if you have an account with them. Head on to: [OpenAI Platform](https://platform.openai.com/api-keys).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: DSPy
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'DSPy is a framework for algorithmically optimizing Language Model prompts instead
+    of manually prompting. If you look at their [GitHub](https://github.com/stanfordnlp/dspy),
+    you will see that they mention "Programming – not prompting". How did they achieve
+    this? With the help of Signatures, Modules, Metrics and Optimizers. To know more
+    about DSPy, read the [paper](https://arxiv.org/pdf/2310.03714) "DSPy: Compiling
+    Declarative Language Model Calls into Self-Improving Pipelines" by Omar Khattab
+    et al.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Dataset
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'For this experiment, I will use the Wikipedia Healthcare Terms dataset from
+    Hugging Face. Check it out here: [gamino/wiki_medical_terms](https://huggingface.co/datasets/gamino/wiki_medical_terms)
+    (GPL 3.0 license).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by the author: A flow diagram to understand the process.](../Images/bf245536cb889eb50c655dbc774829d9.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Image by the author: A flow diagram to understand the process.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Code Setup
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '**OS preferred:** Linux. If you have Windows or macOS, try to run this with
+    the Linux build tools.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Before starting up, let’s install the required packages:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'To test whether the packages have been installed correctly:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'If you are facing issues like ModuleError: "dspy not found", you can install
+    this particular version and try to see if it resolves the issue:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Data Ingestion Using Indexify
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Before we start the Indexify servers, let’s look at the dataset:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Which gives:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/a6052429816843e120417dfa255db505.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: We have two columns, **page_title** and **page_text**. We will use **page_text**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now that we are done with the dataset let’s start Indexify’s Server and Extractors.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To start the server, open a terminal and type:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: (These are two separate lines.)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Open a second terminal, and to download and start the extractors, use:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'After these two terminals are up and running, let’s ingest the medical_descriptions:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: It took me about 30 seconds to ingest 7,000 records! Pretty fast!
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now that we have created our client let’s use DSPy integration for Indexify
+    and try to see how it retrieves the top k contexts:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'For example, take this query:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Which gives:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: Above, Indexify has removed the headache of parsing PDFs, generating embeddings,
+    and querying with them.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is powerful because one of the biggest failure points of RAG systems is
+    noise in the data. When we take any unstructured document, say a PDF or HTML,
+    and use a standard parser, it leaves several artifacts in the final text that
+    confuse the embedding generation process.
+  prefs: []
+  type: TYPE_NORMAL
+- en: With Indexify, we have removed leftover artifacts using a drop-in solution.
+    Their [documentation](https://docs.getindexify.ai/architecture/#extractors) explains
+    the engine’s capabilities.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Multi-Hop Chain-of-Thought RAG with DSPy
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Let’s create a class RAGSignature and define three input fields:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Context**: The context for a query to be used by the LLM.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Question**: The query the user will ask.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Answe**r: The answer to the query.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Notice how I have defined the descriptions in the context and the answer; interestingly,
+    DSPy uses this description while building the pipeline, ensuring it’s semantically
+    correct to get the best results.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Since multi-hop systems try to break the question into several manageable questions
+    to create parts of the questions, we will use another signature that will generate
+    queries from the question:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Now, finally, let’s build the MultiHopChainOfThoughtRAG class, which essentially
+    tries to:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Create a dynamic query generator that will run **max_hops** times, meaning we
+    can define how many hops the model should take before arriving at the answer.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Each time, we feed the generated query into our Indexify context extractor and
+    get the context to answer that generated query. We do this max_hops times, and
+    finally, we get the final context that has the contexts for all the generated
+    queries.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Lastly, we deduplicate the context to remove duplicate context entities.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: In this way, we can answer each part of the question gracefully.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**It’s time to test our Multi-Hop RAG.**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Results
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Now that we have done the hard part, let’s see the results.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Query**: Does overdosing on paracetamol cause kidney failure? If I consume
+    3 grams at once, is it an overdose?'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Answer:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Overdosing on paracetamol does not cause kidney failure, and taking 3 grams
+    at once is not considered an overdose for a healthy adult.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s see what’s happening in the background using:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: As you can see, the output is very impressive. Not only does our model know
+    how to deal with fallacies, such as the notion that an overdose of paracetamol
+    cures kidney failure, but it can also reason that up to 4 grams of paracetamol
+    is not considered dangerous for adults. Thus, taking 3 grams is not an overdose.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We can even ask questions containing no commonality between the sub-questions,
+    like:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Query**: What is primary progressive aphasia and does it cause heart attacks?
+    If not, what causes them?'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE17]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Answer:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Primary progressive aphasia is a type of neurological syndrome that impairs
+    language capabilities. It does not cause heart attacks. Heart attacks are typically
+    caused by cardiovascular diseases, such as atherosclerosis, high blood pressure,
+    and other risk factors.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Pretty cool! Even though there’s no common context between PPA and heart attacks,
+    our model can fetch the required context and answer confidently.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Creating a Simple UI Using Gradio
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Let’s create a simple UI on top of our Multi-Hop RAG for better visual presentation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE18]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'To start the Gradio server, use:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE19]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Query**: What is Lipodermatosclerosis and what are its symptoms?'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/df0c11d1fef1a1980cd692b270643de1.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Key Takeaways
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this article, we saw one of the applications of Indexify using DSPy.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We built a multi-hop chain-of-thought RAG from scratch and saw how efficiently
+    it answers questions.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: GitHub
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'For the full code reference, please take a look at my repo:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[https://github.com/sachink1729/DSPy-Multi-Hop-Chain-of-Thought-RAG](https://github.com/sachink1729/DSPy-Multi-Hop-Chain-of-Thought-RAG)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[Indexify GitHub](https://github.com/tensorlakeai/indexify/)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[Indexify Documentation](https://docs.getindexify.ai/)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[Indexify DSPy Integration](https://docs.getindexify.ai/integrations/dspy/python_dspy/)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[DSPy Tutorials](https://dspy-docs.vercel.app/docs/tutorials/simplified-baleen)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL

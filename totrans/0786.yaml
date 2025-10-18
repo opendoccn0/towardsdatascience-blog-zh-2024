@@ -1,0 +1,365 @@
+- en: 'Mistral vs Mixtral: Comparing the 7B, 8x7B, and 8x22B Large Language Models'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/mistral-vs-mixtral-comparing-the-7b-8x7b-and-8x22b-large-language-models-58ab5b2cc8ee](https://towardsdatascience.com/mistral-vs-mixtral-comparing-the-7b-8x7b-and-8x22b-large-language-models-58ab5b2cc8ee)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Image by Img IX, Unsplash](../Images/c786479c0681aca9bea89472b44f05f8.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by [Img IX](https://unsplash.com/@imgix), Unsplash
+  prefs: []
+  type: TYPE_NORMAL
+- en: Not so long ago, all IT news channels reported about the new open Mixtral 8x22B
+    model, which outperforms ChatGPT 3.5 on benchmarks like MMLU (massive multitask
+    language understanding) or WinoGrande (commonsense reasoning). This is a great
+    achievement for the world of open models. Naturally, academic benchmarks are interesting,
+    but how does this model practically work? What system requirements does it have,
+    and is it really better compared to previous language models? In this article,
+    I will test four different models (7B, 8x7B, 22B, and 8x22B, with and without
+    a "Mixture of Experts" architecture), and we will see the results.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s get started!
+  prefs: []
+  type: TYPE_NORMAL
+- en: As an aside note, I have no business relationship with Mistral AI, and all tests
+    here are done on my own.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Sparse Mixture of Experts (SMoE)
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Already at the beginning of the LLM era, it became known that larger models
+    are, generally speaking, smarter, have more knowledge, and can achieve better
+    results. But larger models are also more computationally expensive. Nobody will
+    wait for the chatbot’s response if it takes 5 minutes. The intuitive idea behind
+    the "mixture of experts" is easy – let’s take several models and add a special
+    layer that will forward different questions to the different models:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image from the paper (Shazeer et al 2017)](../Images/f2b3bba4a461d08be30e0a3f0b60b976.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image from the [paper](https://arxiv.org/pdf/1701.06538.pdf) (Shazeer et al
+    2017)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'As we can see, the idea is not new. The paper about MoE was published in 2017,
+    but only 5–7 years later, when the model’s use shifted from an academic to a commercial
+    perspective, it became important. The MoE approach gives us a significant improvement:
+    we can have a large language model that has a lot of knowledge but at the same
+    time works faster, like a smaller one. For example, a Mixtral 8x7B model has 47B
+    parameters, but only 13B parameters are active at any given time. A Mixtral 8x22B
+    model has 141B parameters, but only 39B are active.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now, when we get a general idea, it’s time to see how it practically works.
+    Here, I will test 4 models:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: A [Mistral 7B](https://huggingface.co/TheBloke/Mistral-7B-Instruct-v0.1-GGUF)
+    model, which was released in October 2023.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: A [Mixtral 8x7B](https://huggingface.co/TheBloke/Mixtral-8x7B-Instruct-v0.1-GGUF),
+    which was released in January 2024.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: A [Mixtral 8x22B](https://huggingface.co/MaziyarPanahi/Mixtral-8x22B-Instruct-v0.1-GGUF),
+    which was released in April 2024.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: An "unofficial" [Mistral 22B](https://huggingface.co/bartowski/Mistral-22B-v0.2-GGUF)
+    model, which was made by enthusiasts from an 8x22B model. I will use this model
+    only to compare the speed and RAM requirements.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: I will run all tests in Google Colab Pro, which, at the time of making this
+    post, cost me 11.2 euros per month. This subscription gives me every month 100
+    so-called "compute units." For this test, I will use the "TPU v2" instance, which
+    has 334 GB of RAM – the only available VM in Colab capable of running the 8x22B
+    model. The price of this VM is 1.76 "compute units" per hour, which is sufficient
+    for that kind of test. As a bonus, I will also do a test of the 7B and 8x7B models
+    with a 40 GB A100 GPU.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Code
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Before testing the models, let’s prepare some code. First, we need to download
+    all models:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: It is not fast, and the download may take about an hour. The smallest 7B model
+    has about 4 GB of size, and the largest 8x22B model is about 90 GB. At least these
+    models are already converted into a 4-bit format; otherwise, the file size could
+    be 4x bigger.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'As a next step, let’s make a helper function to load the model. I will be using
+    [llama-cpp](https://github.com/abetlen/llama-cpp-python):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here, I set the "use_mmap" to False. By default, llama-cpp uses a [memory-mapped](https://github.com/ggerganov/llama.cpp/discussions/1876)
+    file to load a model. This is great and allows us to use models that are actually
+    larger than the available RAM (as a fun test, I was even able to run a 70B model
+    [on my smartphone](https://towardsdatascience.com/a-weekend-ai-project-running-llama-and-gemma-ai-models-on-the-android-phone-47a261d257a7)).
+    But this may not be good for benchmark purposes because it’s hard to know the
+    full RAM use, and with a memory-mapped model, we’re actually testing the speed
+    of the disk instead of the speed of actual inference.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now, let’s prepare a test. In theory, we can run a full [GSM8K](https://paperswithcode.com/sota/arithmetic-reasoning-on-gsm8k)
+    or [TriviaQA](https://paperswithcode.com/sota/question-answering-on-triviaqa)
+    benchmark using the [lm-eval](https://github.com/EleutherAI/lm-evaluation-harness)
+    Python library, but these tests contain hundreds of questions. It will take hours,
+    and it does not make practical sense; the "official" benchmark results of all
+    public models are already published online. Just to see how the models work, I
+    created a small list of six questions and a helper method to run the test:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now, we are ready for the fun part!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Experiment
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'At this point, we have a code to load our models and to ask several questions.
+    Let’s combine all the pieces:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here, I also used a "psutil" library to get the memory consumption; other code
+    parts are self-explanatory.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now, let’s run the tests.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Mistral 7B**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Model’s RAM use: 4,930,879,488 bytes.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Total time: 133.79s (22.30s/request). According to the Llama-cpp log, the average
+    speed is about 7.87 tokens/s (as a reminder, a model runs on a CPU, and it’s not
+    that fast).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Correct answers: 1: -, 2: +, 3: -, 4: -. 5: +, 6: +.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'As we can see, the 7B model works, but it was not able to answer half of the
+    questions. Still, the answers are good enough; for example, this is a model’s
+    answer to the last question:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: It’s a good response for a model that is only 4 GB in size and can run locally
+    on almost every piece of hardware. But obviously, a model of that size has its
+    limitations.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Mixtral 8x7B**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Model’s RAM use: 26,997,256,192 bytes (5.5x compared to a 7B model).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Total time: 338.44s (56.41s/request). According to the Llama-cpp log, the generation
+    speed is about 5.05 tokens per second, which is only a bit slower. But the total
+    processing time is almost twice as long, compared to a 7B model. What is the reason?
+    I don’t know. The number of generated tokens may be different, so maybe a better
+    prompt is required for more accurate results.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Correct answers: 1: -, 2: +, 3: +, 4: +, 5: +, 6: +.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As we can see, the 8x7B model is clearly better, compared to a smaller one.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**"Mistral" (unofficial) 22B**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Model’s RAM use: 14,307,201,024 bytes.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Correct answers: none.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The generation speed for this model is 3.1 tokens per second, but the total
+    time was unknown because I stopped the test. The model just did not work properly;
+    it produced hallucinated gibberish like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]python'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '```'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As was mentioned at the beginning of the article, this model was used only to
+    compare the RAM and processing speed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Mistral 8x22B**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Model’s RAM use: 86,716,272,640 bytes.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Total time: 710.54s (118.42s/request). According to the log, the generation
+    speed is 1.82 tokens per second.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Correct answers: 1: +, 2: +, 3: +, 4: +, 5: +, 6: +.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Indeed, the model did a good job, and all answers are correct. But it has its
+    cost: as we can see from a test, the 8x22B model was 5.3 times slower compared
+    to a 7B model and 2.1 times slower compared to 7x8B. As for RAM requirements,
+    the 8x22B model needs 3.3x more RAM compared to the 8x7B model and 17.7x more
+    RAM compared to the 7B.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Bonus
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In the previous tests, I used CPU inference because it was the only option for
+    running an 8x22B model in Google Colab. But as a small bonus for the readers,
+    I can compare the 7B and 8x7B models on the **40 GB A100 GPU**. This allows us
+    to see a more realistic and "production-ready" performance comparison.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The machine with an A100 GPU is available in Google Colab, but it is several
+    times more expensive (11.7 "compute units" per hour), and the number of those
+    machines is not that large. Practically, the A100 is rarely available, and in
+    about 90% of attempts, I only got the message "The selected GPU is not available."
+    Anyway, after 5–10 retries during the day, I was able to connect.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The results look like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: For a 7B model, the total test time was 10.70s (1.78s/request).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: For an 8x7B model on the same hardware, the total time was 24.2s (4.03s/request).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: As we can see, even on a top A100 GPU, an 8x7B model is 2.2x slower compared
+    to a 7B model. Interestingly, the ratio between the two models is almost the same
+    on both CPU and GPU runs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In this article, I tested an 8x22B Mixtral model, based on the Sparse Mixture
+    of Experts (SMoE) architecture, and the results are interesting.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'As we can see from the tests, SMoE only slightly improves the RAM efficiency,
+    and the full model and its "experts" sub-models still need to be loaded in RAM.
+    In bar chart form, it looks like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![RAM requirements, Image by author](../Images/2d539516b0cfcd73066ac801d05fc4c4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: RAM requirements, Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The speed improvement is more significant: an 8x7B model works only 2.5 times
+    slower compared to a 7B, and an 8x22B model is 5.33 times slower:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![CPU Inference in seconds, Image by author](../Images/8992426fa591c2d74c4beaf9015cf2b9.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: CPU Inference in seconds, Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Anyway, the SMoE is not a "magic bullet," and a larger model still needs more
+    resources. But the fact that a 141B parameter model is "only" 5.3x slower compared
+    to a small 7B model is a nice improvement. Last but not least, the possibility
+    of running the model, which outperforms GPT 3.5, is just fun.
+  prefs: []
+  type: TYPE_NORMAL
+- en: From a practical perspective, an 8x22B model is still "heavy" for many applications.
+    At least in 2024, not so many people have access to computers with 90 GB of GPU
+    RAM. According to the benchmark results, the 8x7B model has a 78.4% TriviaQA (text-based
+    question-answering dataset) score, and the 8x22B model has 82.2%. Does this 4%
+    make sense from a business perspective, considering the difference in hardware
+    costs? It obviously depends on the use case; at least it is good that there is
+    a choice.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thanks for reading. If you enjoyed this story, feel free [to subscribe](https://medium.com/@dmitryelj/membership)
+    to Medium, and you will get notifications when my new articles will be published,
+    as well as full access to thousands of stories from other authors. You are also
+    welcome to connect via [LinkedIn](https://www.linkedin.com/in/dmitrii-eliuseev/).
+    If you want to get the full source code for this and other posts, feel free to
+    visit my [Patreon page](https://www.patreon.com/deliuseev).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Those who are interested in using language models and natural language processing
+    are also welcome to read other articles:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[GPT Model: How Does it Work?](https://towardsdatascience.com/gpt-model-how-does-it-work-74bbcc2e97d1)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[16, 8, and 4-bit Floating Point Formats – How Does it Work?](https://towardsdatascience.com/16-8-and-4-bit-floating-point-formats-how-does-it-work-d157a31ef2ef)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[Process Pandas DataFrames with a Large Language Model](https://towardsdatascience.com/process-pandas-dataframes-with-a-large-language-model-8362468aca47)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[A Weekend AI Project (Part 1): Running Speech Recognition and a LLaMA-2 GPT
+    on a Raspberry Pi](https://towardsdatascience.com/a-weekend-ai-project-running-speech-recognition-and-a-llama-2-gpt-on-a-raspberry-pi-5298d6edf812)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[A Weekend AI Project (Part 2): Using Speech Recognition, PTT, and a Large
+    Action Model on a Raspberry Pi](https://towardsdatascience.com/a-weekend-ai-project-using-speech-recognition-ptt-and-a-large-action-model-on-a-raspberry-pi-ac8d839d078a)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[A Weekend AI Project (Part 3): Making a Visual Assistant for People with Vision
+    Impairments](https://towardsdatascience.com/a-weekend-ai-project-making-a-visual-assistant-for-people-with-vision-impairments-df0b9f0b8c23)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL

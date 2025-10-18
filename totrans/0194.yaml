@@ -1,0 +1,355 @@
+- en: Building a Multi-Purpose GenAI Powered Chatbot
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/building-a-multi-purpose-genai-powered-chatbot-db20f1f81d90](https://towardsdatascience.com/building-a-multi-purpose-genai-powered-chatbot-db20f1f81d90)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Image from Unsplash](../Images/a771957e3f412485dae4631664ad995e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image from [Unsplash](https://unsplash.com/photos/a-blue-robot-with-a-keyboard-and-monitor-4NYtYSiZVlA)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Large Language Models (LLMs) are immensely powerful and can help solve a variety
+    of NLP tasks such as question answering, summarization, entity extraction, and
+    more. As generative AI use-cases continue to expand, often times real-world applications
+    will require the ability to solve multiple of these NLP tasks. For instance if
+    you have a chatbot for users to interface with, a common ask is to summarize the
+    conversation with the chatbot. This can be used in many settings such as doctor-patient
+    transcripts, virtual phone calls/appointments, and more.
+  prefs: []
+  type: TYPE_NORMAL
+- en: How can we build something that solves these types of problems? We could have
+    multiple LLMs, one for question answering and the other for summarization. Another
+    approach would be taking the same LLM and fine-tuning it across the different
+    domains, but we will focus on the former approach for this use-case. With multiple
+    LLMs though there are certain challenges that must be addressed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Hosting even a singular model is computationally expensive and requires large
+    GPU instances. In the case of having multiple LLMs it’ll require a persistent
+    endpoint/hardware for both. This also leads to overhead with managing multiple
+    endpoints and paying for infrastructure to serve both.
+  prefs: []
+  type: TYPE_NORMAL
+- en: With [SageMaker Inference Components](https://aws.amazon.com/blogs/aws/amazon-sagemaker-adds-new-inference-capabilities-to-help-reduce-foundation-model-deployment-costs-and-latency/)
+    we can address this issue. Inference Components allow for you to host multiple
+    different models on a singular endpoint. Each model has its own dedicated container
+    and you can allocate a certain amount of hardware and scale at a per model basis.
+    This allows for us to have both models behind a singular endpoint while optimizing
+    cost and performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'For today’s article we’ll take a look at how we can build a multi-purpose Generative
+    AI powered chatbot that comes with question answering and summarization enabled.
+    Let’s take a quick look at some of the tools we will use here:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**SageMaker Inference Components**: For hosting our models we will be using
+    [SageMaker Real-Time Inference](https://docs.aws.amazon.com/sagemaker/latest/dg/realtime-endpoints.html).
+    Within Real-Time Inference we will use the Inference Components feature to host
+    multiple models while allocating hardware for each model. If you are new to Inference
+    Components, please refer to my starter article [here](https://medium.com/towards-data-science/hosting-multiple-llms-on-a-single-endpoint-32eda0201832).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[Streamlit](https://streamlit.io/)**: Streamlit is an open-source Python
+    library that simplifies web development. With Streamlit we will build our ChatBot
+    UI for question answering and summarization. If you are new to Streamlit you can
+    reference [Heiko Hotz’s](https://heiko-hotz.medium.com/) starter article [here](https://towardsdatascience.com/build-your-own-chatgpt-like-app-with-streamlit-20d940417389),
+    we will use parts of it as a template to build our UI.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Models'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Question Answering Model**: For the question answering portion with the chatbot
+    we will use a [Llama7B Chat model](https://huggingface.co/TheBloke/Llama-2-7B-Chat-fp16).
+    Llama7B Chat is optimized for chat-based conversations specifically. The model
+    server/container we will be utilizing is the [AWS Large Model Inference (LMI)
+    container](https://docs.aws.amazon.com/sagemaker/latest/dg/large-model-inference-dlc.html)
+    powered by [DJL Serving](https://github.com/deepjavalibrary/djl-serving). The
+    LMI container allows for Model Partitioning and other optimizations such as [Batching](https://aws.amazon.com/blogs/machine-learning/improve-throughput-performance-of-llama-2-models-using-amazon-sagemaker/)
+    and [Quantization](https://huggingface.co/docs/optimum/concept_guides/quantization).
+    We will use the existing LMI Llama 7B Chat deployment [example](https://github.com/deepjavalibrary/djl-demo/blob/2a5152f578f5954b8b68acdee18eed4e2a75c81f/aws/sagemaker/large-model-inference/sample-llm/rollingbatch_llama_7b_chat.ipynb)
+    to build our model artifacts.** – Summarization Model**: For summarizing the chat’s
+    conversation, we will be using an open-source fine-tuned [HuggingFace Hub Model](https://huggingface.co/knkarthick/MEETING_SUMMARY)
+    by [Karthick Kaliannan Neelamohan](https://huggingface.co/knkarthick) ([Apache
+    2.0 License](https://choosealicense.com/licenses/apache-2.0/)). The base model
+    is BART and has already been fine-tuned upon the popular [SAMSUM](https://huggingface.co/datasets/samsum)
+    and [DIALOGSUM](https://huggingface.co/datasets/knkarthick/dialogsum) datasets.
+    In the case that you have your own model and data, you can also fine-tune yourself.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Now that we understand the different components that we’ll be working with let’s
+    directly get into the example!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**NOTE**: This [article](https://aws.amazon.com/blogs/machine-learning/part-2-model-hosting-patterns-in-amazon-sagemaker-getting-started-with-deploying-real-time-models-on-sagemaker/)
+    assumes an intermediate understanding of Python, LLMs, and Amazon SageMaker Inference.
+    I would suggest following this article for getting started with Amazon SageMaker
+    Inference.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**DISCLAIMER**: I am a Machine Learning Architect at AWS and my opinions are
+    my own.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Table of Contents
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Setup & Endpoint Creation
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Inference Components Deployment a. Llama7B Chat Inference Component Creation
+    b. BART Summarization Inference Component Creation
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Streamlit UI Creation & Demo
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Additional Resources & Conclusion
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 1\. Setup & Endpoint Creation
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: For development we will be working in [SageMaker Studio](https://aws.amazon.com/sagemaker/studio/)
+    on a ml.c5.xlarge instance with a conda_python3 kernel. To work with creating
+    our SageMaker Endpoint and Inference Components we will use the [AWS Boto3 Python
+    SDK and the higher level SageMaker Python SDK](https://towardsdatascience.com/sagemaker-python-sdk-vs-boto3-sdk-45c424e8e250).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Before creating the Inference Components we need to first make a SageMaker Real-Time
+    Endpoint. Here we specify our instance type, count, and enable managed AutoScaling
+    at the endpoint level.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Note that this is different from enabling AutoScaling at a per model/Inference
+    Component level. There you can apply an AutoScaling policy for each Inference
+    Component to scale the number of model copies. Each model copy retains the amount
+    of hardware you allocated to the Inference Component. For managed AutoScaling
+    at the endpoint level you want to ensure that there is enough compute to handle
+    the scaling that you enable at the Inference Component level. **You can also still
+    define your own AutoScaling policy at the endpoint level, but be careful here
+    due to any potential clashing between your Components and Endpoint level policies.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: We also enable container level parameters to handle LLMs and also enable [Least
+    Outstanding Requests (LOR) routing](https://aws.amazon.com/blogs/machine-learning/minimize-real-time-inference-latency-by-using-amazon-sagemaker-routing-strategies/).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Once our endpoint has been created we can add the two Inference Components representing
+    our two different models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2\. Inference Components Deployment
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: An Inference Component represents a single model container. Generally to create
+    an Inference Component you can reference a [SageMaker Model Object](https://sagemaker.readthedocs.io/en/stable/api/inference/model.html)
+    and inherit the model data and container information. Along with this information
+    you can add the compute you are allocating and the copy count of your model. Each
+    copy will have the same compute that you assigned originally to your Inference
+    Component.
+  prefs: []
+  type: TYPE_NORMAL
+- en: a. Llama7B Chat Inference Component Creation
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: For Llama7B Chat we will be using the DJL Serving powered LMI container. With
+    the LMI container you can specify a serving.properties file that specifies the
+    model you are working with as well as any other optimizations such as Batching
+    and Quantization.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: The "model_id" parameter specifies the model that we are working with. In this
+    case, the model weights are pulled from the HuggingFace Model ID specified. If
+    you have a custom fine-tuned model you can specify the S3 path to those model
+    weights. Along with this serving file, you can specify an inference script if
+    you have any custom pre/post processing or your own model loading logic. Once
+    this has been configured you create a model.tar.gz as expected for the SageMaker
+    Model object and specify the container you are using (managed or your own).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: For the Inference Component we can inherit this metadata from the SageMaker
+    Model object. Along with this we specify the compute requirements and copy count.
+    In this case for Llama7B Chat we specify a single GPU per copy.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: Once the Inference Component has been created we can run a sample inference
+    by specifying the Inference Component name as a header.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: b. BART Summarization Inference Component Creation
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The creation of the BART Inference Component will be very similar to the Llama7B
+    Chat component. The main difference here is the container we will be using is
+    different so the packaging of model data and [image_uri](https://aws.plainenglish.io/how-to-retrieve-amazon-sagemaker-deep-learning-images-ff4a5866299e)
+    will vary. In this case we use the HuggingFace PyTorch image and specify the HuggingFace
+    Model ID and NLP task we are solving for.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: We once again pass the created SageMaker Model object to the Inference Component
+    and specify the hardware needed for the model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Once both the Inference Components have been created we can visualize them
+    on the SageMaker Studio UI:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Inference Components (Screenshot by Author)](../Images/59f3475d8496c6b535f30a6a29b157c7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Inference Components (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 3\. Streamlit UI Creation & Demo
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Now that we have our SageMaker Endpoint and Inference Components created, we
+    can stitch this all together on a [Streamlit application](https://docs.streamlit.io/get-started).
+    We set up environment variables for our Endpoint and Inference Components to reference
+    later for invocation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: We also set up [Streamlit Session State](https://docs.streamlit.io/library/api-reference/session-state)
+    variables to retain user inputs, model outputs, and the chat conversation. We
+    create a clear button to empty our conversation, when this button is clicked we
+    reset the state variables we defined.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: We create a submit button to take user input, upon clicking this button we will
+    invoke our Llama7B Chat model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: If we start our app with the following command we will see the UI and we can
+    see our question answering chat model at work.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![UI (Screenshot by Author)](../Images/f6ee97f67819ef409d8ce25cf36abc81.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: UI (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'On the side we also create a summarize button:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Summarize Button (Screenshot by Author)](../Images/7168249a2f4c32061a7d01cf1190767e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Summarize Button (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Upon summarization we invoke the fine-tuned BART model. Note that for the BART
+    model we want the input to be structured in a format that the model can understand,
+    something similar to the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![BART Model Sample Input (Screenshot by Author)](../Images/e49d503827d913c8b058611ad0e98d96.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: BART Model Sample Input (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: We capture the entire model conversation with both the inputs and outputs in
+    our "chat_history" state variable and format it for the model and invoke the BART
+    Inference Component.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Summary (Screenshot by Author)](../Images/cd25fa8c5fa68199565158095e3a1f54.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Summary (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 4\. Additional Resources & Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[**GenAI-Samples/Multi-Purpose-Chatbot at master · RamVegiraju/GenAI-Samples**](https://github.com/RamVegiraju/GenAI-Samples/tree/master/Multi-Purpose-Chatbot)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: The code for the entire example can be found at the link above. I hope this
+    article was a good example at how you can utilize multiple LLMs in a cost and
+    performance efficient manner for real-world use-cases.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Stay tuned for more GenAI/AWS articles and deep dives into the topics we have
+    discussed above and more. As always thank you for reading and feel free to leave
+    any feedback.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*If you enjoyed this article feel free to connect with me on [LinkedIn](https://www.linkedin.com/in/ram-vegiraju-81272b162/)
+    and subscribe to my Medium [Newsletter](https://ram-vegiraju.medium.com/subscribe).*'
+  prefs: []
+  type: TYPE_NORMAL

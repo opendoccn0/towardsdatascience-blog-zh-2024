@@ -1,0 +1,416 @@
+- en: Building an LLMOPs Pipeline
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/building-an-llmops-pipeline-08d367b36d64](https://towardsdatascience.com/building-an-llmops-pipeline-08d367b36d64)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Image from Unsplash by Sigmund](../Images/69f8fb9af675710a6fbeae2dfa926cae.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image from [Unsplash](https://unsplash.com/photos/black-and-gray-metal-pipe-4CNNH2KEjhc)
+    by [Sigmund](https://unsplash.com/@sigmund)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2023 was the year that witnessed the rise of various Large Language Models (LLMs)
+    in the Generative AI space. LLMs have incredible power and potential, but productionizing
+    them has been a consistent challenge for users. An especially prevalent problem
+    is what LLM should one use? Even more specifically, how can one evaluate an LLM
+    for accuracy? This is especially challenging when there’s a large number of models
+    to choose from, different datasets for fine-tuning/RAG, and a variety of prompt
+    engineering/tuning techniques to consider.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To solve this problem we need to establish [DevOps](https://aws.amazon.com/devops/what-is-devops/#:~:text=DevOps%20is%20the%20combination%20of,development%20and%20infrastructure%20management%20processes.)
+    best practices for LLMs. Having a workflow or pipeline that can help one evaluate
+    different models, datasets, and prompts. This field is starting to get known as
+    [LLMOPs/FMOPs](https://aws.amazon.com/blogs/machine-learning/fmops-llmops-operationalize-generative-ai-and-differences-with-mlops/).
+    Some of the parameters that can be considered in LLMOPs are shown below, in a
+    (extremely) simplified flow:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![LLM Evaluation Consideration (By Author)](../Images/f73468a3255aa268e22c511b9ecf8155.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: LLM Evaluation Consideration (By Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In this article, we’ll try to tackle this problem by building a pipeline that
+    fine-tunes, deploys, and evaluates a [Llama 7B model](https://huggingface.co/meta-llama/Llama-2-7b).
+    You can also scale this example, by using it as a template to compare multiple
+    LLMs, datasets, and prompts. For this example, we’ll be utilizing the following
+    tools to build this pipeline:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**[SageMaker JumpStart](https://aws.amazon.com/sagemaker/jumpstart/)**: SageMaker
+    JumpStart provides various FM/LLMs out of the box for both fine-tuning and deployment.
+    Both these processes can be quite complicated, so JumpStart abstracts out the
+    specifics and enables you to specify your dataset and model metadata to conduct
+    fine-tuning and deployment. In this case we select Llama 7B and conduct [Instruction
+    fine-tuning](https://aws.amazon.com/[blog](https://aws.amazon.com/about-aws/whats-new/2023/05/amazon-sagemaker-jumpstart-fine-tuning-foundation-models-domain-adaptation/)s/machine-learning/instruction-fine-tuning-for-flan-t5-xl-with-amazon-sagemaker-jumpstart/)
+    which is supported out of the box. For a deeper introduction into JumpStart fine-tuning
+    please refer to this blog and this [Llama code sample](https://github.com/aws/amazon-sagemaker-examples/blob/main/introduction_to_amazon_algorithms/jumpstart-foundation-models/llama-2-finetuning.ipynb),
+    which we’ll use as a reference.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[SageMaker Clarify/FMEval](https://aws.amazon.com/sagemaker/clarify/)**:
+    SageMaker Clarify provides a Foundation Model Evaluation tool via the SageMaker
+    Studio UI and the open-source [Python FMEVal library](https://github.com/aws/fmeval/tree/main).
+    The feature comes built-in with a variety of different algorithms spanning different
+    NLP domains such as Text Generation and Summarization. In this example we utilize
+    the library to evaluate the Llama model for a summarization use-case. To get a
+    deeper introduction into the library refer to my starter article [here](https://aws.plainenglish.io/evaluating-foundation-large-language-models-using-fmeval-library-1ca914d8d698).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[SageMaker Pipelines Step Decorator](https://docs.aws.amazon.com/sagemaker/latest/dg/pipelines-step-decorator.html)**:
+    SageMaker Pipelines is an MLOPs feature within SageMaker that helps you operationalize
+    ML workflows. With Pipelines you can define different steps and parameters to
+    build your ML workflow. Within Pipelines specifically, t[here](https://towardsaws.com/mlops-with-sagemaker-pipelines-step-decorator-bb63fce88846)‘s
+    a feature known as the step decorator where you can lift and shift Python code
+    into functions that you can chain together as a Pipeline. In this example, we’ll
+    use this feature to build functions for training and evaluation using the tools
+    defined above. To get an introduction into the Step Decorator refer to my starter
+    article here.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Now that we understand our stack, let’s get hands on!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**NOTE**: This article assumes a basic understanding of Python, LLMs, and Amazon
+    SageMaker.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**DISCLAIMER**: I am a Machine Learning Architect at AWS and my opinions are
+    my own.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Table of Contents
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Setup & Dataset Preparation
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Pipeline Step Building
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Pipeline Execution
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Additional Resources & Conclusion
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 1\. Setup & Dataset Preparation
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: For development, we’ll be working in the new [SageMaker Studio](https://docs.aws.amazon.com/sagemaker/latest/dg/studio-updated.html)
+    environment (local kernel support enabled). We’ll be utilizing a ml.c5.18xlarge
+    instance with a Python3 kernel.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'For our use-case we’ll be fine-tuning and evaluating a summarization use-case
+    with Llama. For our dataset, we’ll use the public [Dolly Dataset](https://huggingface.co/datasets/databricks/databricks-dolly-15k)
+    (License: [cc-by-sa-3.0](https://huggingface.co/datasets?license=license%3Acc-by-sa-3.0)).
+    We can pull this dataset using the built-in HuggingFace datasets library and filter
+    it for the summarization data points. We also create a train and test dataset
+    for both fine-tuning and evaluation.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: We also specify the model metadata to JumpStart to retreive the proper Llama
+    7B model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: For training we’ll be implementing Instruction fine-tuning so we prepare a template
+    for the prompt and response, or in this case the text and the summary. We’ll be
+    using the following [example](https://github.com/aws/amazon-sagemaker-examples/blob/main/introduction_to_amazon_algorithms/jumpstart-foundation-models/llama-2-finetuning.ipynb)
+    as a reference for the training portion.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: We then upload these files to a common S3 path for training and also inference/evaluation
+    later.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 2\. Pipeline Step Building
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Pipeline Setup
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: To set up our Pipeline we need a few individual files that define our execution
+    environment. One is a config.yaml file which will define the hardware for the
+    Pipeline execution as well as any other configurations that you define. The config
+    file also points towards your requirements.txt which will get installed in the
+    Pipeline environment.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We can then point towards this config file as an environment variable:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Optionally with Pipelines you can also define parameters that will get injected
+    into your Pipeline. In this case we define the hardware instance type for the
+    job that conducts each step:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: Training & Deploy Step
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'For the training step we will be working with SageMaker JumpStart to fine-tune
+    our Llama 7B model. We pass in a few different parameters to the function:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Training Data Path**: This is the S3 location that will point towards the
+    train.jsonl and template.json file.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Model Metadata**: JumpStart recognizes what model to pulldown depending on
+    the Model ID and Version that you pass in. In this case we specify the Llama 7B
+    model.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Once we have defined these we setup the JumpStart Estimator with these parameters.
+    Optionally you can also define model specific parameters for fine-tuning as well,
+    depending on the knobs that you want to test for performance. Note the step decorator
+    with the function, symbolizes that we are dealing with a SageMaker Pipeline step
+    rather than a vanilla Python function.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: Post training we deploy the fine-tuned Llama model to a [SageMaker Real-Time
+    Endpoint](https://docs.aws.amazon.com/sagemaker/latest/dg/realtime-endpoints.html),
+    which we can invoke for inference. By default this instance type is selected for
+    both training and inference, depending on the LLM you have chosen, but you can
+    adjust this if you would like to select the hardware yourself.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We return the endpoint name as an input for our next step, so that we can conduct
+    inference and evaluation with that endpoint. When you do end up executing the
+    Pipeline, for this step you will see a successful JumpStart Training Job and Endpoint
+    created in the Studio UI.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![JumpStart Training Job (Screenshot by Author)](../Images/393c4e9806f43c19df29dede63ba3460.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: JumpStart Training Job (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Endpoint Created (Screenshot by Author)](../Images/c8b874263dc36c899298c3f2772c9b14.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Endpoint Created (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now that we have our endpoint we can move onto running sample inference and
+    conducting evaluation on those results.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Inference & Evaluation Step
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'For our second step we once again define certain parameters for our function:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Endpoint Name**: We perform inference against this endpoint prior to evaluation.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**S3_Test_Path**: We had earlier also pushed a test dataset separate from our
+    training dataset to S3\. We’ll pull the dataset down from this path and run inference
+    prior to evaluation.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'We first download the S3 "test.jsonl" file utilizing the [Boto3 Python SDK](https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3.html):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: We then take this file and run inference across this and create a new JSONLines
+    file for which we can run our evaluation algorithms across. We limit this sample
+    to just 20 data points for the purpose of time, but you can increase the test
+    dataset as needed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Once this part of the function has run it should generate a "results.jsonl"
+    file, this file will contain a few different parameters:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Document/Input**: This is the original text that needs to be summarized.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Ground Truth/Actual Output**: This is the summary that was in the test dataset,
+    this is the ground truth we are evaluating against.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Model Output**: This is the inference we conducted with our fine-tuned Llama
+    7B model. We will run our evaluation algorithm on the Ground Truth values vs the
+    Model Inference results.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Now that we have our dataset for evaluation, we can import the FMEval library:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: Note that we pull down the SummarizationAccuracy Algorithm, which will return
+    metrics such as Meteor, Rouge, and Bert. To see the full implementation of these
+    algorithms, you can refer to the open-source code at this [link](https://github.com/aws/fmeval/blob/main/src/fmeval/eval_algorithms/summarization_accuracy.py).
+    In general each of these metrics has its own pros and cons and you can select
+    which metric you want to use for evaluation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**[Rouge](https://huggingface.co/spaces/evaluate-metric/rouge)**: Rouge-N Scores
+    which essentially searches for N-gram word overlap between the ground truth and
+    model inference summary.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[Meteor](https://huggingface.co/spaces/evaluate-metric/meteor)**: Builds
+    off of Rouge to incorproate stemming and synonyms, this will capture more similarities
+    in texts in the case the words don’t exactly match.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[BertScore](https://huggingface.co/spaces/evaluate-metric/bertscore)**: Matches
+    words using cosine similarity while utilizing pre-trained embeddings of BERT,
+    you’ll see this downloaded upon installation of the package.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: For a deeper dive of each of these metrics I would reference the following [article](https://medium.com/@kbdhunga/nlp-model-evaluation-understanding-bleu-rouge-meteor-and-bertscore-9bad7db71170).
+  prefs: []
+  type: TYPE_NORMAL
+- en: For our implementation using the FMEval package, we first configure our dataset
+    in a FMEval specific [DataConfig object](https://github.com/aws/fmeval/blob/main/src/fmeval/data_loaders/data_config.py)
+    and specify the ground truth and model inference columns.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: We then instantiate the SummarizationAccuracy algorithm and run an evaluation
+    with our DataConfig object specified.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: In this case we write the metrics to CloudWatch logs directly, in a realistic
+    use-case you can dump this to S3 or a visualization tool such as QuickSight for
+    a prettier view of your evaluation. If you check the CloudWatch logs for the second
+    step post Pipeline execution, you will notice the metrics have been outputted.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Evaluation Metrics (Screenshot by Author)](../Images/6e8ddc5f289b5c7ae1698bfef73c1d5a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Evaluation Metrics (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 3\. Pipeline Execution
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Once the two Pipeline Steps have been defined, you can simply chain them together
+    as you would with vanilla Python functions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We can then define a Pipeline object and kick off an execution:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: You can view and monitor the Pipeline execution in the Studio UI, this Pipeline
+    will take about 45 minutes to successfully complete.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Execution Status (Screenshot by Author)](../Images/cc6f49ebeb9c14b53cb8e30e87114536.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Execution Status (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![DAG (Screenshot by Author)](../Images/1eb5883158b3f9ce13e008ba128ea4d5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: DAG (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 4\. Additional Resources & Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[**GenAI-Samples/LLMOps-Pipeline at master · RamVegiraju/GenAI-Samples**](https://github.com/RamVegiraju/GenAI-Samples/tree/master/LLMOps-Pipeline)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: I hope this article was a useful introduction into LLMOPs and building a Pipeline
+    utilizing different SageMaker features. As LLM use-cases expand so do the needs
+    for proper experimentation to identify the ideal configuration for your LLM. This
+    example can be expanded to incorporate multiple LLMs, datasets, prompt templates,
+    and more. Stay tuned for more content in the GenAI/LLM space.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As always thank you for reading and feel free to leave any feedback.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*If you enjoyed this article feel free to connect with me on [LinkedIn](https://www.linkedin.com/in/ram-vegiraju-81272b162/)
+    and subscribe to my Medium [Newsletter](https://ram-vegiraju.medium.com/subscribe).*'
+  prefs: []
+  type: TYPE_NORMAL

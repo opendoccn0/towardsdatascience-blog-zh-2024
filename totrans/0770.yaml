@@ -1,0 +1,524 @@
+- en: Mastering Airflow Variables
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/mastering-airflow-variables-32548a53b3c5](https://towardsdatascience.com/mastering-airflow-variables-32548a53b3c5)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: What happens if multiple data pipelines need to interact with the same API endpoint?
+    Would you really have to declare this endpoint in every pipeline? In case this
+    endpoint changes in the near future, you will have to update its value in every
+    single file.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Airflow variables are simple yet valuable constructs, used to prevent redundant
+    declarations across multiple DAGs. They are simply objects consisting of a key
+    and a JSON serializable value, stored in Airflow’s metadata database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: And what if your code uses tokens or other type of secrets? Hardcoding them
+    in plain-text doesn’t seem to be a secure approach. Beyond reducing repetition,
+    Airflow variables also aid in managing sensitive information. With six different
+    ways to define variables in Airflow, selecting the appropriate method is crucial
+    for ensuring security and portability.
+  prefs: []
+  type: TYPE_NORMAL
+- en: An often overlooked aspect is the impact that variable retrieval has on Airflow
+    performance. It can potentially strain the metadata database with requests, every
+    time the Scheduler parses the DAG files (defaults to thirty seconds).
+  prefs: []
+  type: TYPE_NORMAL
+- en: It’s fairly easy to fall into this trap, unless you understand how the Scheduler
+    parses DAGs and how Variables are retrieved from the database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Defining Airflow Variables
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Before getting into the discussion of how Variables are fetched from the metastore
+    and what best practices to apply in order to optimise DAGs , it’s important to
+    get the basics right. For now, let’s just focus on how we can actually declare
+    variables in Airflow.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As mentioned already, there are several different ways to declare variables
+    in Airflow. Some of them turn out to be more secure and portable than others,
+    so let’s examine all and try to understand their pros and cons.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 1\. Creating a variable from the User Interface
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In this first approach, we are going to create a variable through the User Interface.
+    From the top menu select `Admin` → `Variables` → `+`
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Creating a new variable from the User Interface - Source: Author](../Images/93fa3efa18a8d8deedba31699b4b3465.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Creating a new variable from the User Interface – Source: Author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once you enter the key and value, click Save to create it. The variable should
+    now be visible in the Variables’ List. By default, variables created on the UI
+    are automatically stored on the metadata database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![List of Variables on Airflow UI - Source: Author](../Images/c225329c0abe411a2495855e8ad7e4bd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'List of Variables on Airflow UI – Source: Author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Notice how the value of the Variable is shown in plain text. If you are looking
+    into storing sensitive information in one of your Airflow Variables, then the
+    UI approach may not be the most suitable.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Furthermore, this option lacks portability. If you want to re-create an environment,
+    you will first have to manually export them from the current environment and finally
+    import them back to the newly created one.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2\. Creating a variable by exporting an environment variable
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The second option we have, is to export environment variables using the `AIRFLOW_VAR_<VARIABLE_NAME>`
+    notation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The following commands can be used to create two variables, namely `foo` and
+    `bar`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: One advantage of this approach is that **variables created via environment variables
+    are not visible on the UI** (yet, you can of course reference them in your code)
+    and thus any sensitive information will not be visible either.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Unlike variables created via the UI, this approach won’t persist them on the
+    metadata database. This means that environment variables are faster to retrieve
+    since no database connection should be established.
+  prefs: []
+  type: TYPE_NORMAL
+- en: But still, managing environment variables can be challenging too. How do you
+    secure the values if environment variables are stored in a file used in automation
+    script responsible for Airflow deployment?
+  prefs: []
+  type: TYPE_NORMAL
+- en: 3\. Creating a variable via Airflow CLI
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Variables can also be created with the use of Airflow CLI. You will first need
+    to connect to the Airflow Scheduler worker. For example, if you are running Airflow
+    via Docker, you will first need to find the scheduler’s container id and run
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'You can now create a new Airflow Variable using `airflow variables` command:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'If you would like to assign multiple values in a particular variable, you should
+    consider using JSON format:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: You will also have the option to serialise the JSON variable. This can be done
+    by providing the `-j` or `--json` flag.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now if we head back to the Variable list on the UI, we can now see all three
+    variables that were created in previous steps.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Variables created via Airflow CLI are visible on the User Interface - Source:
+    Author](../Images/bf1db0082090c6467bc6e6eb5dca1809.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Variables created via Airflow CLI are visible on the User Interface – Source:
+    Author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Variables created via the CLI are visible on the User Interface, which means
+    sensitive information can also be exposed and are stored on the metadata database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In my opinion, this approach is handful in development environments where you
+    may want to quickly create and test a particular variable or some functionality
+    referencing it. For production deployments, you will have to write an automation
+    script to create (or update) these variables, which means this information must
+    be stored somewhere, say in a file, which makes it challenging to handle given
+    that some variables may contain sensitive information.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 4\. Creating a variable using the REST API
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: This fourth approach involves calling the REST API in order to get some variables
+    created. This is similar to the Airflow CLI approach and it also offers the same
+    advantages and disadvantages.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 5\. Creating variables programmatically
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Programmatic creation of variables is also feasible and straightforward.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: Needless to say that this is a bad practice and should be avoided in production
+    deployments. Variables -and especially those containing sensitive information-
+    should not be declared in the DAG files given that the code is version controlled
+    and also visible on the Code Tab of the UI.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 6\. Creating variables in a Secret Store/Backend ❤
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In addition to variable retrieval from environment variables or the metastore
+    database, you can also enable alternative secrets backend to retrieve Airflow
+    variables.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Airflow has the capability of reading connections, variables and configuration
+    from Secret Backends rather than from its own Database. While storing such information
+    in Airflow’s database is possible, many of the enterprise customers already have
+    some secret managers storing secrets, and Airflow can tap into those via providers
+    that implement secrets backends for services Airflow integrates with.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[Airflow Docs](https://airflow.apache.org/docs/apache-airflow-providers/core-extensions/secrets-backends.html)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'Currently, the Apache Airflow Community provided implementations of secret
+    backends include:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Amazon (*Secrets Manager & Systems Manager Parameter Store*)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Google (*Cloud Secret Manager*)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Microsoft (*Azure Key Vault*)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: HashiCorp (*Vault*)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**In fact, this is the best, most secure and portable way for defining Variables
+    in Airflow.**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Hiding Sensitive Variable Values
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: For some of the methods outlined in the previous section, I mentioned that sensitive
+    information can actually be visible on the User Interface. In fact, it is actually
+    possible to hide sensitive values, as far as your variables are properly named.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If a variable name contains certain keywords that can possibly indicate that
+    the variable holds sensitive information, then its value will automatically be
+    hidden.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Here’s a list of keywords that will make a Variable qualify for having sensitive
+    information store as its value:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: This means that if your variable name contains any of these keywords, Airflow
+    will handle its value accordingly. Now let’s go ahead and try out an example to
+    verify that this functionality works as expected.
+  prefs: []
+  type: TYPE_NORMAL
+- en: First, let’s create a new variable without including any of the keywords mentioned
+    above. As we can observe, the value of the variable is visible on the User Interface.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Airflow variable that does not qualify for holding sensitive information
+    - Source: Author](../Images/058a2c16556469c46081cb905bd86b3e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Airflow variable that does not qualify for holding sensitive information –
+    Source: Author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the following screen, we attempt to create a new variable called `my_api_key`.
+    According to what we discussed earlier, since the variable name contains `api_key`
+    keyword, Airflow should handle its value in a way that it protects sensitive information.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Creating a variable using a name that indicates sensitive information - Source:
+    Author](../Images/381bbdaa429bfd24ce683778265b3189.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Creating a variable using a name that indicates sensitive information – Source:
+    Author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In fact, if we now head back to the Variable list on the UI, we can now see
+    that the value of the newly created variable is hidden.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Variables with names containing certain keywords will have their values hidden
+    on the User Interface - Source: Author](../Images/bc09c66af2824baeaf0f23c86fab9eac.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Variables with names containing certain keywords will have their values hidden
+    on the User Interface – Source: Author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you are not happy with the existing list of keywords, you can in fact extend
+    it by specifying additional keywords that can be taken into account when hiding
+    Variable values. This can be configured through `sensitive_var_conn_names` in
+    `airflow.cfg` (under `[core]` section), or by exporting `AIRFLOW__CORE__SENSITIVE_VAR_CONN_NAMES`
+    environment variable.
+  prefs: []
+  type: TYPE_NORMAL
+- en: _`sensitive_var_conn_names`_
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '*– New in version 2.1.0.*'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '*A comma-separated list of extra sensitive keywords to look for in variables
+    names or connection’s extra JSON.*'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '_Type: `string`Default: `''''`Environment Variable: AI`RFLOW__CORE__SENSITIVE_VAR_CONN_NAMES`_'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '*[Airflow Docs](https://airflow.apache.org/docs/apache-airflow/stable/configurations-ref.html#sensitive-var-conn-names)*'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Efficient Variable Retrieval
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: By default, your Airflow DAGs are parsed every 30 seconds. The scheduler will
+    scan your DAG folder and identify any changes made to the DAG files. **If you
+    are not fetching variables the right way, DAG parsing process may soon become
+    a bottleneck**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Depending on the method you choose to declare variables, Airflow may have to
+    initiate a connection to the metastore database for every variable declared in
+    your DAG files.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Avoid overloading metastore with requests
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'In order to retrieve variables in your DAGs, there are essentially two approaches
+    you can follow:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Using `Variable.get()` function
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Using the `var` template variable
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: If you have chose to go with first option, Variable.get() will create a new
+    connection to the metastore database in order to infer the value of the specified
+    variable. Now the place where you call this function in your DAG file can have
+    a huge performance impact.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Bad Practice
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: If the function gets called outside of a task, or within the DAG Context Manager,
+    **a new -useless- connection to the metastore will be created every time the DAG
+    is parsed** (i.e. every thirty seconds).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: If the same pattern exists in many different DAGs, then sooner or later, the
+    metastore database will run into troubles.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*There are in fact some edge cases where this pattern cannot be avoided. For
+    example, let’s assume you want to dynamically create tasks and based on the value
+    of a variable. Well, in that case you may have to call the function outside of
+    the tasks, or within the Context Manager.* M*ake sure to avoid this approach when
+    possible though.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: It is also important to mention that the same problem will occur, even if you
+    call `Variable.get()` function in the arguments of an operator.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: In fact, this can easily be avoided with the use of the template engine.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Best Practices
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Basically, instead of calling `Variable.get()`, we can actually use templated
+    references. With this technique, the value of a variable will only fetched at
+    runtime.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![List of Airflow Variables - Source: Author](../Images/67dd917bff681f49621e4dd5fdc1e3f9.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'List of Airflow Variables – Source: Author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The code snippet below demonstrates how to use templated references for variables
+    that either JSON or non-JSON values.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: However, the template engine approach is applicable only to cases where the
+    operator supports templated fields for the arguments we are looking to provide
+    templated references.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In cases where templated references won’t work, you can still make sure that
+    Variable.get() gets called within the task, so that no connections to the metastore
+    database are initiated every time a DAG is parsed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: Storing multiple values in a single Variable
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Now let’s assume that a particular DAG needs to retrieve three different values.
+    Even if you follow the best practices outlined in previous section, you will still
+    have to initiate three distinct connections to the metastore database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: Instead, we could create a single JSON Variable consisting of three key-value
+    pairs. Obviously, you should do this as far as it logically makes sense to squeeze
+    the three values into one variable.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Creating a new JSON variable consisting of three key-value pairs - Source:
+    Author](../Images/c34ef02e49298a0c8c55fdf0e48cb023.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Creating a new JSON variable consisting of three key-value pairs – Source:
+    Author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can now retrieve the values from all keys specified in our variable with
+    just one connection to the metastore database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Final Thoughts..
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Airflow Variable declaration is straightforward but their retrieval could turn
+    into a nightmare for the metastore database, in case you don’t apply best practices.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this tutorial, we demonstrated how one can create Airflow Variables using
+    six different ways. Every approach comes with its pros and cons and should be
+    used accordingly. Bear in mind that the best practice for production deployments
+    is the use of a Backend Secret since it provides security and portability.
+  prefs: []
+  type: TYPE_NORMAL
+- en: More importantly, we discussed which techniques should be avoided in order not
+    to overload Airflow database as well as how to make optimal use of the Variables
+    construct. I hope it is now clear to you that variables should either be inferred
+    via templated references, or within the task function definition.
+  prefs: []
+  type: TYPE_NORMAL

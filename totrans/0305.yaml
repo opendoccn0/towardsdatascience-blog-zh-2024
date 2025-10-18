@@ -1,0 +1,413 @@
+- en: Deploying dbt Projects at Scale on Google Cloud
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/dbt-deployment-gcp-a350074e3377](https://towardsdatascience.com/dbt-deployment-gcp-a350074e3377)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Photo by Photo Boards on Unsplash](../Images/de794056e9361a3bfb9b8dd32e87d22a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Photo by [Photo Boards](https://unsplash.com/@createandbloom?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
+    on [Unsplash](https://unsplash.com/photos/an-orange-and-blue-wall-with-peeling-paint-OiV3i01sLqE?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Managing data models at scale is a common challenge for data teams using [dbt
+    (data build tool)](https://www.getdbt.com/). Initially, teams often start with
+    simple models that are easy to manage and deploy. However, as the **volume of
+    data grows** and **business** **needs** **evolve**, the **complexity** of these
+    models **increases**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This progression often leads to a **monolithic** **repository** where all dependencies
+    are intertwined, making it **difficult** for different teams to **collaborate**
+    efficiently. To address this, data teams may find it beneficial to distribute
+    their data models across multiple dbt projects. This approach not only promotes
+    **better organisation and modularity** but also enhances the scalability and maintainability
+    of the entire data infrastructure.
+  prefs: []
+  type: TYPE_NORMAL
+- en: One significant complexity introduced by handling multiple dbt projects is the
+    way they are executed and deployed. Managing library dependencies becomes a critical
+    concern, especially when different projects require different versions of dbt.
+    While dbt Cloud offers a robust solution for scheduling and executing multi-repo
+    dbt projects, it comes with significant investments that not every organisation
+    can afford or find reasonable. A common alternative is to run dbt projects using
+    [Cloud Composer](https://cloud.google.com/composer), Google Cloud’s managed [Apache
+    Airflow](https://airflow.apache.org/) service.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Cloud Composer provides a managed environment with a substantial set of pre-defined
+    dependencies. However, based on my experience, this setup poses a significant
+    challenge. Installing any Python library without encountering **unresolved dependencies**
+    is often difficult. When working with `dbt-core`, I found that installing a specific
+    version of dbt within the Cloud Composer environment was **nearly impossible due
+    to conflicting version dependencies**. This experience highlighted the difficulty
+    of running any dbt version on Cloud Composer directly.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Containerisation** **offers** an **effective** solution. Instead of installing
+    libraries within the Cloud Composer environment, you can **containerise your dbt
+    projects using [Docker](https://www.docker.com/) images and run them on Kubernetes**
+    via Cloud Composer. This approach keeps your Cloud Composer environment **clean**
+    while allowing you to include any required libraries within the Docker image.
+    It also provides the flexibility to **run different dbt projects on various dbt
+    versions**, addressing dependency conflicts and ensuring seamless execution and
+    deployment.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: With the complexities of managing multiple dbt projects addressed, we now move
+    on to the technical implementation of **deploying these projects at scale on Google
+    Cloud**. The diagram below outlines the process of containerising dbt projects,
+    storing the Docker images in [Artifact Registry](https://cloud.google.com/artifact-registry),
+    and automating the deployment with [GitHub Actions](https://docs.github.com/en/actions).
+    Additionally, it illustrates how these projects are executed on Cloud Composer
+    using the open-source Python package, `dbt-airflow`, which renders dbt projects
+    as Airflow DAGs. The following section will guide you through each of these steps,
+    providing a comprehensive approach to effectively scaling your dbt workflows.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Overview of dbt project deployment procedure on Google Cloud - Source: Author](../Images/b3e00bd7d120f9a5cbbfbdb2ecc78fc2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Overview of dbt project deployment procedure on Google Cloud – Source: Author'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Deploying containerised dbt projects on Artifact Registry with GitHub Actions
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this section, we will define a CI/CD pipeline using GitHub Actions to automate
+    the deployment of a dbt project as a Docker image to Google Artifact Registry.
+    This pipeline will streamline the process, ensuring that your dbt projects are
+    containerised and consistently deployed on a Docker repo where Cloud Composer
+    will then be able to pick them up.
+  prefs: []
+  type: TYPE_NORMAL
+- en: First, let’s start with a high-level overview of how the dbt project is structured
+    within the repository. This will help you follow along with the definition of
+    the CI/CD pipeline since we will be working in certain sub-directories to get
+    things done. Note that Python dependencies are managed via [Poetry](https://medium.com/towards-data-science/python-poetry-83f184ac9ed1),
+    hence the presence of `pyproject.toml` and `poetry.lock` files. The rest of the
+    structure shared below should be straightforward to understand if you have worked
+    with dbt in the past.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: With the project structure in place, we can now move on to defining the CI/CD
+    pipeline. To ensure everyone can follow along, we’ll go through each step in the
+    GitHub Action workflow and explain the purpose of each one. This detailed breakdown
+    will help you understand how to implement and customise the pipeline for your
+    own projects. Let’s get started!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Step 1: Creating triggers for the GitHub Action workflow'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The upper section of our GitHub Action workflow defines the triggers that will
+    activate the pipeline.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Essentially, the pipeline is triggered by push events to the `main` branch whenever
+    there are changes in the `projects/my_dbt_project/**` directory or modifications
+    to the GitHub Action workflow file. This setup ensures that the deployment process
+    runs only when relevant changes are made, keeping the workflow efficient and up-to-date.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Step 2: Defining some environment variables'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'The next section of the GitHub Action workflow sets up environment variables,
+    which will be used throughout the subsequent steps:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: These environment variables store critical information needed for the deployment
+    process, such as the Artifact Registry repository, the Cloud Composer DAG bucket,
+    the Docker image name, service account details and workload identity federation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 💡 At a high level, Google Cloud’s Workload Identity allows applications running
+    on Google Cloud to authenticate and authorize their identities in a secure and
+    scalable way.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: For more details, refer to the [Google Cloud documentation](https://cloud.google.com/iam/docs/workload-identity-federation).
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Step 3: Checking out the repository'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'The next step in the GitHub Action workflow is to check out the repository:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: This step uses the `actions/checkout` action to pull the latest code from the
+    repository. This ensures that the workflow has access to the most recent version
+    of the dbt project files and configurations needed for building and deploying
+    the Docker image.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Step 4: Authenticating to Google Cloud and Artifact Registry'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The next step in the workflow involves Google Cloud authentication
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: First, the workflow authenticates with Google Cloud using the `google-github-actions/auth`
+    action. This step retrieves an access token by leveraging the provided workload
+    identity provider and service account.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The access token from the previous authentication step is used to authenticate
+    Docker with the specified registry (`europe-west2-docker.pkg.dev`) in the . This
+    login enables the workflow to push the Docker image of the dbt project to the
+    Artifact Registry in subsequent steps.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Step 5: Creating a Python environment'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The next set of steps involves setting up the Python environment, installing
+    Poetry, and managing dependencies.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: We first install `poetry`, a dependency management tool that we will use to
+    install Python dependencies. Then we installed the specified Python version and
+    eventually load the virtual environment from cache. If we have a cache miss (i.e.
+    some changes were made to the poetry lock file since the last time the workflow
+    has executed), Python dependencies will be installed from scratch. Alternatively,
+    if we have a cache hit, dependencies will be loaded from cache.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Step 6: Compiling the dbt project'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The following step involves cleaning the dbt environment, installing dbt dependencies,
+    and compiling the dbt project.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: This step, will also generate the `manifest.json` file, a metadata file for
+    the dbt project. This file is essential for the `dbt-airflow` package, which will
+    be used by Cloud Composer to automatically render the dbt project as an Airflow
+    DAG.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Step 7: Building and Pushing Docker Image on Artifact Registry'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The next step in the workflow is to build and push the Docker image of the dbt
+    project to the Google Artifact Registry.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: Note how we build the image with two tags, namely `latest` as well as the short
+    commit SHA. This approach serves two purposes; One is to be able to identify which
+    docker image version is the latest and secondly, to be able to identify which
+    commit is associated to each docker image. The latter can be extremely useful
+    when debugging needs to take place for one reason or another.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Step 8: Syncing manifest file with Cloud Composer GCS bucket'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The final step involves synchronizing the compiled dbt project, specifically
+    the `manifest.json` file, to the Cloud Composer DAG bucket.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: This step uses the `rclone` Docker image to synchronise the `manifest.json`
+    file with the bucket of Cloud Composer. This is crucial to ensure that Cloud Composer
+    has the latest metadata available, so that it can then be picked up by `dbt-airflow`
+    package and render the latest changes made to the dbt project.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Step 9: Sending Slack alerts in case of a failure'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The final step is to send a Slack alert if the deployment fails. All you need
+    to do in order to replicate this step, is to issue a token (`SLACK_WEBHOOK`) as
+    specified in the [documentation](https://github.com/rtCamp/action-slack-notify).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The full definition of the GitHub action is shared below. In case you have any
+    troubles running it, please do let me know in the comments and will do my best
+    to help you out!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Running dbt projects with Cloud Composer and dbt-airflow
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In the previous section, we discussed and demonstrated how to deploy dbt project
+    Docker images on Google Artifact Registry using GitHub Actions. With our dbt projects
+    containerised and stored securely, the next crucial step is to ensure that Cloud
+    Composer can seamlessly pick up these Docker images and execute the dbt projects
+    as Airflow DAGs. This is where the `dbt-airflow` package comes into play.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this section, we will explore how to configure and use Cloud Composer alongside
+    the `dbt-airflow` package to automate the running of dbt projects. By integrating
+    these tools, we can leverage the power of Apache Airflow for orchestration while
+    maintaining the flexibility and scalability provided by containerised deployments.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To ensure the `dbt-airflow` package can render and execute our containerised
+    dbt project on Cloud Composer, we need to provide the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Path to the manifest file**: The location of the `manifest.json` file on
+    the Google Cloud Storage (GCS) bucket, which was pushed during the CI/CD process
+    by our GitHub Action'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Docker Image details**: The relevant details for the Docker image residing
+    on Artifact Registry, enabling `dbt-airflow` to run it using the `KubernetesPodOperator`'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'Here’s the full definition of the Airflow DAG:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: Once the Airflow scheduler picks up the file, your dbt project will be seamlessly
+    transformed into an Airflow DAG. This automated process converts your project
+    into a series of tasks, visually represented in the Airflow UI.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As shown in the screenshot below, the DAG is structured and ready to be executed
+    according to the defined schedule. This visualisation not only provides clarity
+    on the flow and dependencies of your dbt tasks but also allows for easy monitoring
+    and management, ensuring that your data transformations run smoothly and efficiently.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![dbt project automatically rendered with dbt-airflow - Source: dbt-airflow
+    official GitHub repository](../Images/7ad4d79fe92dd5bafc849f16446138eb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'dbt project automatically rendered with dbt-airflow – Source: [dbt-airflow
+    official GitHub repository](https://github.com/gmyrianthous/dbt-airflow)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*While this overview gives you a foundational understanding, covering the full
+    capabilities and configuration options of the `dbt-airflow` package is beyond
+    the scope of this article.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*For those eager to explore further and unlock the full potential of `dbt-airflow`,
+    I highly recommend reading the detailed article linked below. It covers everything
+    you need to know to master the integration of dbt with Airflow, ensuring you can
+    elevate your data transformation workflows.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**dbt + Airflow = ❤**](https://medium.com/plum-fintech/dbt-airflow-50b2c93f91cc)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Final Thoughts
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: By containerising your dbt projects, leveraging Artifact Registry, Cloud Composer,
+    GitHub Actions, and the `dbt-airflow` package, you can streamline and automate
+    your data workflows in a scalable and effective way.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This comprehensive guide aimed to help you build deployment process, providing
+    you with the tools and knowledge to efficiently manage and execute your dbt projects
+    at scale. I truly hope it has been insightful and has equipped you with the confidence
+    to implement these strategies in your own projects.
+  prefs: []
+  type: TYPE_NORMAL

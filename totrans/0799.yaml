@@ -1,0 +1,652 @@
+- en: 'MOIRAI: Salesforce’s Foundation Model for Time-Series Forecasting'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/moirai-salesforces-foundation-model-for-time-series-forecasting-4eff6c34093d](https://towardsdatascience.com/moirai-salesforces-foundation-model-for-time-series-forecasting-4eff6c34093d)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '**Time series foundation models are finally taking off!**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The previous articles explored 2 promising foundation forecasting models, TimeGPT
+    and [TimesFM](https://medium.com/towards-data-science/timesfm-googles-foundation-model-for-time-series-forecasting-593a332dd08d).
+  prefs: []
+  type: TYPE_NORMAL
+- en: This article will explore ***MOIRAI* [1]**, a groundbreaking TS foundation model
+    by Salesforce. *MOIRAI* is awesome in terms of performance – but more importantly,
+    the authors have pledged to open-source the model and its training dataset!
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is mentioned in a tweet [here](https://twitter.com/CaimingXiong) by Caiming
+    Xiong, VP of AI at Salesforce and one of the paper’s authors
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The major contributions of this paper are the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**MOIRAI**: A novel transformer-encoder architecture, functioning as a universal
+    time-series forecasting model.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**LOTSA** (*Large Open Time Series Archive*): The largest collection of open
+    time series datasets with 27B observations across 9 domains.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**UNITS**: An open-source library for training universal time-series models.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Moreover, this article discusses:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: How *MOIRAI* works and why it’s a powerful model.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: How *MOIRAI* performs compared to Google’s TimesFM
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '*MOIRAI* benchmark results.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Why *MOIRAI* will revolutionize the TS forecasting field.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Let’s get started.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I’ve launched **AI Horizon Forecast,** a newsletter focusing on time-series
+    and innovative AI research. Subscribe [here](https://aihorizonforecast.substack.com/?source=post_page-----moiraitop-----)
+    to broaden your horizons!
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Challenges of Foundation Time-Series Models
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'We described the challenges in detail here. To recap, these are:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Difficulty finding public time-series data** – for training a time-series
+    foundation model.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Time-series data are highly heterogeneous** – unlike in NLP, where data have
+    well-defined grammar and vocabulary.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Time series can be multivariate** – unlike in NLP, where input is one-dimensional.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Time series have different granularities** – daily, weekly, monthly, etc.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Probabilistic** **forecasting is crucial for decision-making** – but each
+    probabilistic model usually optimizes for a specific distribution (arbitrarily).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Ideally, a universal TS model should handle the vast heterogeneity of billions
+    of time series. Most importantly, it should accurately **zero-shot forecast**
+    unseen time series without requiring specific training on them.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Enter MOIRAI
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: MOIRAI is an encoder-only Transformer model, specialized in universal time-series
+    forecasting.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '*MOIRAI* introduces the following novelties:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Multi-Patch Layers:** *MOIRAI* adapts to multiple granularities by learning
+    a different patch size for each granularity.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Any-variate Attention:** An elegant attention mechanism that respects permutation
+    variance between each variate, and captures the temporal dynamics between datapoints.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Mixture of parametric distributions:** *MOIRAI* does not arbitrarily hypothesize
+    a certain distribution. Instead, it optimizes for learning a mixture of distributions.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Modern LLM features:** MOIRAI leverages the latest features of other successful
+    LLMs – **ROPE** embeddings, **SwiGLU** activation functions, **RMSNorm** etc.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Don’t worry if you don’t understand everything. In the following sections, we’ll
+    explain every *MOIRAI’s* feature in detail.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Multi-Patch Layers
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Patching is a clever technique where a window of timepoints is transformed and
+    processed as an embedding (like a token in NLP).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Patches were initially introduced in [Vision Transformers](https://arxiv.org/abs/2010.11929)
+    and became popular in time-series forecasting with [PatchTST](https://arxiv.org/abs/2211.14730).
+    Subsequently, they found application in time-series forecasting – notably in Google’s
+    [TimesFM foundation model](https://medium.com/towards-data-science/timesfm-googles-foundation-model-for-time-series-forecasting-593a332dd08d).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*MOIRAI* took this idea further by uniquely using patches: Instead of employing
+    a global patching process for every time series, *MOIRAI* learns different patch
+    sizes for each frequency. The higher the frequency, the larger the patch size.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Intuitively, this approach is logical: For lower frequency data (e.g. yearly),
+    a larger patch isn’t necessary to capture temporal dynamics. Conversely, for high-frequency
+    data, such as data at the second-level, a larger patch size is more suitable.
+    The authors propose the following sizes per frequency:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 1: Patch sizes per frequency in MOIRAI (Source)](../Images/c0e46c8d14a8296b97af7ee424aaa507.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 1:** *Patch sizes per frequency in MOIRAI* ([Source](https://arxiv.org/pdf/2402.02592.pdf))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '***Note:*** Interestingly, multi-patching is similar to the **mixture-of-experts**
+    idea that LLMs have leveraged (like [Mixtral](https://arxiv.org/pdf/2401.04088.pdf))
+    to improve text generation for different formats – code generation, maths calculations
+    etc.'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Patching is applied to every variate/covariate. *MOIRAI* flattens the input,
+    including the covariates – and then patching is applied. This process is visualized
+    in **Figure 2** (for *patch size*=64)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The figure shows a time series where *variates 0* and *1* are target variables
+    (i.e. to be forecasted) and *variate 2* is a covariate (known in the future):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 2: MOIRAI architecture (Source)](../Images/9c36a23e887ee702946ac0f884e6aa1a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 2:** *MOIRAI architecture ([Source](https://arxiv.org/pdf/2402.02592.pdf))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: First, the target variables and the covariate are flattened to a single vector.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Given a patch size of 64, each variate is patchified into 3 tokens/embeddings.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The shaded parts of variates 0 and 1 represent the parts that should be forecasted,
+    hence they are masked. Variate 2 is known in the future, so it remains unmasked.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The patched embeddings, along with the *variate id* and the *time id* are then
+    passed to the Transformer blocks.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '*MOIRAI’s* **any-variate attention** is then calculated – more to that later.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Finally, the output patch layer calculates the output.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Now, pay attention to the following:**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In total, we have 2 patch layers.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The input patch layer is just a linear layer – mapping a window of datapoints
+    to a patch embedding.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The output patch layer is also a linear layer – mapping a vector to distribution
+    parameters.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Remember, *MOIRAI* is probabilistic – the model predicts the parameters of a
+    mixture of distributions. This is similar to what e.g. *[DeepAR](https://medium.com/towards-data-science/deepar-mastering-time-series-forecasting-with-deep-learning-bc717771ce85?sk=17b551435b619992150dd6d84636eb24)*
+    does, by estimating the parameters **μ** and **σ** of a normal distribution, which
+    is used to generate the forecasts. However, *MOIRAI* estimates multiple distributions.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '*MOIRAI* learns one linear layer per patch size, sharing weights across all
+    examples. For a dataset with 3 frequencies, *MOIRAI* learns 3 input projection
+    layers and 3 output projection layers. For the **LOTSA** dataset, *MOIRAI* learns
+    5 input and 5 output projection layers for 5 patch sizes: 8, 16, 32,64, and 128
+    (as shown in **Figure 1**).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Any-Variate Attention
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Perhaps the biggest breakthrough of *MOIRAI* is the **Any-Variate Attention**,
+    a novel mechanism with the following advantages:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Preserves the **permutation invariance** among different covariates.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Captures the temporal information among datapoints.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Accommodates any number of variates.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: To achieve this, MOIRAI uses *rotary positional embeddings (***ROPE)** to capture
+    time dependencies, and **binary attention biases** to capture dependencies among
+    variates.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'But first, let’s provide some context about self-attention and its significance
+    for time-series:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Why self-attention is permutation-invariant
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Given a sentence, **attention** calculates the relative importance of each word
+    compared to every other word – as pairwise scores.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Consider the sentence "**music inspires emotion**". **Figure 3**(top) shows
+    the full-attention matrix weights, where `a<i,j>` is the attention between words
+    at positions **i** and **j.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now, let’s permute the words to create the sentence "**emotion inspires music**".
+    Since attention is calculated as pairwise scores between words, we can also permute
+    the respective attention weights (**Figure 3** bottom):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 3: Full-attention matrices for the sentences "emotion inspires music"
+    and "music inspires emotion" (Image by author)](../Images/cec047c2aacbbb541c44cd35a492919e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 3:** *Full-attention matrices for the sentences "emotion inspires
+    music" and "music inspires emotion" (Image by author)*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: While the 2 sentences have different meanings, their permutation leads to the
+    same attention scores – hence attention is *permutation invariant.*
+  prefs: []
+  type: TYPE_NORMAL
+- en: In NLP, this is acceptable – as attention aims to find the context of a word
+    within a sentence. Additionally, we can apply extra positional embeddings to encode
+    position.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This suffices for textual tasks but falls short for time-series, where sequential
+    ordering is crucial. That’s why initial attempts to apply a Transformer (using
+    vanilla attention and naive absolute position encodings) didn’t work as expected.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Elegance of Any-Variate Attention
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Now that things are clear, an attention mechanism for time-series should achieve
+    the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: No permutation invariance for the temporal information – the **ordering of datapoints
+    should matter.**
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Permutation invariance between the variates/features – **ordering of the variates
+    should not matter** (e.g. if we have 2 covariates `X1` and `X2`, it does not matter
+    which is first, just the relationship between them).
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'The attention score between the **(i,m)**-th query and the **(j,n)**-th key,
+    where **i**,**j** represent the time indexes and (**m**,**n**) the variate indexes,
+    is calculated as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 4: The Any-Variate Attention formula of MOIRAI (Source, annotated)](../Images/82735c04665047a7ee13d3296e161c3c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 4:** *The Any-Variate Attention formula of MOIRAI ([Source](https://arxiv.org/pdf/2402.02592.pdf),
+    annotated)*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: E *= E*<time-index-of-query, variate-index-of-query, time-index-of-key, variate-index-of-key>
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Embeddings **x** are multiplied with **W_Q** or **W_K** to calculate the **query**
+    and **key** vectors respectively. The attention score is calculated by multiplying
+    each **query** vector with every other **key** – except there is no **value**
+    here.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Consider the example of **Figure 5**. *Vector A* and *vector B* belong to the
+    same variate, while *Vector* C belongs to a different variate. The plot shows
+    the attention score indexes between *VectorA – VectorB* and *VectorA – VectorC*:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 5: Example of Any-Variate Attention (Source, Annotated)](../Images/5df812e947800d8a99a86ba934f7ec5a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 5**: *Example of Any-Variate Attention ([Source](https://arxiv.org/pdf/2402.02592.pdf),
+    Annotated)*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Consequently, Any-Variate Attention captures the temporal dependencies with
+    precision – while distinguishing between different variates and allowing any number
+    of variates.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The attention formula also includes a **rotation matrix R**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The choice of **ROPE** embeddings is also pivotal here. Instead of using *absolute
+    positional embeddings* (e.g. in the original Transformer) or relative embeddings
+    (e.g. in T5), ROPE embeddings (via the **rotation matrix** R) capture the relative
+    distance of two tokens/vectors via their angle, while also maintaining information
+    about their absolute position.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Mixture of parametric distributions
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '*MOIRAI* was also developed for probabilistic forecasting.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In neural network-based architectures, there are 2 popular approaches to integrate
+    probabilistic forecasting **within** a model:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Predicting multiple heads (as quantiles) – and then minimizing a quantile loss
+    function.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Estimating the parameters of a probability distribution by minimizing the log
+    likelihood loss.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '*MOIRAI* adopts the second approach. This method also offers the advantage
+    of making the model agnostic to specific error metrics like **MAE** or **MASE**.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The problem is to determine which probability distribution *MOIRAI* should optimize
+    for. An obvious choice is the normal distribution. But imagine if the task is
+    sales predictions – where the predictions cannot take any negative values.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'As *MOIRAI* functions as a foundation model, it should adapt to every forecasting
+    task. To achieve this, the model learns the parameters of a mixture of distributions:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**A Student’s t-distribution**, serving as a general forecaster.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**A log-normal distribution** for right-skewed data, commonly encountered in
+    financial and natural phenomena.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**A negative binomial** distribution for positive data.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**A low variance normal distribution** for high-confidence predictions.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: You can find more about the parameters of these distributions in the original
+    paper.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Training
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'An important contribution of this paper is the **LOTSA** dataset, which consists
+    of 27B observations and spans 9 domains **(Figure 6)**:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 6: Characteristics of the LOTSA dataset, by frequency and domain (Source)](../Images/83444d331d32534b492f4223d4d44b58.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 6:** *Characteristics of the LOTSA dataset, by frequency and domain
+    ([Source](https://arxiv.org/pdf/2402.02592.pdf))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Also, the authors trained 3 *MOIRAI* models, of sizes 14M, 91M, and 311M parameters.
+    Their characteristics are shown in **Figure 7:**
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 7: Basic hyperparameters of MOIRAI models, per size (Source)](../Images/9488771d1173ba436c1a1ddb3ee08497.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 7:** *Basic hyperparameters of MOIRAI models, per size ([Source](https://arxiv.org/pdf/2402.02592.pdf))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The larger model was trained for 10⁶ steps with a batch size of 256 on NVIDIA
+    A100–40G GPUs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: It is worth mentioning the context and prediction lengths that the model used
+    for training.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Since *MOIRAI* is a universal model and should adapt to every context and prediction
+    length, the authors trained the model on multiple context and prediction lengths
+    for each time series. Therefore, the training process involved **data augmentation**
+    – meaning the model was actually trained on more than 27 billion instances.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Benchmark Results
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'The authors evaluated *MOIRAI* in 2 scenarios:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**In-distribution forecasting:** The model was fine-tuned on a portion of the
+    training data.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Out-of-distribution forecasting(zero-shot):** The model performs zero-shot
+    forecasts on unseen datasets – against other SOTA models specifically trained
+    on those datasets.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**In the first scenario**, the [Monash repository](https://forecastingdata.org/)
+    was used as an evaluation dataset. The authors used the normalized **MAE** (by
+    normalizing using the MAE of the naive model)(**Figure 8**)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**In the zero-shot scenario**, the authors used the *Continuous Ranked Probability
+    Score* (**CRPS**) and *Mean Scaled Interval Score* (**MSIS**) – suitable for probabilistic
+    forecasting. Moreover, *MOIRAI* was tested against [llmtime](https://arxiv.org/pdf/2310.07820.pdf),
+    another zero-shot foundation model that uses *GPT-3.5* and *LLaMA-2* as base models
+    (**Figure 9**):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 8: In-distribution forecasting benchmark results. LLTIME (pink bars)
+    is tested using as base LLMs the GPT-3.5 and LLaMA-2 models(Source)](../Images/50cbc71e9377074ee23ca603700aec73.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 8:** *In-distribution forecasting benchmark results. LLTIME (pink
+    bars) is tested using as base LLMs the GPT-3.5 and LLaMA-2 models([Source](https://arxiv.org/pdf/2402.02592.pdf))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 9: Zero-shot results of MOIRAI in the out-of-distribution benchmark
+    (Source)](../Images/73187bccd6f60b05625014e2dab1908b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 9:** *Zero-shot results of MOIRAI in the out-of-distribution benchmark
+    ([Source](https://arxiv.org/pdf/2402.02592.pdf))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We notice the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the in-distribution setting, *MOIRAI* is the clear winner.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: In the zero-shot setting, *MOIRAI* (especially the large version) is the best
+    (or second-best) in most datasets.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Interestingly, the base version also achieves top positions in some datasets.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Remember, in the 2nd scenario, *MOIRAI* does zero-shot inference – meaning that
+    *MOIRAI* had never seen that data during training – contrary to the other models.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Comparison with TimesFM
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '*TimesFM* is also a revolutionary foundation model that was released recently.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Both models use similar ideas (patching, transformer blocks, etc). The main
+    differences are:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*TimesFM* is a decoder-style Transformer, while MOIRAI mostly resembles an
+    encoder-based architecture.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '*MOIRAI* uses multiple patches to accommodate different frequencies, while
+    TimesFM supports one type of patching.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The largest *MOIRAI* has more parameters (311M) compared to *TimesFM*(200M).
+    On the other hand, *TimesFM* seems to be trained on more data compared to *TimesFM*
+    (100B vs 27B).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '*MOIRAI* uses a more refined attention mechanism compared to *TimesFM*. Also,
+    the decision for *MOIRAI* to use a mixture of probability distributions is ingenious.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Both models demonstrate strong zero-shot performance. *MOIRAI* also provides
+    extra details regarding the effect of in-distribution forecasting (*TimesFM* does
+    not).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: In terms of raw performance, we can’t be sure which model comes first. Even
+    if *TimesFM* was also open-source, it’s not clear what data exactly has seen during
+    training.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Criticism***MOIRAI* does not provide any details regarding how the model
+    scales in terms of parameter size, data, and training time. Remember, the potential
+    of a large Transformer-based model depends on its ability to leverage scaling
+    laws.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*TimesFM* does not provide specific details either – but at least its authors
+    show it becomes better with more data.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Closing Remarks
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '*MOIRAI* is a foundation time-series model that will revolutionize time-series
+    forecasting.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: It’s also a modern model, leveraging many features from other successful LLMs
+    like Meta’s LLaMA models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In addition to the model itself, releasing a large open-source dataset is a
+    significant milestone – it will speed up research in large-scale forecasting and
+    serve as a platform for future benchmarks!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thank you for reading!
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Follow me on [Linkedin](https://www.linkedin.com/in/nikos-kafritsas-b3699180/)!
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Subscribe to my [newsletter](https://aihorizonforecast.substack.com/?source=post_page-----moiraibot-----),
+    AI Horizon Forecast!
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[Check some cool time-series projects](https://aihorizonforecast.substack.com/p/ai-projects)!'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[**AutoGluon-TimeSeries : Creating Powerful Ensemble Forecasts – Complete Tutorial**](https://aihorizonforecast.substack.com/p/autogluon-timeseries-creating-powerful?source=post_page-----593a332dd08d--------------------------------)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[1] Woo et al., *[Unified Training of Universal Time Series Forecasting Transformers](https://arxiv.org/pdf/2402.02592.pdf)
+    (February 2024)*'
+  prefs: []
+  type: TYPE_NORMAL

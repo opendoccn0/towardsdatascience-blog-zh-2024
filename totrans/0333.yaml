@@ -1,0 +1,402 @@
+- en: Deploying LLMs locally with Apple’s MLX framework
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/deploying-llms-locally-with-apples-mlx-framework-2b3862049a93](https://towardsdatascience.com/deploying-llms-locally-with-apples-mlx-framework-2b3862049a93)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: What is this about?
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In December 2023, Apple released their new [MLX deep learning framework](https://github.com/ml-explore/mlx),
+    an array framework for machine learning on Apple silicon, developed by their machine
+    learning research team. This tutorial will explore the framework and demonstrate
+    deploying the Mistral-7B model locally on a MacBook Pro (MBP). We’ll set up a
+    local chat interface to interact with the deployed model and test its inference
+    performance in terms of tokens generated per second. Additionally, we’ll delve
+    into the MLX API to understand the available levers for altering the model’s behaviour
+    and influencing the generated text.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'As usual, the code is available in a public GitHub repository: [https://github.com/marshmellow77/mlx-deep-dive](https://github.com/marshmellow77/mlx-deep-dive)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Why is this important?
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Apple’s new machine learning framework, MLX, offers notable advantages over
+    other deep learning frameworks with its unified memory architecture for machine
+    learning on Apple silicon. Unlike traditional frameworks such as PyTorch and Jax,
+    which require costly data copying between CPU and GPU, MLX maintains data in shared
+    memory accessible to both. This design eliminates the overhead of data transfers,
+    facilitating faster execution, particularly with the large datasets common in
+    machine learning. For complex ML tasks on Apple devices, MLX’s shared memory architecture
+    could lead to significant speed-ups. This feature makes MLX highly relevant for
+    developers looking to run models on-device, such as on iPhones.
+  prefs: []
+  type: TYPE_NORMAL
+- en: With Apple’s expertise in silicon design, MLX hints at the exciting capabilities
+    that could be integrated into their chips for future on-device AI applications.
+    The potential of MLX to accelerate and streamline ML tasks on Apple platforms
+    makes it a framework developers should keep on their radar.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Initial setup
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Before deploying the model, some setup is required. Firstly, it’s essential
+    to install certain libraries. Remember to create a virtual environment before
+    proceeding with the installations:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'This library allows us to deploy a Large Language Model (LLM) locally, enabling
+    it to run with just five lines of code:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The first time this script is executed, it will download the model, which may
+    take some time. In subsequent runs, the model will load from the local cache,
+    significantly speeding up the process. Once the model is downloaded, we receive
+    the response back:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/d5ca6f1218b2072ac20059e17822d3ca.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'This is quite impressive, but there’s a lot happening behind the scenes. Let’s
+    pull back the curtains and gain a better understanding of what’s actually occurring:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/adbda85cefc0dfdedf263129c3903ab9.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once the `load()` method is invoked, it checks whether the model is available
+    locally on the machine. If it isn’t, the method downloads the model from the Hugging
+    Face Model Hub, in our case from [https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.2/tree/main](https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.2/tree/main).
+    After the weights are loaded, they are converted into MLX format. Additionally,
+    the model will be quantized if specified in the configuration.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Quantization and readily converted models
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Note that the configuration of the Mistral-7B-Instruct-v0.2 model does not specify
+    quantization, which means we will load the model with its full weights. However,
+    it is possible to convert the original weights of a model into MLX format (`weights.npz`)
+    and quantize them simultaneously using
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'There is also an active MLX community on Hugging Face that has already converted
+    several models into MLX format:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![https://huggingface.co/mlx-community](../Images/f051dc0b32ea028e00149926cde17d5a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '[https://huggingface.co/mlx-community](https://huggingface.co/mlx-community)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Note: As of now, we won’t be able to load these converted models with the code
+    used above, since the `load()` method specifically requires loading model weights
+    in the `.safetensors` format. To load models in the `weights.npz` format, we can
+    take inspiration from [this example](https://github.com/ml-explore/mlx-examples/blob/85258b2be75ad8877b7891d02f3d89c706192c87/llms/mistral/mistral.py#L194).'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Mistral instruction model
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Another interesting aspect of the code is the prompt. Large language models
+    (LLMs) are increasingly used in chatbot applications to enable more natural conversations.
+    Unlike simply generating continuous text, chatbots need to understand dialogue
+    context, which includes exchanges between different roles such as "user" and "assistant."
+    The model input consists of a series of messages rather than a single passage.
+    Each model typically has its own chat template, and we can see how Mistral’s model
+    template appears from their model page:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.2](../Images/b59a11c332fc43cb3eeb1708a5ce9201.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '[https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.2](https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.2)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the sample code above, we have manually applied this template by inserting
+    the special tokens into the string. Later, we will explore a more efficient method
+    to achieve this.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Chatbot interface
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Since we have downloaded the instruct version of the Mistral-7B model, we should
+    maximise its potential by using it as a chatbot model. Fortunately, this can be
+    easily done with [Streamlit](https://streamlit.io/), an open-source framework
+    that allows us to build a chatbot interface with just a few lines of code.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'First, let’s install Streamlit:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We won’t cover the entire application (the full code is available on GitHub),
+    but a few notable highlights include:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Loading the model
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Just like in our first example, we utilise the `mlx_lm` library to load our
+    model. To prevent the model from being loaded every time we send a new message
+    to the chatbot, we take advantage of Streamlit’s cache management by using the
+    `st.cache_resource` decorator.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Keeping track of the conversation
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Similar to caching the model, we also need to keep track of the entire conversation.
+    Chatbots remember previous parts of a conversation using a simple method: every
+    time a new user input is received, the entire previous conversation is sent to
+    the model in one long prompt. To keep track of the conversation, we initialise
+    a stateful variable like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We will then add user and assistant messages as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: Converting the conversation history into the required format
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'As observed earlier, the Mistral-7B-Instruct model requires a very specific
+    format for its prompts to reflect the previous conversation. We can use the `apply_chat_template()`
+    method of the tokenizer to convert the conversation history into one long prompt
+    that adheres to this specification:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Let’s see how this works and ensure it’s functioning correctly. We can test
+    it by running the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We get as a result:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: It looks like the chat template method is working properly and we can use it
+    to format our conversation history.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Time measurement
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We will also measure the time it takes to receive a response and calculate how
+    many tokens the model generates per second (TPS). Technically, this measure isn’t
+    entirely accurate because it doesn’t account for the time the model takes to process
+    the prompt (which increases as the conversation progresses). However, from a user
+    experience perspective, this distinction is often less noticeable. Therefore,
+    I will use this method for measurement.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you’re interested in measuring the tokens generated per second specifically
+    during the generation phase, i.e., after the model has processed the prompt, you
+    might want to check out [this example](https://github.com/ml-explore/mlx-examples/blob/85258b2be75ad8877b7891d02f3d89c706192c87/llms/mistral/mistral.py#L270).
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Testing the chatbot
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Once the code development is complete to our satisfaction, we can start the
+    chatbot by typing:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: This will open a browser tab automatically on [http://localhost:8501/](http://localhost:8501/)
+    (if not just type this address in your browser).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We can now start interacting with the model:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/5717c159b929fbce71c872d5b9544bf0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/f3eedba4d02caebc9ce11fc3bfdc80fc.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the beginning the token generation per second is around 15, and later as
+    the conversation gets longer it drops down to 12–13\. This is because the model
+    needs more time to parse the entire previous conversation, which is reflected
+    in the way we measure TPS in this example.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Memory consumption
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: One of the key questions is of course how much memory is consumed by this chatbot
+    and the locally deployed LLM? When running this on a MBP M1 Max with 64 GB memory
+    initially the script uses 14 GB of memory (via `top -o mem`)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/42dff3d89612a6f46bbbc1366dd838f6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'However, once the conversation grows longer the memory consumption quickly
+    shoots up to 46GB, and it stays there. I suspect that this is the maximum of memory
+    that the programme is allowed to use:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/a344b50c81408aca45c51d1282678f36.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Exploring the MLX API
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Sometimes we want our chatbots to behave differently, for example, create longer
+    or shorter answers. In the example above where I started a conversation with "Hello"
+    the response was too verbose for my taste. Note, that this is separate from setting
+    the max_tokens parameter. If a model responds with a longer message and the max_tokens
+    parameter is set low, for instance at 50 new tokens, the model’s response will
+    just be truncated.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Usually, there are other model inference parameters that can be used to steer
+    the model’s behaviour, such as repetition penalty or length penalty. Unfortunately,
+    the MLX [API](https://github.com/ml-explore/mlx-examples/blob/c6440416a265b9869c1a9ff08bf595193babb38c/llms/mlx_lm/generate.py)
+    does not (yet?) support these parameters. To understand which parameters are supported,
+    we can delve deeper into the MLX code and inspect the `generate()` API:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: So far, it only supports `max_tokens`, `temp`, and `seed`. However, I would
+    expect that over time, other inference parameters will be added either by the
+    MLX research team or the community.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this tutorial we have deployed the very capable Mistral-7B model locally
+    onto a Macbook Pro with 64 GB of memory. We also created a chatbot interface to
+    interact with the model. This is only the beginning and definitely points towards
+    a future where local LLM deployment will become more common and important.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'There are many ways to continue and improve this tutorial, which I will leave
+    up to the readers. Some ideas include:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Exploring other LLMs and/or using quantized versions
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Improving the interface to add file upload, or fields to change the inference
+    parameters (e.g. temperature, max tokens, etc)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Measuring and monitoring memory consumption more closely and testing out the
+    limits
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '*Advanced*: Cloning the MLX framework and implementing other inference parameters'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Heiko Hotz
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 👋 Follow me on [Medium](https://heiko-hotz.medium.com/) and [LinkedIn](https://www.linkedin.com/in/heikohotz/)
+    to read more about Generative AI, Machine Learning, and Natural Language Processing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 👥 If you’re based in London join one of our [NLP London Meetups](https://www.meetup.com/nlp_london/).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/c753bc0edb0a7d788fb3d58fca5aa82f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL

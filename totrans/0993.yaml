@@ -1,0 +1,303 @@
+- en: Setting Up PyTorch with GPU Support on EC2 without Preconfigured AMIs
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/setting-up-pytorch-with-gpu-support-on-ec2-without-preconfigured-amis-3b101b05a765](https://towardsdatascience.com/setting-up-pytorch-with-gpu-support-on-ec2-without-preconfigured-amis-3b101b05a765)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Amazon Web Service ("AWS") Elastic Compute Cloud ("EC2") presents a powerful
+    and scalable option for computing. It allows developers to access virtual computing
+    environments equipped with high-performance processing units like GPUs (Graphics
+    Processing Units). These GPUs accelerate the training of complex machine learning
+    models, enabling tasks that would be impractical or exceedingly slow on standard
+    computers. This is particularly vital for deep learning models, which require
+    substantial computational power to process large datasets and perform intricate
+    calculations.
+  prefs: []
+  type: TYPE_NORMAL
+- en: When you spin up an EC2 instance, AWS offers you the choice of configuring that
+    instance from scratch or leveraging a prebuilt Amazon Machine Image (AMI). A prebuilt
+    AMI is a template that contains a software configuration (An operating system,
+    tools, and applications) for a specific purpose. For example, you might use a
+    prebuilt AMI configured for deep learning.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Although the prebuilt AMIs are great, they aren’t free and can increase the
+    cost of your EC2 instance. Over a long enough period of time, these increased
+    costs can become significant. By configuring your EC2 instance from scratch, you
+    not only save on costs but also gain a deeper understanding of the setup process
+    and the ability to tailor your environment to your specific needs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Recently, I had to configure an EC2 instance from scratch. I spent a whole bunch
+    of hours trying to piece together documentation from a variety of sources. The
+    remainder of this post details the steps I took to configure the machine, and
+    hopefully can save someone some confusion in the future.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Preparing Your Instance
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*As a disclaimer, this tutorial might not work out of the box. You need an
+    AWS account with the required roles and permissions to create an EC2 instance.
+    Additionally, AWS accounts don’t come standard with access to GPU machines – you
+    might have to submit a [quota request increase](https://docs.aws.amazon.com/servicequotas/latest/userguide/request-quota-increase.html)
+    to be be able to spin up an EC2 instance with a GPU. Feel free to reach out if
+    you need help.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: There are a multitude of ways you you can interact with AWS ranging from AWS
+    management console to terraform. However, for the purpose of this tutorial we
+    will interact with AWS via the AWS CLI via the terminal.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Set Up AWS CLI**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Setting up the CLI is simple! You will need to provide your `AWS Access Key
+    ID` , `Secret Access Key`, and `region`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Spin up EC2 Instance
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Amazon offers a plethora of EC2 [instance types](https://aws.amazon.com/ec2/instance-types/)
+    with different hardware. The price of each instance type varies based on hardware
+    specifications. We will spin up a `g4dn.xlarge`, which is a low cost GPU machine
+    designed for machine learning inference. Keep in mind, it’s important to select
+    the machine that is appropriate for whatever you are trying to do.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The first thing we need to do is select an AMI. Select a minimal AMI, in other
+    words something that hasn’t been configured for a specific use case. You can use
+    the command below to get a list of AMIs and their IDs. Once you have selected
+    an AMI, visit AWS’s website to ensure it is not a paid AMI.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Next, we need to setup a keypair. A keypair is a public and private key you
+    can use to access the EC2 machine securely.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Additionally, we need to create a security group to dictate how we will access
+    our instance. In our case, we will prepare our machine for SSH access. For security
+    reasons, I recommend replacing the IP address in `cidr` with the IP address you
+    want to access the instance from, otherwise it will be accessible from every IP
+    address in the world
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: We are ready to spin up our instance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Finally, we can connect to our instance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: In your terminal, you will notice something like `[ec2-user@<IP>~]$` prefacing
+    each command indicating you are hitting your EC2 instance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Configuring the Instance for PyTorch
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: At this point, we are connected to our EC2 instance and want to enable PyTorch
+    to access the machine’s GPU. Before installing PyTorch, we need to install a couple
+    of supporting tools.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**NVIDIA drivers:** Allows operating system to communicate with NVIDIA GPU
+    hardware.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**CUDA Toolkit:** Parallel computing platform that provides development environment
+    for creating GPU accelerated applications.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Pre-installation Requirements
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: There is a variety of pre-installation requirements to ensure a seamless driver
+    installation. NVIDIA describes some of these in their [documentation](https://docs.nvidia.com/datacenter/tesla/tesla-installation-notes/index.html#pre-install),
+    while others are courtesy of experience.
+  prefs: []
+  type: TYPE_NORMAL
+- en: First, we will verify the system has a CUDA-capable GPU. If not, you need to
+    launch different EC2 instance type. A list of CUDA-capable GPUs can be found [here](https://developer.nvidia.com/cuda-gpus).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: We will also verify the system is running a supported version of Linux. Our
+    machine uses Amazon Linux 2, which is a supported version.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: Additionally, we need to verify the system has correct Linux kernel headers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: Installing the NVIDIA drivers require build tools such as `make` and `gcc`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: Next, we need to blacklist the Nouveau drivers. Nouveau is an open-source driver
+    for NVIDIA graphics cards. However, it’s often better to use NVIDIA’s proprietary
+    drivers for improved performance and expanded compatibility.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: '`kernel-modules-extra` provides less commonly used kernel modules for the kernel
+    package. However, NVIDIA drivers require some of these less commonly used modules
+    so we need to install them.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: Finally, reboot your system for changes to take effect.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: Installing NVIDIA Drivers, CUDA & PyTorch
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Installing the NVIDIA drivers can be a quite easy… as long as you know what
+    versions of each you need. Certain versions of PyTorch require certain versions
+    of CUDA. Certain versions of CUDA requires certain versions of NVIDIA drivers.
+    In our case, PyTorch 2.2 requires CUDA 12 and CUDA 12 requires NVIDIA Linux Driver
+    550.54.14\. In my experience, the easiest way to figure this out is via the [PyTorch
+    release compatibility matrix](https://github.com/pytorch/pytorch/blob/main/RELEASE.md#release-compatibility-matrix)
+    and [CUDA release notes](https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once you know what driver, locate the URL of the run file. Run files can be
+    found [here](https://www.nvidia.com/Download/index.aspx?lang=en-us).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: Similarly, to install CUDA you need to find the URL of the run file. CUDA run
+    files can be found [here](https://developer.nvidia.com/cuda-downloads).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: We are finally ready to install PyTorch. You might have to install Python and
+    PIP separately .
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: Finally, we can confirm PyTorch can access the GPU! Using the GPU within the
+    training pipeline or other parts of the machine learning lifecycle is beyond the
+    scope of this blog post.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: Closing Thoughts
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Experienced AWS users might be wondering, why not just use SageMaker? AWS SageMaker
+    is a fully managed service designed to allow developers to build, train and deploy
+    machine learning models quickly and efficiently. Specifically, it provides an
+    IDE with built in tools and capabilities such as:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Integrated Jupyter Notebooks
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Built in Algorithms & Frameworks
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Automated Model Tuning
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Easy Deployment
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'In some cases SageMaker might be what you’re looking for, however, building
+    your own EC2 instance from scratch offers several benefits, such as:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Cost control:** EC2 provides more direct control over the cost since you
+    can manage do things like shut it down when it’s not in use or bid on spot prices.
+    SageMaker abstracts a lot of this, which can make the process more expensive.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Environment Customization & Flexibility:** EC2 allows you to select your
+    preferred operating system and configure the environment however you might like.
+    This is helpful when a project needs a specific version of a library not supported
+    by SageMaker.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Specific Resource Selection**: Unique projects may require certain hardware
+    optimized for compute, memory or storage. EC2 provides a wider variety of choices
+    in this case.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: At this point, you know how to configure your own EC2 instance to provide GPU
+    access to PyTorch and why it can be a better option than SageMaker. The framework
+    described in this post can be used to configure an EC2 instance for any purpose.
+    The power of AWS EC2 lies in its versatility and scalability, making it an ideal
+    platform for not just machine learning and data science projects, but for any
+    computational task that demands flexible resource allocation and management.
+  prefs: []
+  type: TYPE_NORMAL

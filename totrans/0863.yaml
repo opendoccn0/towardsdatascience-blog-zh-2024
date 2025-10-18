@@ -1,0 +1,543 @@
+- en: Optimizing Small Language Models on a Free T4 GPU
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/optimizing-small-language-models-on-a-free-t4-gpu-008c37700d57](https://towardsdatascience.com/optimizing-small-language-models-on-a-free-t4-gpu-008c37700d57)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Photo by Donald Wu on Unsplash](../Images/89c20ff6b5fa89c36d5f78bb9d4cea28.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Photo by [Donald Wu](https://unsplash.com/@donaldwuid?utm_source=medium&utm_medium=referral)
+    on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '"Small" Language Models (LLMs) are rapidly becoming a game-changer in the field
+    of artificial intelligence.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Unlike the traditional LLMs which require significant computational resources,
+    these models are much smaller and more efficient. While their performance would
+    be that of the larger ones, they can easily operate on standard devices such as
+    laptops, and even go to the edge. This also means that they can be easily customized
+    and integrated for use on your data set.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this article, I will first explain the basics and inner workings of the model
+    fine-tuning and alignment processes. Then, I’ll guide you through the process
+    of preference fine-tuning Phi 2, a small LLM with 2 billion parameters, using
+    a novel approach called Direct Preference Optimization (DPO).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thanks to the small size of the model and optimization techniques such as quantization
+    and QLoRA, we’ll be able to perform this process through Google Colab using the
+    free T4 GPU! This requires some adaptation of the settings and hyperparameters
+    used by Hugging Face to train its Zephyr 7B model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Table of Contents:'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '**Why We Need Fine-Tuning and the Mechanics of Direct Preference Optimization
+    (DPO)**1.1\. Why We Need Fine-Tuning a LLM 1.2\. What is DPO and DPO vs. RLHF
+    1.3\. Why Use DPO? 1.2\. How to Implement DPO?'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**An Overview of Key Components in the DPO Process** 2.1\. Hugging Face Transformers
+    Reinforcement Learning (TRL) Library 2.2\. Preparing the Dataset 2.3\. The Microsoft’s
+    Phi2 Model'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Step-by-Step Guide to Fine-Tuning Phi2 on T4 GPU**'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Closing thoughts**'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Why We Need Fine-Tuning and the Mechanics of Direct Preference Optimization
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Why We Need Fine-Tuning a LLM?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Although highly capable, Large Language Models (LLMs)have their limits, especially
+    in handling the latest or specific domain knowledge captured in company’s repositories.
+    To tackle this, we have two options:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Finetuning**, which involves further training the model on specific domains'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[Retrieval Augmented Generation (RAG)](https://medium.com/p/4384a8076960)**.
+    RAG integrates external database data into LLM prompts, enabling more grounded
+    and current responses.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Fine-tuning is more complex and resource-intensive than RAG, but it offers several
+    benefits such as enhanced data privacy, better task completion and accuracy, as
+    well as greater control and transparency.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The typical fine-tuning process involves three key steps:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Instruction Dataset Preparation**: Prepare an instruction dataset tailored
+    to your specific use cases.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**[Supervised Fine-Tuning (SFT)](https://medium.com/gitconnected/unleash-mistral-7b-power-how-to-efficiently-fine-tune-a-llm-on-your-own-data-4e4386a6bbdc)**:
+    This step teaches language models to follow instructions by adjusting the weights
+    of a pre-trained model using a smaller set of labeled data.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Alignment**: This step aligns the model with human preferences. Significant
+    gains in helpfulness and safety can be had by augmenting SFT with human (or AI)
+    preferences.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Selecting the model’s desired responses and behavior from its very wide knowledge
+    and abilities is crucial to building AI systems that are safe, performant and
+    controllable.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![A high-level overview of building Advanced LLM. Graph by author.](../Images/79429775c103aa5cd79f25b86a71664b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: A high-level overview of building Advanced LLM. Graph by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: What is DPO and DPO vs. RLHF
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Traditional methods for fine-tuning unsupervised LMs, like RLHF (Reinforcement
+    Learning from Human Feedback), are complex and involve traning multiple Language
+    Models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[Direct Preference Optimization (DPO)](https://arxiv.org/abs/2305.18290) is
+    a simpler alignment approach that shares the same goals as the common RHLF methods
+    for the training of a Language Model. It trains directly the Language Model to
+    align human preferences with respect to the defined reward function.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**DPO Compared to RLHF**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'RLHF typically follows these steps:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Manually annotating preferred choices: use people (in some cases another LLM)
+    to review two answers provided for the same question and select the one that aligns
+    more with their interest. They typically opt for the answer that is more helpful
+    and less toxic.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'Training a Reward Model: use this preference dataset to train a reward model.
+    This model assigns higher rewards to responses that are particularly favored by
+    people.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'Reinforcement Learning: improve the LLM through reinforcement learning in order
+    to generate answers that receive the highest scores from people.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: This process, while effective, is complex and demands substantial resources.
+  prefs: []
+  type: TYPE_NORMAL
+- en: On the contrary, DPO offers a more streamlined method. It involves training
+    the LLM directly based on specified preferences and eliminates the need for a
+    separate reward model. This direct approach simplifies the fine-tuning process
+    and can be equally effective in certain scenarios.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/0de561f5ebf5bf530af2d53ca29c98c1.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Why Use DPO?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '**Simplification and Stability**: DPO offers a stable and performant method
+    for aligning LMs with human preferences. It is simpler, more efficient and computationally
+    lightweight than traditional RLHF methods.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Direct Training from Preferences**: Unlike RLHF, DPO directly trains the
+    LLM to satisfy human preferences using a simple cross-entropy loss, streamlining
+    the preference learning process.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Comparative Performance**: DPO performs similarly or better than existing
+    RLHF algorithms, including PPO-based methods, especially in controlling sentiment
+    of generations and improving response quality in certain tasks.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: How to Implement DPO ?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'We can take inspiration from Hugging Face’s training process for their Zephyr
+    7B Beta from Mistral 7B to implement the DPO algorithme. It is a three-step process:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Supervised fine-tuning (SFT) on instruction datasets generated by other larger
+    models
+  prefs:
+  - PREF_BQ
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'Annotating data with preference labels: Scoring/ranking LLMs’ outputs using
+    a state-of-the-art LLM'
+  prefs:
+  - PREF_BQ
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Training DPO with the model obtained in Step 1 on the data obtained in Step
+    2
+  prefs:
+  - PREF_BQ
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[Fine-tune Llama 2 with DPO](https://huggingface.co/blog/dpo-trl) by Kashif
+    Rasul, Younes Belkada, and Leandro von Werra.'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: An Overview of Key Components in the DPO Process
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Hugging Face TRL Library
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The Hugging Face Transformer Reinforcement Learning (TRL) library is a full
+    stack library, providing a set of tools to train transformer language models with
+    Reinforcement Learning, from the Supervised Fine-tuning step (SFT), Reward Modeling
+    step (RM) to the Proximal Policy Optimization (PPO) step.
+  prefs: []
+  type: TYPE_NORMAL
+- en: TRL supports the DPO Trainer for training language models from preference data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/8bb6f5c67fa14f4c29388aafaea1f775.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Preparing the Dataset
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The DPO trainer expects a very specific format for the preference dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'It should contain 3 entries:'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '`prompt` this consists of the context prompt which is given to a model at inference
+    time for text generation'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '`chosen` contains the preferred generated response to the corresponding prompt'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '`rejected` contains the response which is not preferred or should not be the
+    sampled response with respect to the given prompt'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: from Hugging Face Transformer Reinforcement Learning documentation
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Intel orca_dpo_pairs preference dataset](../Images/372562840cd3c67d9f61284a77c48257.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Intel [orca_dpo_pairs preference dataset](https://huggingface.co/datasets/Intel/orca_dpo_pairs)
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Microsoft’s Phi2 Model
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Phi-2, made by Microsoft, is a 2.7 billion-parameter language model. It shows
+    outstanding reasoning and language understanding capabilities, demonstrating state-of-the-art
+    performance among base language models with less than 13 billion parameters.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Averaged performance on grouped benchmarks compared to popular open-source
+    SLMs. Source](../Images/c501a3f984f8c7addf052fcce2c7dd43.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Averaged performance on grouped benchmarks compared to popular open-source SLMs.
+    [Source](https://www.microsoft.com/en-us/research/blog/phi-2-the-surprising-power-of-small-language-models/)
+  prefs: []
+  type: TYPE_NORMAL
+- en: I have selected Phi2 for our experimentation because of its compact size but
+    still highly performant. Notably, Phi2 has not been fine-tuned through RLHF. This
+    makes Phi2 an ideal candidate for exploring preference fine-tuning using a free
+    Google Colab T4 instance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Step-by-Step Guide to Fine-Tuning Phi2 on a T4 GPU
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The first step, as always, is to train your Supervised Fine-Tuning (SFT) model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this guide, our focus here will be on preference-tuning Phi2 using a T4 GPU
+    in Google Colab to align the model with human preference.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We’ll assume you already have an SFT-trained model and have signed up for Google
+    Colab. We’ll begin directly with the step of alignment. For a detailed walkthrough
+    of the SFT process and an explanation of optimization techniques like quantization
+    and QLoRa, be sure to check out this article below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Unleash Mistral 7B’ Power: How to Efficiently Fine-tune a LLM on Your Own
+    Data**](https://levelup.gitconnected.com/unleash-mistral-7b-power-how-to-efficiently-fine-tune-a-llm-on-your-own-data-4e4386a6bbdc)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'Step 1: Install Dependencies and Import Packages'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In this step, we’ll set up our environment by installing necessary dependencies
+    and importing relevant packages. The Hugging Face `transformers` and `peft` libraries
+    are installed directly from their GitHub repositories to ensure we’re using the
+    latest versions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Step 2: Prepare the Preference Dataset'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We’ll use a pre-existing preference dataset from Hugging Face for demonstration
+    purposes. Specifically, we’ll utilize the "orca_dpo_pairs" dataset provided by
+    Intel.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Preference Dataset**: [https://huggingface.co/datasets/Intel/orca_dpo_pairs](https://huggingface.co/datasets/Intel/orca_dpo_pairs)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: we map the dataset entries to return the desired dictionary via the helper function
+    `chatml_format` and drop all the original columns.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Step 3 : Train the model with DPO'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: This step involves the actual training of the Phi2 model using DPO. We’ll set
+    up the DPOTrainer with the appropriate configurations and initiate the training
+    process.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To do this, we need to initialize DPOTrainer with the model that we want to
+    train along with a reference model (ref_model) which will be used to compute implicit
+    rewards for the preferred as well as rejected responses.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Hugging Face suggests three main options to initialize the reference models:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Create Two Model Instances**: Each instance loads your adapter. This method
+    works fine but is quite inefficient.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Merge Adapter into Base Model**: Create another adapter on top, and leave
+    the model_ref parameter null. In this case, the DPOTrainer will unload the adapter
+    for reference inference. This method is more efficient but might lead to reduced
+    performance.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Load the Fine-Tuned Adapter Twice**: To mitigate the downsides of option
+    2, but with slightly increased VRAM usage, you can load your fine-tuned adapter
+    into the model twice, under different names, and set the respective model/ref
+    adapter names in the DPOTrainer.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: In this guide, we’ll use option 3, which offers a good balance between performance
+    and computational resource demands.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Step 4: Save and Upload the Model'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: After training the Phi2 model using DPO, the next step is to save the fine-tuned
+    model and upload it for future use or sharing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Step 5 : Run inference'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now, let’s wrap up by testing and running inference on our newly DPO fine-tuned
+    Phi-2 Model. I’d like to demonstrate it quickly through Gradio so I can easily
+    share the results with my friends and colleagues.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Demo of Phi-2 DPO tuned with Gradio.](../Images/db0ef59eb3335875894090c0ef93c214.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Demo of Phi-2 DPO tuned with Gradio.
+  prefs: []
+  type: TYPE_NORMAL
+- en: So here is the code snippet to quickly implement a chatbot interface.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Closing Thoughts
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: RLHF is a key building block of the most advanced LLMs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this article, we’ve explored Direct Preference Optimization (DPO), a powerful
+    alternative of RLHF that dramatically simplifies the alignment process, paving
+    the way for safer and more reliable LLMs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We have showed how to preference fine-tuning a small language model, specifically
+    Microsoft’s Phi2, using DPO on a free T4 GPU. The potential of small LLMs like
+    Phi2, especially when fine-tuned with efficient methods like DPO, is huge and
+    holds exciting possibilities.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Additionally, for those interested, incorporating tools like Weights & Biases
+    (wandb) can be very useful to track experiments and evaluate model performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As usual, you can find my Google Colab notebook [here](https://colab.research.google.com/drive/1B4MdaJlv-dKyNF3V3brFNFAMZQlthdBs?usp=sharing).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**How to Chat with Any Open Source LLM for Free with Your iPhone**](https://towardsdatascience.com/how-to-chat-with-any-open-source-llm-for-free-with-your-iphone-5fa7549efa9a)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Before you go! 🦸🏻 ‍♀️
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'If you liked my story and you want to support me:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Throw some Medium love 💕 (claps, comments and highlights), your support means
+    the world to me.👏
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[Follow me](https://medium.com/@ronal999.liu) on Medium and [subscribe](https://medium.com/@yanli.liu/subscribe)
+    to get my latest article🫶'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[**Get an email whenever Yanli Liu publishes.**](https://medium.com/@yanli.liu/subscribe)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[Direct Preference Optimization: Your Language Model is Secretly a Reward Model](https://arxiv.org/abs/2305.18290)
+    by Rafael Rafailov, Archit Sharma, Eric Mitchell, Stefano Ermon, Christopher D.
+    Manning, Chelsea Finn'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[Fine-tune Llama 2 with DPO](https://huggingface.co/blog/dpo-trl) by Kashif
+    Rasul, Younes Belkada, and Leandro von Werra.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[Preference Tuning LLMs with Direct Preference Optimization Methods](https://huggingface.co/blog/pref-tuning)
+    by Kashif Rasul, Edward Beeching, Lewis Tunstall, Leandro von Werra and Omar Sanseviero.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Hugging Face [Transformer Reinforcement Learning documentation](https://huggingface.co/docs/trl/main/en/dpo_trainer)
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[Supervised Fine-Tuning and Direct Preference Optimization on Intel Gaudi2](https://medium.com/intel-analytics-software/the-practice-of-supervised-finetuning-and-direct-preference-optimization-on-habana-gaudi2-a1197d8a3cd3)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL

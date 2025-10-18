@@ -1,0 +1,323 @@
+- en: 'A Weekend AI Project: Running Speech Recognition and a LLaMA-2 GPT on a Raspberry
+    Pi'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/a-weekend-ai-project-running-speech-recognition-and-a-llama-2-gpt-on-a-raspberry-pi-5298d6edf812](https://towardsdatascience.com/a-weekend-ai-project-running-speech-recognition-and-a-llama-2-gpt-on-a-raspberry-pi-5298d6edf812)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Raspberry Pi running a LLaMA model, Image by author](../Images/aa5ec072d9935ce3bed48eb2fd4d3f00.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Raspberry Pi running a LLaMA model, Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Nowadays, nobody will be surprised by running a deep learning model in the cloud.
+    But the situation can be much more complicated in the edge or consumer device
+    world. There are several reasons for that. First, the use of cloud APIs requires
+    devices to always be online. This is not a problem for a web service but can be
+    a dealbreaker for the device that needs to be functional without Internet access.
+    Second, cloud APIs cost money, and customers likely will not be happy to pay yet
+    another subscription fee. Last but not least, after several years, the project
+    may be finished, API endpoints will be shut down, and the expensive hardware will
+    turn into a brick. Which is naturally not friendly for customers, the ecosystem,
+    and the environment. That’s why I am convinced that the end-user hardware should
+    be fully functional offline, without extra costs or using the online APIs (well,
+    it can be optional but not mandatory).
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this article, I will show how to run a LLaMA GPT model and automatic speech
+    recognition (ASR) on a Raspberry Pi. That will allow us to ask Raspberry Pi questions
+    and get answers. And as promised, all this will work fully offline.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s get into it!
+  prefs: []
+  type: TYPE_NORMAL
+- en: The code presented in this article is intended to work on the Raspberry Pi.
+    But most of the methods (except the "display" part) will also work on a Windows,
+    OSX, or Linux laptop. So, those readers who don’t have a Raspberry Pi can easily
+    test the code without any problems.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Hardware
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'For this project, I will be using a **Raspberry Pi 4**. It is a single-board
+    computer running Linux; it is small and requires only 5V DC power without fans
+    and active cooling:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Raspberry Pi 4, Image source Wikipedia](../Images/ee026d6a9db7213fd2f657925e248561.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Raspberry Pi 4, Image source [Wikipedia](https://en.wikipedia.org/wiki/Raspberry_Pi)
+  prefs: []
+  type: TYPE_NORMAL
+- en: A newer 2023 model, the Raspberry Pi 5, should be even better; according to
+    benchmarks, it’s almost 2x faster. But it is also almost 50% more expensive, and
+    for our test, the model 4 is good enough.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'As for the **RAM size**, we have two options:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: A Raspberry Pi with 8 GB of RAM allows us to run a [7B LLaMA-2 GPT](https://huggingface.co/TheBloke/Llama-2-7B-Chat-GGUF)
+    model, whose memory footprint in a 4-bit quantization mode is about 5 GB.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: A 2 or 4 GB device allows us to run a smaller model like [TinyLlama-1B](https://huggingface.co/TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF).
+    As a bonus, this model is also faster, but as we will see later, its answers can
+    be a bit less "smart."
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Both models can be downloaded from HuggingFace, and in general, almost no code
+    changes will be required.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The Raspberry Pi is a full-fledged Linux computer, and we can easily see the
+    output in the terminal via SSH. But it is not so fun and not suitable for a mobile
+    device like a robot. For the Raspberry Pi, I will be using a monochrome **128×64
+    I2C OLED display**. This display needs only 4 wires to connect:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![I2C OLED display connection, Image made by author in Fritzing](../Images/626cc07fa1777f1c19f9eb09c2bf11b9.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: I2C OLED display connection, Image made by author in Fritzing
+  prefs: []
+  type: TYPE_NORMAL
+- en: A display and wires can be obtained on Amazon for $5–10; no soldering skills
+    are required. An I2C interface must be enabled in the Raspberry Pi settings; there
+    are enough tutorials about that. For simplicity reasons, I will omit the hardware
+    part here and focus only on Python code.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Display
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'I will start with the display because it’s better to see something on the screen
+    during the tests. An [Adafruit_CircuitPython_SSD1306](https://github.com/adafruit/Adafruit_CircuitPython_SSD1306)
+    library allows us to display any image on the OLED display. This library has a
+    low-level interface; it can only draw pixels or a monochrome bitmap from a memory
+    buffer. To use scrollable text, I created an array that stores the text buffer
+    and a method `_display_update` that draws the text:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here, a `(22, 5)` variable contains the number of rows and columns we can display.
+    The `oled` variable can also be None if the `ImportError` occurs; for example,
+    if we run this code on a laptop instead of the Raspberry Pi.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To emulate text scrolling, I also created two helper methods:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The first method is adding a new line to the display; if the string is too
+    long, the method automatically splits it into several lines. A second method is
+    adding a text token without "carriage return"; I will use it to display the answer
+    from a GPT model. The `add_display_line` method allows us to use code like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'If everything was made correctly, the output should look like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![OLED Display, Image by author](../Images/9b2dfb6c135891bca9173df093f9ebea.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: OLED Display, Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: There are also special libraries for external displays like [Luma-oled](https://github.com/rm-hull/luma.oled),
+    but our solution is good enough for the task.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Automatic Speech Recognition (ASR)
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'For ASR, I will be using a [Transformers](https://huggingface.co/docs/transformers/main_classes/pipelines)
+    library from HuggingFace 🤗, which allows us to implement speech recognition in
+    several lines of Python code:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Here, I used the [Whisper-tiny-en](https://huggingface.co/openai/whisper-tiny.en)
+    model, which was trained on 680K hours of speech data. This is the smallest Whisper
+    model; its file size is 151MB. When the model is loaded, we can use the `ffmpeg_microphone_live`
+    method to get data from a microphone:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Practically, 5–10 seconds are enough to say the phrase. A Raspberry Pi does
+    not have a microphone, but any USB microphone will do the job. This code can also
+    be tested on a laptop; in this case, the internal microphone will be used.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Large Language Model (LLM)
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Now, let’s add the large language model. First, we need to install the needed
+    libraries:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Before using the LLM, we need to download it. As was discussed before, we have
+    two options. For an 8GB Raspberry Pi, we can use a 7B model. For a 2GB device,
+    a 1B "tiny" model is the only viable option; a larger model just will not fit
+    into the RAM. To download the model, we can use the `huggingface-cli` tool:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: As we can see, I use a `Llama-2–7b-Chat-GGUF` and a `TinyLlama-1–1B-Chat-v1-0-GGUF`
+    model. A smaller model works faster, but a bigger model can potentially provide
+    better results.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'When the model is downloaded, we can use it:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: Interestingly, despite the same `LLaMA` name, the two models were trained using
+    different prompt formats.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Using the model is simple, but here is the tricky part: we need to display
+    the answer token by token on the OLED screen. For this purpose, I will use a **custom
+    callback**, which will be executed whenever the LLM is generating a new token:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here, I used the `add_display_tokens` method that was created before. A `print`
+    method is also used, so the same code can be executed on a regular PC without
+    a Raspberry Pi.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Testing
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Finally, it is time to combine all the parts. The code is straightforward:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here, the Raspberry Pi records the audio within 5 seconds, then the speech recognition
+    model converts the audio into text; finally, the recognized text is sent to the
+    LLM. After the end, the process is repeated. This approach can be improved, for
+    example, by using an automatic audio-level threshold, but for the "weekend project"
+    purpose, it is good enough.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Practically, the output looks like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Tiny LLaMA inference, Image by author](../Images/dbe15939d5d67891c11ed4dc344e7892.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Tiny LLaMA inference, Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here, we can see the 1B LLM inference speed on the Raspberry Pi 4\. As was mentioned
+    before, the Raspberry Pi 5 should be 30–40% faster.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I did not compare the 1B and 7B models’ quality using any "official" benchmark
+    like BLEU or ROUGE. Subjectively, the 7B model provides more correct and informative
+    answers, but it also requires more RAM, more time to load (file sizes are 4.6
+    and 0.7GB, respectively), and works 3–5x slower. As for the power consumption,
+    the Raspberry Pi 4 requires on average 3–5W with the running model, connected
+    OLED screen, and USB microphone.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In this article, we were able to run an automatic speech recognition and a large
+    language model on a Raspberry Pi, a portable Linux computer that can run fully
+    autonomously. Different models can be used in the cloud, but personally, it’s
+    more fun for me to work with a *real thing* when I can touch it and see how it
+    works.
+  prefs: []
+  type: TYPE_NORMAL
+- en: A prototype like this is also an interesting milestone in using GPT models.
+    Even 1–2 years ago, it was unthinkable to imagine that large language models could
+    run on cheap consumer hardware. We are entering the era of smart devices that
+    will be able to understand human speech, respond to text commands, or perform
+    different actions. Probably, in the future, devices like TVs or microwaves will
+    have no buttons at all, and we will just talk to them. As we can see from the
+    video, the LLM still works a bit slowly. But we all know Moore’s law – apparently,
+    5–10 years later, the same model will easily run on a 1$ chip, the same way as
+    now we can run a full-fledged PDP-11 emulator (the PDP was a $100K computer in
+    the 80s) on the $5 ESP32 board.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the next part, I will show how to use the push-to-talk button for speech
+    recognition, and we will implement a data processing AI pipeline in the "Rabbit"
+    style. Stay tuned.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you enjoyed this story, feel free [to subscribe](https://medium.com/@dmitryelj/membership)
+    to Medium, and you will get notifications when my new articles will be published,
+    as well as full access to thousands of stories from other authors. You are also
+    welcome to connect via [LinkedIn](https://www.linkedin.com/in/dmitrii-eliuseev/).
+    If you want to get the full source code for this and other posts, feel free to
+    visit my [Patreon page](https://www.patreon.com/deliuseev).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Those who are interested in using language models and natural language processing
+    are also welcome to read other articles:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[LLMs for Everyone: Running LangChain and a MistralAI 7B Model in Google Colab](https://towardsdatascience.com/llms-for-everyone-running-langchain-and-a-mistralai-7b-model-in-google-colab-246ca94d7c4d)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[LLMs for Everyone: Running the LLaMA-13B model and LangChain in Google Colab](https://towardsdatascience.com/llms-for-everyone-running-the-llama-13b-model-and-langchain-in-google-colab-68d88021cf0b)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[LLMs for Everyone: Running the HuggingFace Text Generation Inference in Google
+    Colab](https://towardsdatascience.com/llms-for-everyone-running-the-huggingface-text-generation-inference-in-google-colab-5adb3218a137)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[Natural Language Processing For Absolute Beginners](https://towardsdatascience.com/natural-language-processing-for-absolute-beginners-a195549a3164)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[16, 8, and 4-bit Floating Point Formats – How Does it Work?](https://towardsdatascience.com/16-8-and-4-bit-floating-point-formats-how-does-it-work-d157a31ef2ef)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Thanks for reading.
+  prefs: []
+  type: TYPE_NORMAL

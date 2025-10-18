@@ -1,0 +1,352 @@
+- en: How to Implement State-of-the-Art Masked AutoEncoders (MAE)
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/how-to-implement-state-of-the-art-masked-autoencoders-mae-6f454b736087](https://towardsdatascience.com/how-to-implement-state-of-the-art-masked-autoencoders-mae-6f454b736087)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Hi everyone! For those who do not know me yet, my name is Francois, I am a Research
+    Scientist at Meta. I have a passion for explaining advanced AI concepts and making
+    them more accessible.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Today, I’m excited to delve into one of the most significant breakthroughs
+    in Computer Vision post-Vision Transformers: **Masked Autoencoders (MAE).** This
+    article serves as the practical implementation companion to my previous post:
+    [The Ultimate Guide to Masked Autoencoders (MAE)](https://medium.com/ai-advances/the-ultimate-guide-to-masked-autoencoders-mae-87aa6883ff47)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'For the following tutorial, we will use the code available on this github repository:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**GitHub – FrancoisPorcher/awesome-ai-tutorials: The best collection of AI
+    tutorials to make you a…**](https://github.com/FrancoisPorcher/awesome-ai-tutorials)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'Here is a brief reminder of how it works:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image from article MAE are Scalable Learners](../Images/e847e324b22743184534273b00622cb2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image from article [MAE are Scalable Learners](https://arxiv.org/abs/2111.06377)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Here’s how the methodology works:**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The image is split into patches.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: A subset of these patches is randomly masked.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Only the visible patches are fed into the encoder **(this is crucial).**
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The decoder receives the compressed representation from the encoder and attempts
+    to reconstruct the entire image using both visible and masked patches.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**The loss is computed only on the masked patches.**'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Let’s dive into the code!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Imports
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '`einops`: used for its "repeat" function'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`architectures.vit`: architecture of a standard ViT Transformer, I am using
+    the one provided in [How to train a ViT?](https://medium.com/towards-data-science/how-to-train-a-vision-transformer-vit-from-scratch-f26641f26af2)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Setting up the MAE Class:'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: We define a class MAE that inherits from PyTorch’s `nn.Module.`
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`encoder`: Our Vision Transformer model.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`decoder_dim`: The dimension of the decoder’s embedding space (512 for example).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`masking_ratio`: The fraction of patches to mask (article found that 75% is
+    optimal).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Other decoder configurations like `depth`, `heads`, and `head` `dimensions`
+    which are standards for transformers.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We assert that the masking ratio is between 0 and 1.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Patches:**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**What’s Going On?**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: • We store the encoder and extract essential information like the **number of
+    patches** and the **encoder’s output dimension.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We separate the patch embedding process:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`self.to_patch:` This layer splits the image into smaller patches.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`self.patch_to_emb:` This embeds each patch into a vector space.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: We calculate how many pixel values are in each patch, which we’ll need later.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Setting up the decoder
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '`self.enc_to_dec`: If the encoder and decoder have different dimensions, we
+    map them accordingly. Usually the encoder is large and has a higher dimension
+    (for example 1024), while the decoder can be more shallow and with a smaller dimension
+    (for example 512), but we need an adapter to map the encoder’s dimension to the
+    decoder’s dimension'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`self.mask_token:` A learnable token that represents the masked patches for
+    the decoder. This is the token that the decoder sees when a patch is masked.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We initialize the decoder transformer and other layers needed for reconstruction.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'So Far, your MAE Class should be initialized like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: Great! Now let’s see how we use these different parts in the forward pass, it’s
+    a bit like assembling like a puzzle.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Forward Pass
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Let’s walk through the forward function, which defines how our model processes
+    input data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: The beginning is very standard, we just have to decompose the "patchifying the
+    image" operation with the "projection to tokens" operation, because we use the
+    original patches as a ground truth to compute the loss.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The forward method takes an image tensor img as input.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We get the device (CPU or GPU) where the tensor is located.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We split the image into patches.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We obtain the `batch size` and `number of patches.`
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Each patch is embedded into a vector.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Positional Encoding:**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: We add positional information to each token so the model knows where each patch
+    came from. If there is an additional `CLS` token, we need to skip it because it
+    is not part of the image.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Masking and Encoding**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now we come to the most interesting part, masking the image.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: We calculate how many patches we’ll mask based on our masking ratio.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We generate a random permutation for each sequence of patch.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We define the `masked_indices` and `unmasked_indices` accordingly
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: We select the `masked_patches` with the corresponding `masked_indices` we have
+    just defined.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We keep only the tokens for the unmasked patches for encoding.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Decoding
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now let’s jump into the most exciting but also hardest part, decoding!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: We adjust the encoded tokens to match the decoder’s expected input size with
+    `self.enc_to_dec`
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We add positional embeddings to the decoder tokens.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: For the masked positions, we use the `mask token` and add `positional` `embeddings`.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We reconstruct the full sequence by placing the unmasked and masked tokens back
+    into their original positions.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We pass the full sequence through the decoder.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We extract only the decoded tokens that correspond to the masked patches.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: We attempt to reconstruct the original pixel values of the masked patches.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We calculate the **L2 loss** by comparing the reconstructed patches to the original
+    **masked patches.**
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Congratulations, you’ve made it!
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Thanks for reading! Before you go:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: For more awesome tutorials, check my [compilation of AI tutorials](https://github.com/FrancoisPorcher/awesome-ai-tutorials)
+    on Github
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**GitHub – FrancoisPorcher/awesome-ai-tutorials: The best collection of AI
+    tutorials to make you a…**](https://github.com/FrancoisPorcher/awesome-ai-tutorials)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Y*ou should get my articles in your inbox. **[Subscribe here.](https://medium.com/@francoisporcher/subscribe)***
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*If you want to have access to premium articles on Medium, you only need a
+    membership for $5 a month. If you sign up **[with my link](https://medium.com/@francoisporcher/membership)**,
+    you support me with a part of your fee without additional costs.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you found this article insightful and beneficial, please consider following
+    me and leaving a clap for more in-depth content! Your support helps me continue
+    producing content that aids our collective understanding.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Kaiming He, Xinlei Chen, Saining Xie, Yanghao Li, Piotr Dollár, and Ross B.
+    Girshick. **Masked Autoencoders Are Scalable Vision Learners**. *arXiv:2111.06377*,
+    2021\. [https://arxiv.org/abs/2111.06377](https://arxiv.org/abs/2111.06377)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[https://github.com/lucidrains/vit-pytorch](https://github.com/lucidrains/vit-pytorch)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL

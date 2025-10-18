@@ -1,0 +1,591 @@
+- en: 'The Evolution of Llama: From Llama 1 to Llama 3.1'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/the-evolution-of-llama-from-llama-1-to-llama-3-1-13c4ebe96258](https://towardsdatascience.com/the-evolution-of-llama-from-llama-1-to-llama-3-1-13c4ebe96258)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '*This post was co-authored with Rafael Guedes.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Introduction
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Meta has released three major versions of its large language model (LLM), Llama,
+    along with a minor (if we can call it that) update (version 3.1). The initial
+    release of Llama in early 2023 marked a significant step forward for the open-source
+    community in natural language processing (NLP). Meta has consistently contributed
+    to this community by sharing its latest LLM versions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To ensure correctness, we should distinguish between open and open-source LLMs.
+    Open-source software traditionally makes its source code available under specific
+    public use and modification licenses. In the context of LLMs, open LLMs typically
+    disclose model weights and initial code. At the same time, open-source LLMs would
+    also share the entire training process, including training data, with a permissive
+    license. Most models today, including Meta’s Llama, fall under the open LLMs category
+    since they do not release the datasets used for training.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Llama has undergone three key architectural iterations. Version 1 introduced
+    several enhancements to the original Transformer architecture. Version 2 implemented
+    Grouped-Query Attention (GQA) in larger models. Version 3 extended GQA to smaller
+    models, introduced a more efficient tokenizer and expanded the vocabulary size.
+    Version 3.1 did not change the core architecture. The bigger changes were the
+    cleaning process of the training data, the longer context length, and the additional
+    supported languages.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This article explores Llama’s architectural evolution, highlighting key advancements
+    and their implications for the future of LLMs. It concludes with a practical experiment
+    comparing Llama 2 and Llama 3, evaluating their performance on specific tasks
+    using metrics like inference speed, answer length, and the Relative Answer Quality
+    (RAQ) framework [1]. RAQ provides an objective ranking framework to test LLMs’
+    answers based on their accuracy relative to the ground truth, making it particularly
+    useful for evaluating specific use cases.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 1: Llama family (image by author with DALL-E)](../Images/9beb300693fe8d3504a166928fbc4090.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 1: Llama family (image by author with DALL-E)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As always, the code is available on our [GitHub](https://github.com/zaai-ai/lab).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Llama: A Family of Open LLMs'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Llama 1: The First Model'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The first model of this family, Llama 1 [2], was built based on the encoder-decoder
+    transformer architecture developed by Vaswani et al. in 2017 [3]. It was (and
+    still is) one of the major breakthroughs in the area of NLP and the backbone architecture
+    of all LLM models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Llama 1 used it in its core architecture, combining it with several improvements,
+    such as:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Pre-normalization**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Inspired by the improvement of training stability implemented in the architecture
+    of GPT3 [4], Llama 1 also normalizes the input of each transformer sub-layer rather
+    than only the output, as shown in Figure 2.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 2: Differences between original and Llama 1 architectures where each
+    input in the sub-layer transformer is normalized (image by author)](../Images/5926913adf85d8a09b24fdf532ea40c6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 2: Differences between original and Llama 1 architectures where each
+    input in the sub-layer transformer is normalized (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Additionally, they replace the traditional LayerNorm function with RMSNorm [5],
+    which is more computationally efficient while preserving training stability and
+    increasing model convergence.
+  prefs: []
+  type: TYPE_NORMAL
+- en: RMSNorm achieves better efficiency because its authors demonstrated that the
+    benefits of LayerNorm arise from rescaling invariance rather than recentering
+    invariance. This insight allowed them to remove the mean calculation from the
+    normalization process, making it simpler, just as effective, and significantly
+    more efficient.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 3: Equation differences between LayerNorm and RMSNorm (image by author)](../Images/de42ab55dcc9e01233df4c60e2bbe289.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 3: Equation differences between LayerNorm and RMSNorm (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**SwiGLU activation function**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Regarding the activation function, the authors decided to replace the well-known
+    ReLU with the SwiGLU [6] function, which has been shown to improve model performance.
+    The main difference between both functions is that:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: ReLU transforms all negative values to 0 and returns the same value if it is
+    positive.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: SwiGLU has a trainable parameter β that controls the degree of interpolation.
+    As the β increases, the behavior becomes more similar to ReLU, as shown in Figure
+    4.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Figure 4: Behaviour differences between ReLU and SwiGLU, where when β=100,
+    ReLU and SwiGLU overlap.](../Images/aa7e312b0c5e907e7131f044063d6e91.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 4: Behaviour differences between ReLU and SwiGLU, where when β=100,
+    ReLU and SwiGLU overlap.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Rotary Positional Embeddings**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Positional Embeddings are crucial for LLMs because the Transformer architecture
+    is order invariant. This means it would represent two sentences in the same way,
+    even if they use the same words in a different order and with different meanings.
+    For example, the following sentences would have the same meaning for a Transformer
+    if positional embeddings were not applied:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Sentence 1: Llama 2 is better than Llama 1 Sentence 2: Llama 1 is better than
+    Llama 2*'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: The original paper [3] implemented **Absolute Positional Embeddings** represented
+    through two sinusoidal functions (sine and cosine). Each position in the sequence
+    has a unique positional embedding that is summed up in the word embedding, ensuring
+    that two sentences with the same words do not mean the same thing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s consider that the words in a sentence are encoded with a 1d-vector rather
+    than a multiple-dimensional vector for explainability purposes. As shown in Figure
+    5, the words "1" and "2" are represented with the same value in the word embedding
+    for both sentences. Still, after adding the positional encoding, they are represented
+    with different values (0.88 → 1.04 and 0.26 → 0.1), respectively.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 5: Absolute Positional Embedding (image by author)](../Images/0e01b946015af32e8ca2d81a7a2a3f2e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 5: Absolute Positional Embedding (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Although it already solved the problem of Transformers being order invariant,
+    it still creates positional embeddings independent of each other. The consequence
+    is that the proximity of two positions is not modeled. This means that from the
+    model point of view, there are no differences in the correlation between positions
+    1 and 2 and positions 1 and 500\. We know this is not the case because the similarity
+    between the word in positions 1 and 2, in theory, must be higher than the similarity
+    between the word in positions 1 and 500.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Rotary positional embeddings [7] (RoPE) can tackle this problem and model the
+    relative position of the words by representing each position in the sequence through
+    a rotation of the word embedding. Let’s use the same example as before: *‘Llama
+    2 is better than Llama 1’,* and let’s consider that the word embedding now has
+    2 dimensions. The word _better w_ill be represented by a 2D rotated vector of
+    the original 2D vector based on its position *m (4)* and a constant θ, as shown
+    in Figure 6.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 6: Rotary positional embedding where the original vector is transformed
+    into a new vector based on its position (m=4) and the constant θ (image by author)](../Images/09f14310e2f31686ba33d47e5ef287d8.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 6: Rotary positional embedding where the original vector is transformed
+    into a new vector based on its position (m=4) and the constant θ (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: This approach allows us to preserve the relative distance between words because
+    even if we add more words to the original sentence, the similarity between both
+    vectors remains the same. Imagine this example where we add two words to the sentence,
+    *‘The LLM Llama 2 is better than Llama 1’,* the position *better* and *than* have
+    different positions (4 & 5 → 6 & 7), but since the amount of rotation is the same,
+    the similarity between both vectors also remains the same (the dot product between
+    vectors on the left image is the same as in the right image).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 7: Ability of rotational embeddings to preserve relative distance
+    between tokens (image by author)](../Images/66ea0a6e139295d4d448a8fa0c631a39.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 7: Ability of rotational embeddings to preserve relative distance between
+    tokens (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Llama 2: The Evolved Form of Llama 1'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Llama 2 [8] kept all the architecture changes made to the original Transformer
+    architecture on Llama 1\. Additionally, it increased the context length from 2048
+    to 4096 and replaced Multi-Head Attention (MHA) [9] with Grouped-Query Attention
+    (GQA) [10] for the larger models (34B and 70B).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'MHA is a bottleneck for Transformers due to the high demand for memory resources
+    to load all attention queries, keys, and values heads. There are two different
+    approaches to overcome this problem:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Multi-Query Attention [9] (MQA) significantly decreases the memory needed by
+    just using a single key and value but multiple query heads in the attention layer.
+    However, this solution can lead to quality degradation and training instability,
+    making other open LLMs, such as T5, not choose this approach.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: GQA is placed between MHA and MQA by dividing query values into *G* groups (GQA-G)
+    that share a single key and value head. A GQA-1 means that all queries are aggregated
+    in one group and, therefore, the same as MQA, while a GQA-*H (H = number of Heads)*
+    is the equivalent of MHA, where each query is treated as a group. This approach
+    reduces the number of keys and values heads into a single key and value per query
+    group. It reduces the size of the key value cached and, hence, the amount of data
+    needed to be loaded. This more moderate reduction than MQA accelerates the inference
+    speed and reduces the memory requirements during decoding with a quality closer
+    to MHA and nearly the same speed as MQA.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '![Figure 8: Overview of the different MHA, GQA, and MQA approaches (image by
+    author)](../Images/7a27a07264e684a2d40bc1f44881981e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 8: Overview of the different MHA, GQA, and MQA approaches (image by
+    author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Llama 3: Size and Tokenization'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Llama 3 [11] increased the context length from 4096 to 8192 and extended the
+    GQA to the smaller model (8B). Besides that, the authors replaced the tokenizer
+    Sentence Piece [12] with the TikToken [13] used in OpenAI models. It significantly
+    improved model performance since it has a vocabulary size of 128k tokens instead
+    of 32k.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The main difference between both tokenizers is that TikToken ignores byte pair
+    encoding (BPE) [14] merging rules when an input token is part of the vocabulary.
+    Imagine that `generating` is part of the vocabulary. It will be returned as a
+    token instead of two tokens coming from the split of the word into the smallest
+    units, `generat`ing and `ing` .
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Llama 3.1: The Latest (and Biggest) Release'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Released in July 2024, Llama 3.1 introduces a significant leap in context length
+    (128K tokens) and support for eight additional languages. One of the key pieces
+    of the release was the larger model Llama 3.1 405B. Until then, open LLMs were
+    generally released in sizes below 100B.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Lastly, a summary of the evolution can be seen in the table below:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Table 1: Comparing Llama evolution regarding context length, vocabulary size,
+    training data size, and languages they support.](../Images/013f2c2091886fed12a6d375e9ee01e7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Table 1: Comparing Llama evolution regarding context length, vocabulary size,
+    training data size, and languages they support.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Llama 2 vs Llama 3: Model Comparison'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'In this section, we will apply Llama2 and Llama 3 to a question-answering dataset
+    under the License CC BY-SA 4.0 called SQuAD (it can be found [here](https://huggingface.co/datasets/rajpurkar/squad)).
+    This reading comprehension dataset consists of questions about a set of Wikipedia
+    articles. Based on context, the model should be able to retrieve the correct answer
+    to a question. The three more important fields for our use case are:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`question` – the question a model should answer.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`context` – background information from which the model needs to extract the
+    answer.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`answers` – the text answer to the question.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'The evaluation process will consist of three quantitative metrics: one to assess
+    the inference speed, the second to determine the answer length, and the third
+    to evaluate accuracy. For the latter, we use RAQ [1]. RAQ ranks the answers of
+    Llama 2 and Llama 3 using an independent LLM based on how close they are to the
+    ground truth answer.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We start by downloading both models in a `.gguf` format to be able to run them
+    in CPU, and we place them under the folder `model/`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We used the instruct version of each model with a 4-bit quantization:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`nous-hermes-Llama-2-7b.Q4_K_M.gguf` from [https://huggingface.co/TheBloke/Nous-Hermes-Llama-2-7B-GGUF](https://huggingface.co/TheBloke/Nous-Hermes-Llama-2-7B-GGUF)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`Meta-Llama-3-8B-Instruct-Q4_K_M.gguf` from [https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct-GGUF](https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct-GGUF)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: After that, we import all the libraries and our own generator that receives
+    the model we want to use as an argument.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'This class is responsible for importing the model parameters defined in a config.yaml
+    file with the following characteristics: context_length of 1024, temperature of
+    0.7, and max_tokens of 2000.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Besides that, it also creates the Prompt Template, which uses LangChain. It
+    formats the query and the context based on the template before passing it to the
+    LLM to get a response.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: With the LLMs loaded, we fetch the SQuAD dataset from HuggingFace and shuffle
+    it to ensure enough variety regarding the question theme.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now, we can loop over 30 questions and contexts and record the above metrics.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: The function `get_llm_response` receives the loaded LLM, the context, and the
+    question and returns the LLM answer and quantitative metrics.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: After completing the evaluation, we plotted the metrics and observed that Llama
+    3 is faster than Llama 2, generating approximately 1.1 words per second on average,
+    compared to Llama 2’s 0.25 words per second. Regarding answer length, Llama 3
+    produces longer answers, with an average of 70 words, while Llama 2 7B generates
+    responses averaging 15 words. Finally, according to the Relative Answer Quality
+    (RAQ) framework, Llama 3 achieved the best average rank, approximately 1.25, while
+    Llama 2 performed worse, with an average rank of around 1.8.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 9: Model Comparison (image by author)](../Images/941ff3c9d766399b310aab8c3ddc7e18.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 9: Model Comparison (image by author)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Table 2 presents the results of the Dunn post-hoc test, which compares the performance
+    of different language models. Each cell indicates whether the difference in performance
+    between the respective models is statistically significant at a 5% significance
+    level. "Significant" denotes a statistically significant difference (p-value ≤
+    0.05), while "Not Significant" indicates no statistically significant difference
+    (p-value > 0.05). According to the Dunn test results, Llama 3’s performance is
+    significantly different from that of Llama 2.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Table 2: Significance of differences in ranks among the set of LLMs.](../Images/ec951904b51bede148cc7d63b17f99c0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Table 2: Significance of differences in ranks among the set of LLMs.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Finally, in qualitative terms, we analyze the answers of both models to one
+    of the questions. They both managed to correctly answer the question, *‘What percentage
+    of improvement over energy code requirements will be the goal of all new construction
+    and renovations?’* based on the following context:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '***Context:** ‘Northwestern requires that all new buildings be LEED-certified.
+    Silverman Hall on the Evanston campus was awarded Gold LEED Certification in 2010;
+    Wieboldt Hall on the Chicago campus was awarded Gold LEED Certification in 2007,
+    and the Ford Motor Company Engineering Design Center on the Evanston campus was
+    awarded Silver LEED Certification in 2006\. New construction and renovation projects
+    will be designed to provide at least a 20% improvement over energy code requirements
+    where technically feasible. The university also released at the beginning of the
+    2008–09 academic year the Evanston Campus Framework Plan, which outlines plans
+    for future development of the Evanston Campus. The plan not only emphasizes the
+    sustainable construction of buildings, but also discusses improving transportation
+    by optimizing pedestrian and bicycle access. Northwestern has had a comprehensive
+    recycling program in place since 1990\. Annually more than 1,500 tons are recycled
+    at Northwestern, which represents 30% of the waste produced on campus. Additionally,
+    all landscape waste at the university is composted.’*'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Nevertheless, as shown below, Llama 2 contradicts itself by starting to say
+    that the answer is not in the context and ending with a passage from the context
+    with the answer. Conversely, Llama 3 identifies the answer in the context and
+    provides a concise and correct answer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '***Llama 2 answer:** ‘It is not mentioned in the given passage what percentage
+    improvement over energy code requirements will be the goal of all new construction
+    and renovations. However, it is mentioned that "New construction and renovation
+    projects will be designed to provide at least a 20% improvement over energy code
+    requirements where technically feasible.’*'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '***Llama 3 answer:** ‘According to the provided context, all new construction
+    and renovation projects will aim to provide at least a 20% improvement over energy
+    code requirements where technically feasible.’*'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Conclusions
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The evolution of the Llama models shows a steady trajectory of innovation aimed
+    at improving efficiency, performance, and versatility in LLMs. Starting with Llama
+    1, which introduced foundational changes like input normalization with RMSNorm
+    and smoother activation functions, each subsequent version has built upon these
+    advancements.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Llama 2 refined this approach by optimizing inference efficiency with GQA, setting
+    the stage for even greater improvements in Llama 3\. Llama 3 expanded on these
+    capabilities by extending GQA to smaller models, adopting a more efficient tokenizer
+    with a much larger vocabulary, doubling context lengths, and significantly increasing
+    training data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The recent release of Llama 3.1 marks a new milestone. It further extends context
+    lengths to 128K tokens, adds support for more languages, and introduces the largest
+    open model so far – the 405B model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: These enhancements across the Llama versions have led to models with superior
+    adaptability across diverse applications. So far, the Llama models have been downloaded
+    over 300 million times, and the integration of Llama models into thousands of
+    products that leverage private LLM capabilities is only starting. Ironically,
+    Llama now leads the way in advancing open AI, taking up the position once held
+    by OpenAI when it was, in fact, more open.
+  prefs: []
+  type: TYPE_NORMAL
+- en: About me
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Serial entrepreneur and leader in the AI space. I develop AI products for businesses
+    and invest in AI-focused startups.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[Founder @ ZAAI](http://zaai.ai/) | [LinkedIn](https://www.linkedin.com/in/luisbrasroque/)
+    | [X/Twitter](https://x.com/luisbrasroque)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[1] Luís Roque, Rafael Guedes. "Research to Production: Relative Answer Quality
+    (RAQ) and NVIDIA NIM." *Towards Data Science*. [Medium](https://medium.com/@luisroque/research-to-production-relative-answer-quality-raq-and-nvidia-nim-15ce0c45b3b6),
+    2024.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[2] Hugo Touvron, Thibaut Lavril, Gautier Izacard, Xavier Martinet, Marie-Anne
+    Lachaux, Timothée Lacroix, Baptiste Rozière, Naman Goyal, Eric Hambro, Faisal
+    Azhar, Aurelien Rodriguez, Armand Joulin, Edouard Grave, Guillaume Lample. "Llama:
+    Open and Efficient Foundation Language Models." *arXiv preprint* arXiv:2302.13971,
+    2023.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[3] Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones,
+    Aidan N. Gomez, Lukasz Kaiser, Illia Polosukhin. "Attention Is All You Need."
+    *arXiv preprint* arXiv:1706.03762, 2017.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[4] Tom B. Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared Kaplan,
+    Prafulla Dhariwal, Arvind Neelakantan, Pranav Shyam, Girish Sastry, Amanda Askell,
+    Sandhini Agarwal, Ariel Herbert-Voss, Gretchen Krueger, Tom Henighan, Rewon Child,
+    Aditya Ramesh, Daniel M. Ziegler, Jeffrey Wu, Clemens Winter, Christopher Hesse,
+    Mark Chen, Eric Sigler, Mateusz Litwin, Scott Gray, Benjamin Chess, Jack Clark,
+    Christopher Berner, Sam McCandlish, Alec Radford, Ilya Sutskever, Dario Amodei.
+    "Language Models are Few-Shot Learners." *arXiv preprint* arXiv:2005.14165, 2020.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[5] Biao Zhang, Rico Sennrich. "Root Mean Square Layer Normalization." *arXiv
+    preprint* arXiv:1910.07467, 2019.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[6] Noam Shazeer. "GLU Variants Improve Transformer." *arXiv preprint* arXiv:2002.05202,
+    2020.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[7] Jianlin Su, Yu Lu, Shengfeng Pan, Ahmed Murtadha, Bo Wen, Yunfeng Liu.
+    "RoFormer: Enhanced Transformer with Rotary Position Embedding." *arXiv preprint*
+    arXiv:2104.09864, 2021.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[8] Hugo Touvron, Louis Martin, Kevin Stone, Peter Albert, Amjad Almahairi,
+    Yasmine Babaei, Nikolay Bashlykov, Soumya Batra, Prajjwal Bhargava, Shruti Bhosale,
+    Dan Bikel, Lukas Blecher, Cristian Canton Ferrer, Moya Chen, Guillem Cucurull,
+    David Esiobu, Jude Fernandes, Jeremy Fu, Wenyin Fu, Brian Fuller, Cynthia Gao,
+    Vedanuj Goswami, Naman Goyal, Anthony Hartshorn, Saghar Hosseini, Rui Hou, Hakan
+    Inan, Marcin Kardas, Viktor Kerkez, Madian Khabsa, Isabel Kloumann, Artem Korenev,
+    Punit Singh Koura, Marie-Anne Lachaux, Thibaut Lavril, Jenya Lee, Diana Liskovich,
+    Yinghai Lu, Yuning Mao, Xavier Martinet, Todor Mihaylov, Pushkar Mishra, Igor
+    Molybog, Yixin Nie, Andrew Poulton, Jeremy Reizenstein, Rashi Rungta, Kalyan Saladi,
+    Alan Schelten, Ruan Silva, Eric Michael Smith, Ranjan Subramanian, Xiaoqing Ellen
+    Tan, Binh Tang, Ross Taylor, Adina Williams, Jian Xiang Kuan, Puxin Xu, Zheng
+    Yan, Iliyan Zarov, Yuchen Zhang, Angela Fan, Melanie Kambadur, Sharan Narang,
+    Aurelien Rodriguez, Robert Stojnic, Sergey Edunov, Thomas Scialom. "Llama 2: Open
+    Foundation and Fine-Tuned Chat Models." *arXiv preprint* arXiv:2307.09288, 2023.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[9] Noam Shazeer. "Fast Transformer Decoding: One Write-Head is All You Need."
+    *arXiv preprint* arXiv:1911.02150, 2019.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[10] Joshua Ainslie, James Lee-Thorp, Michiel de Jong, Yury Zemlyanskiy, Federico
+    Lebrón, Sumit Sanghai. "GQA: Training Generalized Multi-Query Transformer Models
+    from Multi-Head Checkpoints." *arXiv preprint* arXiv:2305.13245, 2023.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[11] Meta AI. "Introducing Llama 3." [Meta AI Blog](https://ai.meta.com/blog/meta-llama-3/),
+    2024.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[12] Taku Kudo, John Richardson. "SentencePiece: A simple and language independent
+    subword tokenizer and detokenizer for Neural Text Processing." *arXiv preprint*
+    arXiv:1808.06226, 2018.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[13] OpenAI. "TikToken." [GitHub](https://github.com/openai/tiktoken).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[14] Rico Sennrich, Barry Haddow, Alexandra Birch. "Neural Machine Translation
+    of Rare Words with Subword Units." *arXiv preprint* arXiv:1508.07909, 2015.'
+  prefs: []
+  type: TYPE_NORMAL

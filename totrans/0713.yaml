@@ -1,0 +1,420 @@
+- en: Keep Track of Your Backtests with DVC’s Experiment Tracking
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/keep-track-of-your-backtests-with-dvcs-experiment-tracking-38977cbba4a9](https://towardsdatascience.com/keep-track-of-your-backtests-with-dvcs-experiment-tracking-38977cbba4a9)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Image generated using Midjourney](../Images/ed1c7931f71cf9a725f3e152ad579a20.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image generated using Midjourney
+  prefs: []
+  type: TYPE_NORMAL
+- en: In previous parts of this series, I have demonstrated how you can utilize DVC
+    for experiment tracking. With just a bit of extra effort, you can stop noting
+    down the results of your experiments on a piece of paper or in a spreadsheet.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'You can find the previous parts of the series below:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Part 1: [Turn VS Code into a One-Stop Shop for ML Experiments](https://towardsdatascience.com/turn-vs-code-into-a-one-stop-shop-for-ml-experiments-49c97c47db27)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Part 2: [Enhance Your ML Experimentation Workflow with Real-Time Plots](https://towardsdatascience.com/enhance-your-ml-experimentation-workflow-with-real-time-plots-434106b1a1c2)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Part 3: [The Minimalist’s Guide to Experiment Tracking with DVC](https://towardsdatascience.com/the-minimalists-guide-to-experiment-tracking-with-dvc-f07e4636bdbb)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: In the previous parts, we saw a few examples of experiment tracking for classification
+    problems. In time series forecasting, we use a different set of approaches to
+    validate our models. As such, we might also want to track a bit more metadata
+    about our backtests and save scores over multiple aggregation groups.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In my [previous article](https://towardsdatascience.com/putting-your-forecasting-model-to-the-test-a-guide-to-backtesting-24567d377fb5)
+    on backtesting, I created a custom class that allowed me to easily evaluate my
+    forecasting models. Then, I ran multiple backtests in a Jupyter Notebook and stored
+    the results in one big dictionary. While that approach can work, it definitely
+    does not scale well with the number of experiments.
+  prefs: []
+  type: TYPE_NORMAL
+- en: That is why in this article, I will show you how to improve upon that approach
+    by tracking the backtests with DVC.
+  prefs: []
+  type: TYPE_NORMAL
+- en: A quick recap on backtesting
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '**Backtesting** (also known as **hindcasting** or **time series cross-validation**)
+    is a set of validation approaches designed to meet the specific requirements of
+    time series. Similar to cross-validation, the goal of backtesting is to obtain
+    a reliable estimate of a model’s performance after being deployed. We can also
+    use these approaches for hyperparameter tuning and feature selection.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The idea of backtesting is to replicate a realistic scenario. The training data
+    should correspond to the data available for training a model at the moment of
+    making a prediction. The validation set should reflect the data we would encounter
+    after deploying that model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Below we present a diagram of an approach called **walk-forward validation**
+    (or **expanding window validation**), which follows the characteristics we have
+    just described. At each subsequent time point, we have a bit more data to train
+    our model, and correspondingly, our test set advances by the same time interval.
+    This type of validation preserves the temporal order of the time series.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Walk-forward (expanding window) validation](../Images/c6083c25db79a042c4a853533ad1e902.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Walk-forward (expanding window) validation
+  prefs: []
+  type: TYPE_NORMAL
+- en: Tracking our backtests in practice
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: To keep things simple, we will follow the steps we have taken in the [minimalist’s
+    approach to experiment tracking](https://towardsdatascience.com/the-minimalists-guide-to-experiment-tracking-with-dvc-f07e4636bdbb).
+    As such, we will focus only on tracking our experiments and setting them up. However,
+    I highly encourage you to replicate all the steps we’ve taken in the previous
+    parts of the series, including setting up data versioning and proper storage of
+    parameters/metrics.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Below, you can see the structure of our project, which basically consists of
+    5 Python scripts.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: We will go through all 5 scripts in the order they are needed for our project.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 1\. Generating data
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The `generate_data.py` script creates an artificial time series, which is then
+    stored in the `data` directory. We will be using 4 years of daily data with a
+    clear seasonal component.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For brevity, I will not show how I generated the data. You can check out the
+    exact code [here](https://github.com/erykml/backtesting_dvc/blob/main/src/generate_data.py).
+    Below you can see what our generated time series looks like.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Time series generated for this project](../Images/b84204f960663cb24235ae41c8030fc8.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Time series generated for this project
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2\. Defining the backtester class
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The next script is `backtester.py`, which contains the `TSBacktester` class.
+    Within that class, we encapsulated all the logic required to handle the validation
+    of our models and save their results.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As this is quite a big file, I will break it down one method at a time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: We start with the `run_backtest` method. The idea is to iterate through each
+    forecast date within the backtest. For each date, we separate the training set
+    (containing all the information available at the time of making the forecast)
+    from the validation set (determined by the forecast horizon). Subsequently, we
+    generate forecasts and store the predicted values together with the actual values.
+    In the final step, we combine all the individual DataFrames into one DataFrame
+    that contains all the predictions made throughout the backtest.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: In the `evaluate_backtest` method, we use the previously generated DataFrame
+    to compute various evaluation metrics. These metrics can be specified by providing
+    a dictionary containing the metric’s name and the corresponding function used
+    for its calculation. We then calculate each of the requested metrics separately
+    for each value in the aggregation column (for example, the forecast horizon) and
+    on the whole.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: We decided to track both the aggregate score and the group ones separately as
+    we might be interested in a more granular level of detail. For example, we care
+    about the model’s overall accuracy over the entire forecasting horizon. However,
+    we might also keep track of the scores per horizon, as for our business case some
+    horizons might be more important than others. Similarly, we could keep track of
+    the scores per weekday to investigate if our model is struggling with making predictions
+    for a certain weekday.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Additionally, we store the backtest’s metadata, including the start and end
+    dates, information on whether we use rolling or expanding window validation, the
+    potential size of the rolling window, the name of the model, etc. The goal of
+    saving the metadata is to help us easily compare experiments once we start running
+    dozens of them, sometimes using different date ranges or validation approaches.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 3\. Defining the models
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'We will compare the performance of four "forecasting models":'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The naive forecast: In this approach, the forecast is equal to the last known
+    value at the moment of making the forecast.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'The mean forecast: This forecast is equal to the mean of the training set.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: A linear regression model with month dummies as features.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: A random forest model with month dummies as features.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The first two models will serve as simple benchmarks, while the latter two aim
+    to actually learn something. However, please remember that these are by no means
+    good models. We use them only to illustrate how we can track the results of our
+    backtests.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the `model_definitions.py` script, we defined the functions used for obtaining
+    the predictions. We chose this approach to maintain the flexibility of our backtesting
+    class. This way, we can wrap any type of ML model into a function that returns
+    predictions for the expected horizon.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: 4\. Setting up the configuration
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'In the `config.py` file, we store the configuration of our backtests. We specify
+    here settings such as:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The start and end dates of the backtest,
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The step size in our validation framework,
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The frequency of the data,
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The forecast horizon,
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Whether we are using expanding or rolling window,
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Evaluation metrics.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: That is also the place in which we choose which model we want to evaluate (the
+    `SELECTED_MODEL` variable) and which metrics we would like to plot (`METRICS_TO_PLOT`).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 5\. Running the backtest
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In the very last script – `run_backtest.py`—we load the data and run the backtest
+    based on the configuration.
+  prefs: []
+  type: TYPE_NORMAL
+- en: You might argue that this is probably not the best place to generate features
+    for the model, and I fully agree. In this case, as we are adding just month dummies,
+    I kept them here instead of adding them in a separate step. Ideally, we should
+    keep that step separate and version our dataset before and after adding the features.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: In order to track the backtest results and their metadata, we did two things.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Firstly, we ensured that the backtesting class was storing all the necessary
+    information in dictionaries, which we can easily track using DVC.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Secondly, using the `Live` context from `dvclive`, we log the metadata of the
+    backtest together with its scores. For the metadata, we use the `log_params` method.
+    Alternatively, we could use the `log_param` method to log each single parameter
+    individually. In such a case, we would iterate over the dictionary containing
+    the metadata and pass the name of the parameters and their values to the `log_param`
+    method. For the performance scores, we iteratively track them using the `log_metric`
+    method. Additionally, we set the `plot` flag to *false*, as we do not want to
+    plot those metrics using DVC.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Before looking into the results, it makes sense to mention that `dvclive` expects
+    each run to be tracked by Git. This means that it will save each run to the same
+    path and overwrite the results each time. We specified `save_dvc_exp=True` to
+    auto-track as a DVC experiment. Behind the scenes, DVC experiments are Git commits
+    that DVC can identify, but at the same time, they do not clutter our Git history
+    or create extra branches.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To actually run the experiments, we change the values of the parameters in the
+    `config.py` script and then run the `run_backtest.py` script. And that is all!
+    In the background, DVC is tracking the results, as we will see in the next section.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Backtest results
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We can inspect the experiment results using the [DVC VS Code extension](https://marketplace.visualstudio.com/items?itemName=Iterative.dvc).
+    It is my preferred way of interacting with DVC, as we do not need to leave the
+    IDE. Additionally, in the *Experiments* tab, we can interactively adjust the table
+    containing the results by hiding some columns, reordering them, or sorting the
+    rows based on the values of a particular metric. Alternatively, we could display
+    the table with the results in the terminal.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Preview of the Experiments tab in VS Code](../Images/abe675d9b4ed2c88c3c2d26a02ace844.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Preview of the Experiments tab in VS Code
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In total, we conducted 7 experiments:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The first four are all the models we have defined before. For those, we used
+    the expanding window validation.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: And then we used three of the models (linear, Random Forest and the mean model)
+    with the rolling window validation with a window size of 365 days. We did not
+    use the naive model in this setting, as it would have resulted in the same forecasts
+    as with the expanding window.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: After sorting the results by the total MSE, we can see that the Random Forest
+    model combined with rolling window performed best.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the experiments table, I marked the best model with a star. Additionally,
+    I indicated that I would like to compare the plots of the error metrics for the
+    best model and the naive one, which could serve as a reasonable benchmark. Below,
+    you can see the plots comparing both experiments in terms of MSE and MAE.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Preview of the Plots tab in VS Code](../Images/e211afe51a490a0fd181fd64342a0ca2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Preview of the Plots tab in VS Code
+  prefs: []
+  type: TYPE_NORMAL
+- en: Potential next steps
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'As I have already mentioned, we went over a simplified example of tracking
+    backtest results. Naturally, we can easily extend it. For example, we could:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Track plots and compare the experiments using, for example, the MSE over horizons.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Generate more features for our models and use a DVC pipeline to ensure the reproducibility
+    of each step of our project.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Use a `params.yaml` file to parameterize all steps in our pipeline, including
+    the training of the ML models.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Wrapping up
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this article, we explored applying DVC’s experiment tracking framework to
+    backtesting forecasting models. As the framework is very flexible, we can store
+    pretty much any parameters and/or metrics we want. Then, it is only a matter of
+    adjusting our backtesting approach to output all the values we want to keep track
+    of.
+  prefs: []
+  type: TYPE_NORMAL
+- en: You can find the code used in this post in [this repository](https://github.com/erykml/backtesting_dvc).
+    As always, any constructive feedback is more than welcome. You can reach out to
+    me on [LinkedIn](https://www.linkedin.com/in/eryklewinson/), [Twitter](https://twitter.com/erykml1),
+    or in the comments. I’m curious how you are approaching experiment tracking, especially
+    in the context of time series forecasting!
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'You might also be interested in one of the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Putting Your Forecasting Model to the Test: A Guide to Backtesting**](https://towardsdatascience.com/putting-your-forecasting-model-to-the-test-a-guide-to-backtesting-24567d377fb5)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[**The Comprehensive Guide to Moving Averages in Time Series Analysis**](https://towardsdatascience.com/the-comprehensive-guide-to-moving-averages-in-time-series-analysis-3fb2baa749a)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[**A Comprehensive Guide on Interaction Terms in Time Series Forecasting**](https://towardsdatascience.com/a-comprehensive-guide-on-interaction-terms-in-time-series-forecasting-16bfa468ae)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: All images, unless noted otherwise, are by the author.
+  prefs: []
+  type: TYPE_NORMAL

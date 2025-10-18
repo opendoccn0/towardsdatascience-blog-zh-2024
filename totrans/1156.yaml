@@ -1,0 +1,531 @@
+- en: 'TIME-MOE: Billion-Scale Time Series Foundation Model with Mixture-of-Experts'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/time-moe-billion-scale-time-series-foundation-model-with-mixture-of-experts-7d165028124a](https://towardsdatascience.com/time-moe-billion-scale-time-series-foundation-model-with-mixture-of-experts-7d165028124a)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '**The Mixture-of-Experts (MOE) architecture has surged in popularity with the
+    rise of large language models (LLMs).**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As time-series models adopt cutting-edge techniques, **Mixture-of-Experts**
+    has naturally found its place in the time-series foundation space.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'This article discusses **Time-MOE**, a time-series foundation model that uses
+    MOE to improve forecasting accuracy while reducing computational costs. Key contributions
+    include:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Time-300B Dataset**: The largest open time-series dataset, with 300 billion
+    time points across 9 domains, and a scalable data-cleaning pipeline.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Scaling Laws for Time Series**: Insights into how scaling laws affect large
+    time-series models.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Time-MOE architecture**: A family of open-source time-series models leveraging
+    MOE to enhance performance.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Let’s get started
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*✅* Find the **hands-on project** for ***Time-MOE*** in the **[AI Projects
+    folder](https://aihorizonforecast.substack.com/p/ai-projects)**, along with other
+    cool projects!'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Enter Time-MOE
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Time-MOE is a 2.4B parameter open-source time-series foundation model using
+    **Mixture-of-Experts (MOE)** for **** zero-shot forecasting
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Key features of **** Time-MOE:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Flexible Context & Forecasting Lengths**: Handles context lengths up to 4096
+    timepoints and any forecasting horizon.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Sparse Inference:** MOE activates only a subset of parameters during prediction.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Lower Complexity**: The largest variant, **Time-MOE_ultra** (2.4B parameters),
+    activates just 1B during inference – requiring under 8GB of GPU VRAM.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Multi-Resolution Forecasting**: Adapts to multiple scales and horizons using
+    separate prediction heads for each resolution.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Modern LLM features:** Leverages __ SOTA LLM techniques like **ROP**E embeddings,
+    **SwiGL**U activations, and **RMSNor**m.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Don’t worry if it sounds complex – I’ll explain each feature in detail.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '***Note:*** Time-MOE incorporates many advanced features from newer models,
+    but it’s not an LLM!'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Mixture-of-experts
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '**Mixture-of-Experts** is a popular technique for building sparse models. It
+    became recently popular with Mixtral, and before that in the Google’s Switch Transformer
+    **(Figure 1):**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Typically, Deep learning models use dense feed-forward networks (FFNs), which
+    are overparameterized and resource-intensive.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: MOE replaces these dense connections with a sparse layer, where a **router**dynamically
+    assigns inputs to specific FFNs, known as **Experts**.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'The *router* acts as a **gating mechanism** – calculating a score for each
+    expert, and the input is routed to the expert with the highest score (**Figure
+    1**):'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Figure 1: The Switch Transformer encoder block. The model replaces the dense
+    FFN layer with a sparse mixture-of-experts layer (Image Source)](../Images/3edde5319b33296dc710ff4fd26b5ad5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 1:** *The Switch Transformer encoder block. The model replaces the
+    dense FFN layer with a sparse mixture-of-experts layer ([Image Source](https://arxiv.org/pdf/2101.03961))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'There are many MOE variants, but the general formula is:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/a3b687f875a2a99b89a6f85dde7fb58d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: where **x** is the input, **G** is the router, **E** represents the experts,
+    and **N** is the total number of experts.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If **G = 0** for an expert, that input isn’t routed to it. The router scores
+    (in the simpler version) are calculated via softmax.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Time-MOE** uses top-k routing, allocating **N = 8** experts plus 1 shared
+    expert for common knowledge. Each input is sent to the **top K = 2** experts with
+    the highest **s_i** scores.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 2: The transformations of the Mixture-of-Experts layer in TimeMOE
+    (Image source, annotated)](../Images/cda0e27d48af1e9e552fce05e76ebf23.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 2:** *The transformations of the Mixture-of-Experts layer in TimeMOE
+    ([Image source](https://arxiv.org/pdf/2409.16040), annotated)*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Wi’s** are trainable weight matrices. We apply sigmoid to the shared expert
+    and softmax to the other experts (to normalize the scores).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'However, training MOE-based models is challenging due to potential **routing
+    collapse**, where the same experts are selected repeatedly. To prevent this, the
+    authors use a composite loss:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Primary loss – Huber (L_ar)** as Huber loss is a robust loss function that
+    handles outliers'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**An auxiliary loss function (L_aux)** that achieves expert-level balancing:'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![(Image source)](../Images/1c08d84d1676757d6e40542706eb95b9.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '*([Image source](https://arxiv.org/pdf/2409.16040))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Equation 10:** If the model selects a few experts (meaning high s_i scores)
+    then r_i increases and the **L_aux** loss will also increase.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Equation 11:** Finally, the total loss combines the 2 losses. **L_ar** is
+    averaged over all forecasting lengths/resolutions (more to that later), while
+    **L_aux** is weighted by **α =** 0.02.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Time-MOE architecture
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '**Figure 3** shows the top-level view of Time-MOE:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 3: Top-level view of **** Time-MOE (Image Source)](../Images/3128a9c13e303abde7e8ed2ade23e5bb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 3:** *Top-level view of **** Time-MOE ([Image Source](https://arxiv.org/pdf/2409.16040)*)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Here’s a breakdown of the pre-training process:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The input is split into datapoints.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The model applies the **SwiGLU** activation function to each token, creating
+    embeddings **h** of size **D**.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: These embeddings are normalized using **RMSNorm** and passed into a **causal
+    attention layer**, as Time-MOE is a decoder-only model.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: After passing through N Transformer blocks, the data is fed into a Mixture-of-Experts
+    (MoE) layer (as described in the previous section).
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Finally, the model trains 4 prediction heads, each corresponding to a different
+    forecasting length (using the composite loss function mentioned earlier).
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'Inference follows the same steps as training with one key addition: **Time-MOE**
+    uses **Multi-Resolution Forecasting** to predict arbitrary lengths.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Multi-Resolution Forecasting
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The model was pre-trained with 4 prediction heads (**P = [1, 8, 32, 64]**).
+    For a target prediction length H, the model selects the largest head size that
+    doesn’t exceed H, forecasts p steps, appends them to the input, and repeats this
+    process autoregressively until all H steps are forecasted.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Example** For a target prediction length H = 97 and P = [1, 8, 32, 64]:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The model greedily selects p = 64, forecasts 64 steps, and appends them to the
+    input.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: It then forecasts the remaining 97–64 = 33 steps, selecting the next largest
+    head p = 32.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Finally, it forecasts the remaining 1 step, resulting in a total of 97 steps
+    (64 + 32 + 1).
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: To ensure this process works, 1 of the 4 head heads must always be p1 = 1.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '***Note**:* The authors benchmarked Time-MOE across various prediction head
+    sizes and achieved the best results with P = [1, 8, 32, 64].'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Pretraining Time-MOE
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'The authors developed three model variants: **TIME-MOE_base**, **TIME-MOE_large**,
+    and **TIME-MOE_ultra**.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Below are the architectural details for each:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 4: Time-MOE variant parameters in detail (Image Source)](../Images/9903ca37a5b455396eca9005388f55e0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 4:** Time-MOE variant parameters in detail ([Image Source](https://arxiv.org/pdf/2409.16040))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The largest variant, **TIME-MOE_ultra**, uses less than half of its parameters
+    due to the **Mixture-of-Experts** mechanism. The authors also visualized the activation
+    patterns of experts in each layer across various benchmark datasets:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 5: A heatmap displaying Expert activations scores across all Time-MOE
+    layers (Image Source)](../Images/29c5a5c9db73ce6d966ebf5de0d43f7c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 5:** *A heatmap displaying Expert activations scores across all Time-MOE
+    layers (Image Source)*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The heterogeneous activations show that the model tailors its representations
+    to the unique traits of each dataset – enhancing its transferability and generalization
+    as a large-scale time-series foundation model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To pretrain the TIME-MOE models, the authors compiled **Time-300B** – the largest
+    collection of time-series datasets to date. This collection includes popular existing
+    datasets (e.g. Monash) and some newly introduced ones.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'They also developed a sophisticated data-cleaning pipeline to:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Handle missing values by dividing larger time series into sub-segments where
+    gaps occur.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Split datasets into fixed-sized binary files for efficient loading and memory
+    management during pretraining
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Benchmarking Time-MOE models
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The authors evaluate all **TIME-MOE variants** on 2 benchmarks – containing
+    6 popular datasets.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Zero-Shot Forecasting:** The model is compared to other popular zero-shot
+    models – [TimesFM](https://medium.com/towards-data-science/timesfm-googles-foundation-model-for-time-series-forecasting-593a332dd08d)
+    (Google), [MOIRAI](https://medium.com/datadriveninvestor/moirai-zero-shot-forecasting-without-training-a1f50d73e4ee)
+    (Salesforce), and [MOMENT](https://medium.com/towards-data-science/moment-a-foundation-model-for-time-series-forecasting-classification-anomaly-detection-1e35f5b6ca76)
+    (Carnegie Mellon & University of Pennsylvania)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Full-shot Forecasting: TIME-MOE** is fine-tuned **for 1 epoch** on the training
+    parts of the datasets and compared to fully-tuned models like PatchTST and TiDE.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Both benchmarks use MAE and MSE as evaluation metrics. Importantly, the datasets
+    used for benchmarking were excluded from **TIME-MOE’s** pretraining data to ensure
+    fair comparisons.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s start with the zero-shot forecasting benchmark:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 6: Comparing Time-MOE with different forecasting models in a zero-shot
+    forecasting scenario (Image source)](../Images/e1decdc2b88bdb2a6e3c53cce3d4fb37.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 6:** *Comparing Time-MOE with different forecasting models in a zero-shot
+    forecasting scenario ([Image source](https://arxiv.org/pdf/2409.16040))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We notice the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Time-MOE scores the most wins across all datasets and horizons.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: MOIRAI-base achieves the best MAE score on average(closely followed by Time-MOE-ultra)
+    and Time-MOE-ultra achieves the best MSE error.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Interestingly, MOIRAI-base outperforms MOIRAI-large, a pattern also seen in
+    [VisionTS’s](https://medium.com/towards-data-science/visionts-building-superior-forecasting-models-from-images-cb06257c7ef9)
+    and MOIRAI’s benchmarks. This is likely due to MOIRAI-large being undertrained,
+    as suggested by scaling laws.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Unfortunately, Tiny Time Mixers, a powerful MLP-based foundation forecasting
+    model, is absent from the benchmark.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Figure 7** shows the full-shot forecasting benchmark:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 7: Comparing Time-MOE with different forecasting models in a full-shot
+    forecasting scenario (Image source)](../Images/6c7a3b143f7c6386ca42b5ce8931166a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 7:** *Comparing Time-MOE with different forecasting models in a full-shot
+    forecasting scenario ([Image source](https://arxiv.org/pdf/2409.16040))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here, Time-MOE-ultra scores the most wins and achieves the lowest MAE and MSE
+    scores.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: PatchTST (Transformer-based) and TimeMixer (MLP-based), both SOTA in their categories,
+    also score some wins.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Time-MOE-base is not very competitive, but Time-MOE-ultra is impressive – especially
+    considering **it was finetuned for 1 epoch only.**
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: It would be nice if that benchmark also included some extra models from other
+    domains like Tree-based or statistical models.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Scaling Laws
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: I have consistently emphasized the importance of scaling laws for the success
+    of foundation models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The power of foundation models lies in their ability to leverage scale – how
+    more data, longer training, and more parameters boost performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The Time-MOE authors explored how their model scales, benchmarking every Time-MOE
+    variant in both sparse and dense formats:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 8: Comparison of sparse and dense models regarding training and inference
+    costs. (Left) Average MSE across 6 benchmarks, comparing TIME-MOE and dense models,
+    both trained from scratch with varying data sizes. (Right) (Image Source)](../Images/cfff871bfdb948d7d571815cdcbe2021.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 8:** *Comparison of sparse and dense models regarding training and
+    inference costs. **(Left)** Average MSE across 6 benchmarks, comparing TIME-MOE
+    and dense models, both trained from scratch with varying data sizes. **(Right)**
+    ([Image Source](https://arxiv.org/pdf/2409.16040))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The results are quite promising:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Left figure**: Sparse Time-MOE variants are significantly faster in training
+    and inference, with the gap narrowing for Time-MOE-ultra. Larger models delegate
+    input to multiple experts with greater efficiency.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Right figure**: Both sparsity and larger training datasets substantially
+    benefit Time-MOE.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: When I launched this blog a year ago, I argued that the success of foundation
+    models hinges on scaling laws.
+  prefs: []
+  type: TYPE_NORMAL
+- en: It’s now clear that scaling laws benefit larger time-series models, with much
+    potential for future research.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Time-MOE in Practice
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Only the base version of the model has been released at the time of this writing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'I tried this smallest model, *Maple728/TimeMoE-50M –* and __ benchmarked this
+    model against other popular statistical models:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/4a7fc49a7e0c1185c96bd1b62e5d99d1.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: The model performed well as a zero-shot forecaster. One thing I noticed is that
+    increasing the context_length did not benefit the model (unlike other foundation
+    models).
+  prefs: []
+  type: TYPE_NORMAL
+- en: The authors also suggested that fine-tuning (for at least 1 epoch) may be necessary
+    to unlock the model’s full potential.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The fine-tuning code will also be released (according to the authors).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Closing Remarks
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '**Time-MOE** is a major contribution to the forecasting community, introducing
+    innovative features. Combining **Mixture-of-Experts** with foundation models was
+    only a matter of time, given the architecture’s success in language models.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Currently, Time-MOE supports only univariate forecasting, but future updates
+    may include extra features, similar to what other foundation models did. Its architecture
+    could be easily adapted to handle covariates, by e.g. allowing SwiGLU to tokenize
+    a vector of covariates instead of a single time point.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Shortly after Time-MOE was released, **MOIRAI was also enhanced with Mixture-of-experts**
+    – showing additional improvements over vanilla MOIRAI. We’ll discuss this model
+    next as well so stay tuned!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thank you for reading!
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Subscribe to my [newsletter](https://aihorizonforecast.substack.com/welcome),
+    AI Horizon Forecast!
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[**Will Transformers Revolutionize Time-Series Forecasting? – Advanced Insights,
+    Part 2**](https://aihorizonforecast.substack.com/p/will-transformers-revolutionize-time-604?source=post_page-----cb06257c7ef9--------------------------------)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Shi et al. *[Time-MOE: Billion-scale Time Series Foundation Models With Mixture
+    Of Experts](https://arxiv.org/pdf/2409.16040)*'
+  prefs: []
+  type: TYPE_NORMAL

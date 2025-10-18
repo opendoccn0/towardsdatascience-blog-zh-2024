@@ -1,0 +1,454 @@
+- en: MLOps – Data Validation with PyTest
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/mlops-data-validation-with-pytest-749641874871](https://towardsdatascience.com/mlops-data-validation-with-pytest-749641874871)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Photo by Michael Dziedzic on Unsplash](../Images/c267aeb3de57e3d15c5a80e2647dc529.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Photo by [Michael Dziedzic](https://unsplash.com/@lazycreekimages?utm_source=medium&utm_medium=referral)
+    on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Introduction
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'In an MLOps pipeline where we try to automate as many steps as possible, keeping
+    in mind the goal of minimizing the number of errors that direct intervention by
+    a programmer might cause, it is also important to take care of dataset validation.
+    I think everyone is familiar with the **#1 rule of machine learning: garbage-in,
+    garbage-out**. It doesn’t matter how sophisticated are the models we develop,
+    if the dataset is not well taken care of we will, with a high probability, get
+    bad results.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this article, we’ll see how to perform automatic validations on the dataset
+    using [PyTest](https://docs.pytest.org/en/8.2.x/).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'I run the scripts of this article using [Deepnote](https://deepnote.com/):
+    a cloud-based notebook that’s great for collaborative data science projects and
+    prototyping.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: About ETL
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: People approaching machine learning for the first time often have to deal with
+    solving challenges of the type you find on [Kaggle](https://www.kaggle.com/).
+    In these challenges, we almost always have a static dataset, which never changes
+    over time. This, however, is not entirely true in the real world.
+  prefs: []
+  type: TYPE_NORMAL
+- en: When working on a real machine learning product, data may change continuously.
+    The resulting data are obtained through preliminary steps of data extraction,
+    data transformation and data loading.
+  prefs: []
+  type: TYPE_NORMAL
+- en: These three phases are usually summarized by the acronym ETL. In simple words
+    imagine that you need to perform data collection to have a good volume of data
+    to conduct your model training. You will have to extract the data from somewhere
+    for example by scraping, or analyzing what open-source data can do for you (extraction).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Data might come in different formats, maybe we have collected some CSV files,
+    a JSON and some txt files as well. So we have to deal with transforming this data
+    to have uniformity.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Finally, we need to make this data usable in an easy way for the data scientists
+    working on it. So we can upload it to a system that makes it easy to download
+    (eg. [Hugging Face](https://huggingface.co/docs/datasets/index), [AWS](https://aws.amazon.com/pm/serv-s3/?gclid=CjwKCAjwgpCzBhBhEiwAOSQWQdB4okoDERRkah7g_j_9qgMaz8WT4TbMyrnDFiY0DL_lNVVuTighGhoCFnEQAvD_BwE&trk=fe2078a2-393b-4713-b274-14590f118a9d&sc_channel=ps&ef_id=CjwKCAjwgpCzBhBhEiwAOSQWQdB4okoDERRkah7g_j_9qgMaz8WT4TbMyrnDFiY0DL_lNVVuTighGhoCFnEQAvD_BwE:G:s&s_kwcid=AL!4422!3!536324415084!e!!g!!aws%20s3!12196406601!115425125885)).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![ETL (Image By Author)](../Images/d1cea28e2b638bc21405f63e409bfbb8.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: ETL (Image By Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[In this article](https://www.researchgate.net/publication/368300449_ETL_Extract_Transform_Load_Best_Practices),
+    you can read about some of the ETL best practices.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: What can go wrong?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now that we know how data are collected, let’s deal with understanding how and
+    why a data scientist needs to deal with data validation. There are several things
+    that can go wrong in our dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The world around us is dynamic and changing, so the **distribution of data**
+    also **changes**. Think of a model that makes predictions about the price of some
+    t-shirts. XXL sizes were predicted with a very low price because no one was buying
+    them. But we know that as generations go by, people get taller and taller, so
+    in the future, it may be necessary to re-train the model that will have to give
+    greater importance to large sizes.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Changes were made in the source data that were not reported to us. The team
+    in charge of the ETL pipeline changed the data regarding the movie rating system,
+    going from a system ranging from one to five stars to one that goes up to ten
+    stars.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: A bug in the data ingestion, during the ETL. Maybe there was a metric change
+    and we went from data expressed in cm to data expressed in km.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Data validation can be done before or after data segregation (splitting data
+    into train and test). It is not clear where it is best to do it there are pros
+    and cons for both approaches.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Intro to PyTest
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[PyTest](https://docs.pytest.org/en/8.2.x/) is a Python library that is widely
+    used to run different kinds of tests. Usually, we create a folder called *tests*
+    in our codebase and within it, we collect all the files for the several tests
+    we want to run. Each file will be named as _test*xx.py*. So we can have for example
+    _tets*data.py* or _test*model.py*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: The main Python command for performing tests is ***assert***. This command makes
+    sure that a certain condition is met otherwise an error is returned. The error
+    can be defined in a string after the condition. Let’s look at an example.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2F028a56b33b93490785c4e7c92e9abbbf%3Fheight%3D226.390625&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2F028a56b33b93490785c4e7c92e9abbbf%3Fheight%3D226.390625&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote](https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2F028a56b33b93490785c4e7c92e9abbbf%3Fheight%3D226.390625&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2F028a56b33b93490785c4e7c92e9abbbf%3Fheight%3D226.390625&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: PyTest will launch all test functions it detects within a file, and make sure
+    that all assertions return True. If they do not, the terminal will display which
+    tests failed. An example of a test function is as follows.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2F9f67be40bcee41d8a0794bc1b3abc452%3Fheight%3D173&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2F9f67be40bcee41d8a0794bc1b3abc452%3Fheight%3D173&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote](https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2F9f67be40bcee41d8a0794bc1b3abc452%3Fheight%3D173&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2F9f67be40bcee41d8a0794bc1b3abc452%3Fheight%3D173&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The first problem arises here. In the previous function, what is the value of
+    the given input? How do we specify such a variable during the testing phase? We
+    get help from the fixtures!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Fixtures in PyTest
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In many cases (as in the one above) tests need input data (such as data) on
+    which to make assertions. This input data can be provided using PyTest’s fixtures.
+    With fixtures, we can declare variables that will be used within the tests without
+    having to be assigned anymore. The function that defines a fixture however must
+    have the same name, as the input variable of the test functions. Let’s look at
+    an example.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2Feea6ae1cb4b94036a3e0d97c10d39a50%3Fheight%3D389&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2Feea6ae1cb4b94036a3e0d97c10d39a50%3Fheight%3D389&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote](https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2Feea6ae1cb4b94036a3e0d97c10d39a50%3Fheight%3D389&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2Feea6ae1cb4b94036a3e0d97c10d39a50%3Fheight%3D389&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: You see in the code block above, that we implement a fixture called data (named
+    after the function) that returns as output a dataframe called *df*. So in the
+    test test_data_lenght, the input data will take the value of the fixture, so it
+    will match the *df* dataframe.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For a fixture we can specify its scope, so we can decide when the fixture will
+    be destroyed. For example, if the scope is "*session*" the same fixture will live
+    for the whole session, in this way a first test can change the data value, which
+    it will then forward to the second test.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If we use the scope "*function"* instead, each test will use a fresh and unchanged
+    copy of the fixture as input.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the PyTest docs, you can read about all different kinds of scopes.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Fixtures are created when first requested by a test and are destroyed based
+    on their `scope`:'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '`function`: the default scope, the fixture is destroyed at the end of the test.'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '`class`: the fixture is destroyed during teardown of the last test in the class.'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '`module`: the fixture is destroyed during teardown of the last test in the
+    module.'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '`package`: the fixture is destroyed during teardown of the last test in the
+    package.'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '`session`: the fixture is destroyed at the end of the test session.'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Writing tests for machine learning datasets can be more complex than writing
+    tests for traditional software engineering. In traditional software, we usually
+    have for each function an expected output, so if the test returns something different
+    from what we expected evidently there is an error.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In a dataset, on the other hand, it is more complex because we are not sure
+    what to expect. For example, we suppose that the average of the feature "height"
+    in a dataset is 1.70cm. The test shows that the average is "1.75" instead. What
+    should we do? Is there an error? Or did we add a few more samples in the data
+    of really tall people that raised the average?
+  prefs: []
+  type: TYPE_NORMAL
+- en: So let us begin by looking at some simple deterministic tests that we can do
+    on a dataset and then address non-deterministic ones as well.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Deterministic Tests
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Writing deterministic tests is quite simple. What is deterministic about a dataset?
+    For example, the number of columns that must be precisely *X*, or the number of
+    rows that must be ≥ *N* otherwise we do not have enough data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For categorical variables, we can check that the values are within a range.
+    For example, if the feature "*colour*" can only take values in *[red, green, blue]*
+    we can do this check.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s look at an example file for these types of tests.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2F970bb00ba134450eb3808bc9b9ff729c%3Fheight%3D1055&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2F970bb00ba134450eb3808bc9b9ff729c%3Fheight%3D1055&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote](https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2F970bb00ba134450eb3808bc9b9ff729c%3Fheight%3D1055&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2F970bb00ba134450eb3808bc9b9ff729c%3Fheight%3D1055&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In this code, we find the following functions:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**data**: fixture in which we expose the variable containing the dataframe'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**test_column_presence_and_type**: in this function, we make sure that the
+    four columns *[age, salary, name, genre]* are present in the dataset and are of
+    the correct type.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**test_class_names**: this function makes sure that the genre values are among
+    the known ones. It ensures that we do not find values that we do not expect.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**test_column_ranges**: here we make sure that numeric variables are in a certain
+    range. For example, *age* can never be a negative number!'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Non Deterministic Tests
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: What we’d like to do in non-deterministic tests is to measure values considering
+    uncertainty. Whenever we talk about uncertainty, probability and statistics come
+    into play, and we will make use of them here as well.
+  prefs: []
+  type: TYPE_NORMAL
+- en: A common practice is to evaluate the values of a dataset we are currently working
+    on by comparing it with previous versions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Some examples of checks we can do on a dataset are:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: check the presence of outliers
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: check the distribution of values of one or more columns
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: check whether there is a correlation between one or more columns, or between
+    all columns and the target column (to be predicted)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: check the mean and std deviation of the various columns
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: As already mentioned, in non-deterministic testing, statistics are used, usually
+    past data are taken as examples and compared with current data. It is therefore
+    important to understand how **hypothesis testing** works and to understand how
+    we can use it to make these comparisons.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We will briefly look at the basics of hypothesis testing in this article. If
+    you want to go deeper, I suggest you watch this video about it:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2FVK-rnA3-41c%3Ffeature%3Doembed&display_name=YouTube&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DVK-rnA3-41c&image=https%3A%2F%2Fi.ytimg.com%2Fvi%2FVK-rnA3-41c%2Fhqdefault.jpg&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=youtube](https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2FVK-rnA3-41c%3Ffeature%3Doembed&display_name=YouTube&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DVK-rnA3-41c&image=https%3A%2F%2Fi.ytimg.com%2Fvi%2FVK-rnA3-41c%2Fhqdefault.jpg&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=youtube)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: When we deal with hypothesis testing, we always test a hypothesis called a null
+    hypothesis against an alternative hypothesis.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Null Hypothesis (H_0)**: is the assumption widely accepted by the scientific
+    community. In our case, it could be an assumption made about the data.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Alternative Hypothesis (H_a)**: this is an alternative hypothesis that I
+    want to get accepted, which is in disagreement with the Null Hypothesis. Obviously
+    to get my new hypothesis accepted I have to bring in data that confirm my hypothesis
+    so that it is easier to convince everyone that my new hypothesis is correct.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'A classic example is:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Null Hypothesis (H_0): two samples come from populations that have a normal
+    distribution with the same mean.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Alternative Hypothesis: two samples come from populations that have a normal
+    distribution with different mean.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Depending on the assumptions made, there are various statistical tests that
+    can be used. Each statistical test is related to assumptions. So it is very important
+    to choose the correct test. Here is an article about [choosing the right statistical
+    test](https://www.scribbr.com/statistics/statistical-tests/).
+  prefs: []
+  type: TYPE_NORMAL
+- en: In our example, we will use a **t-test.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: What we need to do is, starting from the samples, calculate a value called **Test
+    Statistics** using a known formula. From the Test Statistics, we calculate another
+    value called **p-value** (which corresponds to the area under a curve, we’ll see
+    later). If the p-value is greater than an a priori chosen **threshold** (alpha)
+    we cannot reject the null hypothesis, which continues to remain the true one.
+    If it is less instead we can reject it, and affirm the new (alternative) hypothesis.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Of course, the degree of confidence in this rejection is given by the threshold
+    we choose a priori. Common threshold values are 0.1, 0.5, and 0.001\. The smaller
+    it is, the more confident we are.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Hypothesis Testing (Image By Author)](../Images/b6b301d884e81bb7fa558834ab63348d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Hypothesis Testing (Image By Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: If it’s still not completely clear don’t worry, this whole explanation translates
+    to Python in just a few lines of code! Scipy functions for t-test directly return
+    the test-statistic value and the p-value. We only need to choose the alpha and
+    make our decision.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2Fc9dd687117fb43f59113e2037d8edde8%3Fheight%3D407&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2Fc9dd687117fb43f59113e2037d8edde8%3Fheight%3D407&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote](https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2Fc9dd687117fb43f59113e2037d8edde8%3Fheight%3D407&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2Fc9dd687117fb43f59113e2037d8edde8%3Fheight%3D407&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In machine learning, it would be optimal to have a reference dataset and compare
+    it with a newly obtained dataset so that we understand if the distribution of
+    data has remained the same. Unfortunately, we often do not have that many datasets
+    available, so what is usually done is to **compare the test dataset with the training
+    dataset.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: One test that is often done is to figure out whether two features come from
+    the same probability distribution, of course, we want the column we use in the
+    test dataset to have the same distribution as the training one, otherwise, the
+    pattern the model learned would be completely useless in testing!
+  prefs: []
+  type: TYPE_NORMAL
+- en: To do this we can use a test called the [Kolmogorov-Smirnov](https://arize.com/blog-course/kolmogorov-smirnov-test/)
+    test. This test is also provided by the scipy library.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2F59e3f2d7bee443aaa3a266040b9d593c%3Fheight%3D245&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2F59e3f2d7bee443aaa3a266040b9d593c%3Fheight%3D245&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote](https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2F59e3f2d7bee443aaa3a266040b9d593c%3Fheight%3D245&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2F59e3f2d7bee443aaa3a266040b9d593c%3Fheight%3D245&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: At this point you should be able to implement such a check with PyTest.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2Ffd9824bfdd434a0f9f49b5dbf3c81c42%3Fheight%3D677&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2Ffd9824bfdd434a0f9f49b5dbf3c81c42%3Fheight%3D677&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote](https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2Ffd9824bfdd434a0f9f49b5dbf3c81c42%3Fheight%3D677&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%2F310235f2-1ad7-4694-9d0f-c991c1bf207f%2F3f615e10c25b470aba275a421c3adbe9%2Ffd9824bfdd434a0f9f49b5dbf3c81c42%3Fheight%3D677&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Actually when we run multiple hypothesis testing on different columns of the
+    dataset we have to make a correction to the chosen alpha called Bonferroni correction,
+    which we will see in the next article.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusions
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this article, we talked about what the main components of a data ingestion
+    pipeline are, called ETL, which stands for extraction, transformation, and load.
+    We also talked about the importance for a data scientist to validate the data
+    he or she is working on. Validation can be done with deterministic tests where
+    we know a priori the expected output, and non-deterministic tests where we can
+    assert our assumptions with statistical tests. These tests were all launched with
+    PyTets, which is a very important tool for all data scientists, and it helps us
+    keep our code clean and minimizes errors in our code.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you are interested in this article follow me on [Medium](https://medium.com/@marcellopoliti)!
+    😁
+  prefs: []
+  type: TYPE_NORMAL
+- en: 💼 [Linkedin](https://www.linkedin.com/in/marcello-politi/) ️| 🐦 [X (Twitter)](https://twitter.com/_March08_)
+    | [💻](https://emojiterra.com/laptop-computer/) [Website](https://marcello-politi.super.site/)
+  prefs: []
+  type: TYPE_NORMAL

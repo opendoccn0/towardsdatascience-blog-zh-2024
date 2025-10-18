@@ -1,0 +1,267 @@
+- en: 'PySpark Explained: Dealing with Invalid Records When Reading CSV and JSON Files'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/pyspark-explained-dealing-with-invalid-records-when-reading-csv-and-json-files-4c671feb4d8e](https://towardsdatascience.com/pyspark-explained-dealing-with-invalid-records-when-reading-csv-and-json-files-4c671feb4d8e)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: If you are a frequent user of PySpark, one of the most common operations you’ll
+    do is reading CSV or JSON data from external files into DataFrames. If your input
+    data has a user-specified schema definition associated with it, you may find that
+    not all the records you are processing will meet the schema specification.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In other words, there may be invalid records present. Perhaps some fields will
+    be missing, there will be extra unaccounted-for fields, or some will contain data
+    that are not of the type specified in the schema. For small files, tracking down
+    these records isn’t a problem, but for the huge mega files of the big data world,
+    these can be a real headache to sort out. The question is, what can we do in these
+    scenarios?
+  prefs: []
+  type: TYPE_NORMAL
+- en: As you’ll find out shortly, one of the answers to this question is to use the
+    various PySpark `parse`options available when you read CSV or JSON files into
+    a DataFrame.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Accessing a FREE PySpark development environment
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Before we continue, if you want to follow along with the code in this article,
+    you’ll need access to a PySpark development environment.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you’re lucky enough to have access to PySpark either through your work, via
+    the cloud, or a local install, go ahead and use that. If not, please have a look
+    at the link below, where I go into detail about how you can access a great FREE
+    online PySpark development environment called the Databricks Community Edition.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Databricks is a cloud-based platform for data engineering, machine learning,
+    and analytics built around Apache Spark and provides a unified environment for
+    working with big data workloads. The founders of Databricks created Spark, so
+    they know their stuff.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**How to access a FREE online Spark development environment**](https://ai.gopubby.com/how-to-access-a-free-online-spark-development-environment-ad8dbba75ed4)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Sample data
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: For this article, assume we are processing a CSV or JSON data file containing
+    information about the most populous cities in the world. The file contains the
+    city name, the country it’s in, its latitude and longitude coordinates, and finally,
+    its population as it was in 2015.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Below is an example of such a file containing a mix of valid records as well
+    as some records that contain invalid data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here is the JSON equivalent of the above CSV data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: I created both of these files locally on my system and then uploaded them to
+    the Databricks file system as cities.csv and cities.json.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Records 1 and 2 are valid, record 3 has a spurious extra text value "ABCDE"
+    at its end. Record 4 has missing data for the latitude and longitude fields, and
+    record 5 has repeated the string "India" where the latitude value should be.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Obviously, in this case, the malformed records are easy to spot and these would
+    be dealt with long before we got around to processing the data with PySpark. But
+    consider the case where these records are buried in the middle of a multi-megabyte
+    CSV or JSON file. Or it could simply be that the processing of the data is done
+    as part of an automated pipeline, and you don’t necessarily have sight of the
+    data beforehand.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Does Spark offer anything that can help us to identify and process data such
+    as this? Of course, it does, or there would be little point in this article!
+  prefs: []
+  type: TYPE_NORMAL
+- en: When reading CSV or JSON data, PySpark can use three different parse modes to
+    help deal with data issues. These are,
+  prefs: []
+  type: TYPE_NORMAL
+- en: Permissive
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: This is the default behaviour and tells Spark to insert nulls into fields that
+    could not be properly parsed. If ***any*** of the input fields are deemed to be
+    non-conformant with the defined schema, all fields are set to the value null.
+    Use this mode when you want to read as much of the data as possible and deal with
+    invalid data at a later stage.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Dropmalformed
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In this mode, Spark will drop any records where one or more fields cannot be
+    parsed correctly. You would use this mode when you only want to read data that
+    exactly meets your schema definition.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Failfast
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In this mode, Spark will throw an exception if there is any input data at all
+    that it can’t parse properly, and **no data** will be loaded. Use this mode when
+    errors in the input data cannot be tolerated.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s look at an example of each of these modes in action.
+  prefs: []
+  type: TYPE_NORMAL
+- en: PySpark code
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: When processing data like the "cities" file using PySpark, typically, the first
+    thing we would do is set up the schema associated with the input data. In other
+    words, we describe to PySpark the names and data types of the fields that make
+    up our input data records.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here we say, that each row of our input data should contain 5 fields, the first
+    two fields are text, the next two should be doubles and the final one a long integer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Using permissive mode**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can use the `spark.read` function to read our data file. Note that we specify
+    the format of the file as CSV, as parse modes ***only*** work for CSV or JSON
+    format files. Next, we indicate that the file contains a header, otherwise PySpark
+    will treat the first line of the file as input data. Next, we specify the pre-defined
+    schema to use, our field delimiter, parse mode and finally the location of our
+    input file.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: As you can see, the extra field in line 3 is ignored and the missing values
+    from row 4 are set to null. The last row of the dataset, as we encountered a string
+    where a double was expected, is treated as being corrupt, therefore all fields
+    are set to a null value.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Depending on your circumstances, that extra value in record three might be an
+    issue. Not the fact that Spark ignored it – that bit is OK, but it would have
+    been nice to have been informed that something was not quite right with that particular
+    record.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Luckily, there is a way you get information when this happens by adding an extra
+    option to the spark.read function called **columnNameOfCorruptRecord** and setting
+    its value to **_corrupt_record**. Additionally, we need to add an extra field
+    called _corrupt_data to our schema to hold the value of any invalidated records.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: As you can see, we get a completely new field, `_corrupt_record,` added to our
+    DataFrame. This field is set to null if the input record ***is valid,*** otherwise
+    it contains the whole of the input record. In the case of the Shanghai record,
+    it has caught that there is extra information present in the input record not
+    accounted for by the schema definition and has, therefore, flagged it as being
+    suspect. This can be very useful in subsequent steps of our data processing pipeline.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Using Dropmalformed**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: For this example, we’ll use the JSON format file we created based on the cities’
+    data. We can revert to our original schema, as we don’t need the _corrupt*record
+    option this time around. Remember, dropmalformed* **only**_ processes valid records.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: Good, the output is what we were expecting. Only the two valid records in our
+    input data file have been loaded to the DataFrame.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Using Failfast**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: This parse mode should throw an exception if ANY input records fail the schema
+    validation. Let’s see if that’s the case. Switching back to our CSV data file,
+    we have …
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: To prove it’s working as expected, let’s fix the validation errors in our input
+    CSV file and try Failfast again.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: And our output, running the same FAILFAST code as before, is …
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: Summary
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this article, I’ve shown you how to use the parse mode option when reading
+    JSON or CSV files using PySpark. The 3 different modes, **permissive, dropmalformed**
+    and **failfast** give you alternative ways to deal with invalid data. From loading
+    everything and worrying about invalid data later to throwing an exception if any
+    invalid data is encountered, PySpark gives you total control over how you deal
+    with the unexpected when processing CSV or JSON data files.
+  prefs: []
+  type: TYPE_NORMAL
+- en: _Ok, that’s all for me for now. Hopefully, you found this article useful. If
+    you did, please check out my profile page at [this link](https://medium.com/@thomas_reid).
+    From there, you can see my other published stories and subscribe to get notified
+    when I post new content._
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: If you liked this content, I think you’ll find these articles interesting, too.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**PySpark Explained: The explode and collect_list Functions**](https://towardsdatascience.com/pyspark-explained-the-explode-and-collect-list-functions-834f45ff5ac5)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[**Luma Labs AI: A first look at their Text/Image to Video product**](https://ai.gopubby.com/luma-labs-ai-a-first-look-at-their-text-image-to-video-product-5df04dfb7aa5)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL

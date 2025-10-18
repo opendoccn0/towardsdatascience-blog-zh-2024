@@ -1,0 +1,592 @@
+- en: The stacking ensemble method
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/the-stacking-ensemble-method-984f5134463a](https://towardsdatascience.com/the-stacking-ensemble-method-984f5134463a)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Discover the power of stacking in machine learning – a technique that combines
+    multiple models into a single powerhouse predictor. This article explores stacking
+    from its basics to advanced techniques, unveiling how it blends the strengths
+    of diverse models for enhanced accuracy. Whether you’re new to stacking or seeking
+    optimization strategies, this guide offers practical insights and tips to elevate
+    your predictive modeling game with scikit-learn.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*While this article is based on scikit-learn, I provide at the end a pure Python
+    class that implements and mimics the stacking models of scikit-learn. Reviewing
+    this pure Python implementation is an excellent way to confront and test your
+    understanding.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In this post, we’ll see:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: how stacking is part of ensemble techniques in ML
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: how stacking works internally to provide predictions
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: how it is fitted
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: what is "restacking"
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: how multi-layer stack can be created
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: how and why we should inspect the performance of the base models
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: how to tune and optimize the use of stack models
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Photo by Brigitte Tohm on Unsplash](../Images/fe094039d326e50e35f6cad8640fd8ab.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Photo by [Brigitte Tohm](https://unsplash.com/@brigittetohm?utm_source=medium&utm_medium=referral)
+    on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'If you like or want to learn machine learning with scikit-learn, check out
+    my tutorial series on this amazing package:'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[**Sklearn tutorial**](https://mocquin.medium.com/list/2e46a0e06b39)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '*All images by author.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Stacking as an ensemble technique**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Stacking is an ensemble technique in machine learning, meaning it combines several
+    "base-models" into a single "super-model". Many different ensemble techniques
+    exist and are part of some of the best performing techniques in traditional machine
+    learning.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'By "base-models", I mean any traditional model you might have encountered –
+    those you can import, fit, and predict directly from scikit-learn. Those base
+    models are for example:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: linear regression or logistic regression (and their variants like LASSO or Ridge)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: support vector regressor or classifier
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: decision tree regressor or classifier
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: K-Nearest Neighbors regressor or classifier
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Individually, all these models have their own pros and cons, their own hyperparameters,
+    their own zone of ‘comfort’. Hence, they *might* perform differently on your ML
+    problem: they can have a different score overall your dataset, as well as perform
+    better for some samples/zones in the dataset, and worst elsewhere.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The general idea of ensemble methods is to combine several such base models
+    into a single better one. For the stacking techniques, we’ll use those models
+    as the buiding bricks, as well as our mean of combining the predictions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s review quickly some common ensemble model techniques:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**voting**: a voting ensemble is created from a set of base models, and the
+    final prediction is computed simply by averaging the predictions of the base models
+    (for regression) or the most-predicted class (for classification). This is one
+    of the simplest ensemble technique (and easiest to understand/explain).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**boosting**: the predictions of a series of weak learners (*almost* dummy
+    models) are adjusted recursively using weights. This technique led to the Adaboost
+    algorithm and GradientBoosting, and are among the top performing turnkey models.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**bagging:** aka boostrap-aggregating: a parallel ensemble technique where
+    many individual models are fitted on different subset of the whole dataset. The
+    prediction of all these models are then combined (using a voting/averaging). When
+    the individual models are decision trees, this technique leads to random forest
+    algorithms.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**stacking**: this is the ensemble technique this post explains, just keep
+    reading!'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**So stacking is just one option among the ensemble techniques**. As we’ll
+    see, stacking differs from the above ensemble techniques in many ways:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: it does not combine the base models in a sequential way
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: it does not update the weighting of a model in a recursive way
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: it does not simply average the predictions of the base model
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: it works with a collection of various kinds of models (LinReg, KNN, SVM, etc)
+    whereas bagging and boosting usually use a collection of the same base model (usually
+    decision trees)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**How stacking works**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'One of the biggest differences and specificities of the stacking method is
+    how the base models are structured and the final predictions are computed. The
+    structure of a stacking ensemble is the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'a set of base models constitute the ensemble: they are fitted and predict independently.
+    These models are also called the "base layer", or "layer 0" of the stack structure,
+    similarly to a voting ensemble. Those base models might be called "weak learners"
+    as they are in boosting/bagging context, but note that they are not weak learners
+    strictly speaking.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: another single model will wrap the predictions of the base models and compute
+    the final predictions. This model is also called "final layer", or "layer 1"
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Schematically, it’d look like this (we focus on the predicting process for
+    now):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Example structure of a stack model (here a regressor).](../Images/d73f87e580834b1177487d86060c2eb7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Example structure of a stack model (here a regressor).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The important thing that makes the specificity of stacking is the following:
+    internally, the final model of the stack does not work with the usual input dataset
+    X, but instead learns/predict from the predictions of the base models. The idea
+    is to use a model to fit/learn how the base models predict the output y, compare
+    those predictions to the actual true `y_true`.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'After the model has been fit, the predict process is simply the following:
+    for a new X dataset (`X` or even a single sample `x`):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'all base model predictions are computed, independently: for model in base_models:
+    `y_pred=model.predict(X)`'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: all these `y_pred` vectors are concatenated horizontally, so to create a new
+    2D dataset, where each column represents the predictions for a given base model,
+    we’ll call this matrix `X_final` because it represents the 2D input dataset of
+    the final estimator
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'this `X_final` 2D dataset is used by the final estimator to predict the actual,
+    final prediction: `final.predict(X_final)`'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![How predictions are computed on a fitted stack model. The y predictions of
+    the base models are combined horizontaly to create a 2D matrix that is used as
+    the input of the final estimator.](../Images/f273fa3e1df92e20a5466a2b8dbdf920.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: How predictions are computed on a fitted stack model. The y predictions of the
+    base models are combined horizontaly to create a 2D matrix that is used as the
+    input of the final estimator.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Put differently, there is an intermediate 2D dataset matrix that is created
+    internally, composed of the y-predictions of the base models, and this matrix
+    is used as the input for the final model – meaning the final model takes a 2D
+    matrix of y-space values, and output the actual 1D prediction of y-space values.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Another way to see stacking is as a voting model, except instead of simply taking
+    the average/most-voted prediction, we feed those predictions to another model.
+    Put differently, we could mimic voting with stacking by using a plain averaging/argmax
+    model as the final model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Usually, the final model used is a simple LinearRegression for regression problems
+    and LogisticRegression of classification problems, and those are the defaults
+    of scikit-learn `StackingClassifier` and `StackingRegressor`. The step of combining
+    the base models predictions by the final estimator is sometimes called "blending"
+    as all the models predictions are blended into a single prediction.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Fitting a stack model the right way**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The specific way a stack model works makes it necessary to use a specific fitting
+    procedure.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*As with any estimator, this is done automatically behind the scene by scikit-learn
+    – so you don’t absolutely need to understand this fitting procedure to use a stack
+    model. On the other hand, it is always a good thing to understand how your models
+    work – and it is super fun and gratifying to learn new things!*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The algorithm used to fit a stack can be decomposed into 2 steps. The first
+    one is pretty simple, while the second one needs a bit more explanation:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'step 1: all base models (those from layer 0) are fitted completely independently
+    and using the whole X/y dataset. In other words, the first step is equivalent
+    to: `for model in base_models: model.fit(X,y)`'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'step 2: the final estimator is fitted using a cross-validation scheme with
+    unfitted base models'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'The first step is pretty self-explanatory: when the fit method is called on
+    the stack model `stack.fit(X,y)`, the X and y are handled to each of the base
+    models and they are fitted independently from each other. This step is equivalent
+    to `for model in base_models: model.fit(X,y)`. Those fitted estimators are stored
+    in the `stack.estimators_` attribute of the stack model.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Fitting the base models of the stack.](../Images/c8346c08fd6f797626f4c5bf03825041.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Fitting the base models of the stack.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Then in order to train the final estimator, a different approach is used. We
+    already have the target output y for that fitting, but we still need to generate
+    the intermediate `X_final` dataset created by the predictions of the base models.
+    Using the `.predict` method on the already fitted estimators would lead to some
+    kind of overfitting since the input X has already been seen and trained on by
+    the base estimators.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![How the X/y dataset are decomposed to create splits for the fitting of the
+    final model.](../Images/470d21fe78099b178e8af0629999764b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: How the X/y dataset are decomposed to create splits for the fitting of the final
+    model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In other words, we cannot use the already trained base estimators to feed the
+    input dataset to fit the final estimator. Instead, each estimator is fed with
+    the same cross-validation fold to the `cross_val_predict` function to generate
+    a `y_pred` for all the base estimators. Those base predictions are then horizontally
+    concatenated in an `X_final` training dataset so the final estimator fits with
+    `final_model.fit(X_final, y)`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The prediction of the first base model (here a Ridge) is computed by concatenating
+    the predictions of all folds of the cross-validation scheme. This way, we construct
+    a y-vector that corresponds exactly to the input X.](../Images/74f124206abe6a325add21fd8eeed2cb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The prediction of the first base model (here a Ridge) is computed by concatenating
+    the predictions of all folds of the cross-validation scheme. This way, we construct
+    a y-vector that corresponds exactly to the input X.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now we know to decompose the problem as: "the X dataset the final estimator
+    uses to fit on the target y is created by concatenating the predicted values by
+    all estimators given by the `cross_val_predict` function" (using the same cv strategy
+    for all estimators, in order to account for the fact that all base estimators
+    always see the same input/output). This means that the fitted base models from
+    the first step (those fitted with the whole X dataset) are not used to fit the
+    final estimator. Instead, a copy of the unfitted base models are used for each
+    fold, and the predictions for each folds are concatenated (vertically for each
+    model, and horizontally to create `X_final`).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The y predictions are computed for all base models, and concatenated horizontaly
+    to create the "X_final" matrix, used as the X-input for the final model.](../Images/6cd9956fa34154dd372a091098b1841e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The y predictions are computed for all base models, and concatenated horizontaly
+    to create the "X_final" matrix, used as the X-input for the final model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This way, the final estimator is fitted with predictions from the base models
+    on samples that were not already seen by the base models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Another way** to see this fitting procedure is to represent the intermediate
+    2D dataset `X_final` from the cross-validation folds decomposition: the X dataset
+    is split into N folds (`X_train`, `X_test`, `y_train`, `y_test`). The folds must
+    respect the "partition" criteria, such that each individual sample is used only
+    once a test set. For each of those splits, a copy of unfitted-base models is fitted
+    using `.fit(X_train, y_train)`, and the corresponding predictions are computed
+    using `.predict(X_test)`. This way, we get the `y_pred` for all base models, and
+    for all splits. The final `X_train` is simply the vertical concatenation of the
+    predictions for all splits.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Restacking**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'The stacking architecture allows for an additional customization of the model,
+    you can see this as a hyperparameter that allows us to tune how the model works.
+    The idea is really simple: in addition to the horizontally-stacked predictions
+    of the base models, the original input X dataset is also added to the input of
+    the final estimator. This way, the final estimator can find more information in
+    the data, including both the predictions of the base models and the original data.
+    Put another way, the stacking model’s complexity is increased, by increasing the
+    number of features of the input of the final model.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In scikit-learn, this is done through the `passthrough=True` parameter of the
+    stack models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Restacking just means adding the original X dataset to the predictions of
+    the base model. This increases the feature space complexity of the final model.](../Images/0d262f82fc9eeb68b3671b0f644353a4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Restacking just means adding the original X dataset to the predictions of the
+    base model. This increases the feature space complexity of the final model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Obviously, the X matrix is added to X_final both at fit time and predict time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Multilayer**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The way a stacking model is designed allows to simply create additional stacks,
+    creating even more complex models. This can be done by nesting stack models, where
+    any new stack is set as the final estimator of the previous stack. Note that this
+    will increase the complexity of the model, at the cost of increased fit/predict
+    time and potential overfitting.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Multi-layer stack means using several layer of base models. This can be achieved
+    by nested stacks.](../Images/3890b04eba1f0064fa6e61748cd4c862.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Multi-layer stack means using several layer of base models. This can be achieved
+    by nested stacks.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Tuning stack model**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: As mentioned above, stacking aims at keeping the best out of each base models,
+    so they can compensate each other weaknesses. This means if all models perform
+    equally on the same samples, the stack model won’t be any better, so we can optimize
+    the stack model by using base models that perform differently, ideally on various
+    topological areas of the dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Hence it can be a good idea to inspect how the base model performs and if their
+    predictions errors are correlated or not. If 2 models share pretty much the same
+    errors, one can probably be discarded – decreasing the computational complexity
+    while keeping overall performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As a stack wraps all the base models and final model, it inherits all their
+    hyperparameters. Since we’re interested in the performance of the stack and not
+    rigorously in the base models performances, their hyperparameter must be tuned
+    from the stack context, not before stacking them. In other words, the base models
+    can perform better alone with hyperparameter=A, but the stack performance might
+    be better with hyperparameter=B.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Finally, using `passthrough=True` or `False` is another way to tune the stack
+    model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Overall, you should always check if any base model performs as well as the stack;
+    if so, either discard or tune the stack as its high computational complexity must
+    come with non-insignificant performance increase.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Stacking is a form of ensemble models, hence having imperfect individual model
+    is not always a bad thing, the goal being that models performances complement
+    each other – the same way weak learners are combined to create a bigger better
+    model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In practice, a stacking predictor predicts as good as the best predictor of
+    the base layer and even sometimes outperforms it by combining the different strengths
+    of the these predictors. However, training/predicting with a stacking predictor
+    is computationally expensive.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Stacking with scikit-learn
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Now that we know all about stacking, let’s see how to use it with scikit-learn.
+    The only thing you have to remember is that in scikit-learn, stacking is implemented
+    as a model/meta-model:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: it is a model in the sense it has .fit and .predict methods
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: it is a meta-model in the sense it takes other models as inputs
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Scikit-learn provides a stacking model both for classification and regression,
+    in the ensemble module. Let’s see a very simple example for regression:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: For completness, I added a restacked version of the stack. As the plot shows,
+    combining the base models brings the performance of the stack a bit above the
+    best performance among the base models. Using restacking brings another little
+    increase in performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Classification performances of 3 base models, as well as a stack and restack
+    of those base models.](../Images/9f532d516a3b77c5bec3d3e9c38689e8.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Classification performances of 3 base models, as well as a stack and restack
+    of those base models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Note that the above just demonstrates how to create a stack models- actual performance
+    estimation would necessitate tuning and cross-validation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Stacking "from scratch"
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now let’s see a simple implementation of stacking, using scikit-learn API. This
+    just a toy example to demonstrate how stacking is not that complicated. Except
+    for learning/explaning purposes, you should use scikit-learn’s implementation!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![The stack model performs better than any of its base models.](../Images/8027d25f9a2374c9b0dafb34df841ecb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The stack model performs better than any of its base models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As you can see, the test score of the stack is better than any of its base models.
+    On the other hand it comes at higher fit time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Wrap-up
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Here’s what you should remember about stacking:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: it is an ensemble technique that uses a final model to combine the predictions
+    of the base models
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: the final model uses the horizontal stack of the predictions of the base model
+    as its input
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: it works best when the base models are different and compensate each other weaknesses.
+    It should perform at least better than the best of the base models.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: it can (and should) be tuned, using the base and final models hyperparamters,
+    as well as its passthrough parameter to enable restacking or not
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: the fitting process involve using a cross-validation scheme to fit the final
+    estimators (the base estimators are fitted independentely as usual)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Check out my other posts if you liked this one:**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Naive Bayes clearly explained**](https://towardsdatascience.com/naive-bayes-clearly-explained-880e00560050)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[**Scientific/numerical python**](https://mocquin.medium.com/list/9ce115122ab6)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[**Fourier-transforms for time-series**](https://mocquin.medium.com/list/ed423e3f38ad)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[**Data science and Machine Learning**](https://mocquin.medium.com/list/ba3fb2206051)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL

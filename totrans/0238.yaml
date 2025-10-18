@@ -1,0 +1,635 @@
+- en: Clustered Standard Errors in AB Tests
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/clustered-standard-errors-in-ab-tests-a993f29b9225](https://towardsdatascience.com/clustered-standard-errors-in-ab-tests-a993f29b9225)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[CAUSAL DATA SCIENCE](https://towardsdatascience.com/tagged/causal-data-science)'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '![Cover, image by Author](../Images/ecdd02e44db91b61ffbacdf468bfce25.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Cover, image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: A/B tests are the golden standard of causal inference because they allow us
+    to make valid causal statements under minimal assumptions, thanks to **randomization**.
+    In fact, by randomly assigning a **treatment** (a drug, ad, product, …), we are
+    able to compare the **outcome** of interest (a disease, firm revenue, customer
+    satisfaction, …) across **subjects** (patients, users, customers, …) and attribute
+    the average difference in outcomes to the causal effect of the treatment.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Sometimes it happens that the **unit of treatment assignment differs from the
+    unit of observation**. In other words, we do not take the decision on whether
+    to treat every single observation independently, but rather in groups. For example,
+    we might decide to treat all customers in a certain region while observing outcomes
+    at the customer level, or treat all articles of a certain brand, while observing
+    outcomes at the article level. Usually this happens because of practical constraints.
+    In the first example, the so-called *geo-experiments*, it happens because we are
+    unable to track users because of cookie deprecations.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'When this happens, treatment effects are **not independent** across observations
+    anymore. In fact, if a customer in a region is treated, also other customers in
+    the same region will be treated. If an article of a brand is not treated, also
+    other articles of the same brand will not be treated. When doing inference, we
+    have to take this dependence into account: standard errors, confidence intervals,
+    and p-values should be adjusted. In this article, we will explore how to do that
+    using **cluster-robust standard errors**.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Customers, Orders, and Standard Errors
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Imagine you were an online platform and you were interested in increasing sales.
+    You just had a great idea: showing a **carousel of related articles** at checkout
+    to incentivize customers to add other articles to their basket. In order to understand
+    whether the carousel increases sales, you decide to AB test it. In principle,
+    you could just decide for every order whether to display the carousel or not,
+    at random. However, this would give customers an inconsistent experience, potentially
+    harming the business. Therefore, you decide to randomize the treatment assignment,
+    the carousel, at the customer level. To treated customers, you show the carousel
+    on every order, and to control customers you never show the carousel.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: I import the data-generating process (DGP) from [src.dgp_collection](https://github.com/matteocourthoud/Blog-Posts/blob/main/notebooks/src/dgp_collection.py)
+    and the plotting theme from [src.theme](https://github.com/matteocourthoud/Blog-Posts/blob/main/notebooks/src/theme.py).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: We generate simulated data for `3000` orders, from `100` customers. For each
+    order, we observe the `order_id` which is also the dataset index, the `customer_id`
+    of the customer who placed the order, whether the `carousel` was displayed at
+    checkout – the treatment – and the order `revenue` – the outcome of interest.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Data snapshot, image by Author](../Images/b38f8a60919afe466fc16ba44c7179d8.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Data snapshot, image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: ​​Since the treatment was randomized, we can estimate the **average treatment
+    effect** by comparing the average revenue of treated orders against the average
+    revenue of control (not treated) orders. Randomization ensures that treated and
+    untreated orders are comparable on average, except for the treatment itself, and
+    therefore we can attribute any observable difference to the causal effect of the
+    treatment. We can estimate the difference-in-means using linear regression, by
+    regressing `revenue` on the `carousel` dummy variable. The reported OLS coefficient
+    is the estimated average treatment effect.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Linear regression summary table, image by Author](../Images/e79e84ef1bd135f3a0cd12ee297bdccd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Linear regression summary table, image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: It seems that including the `carousel` decreased `revenue` by `-1.63€` per order.
+    The treatment effect seems to be statistically significant at the *1%* level since
+    the reported p-value is `0.005`. However, this is **not a standard AB test**,
+    since we didn’t randomize each single order, but rather customers. Two orders
+    placed by the same customer couldn’t go to different treatment groups. Because
+    of this, our treatment effects across observations are correlated, while we computed
+    our standard errors assuming that they are independent.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Are the reported **standard errors correct**? How can we "check" it and what
+    can we do about it?
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Standard Errors
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Which standard errors are "correct"?
+  prefs: []
+  type: TYPE_NORMAL
+- en: The answer to this question depends on what we consider **random** and what
+    we consider **fixed**. In the frequentist sense, standard errors measure uncertainty
+    across "states of the world" or "parallel universes" that would have happened
+    if we had seen a different realization of the random part of the data-generating
+    process.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In this particular case, there is one variable that is uncontroversially random:
+    the treatment **assignment**, in fact, we randomized it ourselves. Not only that,
+    we also know *how* it is random: each customer had a 50% chance of seeing the
+    `carousel` and a 50% chance of not seeing it.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Therefore, we would like our estimated standard errors to measure the variation
+    in estimated treatment effects across alternative treatment assignments. This
+    is normally an **abstract** concept since we cannot re-run the exact same experiment.
+    However, we can in our case, since we are in a simulated environment.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The `DGP` class has a `evaluate_f_redrawing_assignment` function that allows
+    us to evaluate a function of the data *f(X)* by re-sampling the data drawing different
+    treatment assignments. The function we want to evaluate is our linear regression
+    for treatment effect estimation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: We repeat the treatment effect estimation over *1000* different random assignments.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: In the figure below, we plot the **distribution** of the estimated OLS coefficients
+    and standard errors. In the plot of the estimated standard errors (on the right),
+    we also report a vertical line with the standard deviation of the estimated coefficients
+    across simulations (on the left).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Distribution of regression coefficients and standard errors across simulations,
+    image by Author](../Images/29eaaecd6de595abea2b63ac3526bd0b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Distribution of regression coefficients and standard errors across simulations,
+    image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '​The average coefficient is very close to zero. Indeed, the true treatment
+    effect is zero. However, the standard deviation of the estimated coefficients
+    is *2.536*, fairly different from the estimated standard deviation of *0.576*
+    we got from the linear regression table. This standard deviation would have implied
+    a *p-value* of around *0.5*, extremely far from any statistical significance threshold.
+    On the right panel, we see that this is not by chance: standard OLS consistently
+    **underestimates** the variability of the coefficient by around 5 times.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Could have we **detected** this issue in reality, without the possibility or
+    re-randomizing the treatment assignment? Yes, by **bootstrapping** standard errors.
+    If you never heard of bootstrapping, I wrote an article about it, and an interesting
+    technique to make bootstrapping faster: the Bayesian bootstrap.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**The Bayesian Bootstrap**](https://towardsdatascience.com/the-bayesian-bootstrap-6ca4a1d45148)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Bootstrapping essentially consists of drawing **samples** of the data **with
+    replacement**, and re-computing the target statistics across bootstrapped samples.
+    We can then estimate its standard deviation by simply computing the standard deviation
+    of the statistics across samples.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In this case, it’s important to sample the data **consistently** with the data
+    generating process: by customer and not by order.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: In the figure below, we plot the distribution of estimated coefficients and
+    standard errors. The standard errors are still wrong, but the distribution of
+    bootstrap estimates has a standard deviation of *2.465*, very close to the simulated
+    value of *2.536*.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Distribution of regression coefficients and standard errors across bootstraps,
+    image by Author](../Images/8c40f89dd228fca9c8ee07c9c7333fa2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Distribution of regression coefficients and standard errors across bootstraps,
+    image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Note that to use bootstrapping to detect the issue in the linear regression
+    standard errors, one would have needed to be *aware* that the assignment was at
+    the customer level. Bootstrapping the data at the order level would have still
+    underestimated the standard errors.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Clustered Standard Errors
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: What’s the problem with the standard errors reported in the linear regression
+    table?
+  prefs: []
+  type: TYPE_NORMAL
+- en: The problem is that the usual formula to compute standard errors in linear regression
+    (more on the math later) assumes that observations are independent and identically
+    distributed, i.i.d.. However, in our case, the **independence** assumption is
+    **not satisfied**. Why?
+  prefs: []
+  type: TYPE_NORMAL
+- en: In our example, the unit of treatment assignment, a `customer` is different
+    from the unit of observation, an `order`. This is a problem because, under different
+    treatment assignments, all orders of a certain customer are either treated or
+    not. They move in blocks and it cannot happen that two orders of the same customer
+    are split across control and treatment groups. The consequence of orders "moving
+    in blocks" is that there is more variability in our estimates than we might have
+    if orders were moving independently. Intuitively, there is less *balance* between
+    the two groups, on average. As a consequence, standard errors computed assuming
+    independence typically **underestimate** the actual variability of the estimator.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Is there a solution? Yes!
+  prefs: []
+  type: TYPE_NORMAL
+- en: The solution is to use the so-called [cluster-robust standard errors](https://en.wikipedia.org/wiki/Clustered_standard_errors)
+    that allow observations to be correlated within a cluster of observations, a `customer`
+    in our case. Cluster-robust standard errors are usually very simple to implement
+    and available in all statistical packages. With `statsmodels` we have to specify
+    that the covariance type is `cluster` and that the groups are by `customer`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Regression table summary with cluster-adjusted standard errors, image by
+    Author](../Images/712e486bb0da5310e36f66a0207c3b55.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Regression table summary with cluster-adjusted standard errors, image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: The estimated cluster-robust standard error is equal to `2.471`, extremely close
+    to the simulated standard error of `2.536`. Note that the estimated coefficient
+    has not changed (`-1.6292` as before).
+  prefs: []
+  type: TYPE_NORMAL
+- en: How do cluster-robust standard errors work? We dig deeper into the math in the
+    next section.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Some Math
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The general formula of the variance of the OLS estimator is
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Variance of the OLS estimator, image by Author](../Images/b571a84b597aea3043eb1811fe51259c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Variance of the OLS estimator, image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: where *X* are the regression covariates, and *ε* are the residuals. The **key
+    component** of this formula is the central matrix *n × n* matrix *Ω = ε ε’*, where
+    *n* is the number of observations. It is key because it is the only object that
+    we need to estimate in order to compute the variance of the OLS estimator.
+  prefs: []
+  type: TYPE_NORMAL
+- en: At first, it could be very tempting to just estimate *Ω* using the regression
+    residuals *e = y – ŷ*, where *y* is the vector of outcomes, and *ŷ* is the regression
+    predictions. However, the problem is that by construction the product of *X* and
+    *e* is zero, and therefore the estimated variance would be zero.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The most simplifying assumption is called **[homoscedasticity](https://en.wikipedia.org/wiki/Homoscedasticity_and_heteroscedasticity)**:
+    regression residuals are independent of each other and they all have the same
+    variance. In practice, homoscedasticity implies that the *Ω* matrix is diagonal
+    with the same number in each cell, σ².'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Omega matrix under homoscedasticity, image by Author](../Images/f9ea8c7b08fef1bcc69eec0a6cd86d52.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Omega matrix under homoscedasticity, image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: where *Iₙ* is the [identity matrix](https://en.wikipedia.org/wiki/Identity_matrix)
+    of dimension *n*.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Under homoscedasticity, the OLS variance simplifies to
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![OLS coefficient variance under homoscedasticity, image by Author](../Images/cdb6fd7685513a292fe4c8e1bc9f610e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: OLS coefficient variance under homoscedasticity, image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: and it’s estimated by plugging in the variance of the residuals
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: So the estimated variance of the OLS estimator is given by
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Estimated variance of the OLS coefficients under homoscedasticity, image
+    by Author](../Images/25ea2570f4d3566c6a51cc62c445d981.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Estimated variance of the OLS coefficients under homoscedasticity, image by
+    Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: The estimated standard error is just the squared root of the bottom-right value.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE17]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE18]'
+  prefs: []
+  type: TYPE_PRE
+- en: The computed standard error is indeed the same that was reported before in the
+    linear regression table, `0.576`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Homoscedasticity is a very restrictive assumption, and is usually relaxed, allowing
+    different residual variances across observations. This assumption is called **heteroscedasticity**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Omega matrix under heteroscedasticity, image by Author](../Images/ae5431ac5b44ba093abccdebac4f9f35.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Omega matrix under heteroscedasticity, image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Under heteroscedasticity, the formula of the variance of the OLS estimator does
+    not simplify anymore.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE19]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE20]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'In our case, the estimated standard error under heteroskedasticity is virtually
+    the same: `0.576`.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In certain scenarios, even the heteroscedasticity assumption can be **too restrictive**,
+    when observations are correlated and regression residuals are not independent.
+    In that case, we might want to allow certain off-diagonal elements of the *Ω*
+    matrix to be different from zero. But which ones?
+  prefs: []
+  type: TYPE_NORMAL
+- en: In many settings, including our example, it is reasonable to assume that observations
+    are correlated within certain clusters, but with the same within-cluster variance.
+    For example, if clusters are observation pairs, the *Ω* matrix takes the following
+    form.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Omega matrix under cluster correlation, image by Author](../Images/2847dffd1620b1ccaa3a0fcaf61fff03.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Omega matrix under cluster correlation, image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can now compute the estimated standard errors under intra-cluster correlation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE21]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE22]'
+  prefs: []
+  type: TYPE_PRE
+- en: We get indeed the same number reported in the linear regression table. But what’s
+    the **intuition** behind this formula?
+  prefs: []
+  type: TYPE_NORMAL
+- en: Intuition
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'To get an intuition for the estimated standard errors, imagine that we had
+    a simple regression model with a single covariate: a constant. In that case, the
+    estimated cluster-robust variance of the OLS estimator is just the sum of all
+    the cross-products of residuals within each cluster.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Variance of the OLS estimator with no controls, image by Author](../Images/14faf263a7ee31d7b36a65069e969285.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Variance of the OLS estimator with no controls, image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: where *g* indexes clusters and *ng* is the number of observations within cluster
+    *g*. If observations are **independent**, the expected value of the product of
+    the residuals of different observations is zero 𝔼[ε*ᵢεⱼ*]=*0* and the estimated
+    variance will be close to the sum of the squared residuals.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Variance of the OLS estimator with no controls and no intra-cluster correlation,
+    image by Author](../Images/10c8930242812cadddc34b352d9ccf2c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Variance of the OLS estimator with no controls and no intra-cluster correlation,
+    image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: At the other extreme instead, if observations are **extremely correlated**,
+    the residuals in the same cluster will be very similar, and the estimated variance
+    will be close to the sum of all the cross-products, for each cluster.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Variance of the OLS estimator with no controls and maximal intra-cluster
+    correlation, image by Author](../Images/a64fa8c28d31cb1e34ef3fcec19778e8.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Variance of the OLS estimator with no controls and maximal intra-cluster correlation,
+    image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Note that this is exactly the estimated variance you would have obtained by
+    running the analysis at the cluster level, in our case aggregating the orders
+    at the customer level.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This means that, in practice, if your unit of assignment is different from the
+    unit of observations, your **effective sample size** will be somewhere between
+    your actual sample size, and the number of clusters (customers in our example).
+    In other words, you have fewer observations than the rows in your data. Whether
+    you are closer to one extreme or the other depends on the degree of *between-cluster*
+    correlation relative to the *within-cluster* correlation of the residuals.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can now **verify** this intuition using our data-generating process. Let’s
+    first scale down the *within-cluster* variance of the residuals to zero.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE23]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now unadjusted and clustered standard errors should be the same and they are
+    indeed fairly close.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE24]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Regression table summary with unadjusted standard errors, image by Author](../Images/9a45f48cca28577973e8f549220db4f6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Regression table summary with unadjusted standard errors, image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE25]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Regression table summary with cluster-adjusted standard errors, image by
+    Author](../Images/38f2788939abab8b4ece60ad14537cb6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Regression table summary with cluster-adjusted standard errors, image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now let’s scale the cross-cluster variance to zero.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE26]'
+  prefs: []
+  type: TYPE_PRE
+- en: In this case, all the variance is at the cluster level, hence the difference
+    between standard and clustered standard errors will be even more stark.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE27]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Regression table summary with unadjusted standard errors, image by Author](../Images/45d76104a4b95c57fe4adba62e2e25f0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Regression table summary with unadjusted standard errors, image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE28]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Regression table summary with cluster-adjusted standard errors, image by
+    Author](../Images/dd750b9666ea815ed634c051c8d5bb2f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Regression table summary with cluster-adjusted standard errors, image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'In this article, we have seen the importance of **cluster-robust standard errors**
+    and when they are relevant in randomized experiments. If you assign treatment
+    at a higher level than your unit of observation, this generates correlation across
+    the treatment effects of your observations, and computing standard errors using
+    the usual formula that assumes independence can severely underestimate the true
+    variance of the estimator. We explore two solutions: cluster-robust standard errors
+    and bootstrapped standard errors at the unit of assignment.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: A third conservative solution is to **aggregate the data** at the unit of observation.
+    This would give conservative estimates of the standard errors, in the presence
+    of additional non-linear covariates. We would also need to use regression weights
+    if we have a different number of observations per cluster.
+  prefs: []
+  type: TYPE_NORMAL
+- en: An important advantage of cluster-robust standard errors is that they are larger
+    than the usual standard errors only if there is indeed dependence across observations.
+    As we have seen in the last section, if observations are only mildly correlated
+    across clusters, the cluster-robust standard errors will be extremely similar.
+  prefs: []
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: A. Abadie, S. Athey, G. W. Imbens, J. M. Wooldridge (2023), [When Should You
+    Adjust Standard Errors for Clustering?](https://academic.oup.com/qje/article/138/1/1/6750017).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Related Articles
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[The Bayesian Bootstrap](https://towardsdatascience.com/6ca4a1d45148)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Code
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'You can find the original Jupyter Notebook here:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Blog-Posts/notebooks/clustering.ipynb at main · matteocourthoud/Blog-Posts**](https://github.com/matteocourthoud/Blog-Posts/blob/main/notebooks/clustering.ipynb)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thank you for reading!
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '*I really appreciate it!* 🤗 *If you liked the post and want to see more, consider
+    f**[ollowing me.](https://medium.com/@matteo.courthoud)** I post once a week on
+    topics related to causal inference and data analysis. I try to keep my posts simple
+    but precise, always providing code, examples, and simulations.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Also, a small **disclaimer**: I write to learn, so mistakes are the norm,
+    even though I try my best. Please, when you spot them, let me know. I also appreciate
+    suggestions on new topics!*'
+  prefs: []
+  type: TYPE_NORMAL

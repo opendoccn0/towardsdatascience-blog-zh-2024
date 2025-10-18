@@ -1,0 +1,404 @@
+- en: Introduction to Multi-Stage Image Build for Python
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/introduction-to-multi-stage-image-build-for-python-41b94ebe8bb3](https://towardsdatascience.com/introduction-to-multi-stage-image-build-for-python-41b94ebe8bb3)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'I never paid too much attention to the size of my images until I started deploying
+    my code into Github Actions using containers. The math here is simple: the bigger
+    the size of your container, the longer the load time is, and therefore, the **higher
+    your costs are**. The moment my Python image size reached to 5Gb (thanks, PyTorch!),
+    I started to explore more efficient image-build approaches.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**TLDR – I was able to reduce the size of my baseline image by 65% using the
+    multi-stage build approach.**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this post, we will review three build approaches and see how, with a few
+    simple steps, we can reduce the size of our Python image. We will start with our
+    baseline build using the official Python image – `python:3.1o`, and then explore
+    the image slim version, and finish by introducing a more advanced approach – the
+    multi-stage build.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![A cargo ship full of containers (created by the author with Midjourney)](../Images/8a961a685b064caa29f9aaa92e7c3f7d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: A cargo ship full of containers (created by the author with Midjourney)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Prerequisites
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'To follow along with this tutorial, you will need the following settings:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Docker Desktop (or equivalent) if you are using a macOS or Windows OS machine,
+    or Docker installed if you are using a Linux OS
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Docker Hub account to pull the image from
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Throughout this tutorial, we will use different flavors of the official Python
+    image – `python:3.1o`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Scope
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Before getting started, let’s define the settings of the dockerized Python
+    environment. This will enable us to make an apples-to-apples comparison and benchmark
+    the different build sizes. We will use Python 3.10 and set the environment using
+    the below helper files:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`requirements.txt`'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: '`install_requirements.sh`'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Where the `requirements.txt` file defines the Python environment required libraries.
+    The `install_requirements.sh` bash script sets the virtual environment and installs
+    the libraries from the `requirements.txt` file.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Last but not least, we will use the below bash script to build the images:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`build_docker.sh`'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'This script uses two arguments (i.e., `$1` and `$2` in the script) that represent
+    the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The build Dockerfile name
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The image name
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'So, for example, if we want to build an image using a Dockerfile named as `Dockerfile.base`
+    and set the image as `rkrispin/python-base:3.10`, we will use the following command
+    on the CLI:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'All the code in this post is available on the below repository:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**GitHub – RamiKrispin/python-image-optimization: Approaches for Python Image
+    Size Optimizations …**](https://github.com/RamiKrispin/python-image-optimization)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Baseline Python Image Build
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'We will use the default Python 3.10 image – `python:3.10` to set our baseline
+    build. Before we start to build the baseline image, let’s pull the `python:3.10`
+    image and review its size:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Using the`docker images` command, you can see that the default Python image
+    size is 1 GB:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'As we are going to build the baseline image on top of the `python:3.10` image,
+    the final image size will be greater than 1 GB. To build the baseline image, we
+    will use the following Dockerfile:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`Dockerfile.base`'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'This simple build includes the following steps:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Import the `python:3.10` image as the base image
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Use an argument variable to set the virtual environment name
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Create a local folder and copy the helper files – `install_requirements.sh`
+    and `requirements.txt`
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Set the virtual environment and install the required libraries
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'We will use the `build_docker.sh` helper bash script to build the image calling
+    the `Dockerfile.base`and naming the image as `rkrispin/python-base:3.10`:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Let’s now use again the `docker images` command to review the size of the new
+    image and compare it with the size of the base image:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'As you can see from the `docker images` output, the size of the baseline image
+    is 1.38 GB. This means that the setting of the virtual environment and installing
+    the required libraries added an additional ~380Mb to the image size. Potentially,
+    the reduction in the size of the image could be accomplished by reducing the size
+    of one of the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Base image (e.g., `python:3.10`)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The virtual environment
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Generally, there is more room for improvement in reducing the size of the base
+    image than in the virtual environment. We will address both in the coming sections.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Using A Slim Image
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this section, we will address the size of the base image. A quick win would
+    be to use the slim version of the base image – `python:3.10-slim`. The slim image
+    is a minimalist version of the `python:3.10` image. The size of the image is 154
+    Mb, which is about 15% of the size of the original Python image.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s rebuild the baseline image, this time using the `python:3.10-slim` image
+    as the base image:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`Dockerfile.slim`'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We will use again the `build_docker.sh` base script to build the image calling
+    the `Dockerfile.slim` file and naming the image as `rkrispin/python-slim:3.10`:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We can now go ahead and check the new image size using the `docker images`
+    command:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: As you can see, simply by using the slim image, we reduced the image size by
+    **40%** from **1.38 GB** to **829 Mb**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Note:** You can notice that setting the virtual environment and installing
+    the required librarieson on top of the slim image added 675 Mb to the image size
+    (e.g., from 154 Mb to 829 Mb). The main reason for this difference is related
+    to the missing dependencies in the slim image that were installed during the setting
+    of the virtual environment. One thing to take into account is that using minimalist
+    image as a baseline in some case could turn out as **double sword problem**. If
+    some the environment dependencies **are not available** on the slim image, you
+    may ended up **spending more time** on identify the missing dependies and install
+    them.'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: In the next section, we review a more advanced build method using the multi-stage
+    approach.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Multi-Stage Builds Approach
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Before getting started, let’s pause and explain what is a multi-stage build.
+    The philosophy behind the multi-stage build is fairly simple – building binary
+    applications requires some tools and dependencies that are no longer needed once
+    the build is done. In a single-stage build (e.g. regular build approach), those
+    dependencies are left over and take up unnecessary space. A multi-stage solve
+    this issue by using the following steps:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Create a builder image to compile the binary applications. This image includes
+    all the tools and dependencies required to build the binary applications
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Create a second image that simply copies the built binary applications from
+    the builder image
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'The figure below illustrates the multi-stage process: using the builder image
+    to create the binaries and then setting a second image (e.g., the final image)
+    that copies the binaries from the builder without the dependencies.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Multi-stage build illustration ((Image credit: Rami Krispin)](../Images/dbf6a1f18f0ac92446b25cc5817bbba1.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Multi-stage build illustration ((Image credit: Rami Krispin)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the next section, we will review the process of setting up a multi-stage
+    build. We will leverage the previous Dockerfile – `Dockerfile.slim` to create
+    the first stage (e.g., the builder image) and set the Python virtual environment.
+    We then introduce the second stage, where we will copy the virtual environment
+    from the builder image.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Multi-Stage Build with Slim Image
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Let’s now take the Dockerfile we used in the previous example (`Dockerfile.slim`)
+    and transition it to a multi-stage build using the following approach:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Set the `Dockerfile.slim` as the builder image
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Set a second build using again the `python:3.10-slim` image and copy the Python
+    virtual environment from the builder image
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Multi-stage build with the Python slim image (Image credit: Rami Krispin)](../Images/ace05f5ea4634f108b96d00884845d4e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Multi-stage build with the Python slim image (Image credit: Rami Krispin)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The implementation of this approach is available on the below Dockerfile:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`Dockerfile.multi-stage`'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: Where the first stage of this build (commented as **Stage I**) is a duplication
+    of the `Dockerfile.slim` Dockerfile we used in the previous build. To define the
+    first stage as the builder, we added the `AS builder` argument to the `FROM` command.
+    The build second stage (commented as **Stage II**) creates a new image. We use
+    the `python:3.10-slim` as the base image and then copy the Python virtual environment
+    from the builder image using the `COPY` command with the `— from=builder` argument.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Note that the second build does not heritage any attributes or settings from
+    the first build unless using specific commands or arguments such as the `— from=builder`
+    argument. Therefore, after we copy the virtual environment from the builder image,
+    we need to update the`.bashrc` file and set it up again as our default virtual
+    environment. Alternatively, we could copy the `.bashrc` file from the builder
+    as the `install_requirements.sh` file set it on the builder image.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'Let’s now go ahead and use again the `build_docker.sh` to build the `Dockerfile.multi-stage`
+    Dockerfile and named it as `rkrispin/python-multi-stage:3.10`:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: Using the `docker images` command, you can see that the size of the new image
+    – `rkrispin/python-multi-stage` is **483Mb**. This is a drop in the image size
+    of **65%** (!!!) with respect to the baseline image – `rkrispin/python-base`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: There is also a difference of about **350Mb** between the size of the`rkrispin/python-slim`
+    image and the one of the `rkrispin/python-multi-stage` image. This reflects the
+    size of the items that were installed and used to set the virtual environment
+    but were no longer needed once the environment was set.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Summary
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this post, we saw different methods to reduce the image size. Simply replacing
+    the base image with the slim image reduced the image size by **40%**, from **1.38
+    GB** to **829 Mb**. We then reviewed the multi-stage build approach, which enabled
+    us to further reduce the image size to 483 Mb. This reflects a total drop in the
+    image size by **1 GB** with respect to the baseline build, or **65%**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The next step would be to evaluate alternative images to the slim image, such
+    as the Python Alpine image. While we might achieve additional size reduction,
+    that might require an additional effort to identify and set missing dependencies.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Resources
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Code: [https://github.com/RamiKrispin/python-image-optimization](https://github.com/RamiKrispin/python-image-optimization)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Multi-Stage Builds: [https://docs.docker.com/build/building/multi-stage/](https://docs.docker.com/build/building/multi-stage/)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Setting A Dockerized Python Environment – The Elegant Way – [https://medium.com/p/f716ef85571d](https://medium.com/p/f716ef85571d)
+  prefs:
+  - PREF_UL
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Setting A Dockerized Python Environment – The Hard Way – [https://towardsdatascience.com/setting-a-dockerized-python-environment-the-hard-way-e62531bca7a0](https://towardsdatascience.com/setting-a-dockerized-python-environment-the-hard-way-e62531bca7a0)
+  prefs:
+  - PREF_UL
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: More content is available on my [data science channel](https://linktr.ee/ramikrispinds).
+  prefs: []
+  type: TYPE_NORMAL

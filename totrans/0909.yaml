@@ -1,0 +1,401 @@
+- en: 'PySpark Explained: Delta Table Time Travel Queries'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/pyspark-explained-delta-table-time-travel-queries-84d074c9db35](https://towardsdatascience.com/pyspark-explained-delta-table-time-travel-queries-84d074c9db35)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Revisit the past faster than a time lord.
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In a previous article, I did a deep dive into Databricks Delta tables, what
+    they are, and how you use them. Check it out below,
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**PySpark Explained: Delta Tables**](https://towardsdatascience.com/pyspark-explained-delta-tables-dc20916f9422)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: One of the advantages I mentioned in that article was the ability to do time-travel
+    queries on Delta tables. In other words, you can go back and see what data was
+    in a particular table at any time in the past.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Why might this be useful? I can think of a few advantages and one BIG one in
+    particular.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**1\. Data Auditing and Compliance**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Historical Data Inspection.** Time travel allows you to access historical
+    versions of your data, which is useful for auditing purposes. You can inspect
+    past states of your data to ensure compliance with regulatory requirements.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**2\. Debugging and Development**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Debugging Data Issues.** By querying previous versions of your data, you
+    can identify when and how issues were introduced. This helps debug and resolve
+    data-related problems.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Reproducible Research.** Time travel allows data scientists and analysts
+    to reproduce experiments and reports using the exact data version they used initially,
+    ensuring consistency and reliability.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**3\. Data Analytics and Reporting**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Historical Analysis.** You can perform historical data analysis without maintaining
+    separate historical datasets. This simplifies the process of comparing current
+    data with past data.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Trend Analysis.** By accessing data at different points in time, you can
+    analyse trends and patterns over time, providing valuable insights for decision-making.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**4\. Simplified Data Management**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Ease of Use.** Time travel reduces the need to manage snapshots or backups
+    for historical data access manually, simplifying data management tasks.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Data Lineage.** Delta Lake maintains a full audit trail of changes, which
+    provides complete data lineage. This helps in understanding the origin and transformation
+    of data over time.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: And the biggest reason I think time-travel queries are useful…
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**5\. Data Recovery and Versioning**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Accidental Data Deletion Recovery**: If data is accidentally deleted or corrupted,
+    you can easily revert to a previous version to recover the lost data.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Version Rollback**: You can roll back to a specific version of the data,
+    which is useful if an error is discovered in a recent update.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: In the rest of this article, we’ll focus on the data recovery aspect by using
+    time-travel SQL on Delta tables to showcase two classic use cases.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Accessing a FREE PySpark development environment
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: If you want to follow along with the code in this article, you’ll need access
+    to a PySpark development environment with an installation of Delta. Delta tables
+    are pre-built into the Spark ecosystem on Databricks by default, so that’s what
+    I’ll use to demonstrate them.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you’re lucky enough to have access to PySpark & Delta either through your
+    work, via the cloud, or a local install, go ahead and use that. Otherwise, please
+    have a look at the link below, where I go into detail about how you can access
+    a great FREE online PySpark development environment called the Databricks Community
+    Edition.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Databricks is a cloud-based platform for data engineering, machine learning,
+    and analytics built around Apache Spark and provides a unified environment for
+    working with big data workloads. The founders of Databricks created Spark, so
+    they know their stuff.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**How to access a FREE online Spark development environment**](https://ai.gopubby.com/how-to-access-a-free-online-spark-development-environment-ad8dbba75ed4)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: For the rest of this article, I’ll assume you’re running the Databricks community
+    edition. I ran all the following code snippets on a Databricks Jupyter-like notebook.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Initial Delta table setup**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: For our data, we’ll use (made up) population census information from cities
+    across the world. We’ll start with 3 different data sets. The first will be our
+    initial data, then we’ll append a second and third data set. The second and third
+    data sets will contain updated population and census date information. And, we’ll
+    assume all 3 data sets are inserted with different timestamps.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now we can see what the initial table looks like.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Retrieving a Delta table changes history.**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: To retrieve the historical operations performed on a Delta table, use the **`describe
+    history`** command.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For example,
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: You can get just the latest change by using,
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: There is quite a bit of information returned by this statement, but for all
+    intents and purposes, the only two columns you’ll need to use are the version
+    and timestamp columns. We’ll see why in a second.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**The most useful time-travel commands.**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In my opinion, the two most useful ways to use time-travel on Delta tables are
+    via the**`TIMESTAMP AS OF`** and **`VERSION AS OF`**directives of the SELECT and
+    RESTORE SQL statements. These will cover 99% of anything you need to do with time-travel
+    queries.
+  prefs: []
+  type: TYPE_NORMAL
+- en: That’s why I said earlier that the version and timestamp columns from the **describe
+    history** command were the important ones to note.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s look at some examples of both.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Restore a table to a previous version**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this example, we reset the table as it was just after the first three records
+    were inserted.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: We can also do similar operations using timestamps. This time, the restoration
+    is to a point in time just after the first six records were added.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Fixing data errors**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The most useful thing we can do with time-travel queries is fixing data errors.
+    Let’s illustrate with two common scenarios.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In our first example, assume we have fat-fingered a DELETE on a table. If we
+    know the date and time when the deletion happened, we can use time travel to go
+    back to just before it happened and recover the deleted rows.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you’re not sure exactly when a DELETE operation occurred, the `describe history`
+    command we used earlier can help pinpoint such cases. Look for the text **DELETE**
+    under the `operation` column of its output.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now, our accidental "delete".
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: In the meantime, before we noticed our accidental DELETE, we may have made other
+    changes to the table, such as INSERTing new records etc … but this doesn’t affect
+    our data recovery. For example,
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: The idea is that we can create a temporary table containing our data before
+    the DELETE occurred. This will contain ***all*** the deleted records and other
+    valid records that were in the table at the time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now we can re-insert whichever deleted records we want, back into the cities
+    table.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: In our second example, assume we have a table where batches of records are being
+    continually inserted daily. It’s determined that on a particular date and time
+    in the past (which we know), all the records that were inserted were incorrect
+    and need to be deleted.
+  prefs: []
+  type: TYPE_NORMAL
+- en: So, we have two options available to fix this.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If we can identify all the valid records ***inserted after*** the incorrect
+    ones were inserted, we can:-
+  prefs: []
+  type: TYPE_NORMAL
+- en: create a temporary view containing all these records
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: restore the original table to the point just before the invalid records were
+    inserted
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: re-insert the valid records from the temporary view into the restored table
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Alternatively, we can use the following method ***if*** we can ***uniquely identify***
+    all the invalid records.
+  prefs: []
+  type: TYPE_NORMAL
+- en: copy the invalid records to a temporary view
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: use the merge command with the temp view to delete the invalid records
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Here’s an example using this second method.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here is the data set and I’ve annotated the invalid records.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: Let’s assume that the invalid records (and only those) were inserted on 2024–01–17
+    between 10:15:00 AM and 10:15:59 AM.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 1/ Using Timestamp As Of, populate a temporary table with the contents of our
+    table at the point just after the invalid records were inserted.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: 2/ Using Timestamp As Of, populate a second temporary table with the contents
+    of our original table at the point just before the invalid records were inserted.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: The first temp table will contain all the invalid records (and some valid records).
+    The second temp table will contain ***only*** valid records.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Running an EXCEPT on these two temporary tables will produce invalid records
+    only.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Finally, we can use a Merge statement to delete the invalid records.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Note: time travel queries do have certain limitations. For instance, the amount
+    of "history" available for a table defaults to an interval of 30 days but is configurable
+    by setting the table property **delta.logRetentionDuration.**'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Also, you cannot restore a table to an older version where the data files underpinning
+    a table have been deleted, either manually or by the _`vacuum`*command. Partial
+    restoration may still be possible, though, if* `spark.sql.files.ignoreMissingFiles`
+    *is set to* `true`_.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Summary
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In this article, we’ve explored in detail the features of Delta table time travel,
+    which allow users to query previous versions of their data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Many potential uses for time-travel queries were identified, including trend
+    and historical analysis, recording data lineage and fixing data errors.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We showed examples where time-travel queries were used to recover tables to
+    previous versions, to recover accidentally deleted records or to identify and
+    delete incorrectly inserted data. This powerful capability ensures that data recovery
+    and auditing can be performed seamlessly, safeguarding against accidental data
+    loss or corruption.
+  prefs: []
+  type: TYPE_NORMAL
+- en: _OK, that’s all for me just now. I hope you found this article useful. If you
+    did, please check out my profile page at [this link](https://medium.com/@thomas_reid).
+    From there, you can see my other published stories, follow me or subscribe to
+    get notified when I post new content._
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: I think you’ll find these articles interesting if you like this content.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Python’s Parallel Paradigm Shift**](https://towardsdatascience.com/pythons-parallel-paradigm-shift-2bb40d3c2dd0)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[**Easy app dev with Anthropic and Streamlit**](https://ai.gopubby.com/easy-app-dev-with-anthropic-and-streamlit-b1567e3c9b63)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL

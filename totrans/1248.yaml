@@ -1,0 +1,494 @@
+- en: 'VisionTS: Building Superior Forecasting Models from Images'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/visionts-building-superior-forecasting-models-from-images-cb06257c7ef9](https://towardsdatascience.com/visionts-building-superior-forecasting-models-from-images-cb06257c7ef9)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Which is the biggest challenge when building a pretrained time-series model?
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Answer:** Finding high-quality, diverse time-series data. We’ve discussed
+    this in previous articles.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'There are 2 main approaches to building a foundation forecasting model:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**"Bootstrap" an LLM**: Repurpose a pretrained LLM like *GPT-4* or *Llama*
+    by applying fine-tuning or tokenization strategies tailored for time-series tasks.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**"From scratch":** Build a large-scale time-series dataset and pretrain a
+    model from scratch, hoping it generalizes to new data.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'While the 1st approach works since Transformers are general-purpose computation
+    engines, it doesn’t yield the best results. The 2nd approach has been more successful
+    as seen here: MOIRAI, TimesFM, TTM, etc.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: However, these models seem to follow the scaling laws and their performance
+    depends on finding extensive time-series data – which brings us back to the original
+    challenge.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'But what if we could leverage a different modality, like images? This might
+    seem counterintuitive, but *some* researchers explored this hypothesis and produced
+    groundbreaking results. In this article, we’ll discuss:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: How do images internally encode sequential data?
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The concept of using a pretrained computer vision model for time series
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '***VisionTS[1]***, a pretrained Vision Transformer adapted for time-series
+    data.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Let’s get started:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Find the hands-on project for VisionTS** in the [AI Projects folder](https://aihorizonforecast.substack.com/p/ai-projects),
+    along with other cool projects! *Feel free to check the companion project of this
+    article [here](https://aihorizonforecast.substack.com/p/visionts-a-hands-on-tutorial-for).*'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Why use Images?
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Images are a 2D **sequence** of pixels.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Hence, an image is a pixel array of numerical values – displaying known features
+    of real-world time series, like trend, seasonality, and stationarity. (**Figure
+    1**)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 1: An image from the popular ImageNet dataset, exhibiting the familiar
+    characteristics of time series (Source)](../Images/4555317830e5fc31397204d9e730cff5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 1:** *An image from the popular ImageNet dataset, exhibiting the familiar
+    characteristics of time series ([Source](https://arxiv.org/pdf/2408.17253))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As discussed earlier, pretrained text models (bootstrapped LLMs) have been used
+    to transfer knowledge to time-series tasks but with limited success.
+  prefs: []
+  type: TYPE_NORMAL
+- en: So, what advantages do images offer?
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Continuous modalities:** Both time series and images are continuous – unlike
+    text which is discrete.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Similar origin:** Time series and images capture environmental observations
+    – while text is a cognitive construct.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Comparable information density**: Text is dense with meaning, whereas images
+    and time-series data are natural signals with more redundancy.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Images encode sequential information:** Unlike text, images exhibit many
+    characteristics of time series (**Figure 1**).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Thus, images seem like a promising modality. As Yann LeCun mentioned on Lex
+    Fridman’s podcast, text alone is insufficient for building a powerful AGI. Images,
+    being richer and high-dimensional, offer a deeper understanding of the world.
+  prefs: []
+  type: TYPE_NORMAL
+- en: They are also far more abundant than the other modalities – think the amount
+    of data a LIDAR captures and processes in a self-driving car every second.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The question is, how do we create a foundation time-series model that uses images
+    for forecasting?
+  prefs: []
+  type: TYPE_NORMAL
+- en: The plan is to repurpose a pretrained computer vision model and transform the
+    image reconstruction task into a forecasting task – which VisionTS accomplishes.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Masked Autoencoder Visual Transformers
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Before introducing VisionTS, we’ll first explain the core mechanism behind
+    it: the **visual Masked Autoencoder**(**MAE**)**[2]**.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In simple terms, given a patchified image with some masked patches, *MAE* attempts
+    to reconstruct the hidden patches (**Figure 2**):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 2: MAE, with the task of reconstructing an image (Source)](../Images/d0926ea27a1ce1fb9c5674cf382d42e7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 2:** *MAE, with the task of reconstructing an image ([Source](https://arxiv.org/pdf/2111.06377))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Here’s how *MAE* works:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The input image is divided into patches – with around 75% randomly masked.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Only the visible patches are passed to the encoder – typically a **Vision Transformer**
+    (**ViT**).
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Then, the encoded tokens, along with the masked tokens, are fed into the decoder.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The model is optimized to reconstruct the original image.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Once pretraining is complete, the decoder is dropped.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: This process creates a foundation vision model, capable of downstream image
+    recognition tasks.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*VisionTS* uses the pretrained *MAE* as its core model. In the next section,
+    we’ll explain how we adapt this model for time-series forecasting.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Enter VisionTS
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: VisionTS is a pretrained Masked Vision Transformer, which repurposes image reconstruction
+    as time-series forecasting.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Since *MAE* works with images, we need to convert time-series data into a patchified
+    image for input. After inference, the output is transformed back into a time sequence,
+    producing the forecast. This process is illustrated in **Figure 3:**
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 3: Detailed steps for converting time series to an image and back
+    to a forecast using MAE (Source)](../Images/002a6c85ef3f57ce6215567a359fe398.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 3:** *Detailed steps for converting time series to an image and back
+    to a forecast using MAE ([Source](https://arxiv.org/pdf/2408.17253))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s break down these steps:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The process begins by selecting a look-back window (L) for a time series, then
+    segmenting the series into patches based on its periodicity (P). This results
+    in [L/P] patches, which are stacked to form a 2D matrix of size P × [L/P]. Essentially,
+    this matrix represents a grayscale image.
+  prefs: []
+  type: TYPE_NORMAL
+- en: After forming the image, normalization is applied. However, there’s a challenge
+    since the MAE (Masked Autoencoder) model was pretrained on ImageNet images with
+    a fixed size of 224 × 224 pixels, while the matrix size is P × [L/P].
+  prefs: []
+  type: TYPE_NORMAL
+- en: To resolve this, bilinear interpolation is used to resize the matrix to (N *S,
+    n* S), where N is the number of horizontal patches, and n represents the number
+    of visible patches. The value of n is determined by the ratio of the context length
+    (L) to the horizon (H), which defines the prediction length. Therefore, the new
+    image consists of (N × n) visible patches and N × (N-n) masked patches. For instance,
+    in **Figure 3,** the image has 7×6 visible patches and 7×1 masked patches.
+  prefs: []
+  type: TYPE_NORMAL
+- en: These masked patches are then fed into the MAE model, which decodes and reconstructs
+    them. Once the decoding is complete, the process is reversed. The decoded patches
+    are subjected to bilinear interpolation, de-normalization, and flattening, converting
+    the image back into a 1D sequence, which serves as the final forecast output.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In summary, pretraining *MAE* on *ImageNet* is straightforward. The novelty
+    of *VisionTS* lies in leveraging *MAE* for time-series forecasting.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Benchmarks
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Next, the authors put *VisionTS* to the test.
+  prefs: []
+  type: TYPE_NORMAL
+- en: They compare *VisionTS* with other foundation, DL, ML, and statistical models.
+    They test *VisionTS* as a zero-shot forecaster (predicting unseen data) and explore
+    few-shot tuning (how training on a small data portion improves performance).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Monash Benchmark
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: First, *VisionTS* is compared with other models using the Monash dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Figure 4** shows the aggregated results from 29 Monash datasets (on their
+    test sets). They calculate normalized MAE (each dataset’s MAE divided by the Naive
+    Forecast’s MAE). Only llmtime and *VisionTS* are zero-shot forecasters – the others
+    are fully trained.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Notice that *MOIRAI*, another pretrained model, isn’t classified as zero-shot
+    here because it was trained on all but 2 Monash datasets.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 4: Comparing VisionTS with popular time-series models. Only VisionTS
+    and LLMtime are zero-shot (Source)](../Images/05d34c10c075947c2269bf7c40a7c2d6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 4:** *Comparing VisionTS with popular time-series models. Only VisionTS
+    and LLMtime are zero-shot ([Source](https://arxiv.org/pdf/2408.17253))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Key findings:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*VisionTS* ranks second, indicating the potential of using computer vision
+    models for time series.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '*MOIRAI-small* performs best, although it was technically fine-tuned.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The authors only use *MOIRAI-small* – it would be interesting if they had included
+    the larger versions as well.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Regardless, pretrained time-series models have great potential.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Long Horizon Benchmark
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Next, *VisionTS* is tested on long-horizon forecasting using the Informer benchmark.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Here, the authors compare *VisionTS* (as a zero-shot forecaster) with other
+    DL/ML models (these are fine-tuned on 10% of the target datasets). The performance
+    metrics are MAE and MSE (**Table 1**):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Table 1: VisionTS vs ML/DL models on long-term forecasting (Source)](../Images/48855516e6d520d9f3a68e7314d18182.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Table 1:** VisionTS vs ML/DL models on long-term forecasting ([Source](https://arxiv.org/pdf/2408.17253))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Important Findings:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*VisionTS* scores best overall, with the most wins.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Pretrained models (on images and time series) generally perform better.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The Monash datasets used here (Weather and Electricity) weren’t part of MOIRAI’s
+    pretraining, making _MOIRAI_zero-shot in this case.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '*Informer*, *Autoformer,* and *DLinear* are not foundation models. Full training
+    of these models would improve the benchmark’s competitiveness, although the authors
+    later share fully trained results (**Table 2**).'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '*VisionTS* was also tested after fine-tuning. The same setup was used, but
+    models were now fully trained on the datasets. *VisionTS* was lightly fine-tuned
+    (1 epoch on average, updating only layer normalization).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The results are shown in **Table 2:**
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Table 2: Full-shot forecasting results of VisionTS vs other models, also
+    showing MAE and MSE per forecasting horizon (Source)](../Images/733adb66836c23bf95c6652bb541793f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Table 2:** *Full-shot forecasting results of VisionTS vs other models, also
+    showing MAE and MSE per forecasting horizon ([Source](https://arxiv.org/pdf/2408.17253))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Key takeaways from both tables:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Again, *VisionTS* ranks first and scores the most wins.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Fine-tuning significantly improves *VisionTS*, except for minor gains in *ETTh1*
+    and *ETTh2*, likely due to lower frequency.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Zero-shot *VisionTS* doesn’t outperform all models individually trained on each
+    dataset, but minimal fine-tuning yields major improvements.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Note:** The authors also examined how context length affects performance
+    (**Figure 5**). They found that performance improves with longer context lengths,
+    especially in high-frequency datasets. This aligns with other pretrained models
+    like MOIRAI (see here). In general, context lengths >1000 are usually beneficial
+    :'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Figure 5: Finding the optimal context length for each dataset. Datasets with
+    higher frequencies (Weather having 10-minute intervals and ETTm1 having 15-minute
+    intervals) benefit from higher context lengths (Source)](../Images/5dadb21868d6df771b18735dd45eedda.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Figure 5:** *Finding the optimal context length for each dataset. Datasets
+    with higher frequencies (Weather having 10-minute intervals and ETTm1 having 15-minute
+    intervals) benefit from higher context lengths ([Source](https://arxiv.org/pdf/2408.17253))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Impact of Parameter Size
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The authors explore how parameter size impacts performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Larger Transformer models generally benefit from scaling laws, as discussed
+    extensively in earlier work. For *VisionTS*, they benchmark MAE’s performance
+    with different model sizes:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Table 3: Benchmarking various model sizes of MAE in zero-shot forecasting
+    (Source)](../Images/eaa13500c139f8c5aa279eeccebf0ffd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Table 3:** *Benchmarking various model sizes of MAE in zero-shot forecasting
+    ([Source](https://arxiv.org/pdf/2408.17253))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The authors test the following sizes: **Base**(122M parameters), **Large**(330M),
+    and **Huge**(657M).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Interestingly, the Base model performed the best – because the larger models
+    overfitted on image-specific features, reducing their transferability. Remember,
+    VAE is pretrained on the Imagenet-1k dataset, a relatively small dataset by today’s
+    standards.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Comparing with Traditional Models
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Many modern time-series models skip comparisons with traditional statistical
+    models, viewing them as trivial.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'However, statistical baselines remain valuable and, in some cases, outperform
+    more complex models. The authors included a few statistical models for comparison
+    (**Table 4**):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Table 4: Comparing VisionTS with traditional statistical models. VisionTS''s
+    results are zero-shot (Source)](../Images/4548c61fa7f4679d99e679275797cf2e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Table 4**: *Comparing VisionTS with traditional statistical models. VisionTS’s
+    results are zero-shot ([Source](https://arxiv.org/pdf/2408.17253))*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*VisionTS* clearly outperforms the statistical models. Although the paper doesn’t
+    specify their configurations, it would have been helpful to include more competitive
+    versions like Nixtla’s *AutoARIMA*, *AutoETS*, *AutoCES*, and *DynamicOptimizedTheta*
+    – or the Statistical Ensemble which is very competitive.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Regardless, *VisionTS’s* zero-shot performance is impressive.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Closing Remarks
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '*VisionTS* is a groundbreaking time-series foundation model, delivering impressive
+    forecasting results.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: However, there are still areas for improvement. Currently, *VisionTS* is limited
+    to univariate time series and its scalability – how it performs with more data,
+    time, and parameters – has not yet been explored. The authors recognize these
+    limitations and suggest them as future research directions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Despite this, *VisionTS* demonstrates that images can be a powerful modality
+    for time-series forecasting, potentially outperforming text-based approaches.
+    There are clear next steps to enhance this model: i) pretrain MAE on a larger
+    image dataset, ii) further pretrain MAE on time-series data, and iii) explore
+    architectures beyond the Vision Transformer.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We’ll be closely following the exciting developments in this approach to time-series
+    modeling – stay tuned!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thank you for reading!
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Subscribe to my [newsletter](https://aihorizonforecast.substack.com/welcome),
+    AI Horizon Forecast!
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[**Will Transformers Revolutionize Time-Series Forecasting? – Advanced Insights,
+    Part 2**](https://aihorizonforecast.substack.com/p/will-transformers-revolutionize-time-604?source=post_page-----1ac0eb61ecf3--------------------------------)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[1] Chen et al. *[VISIONTS: Visual masked autoencoders are free-lunch zero-shot
+    time series forecasters](https://arxiv.org/pdf/2408.17253) (August 2024)*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[2] He et al. *[Masked Autoencoders Are Scalable Vision Learners](https://arxiv.org/pdf/2111.06377)*'
+  prefs: []
+  type: TYPE_NORMAL

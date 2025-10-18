@@ -1,0 +1,376 @@
+- en: GPU Accelerated Polars – Intuitively and Exhaustively Explained
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/gpu-accelerated-polars-intuitively-and-exhaustively-explained-e823a82f92a8](https://towardsdatascience.com/gpu-accelerated-polars-intuitively-and-exhaustively-explained-e823a82f92a8)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: I was recently in a secret demo run by the Cuda and Polars team. They passed
+    me through a metal detector, put a bag over my head, and drove me to a shack in
+    the woods of rural France. They took my phone, wallet, and passport to ensure
+    I wouldn’t spill the beans before finally showing off what they’ve been working
+    on.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Or, that’s what it felt like. In reality it was a zoom meeting where they politely
+    asked me not to say anything until a specified time, but as a tech writer the
+    mystery had me feeling a little like James Bond.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In this article we’ll discuss the content of that meeting: a new execution
+    engine in Polars that enables GPU accelerated computation, allowing for interactive
+    data manipulation of 100GB+ of data. We’ll discuss what a data frame is in polars,
+    how GPU acceleration works with polars dataframes, and how much of a boost to
+    performance one can expect with the new CUDA powered execution engine.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Who is this useful for?** Anyone who works with data and wants to work faster.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**How advanced is this post?** This post contains simple but cutting-edge data
+    engineering concepts. It’s relevant to readers of all levels.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Pre-requisites:** None'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Note:** At the time of writing I am not affiliated with or endorsed by Polars
+    or Nvidia in any way.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Polars In a Nutshell
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In polars you can create and manipulate data frames (which are like super powerful
+    spreadsheets). Here I’m making a simple dataframe consisting of a few people,
+    their age, and the city they live in.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Using this dataframe, you can do things like filter by age,
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: you can do math,
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: and you can perform aggregate functions, like calculating the average age in
+    a city.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: Most people reading this are probably familiar with Pandas, which is Python’s
+    more popular dataframe library. I think, before we get into GPU accelerated polars,
+    it might be useful to explore an important feature which differentiates Polars
+    from Pandas.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Polars LazyFrames
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Polars has two fundamental execution modes, "eager" and "lazy". An eager dataframe
+    does calculations as soon as they are called, exactly as they are called. If you
+    add `2` to every value in a column, then add `3` to every value in that column,
+    each of those operations will execute just like how you would expect when using
+    an eager dataframe. Every value gets `2` added to it, then each of those values
+    gets `3` added to it, right at the exact moment you tell polars those operations
+    should happen.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: If we instead initialize our dataframe with the `.lazy()` function, we’ll get
+    a very different output.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: Instead of getting a dataframe, we get an SQL-like expression which outlines
+    what operations need to happen to get the dataframe that we want. We can call
+    `.collect()` on this to actually run those calculations and get our dataframe.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'At first blush this might not seem useful: Who cares if we do all our calculations
+    at the end versus throughout the code? No one, really. The benefit of this system
+    isn’t *when* calculations happen, it’s *what* calculations happen.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Before executing a lazy dataframe, Polars looks at the operations that have
+    stacked up and figures out any shortcuts that could result in faster execution.
+    This process, generally, is called "query optimization". For instance, if we whip
+    up a lazy dataframe then run some operations on this data we’ll get some SQL expression
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: But if we run `.explain(optimized=True)` on that dataframe we’ll get a different
+    expression, which is what polars has deemed to be a more optimal way of doing
+    the same thing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE17]'
+  prefs: []
+  type: TYPE_PRE
+- en: This optimized expression is what actually gets run when you call `.collect()`
+    on a lazy dataframe.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This isn’t just fancy and fun, it can result in some pretty serious performance
+    increases. Here I’m running the same operations on two identical dataframes, one
+    which is eager and one which is lazy. I’m averaging the execution time over 10
+    runs and calculating the average speed difference.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE18]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE19]'
+  prefs: []
+  type: TYPE_PRE
+- en: A `23.75%` performance increase is nothing to sneeze at, and is enabled by lazy
+    execution (which is not present in Pandas). Under the covers, when you use a polars
+    lazy dataframe you’re essentially defining a high level computational graph, which
+    polars takes and does all sorts of fancy magic to. After it optimizes that query
+    it then executes it, meaning you get the same results you would have gotten with
+    an eager dataframe, but usually faster.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![A high level breakdown of the things that kick in after you call your query
+    in polars. It''s worth noting, the eager execution itself has many optimization
+    improvements, like native multicore support, which is present in and improved
+    upon with lazy execution.](../Images/5686465ddadc0eac22cf9fc9bf675e0b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: A high level breakdown of the things that kick in after you call your query
+    in polars. It’s worth noting, the eager execution itself has many optimization
+    improvements, like native multicore support, which is present in and improved
+    upon with lazy execution.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Personally, I’m a Pandas guy, and haven’t really seen a big reason to make the
+    switch. I figured "It might be better, but it’s probably not better enough for
+    me to switch one of my most fundamental tools". If that sounds like you, and `23.75%`
+    doesn’t get your eyebrows ticked, boy do I have some results for you.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Introducing Polars with GPU Execution
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The functionality for this is hot off the press, so I’m not 100% sure how *you*
+    will be able to leverage GPU acceleration in *your* environment. At the time of
+    writing I was given a wheel file (which is like a local library you can install).
+    I’m under the impression that, to get rocking in rolling on your machine after
+    this article has been released, you can use the following command to install polars
+    with GPU acceleration on your machine.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE20]'
+  prefs: []
+  type: TYPE_PRE
+- en: I also expect there might be some documentation on the [polars pypi](https://pypi.org/project/polars/)
+    page if that doesn’t work. Regardless, once your up and running, you can start
+    using the power of polars on your GPU. The only thing you have to do to your code
+    is specify the GPU as the engine when you `collect` a lazy dataframe.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'On top of comparing eager and lazy execution from the previous test, let’s
+    also compare lazy execution with the GPU engine. We can do that with the line
+    `results = df.collect(engine=gpu_engine)` where `gpu_engine` is specified based
+    on the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE21]'
+  prefs: []
+  type: TYPE_PRE
+- en: The GPU execution engine doesn’t support all polars functionality, and will
+    fall back to the CPU by default. By setting `raise_on_fail=True` we’re specifying
+    that we want the code to raise an exception if GPU execution is not supported.
+    Ok, here’s the actual code.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE22]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE23]'
+  prefs: []
+  type: TYPE_PRE
+- en: '*(Note: this is a similar test as the previous test, but on a different, larger
+    machine. Thus, the execution times are different from the previous test)*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Yep. `74.78% faster` . And this isn’t even a particularly large dataset. One
+    might expect larger performance increases for larger datasets.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Unfortunately, I can’t share the presentation provided by the Nvidia and Polars
+    team, but I can describe what I understand to be happening under the hood. Basically,
+    Polars has a few execution engines it uses for a variety of tasks, and they basically
+    just tacked on another one with GPU support.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![After you put in a bunch of queries, the query optimizer optimizes the query
+    and sends operations to one of a variety of execution engines. A new one, now,
+    is a GPU powered execution engine.](../Images/1b30fc04306f74ea72bc818f29c40bcd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: After you put in a bunch of queries, the query optimizer optimizes the query
+    and sends operations to one of a variety of execution engines. A new one, now,
+    is a GPU powered execution engine.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As far as I understand, these engines are called on the fly, both based on the
+    hardware available and the query being executed. Some queries are highly parallelizable
+    and do exceedingly well on the GPU, while less parallelizable operations might
+    be done with the In-Memory engine on the CPU. This, in theory, makes CUDA accelerated
+    polars almost always faster, which I have found to be anecdotally true, with especially
+    large speedups on larger datasets.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Abstracted Memory Management
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: One of the key ideas the Nvidia team presented was that the new query optimizer
+    was clever enough to handle memory management across the CPU and GPU. For those
+    of you that don’t have a lot of GPU programming experience, the CPU and GPU have
+    different memory, with the CPU utilizing RAM to store information and the GPU
+    utilizing vRAM which is housed on the GPU itself.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The CPU and the GPU are kind of like seperate computers, each with their
+    own resources, which talk to one another. The CPU does calculations and it''s
+    RAM stores data, while the GPU also does calculations and it''s vRAM on the graphics
+    card also stores data. These separate and somewhat autonomous systems need to
+    work together on complex tasks. This image is from my article on CUDA programming
+    for AI.](../Images/724cdeb618757a744eee39257bac30db.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The CPU and the GPU are kind of like seperate computers, each with their own
+    resources, which talk to one another. The CPU does calculations and it’s RAM stores
+    data, while the GPU also does calculations and it’s vRAM on the graphics card
+    also stores data. These separate and somewhat autonomous systems need to work
+    together on complex tasks. This image is from my article on [CUDA programming
+    for AI](https://medium.com/towards-data-science/cuda-for-ai-intuitively-and-exhaustively-explained-6ba6cb4406c5).
+  prefs: []
+  type: TYPE_NORMAL
+- en: One can imagine a scenario where a polars dataframe is created and executed
+    on with the GPU execution engine. Then, one can imagine an operation which requires
+    that dataframe to interact with another dataframe which is still on the CPU. The
+    polars query optimizer is capable of understanding and handling this discrepancy
+    by passing data between the CPU and GPU as needed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To me this is a tremendous asset with a thorny inconvenience. When you’re doing
+    big and heavy workloads (building AI models for instance) on the GPU, it’s often
+    important to manage memory consumption fairly strictly. I imagine workflows featuring
+    large models which take up a substantial portion of the GPU might have issues
+    accommodating polars essentially doing whatever it wants with your data. I noticed
+    that the GPU execution engine seems to be directed to a single GPU, so maybe machines
+    with more than one GPU can isolate memory more strictly.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Regardless though, I think this is of little practical concern for most people.
+    Generally speaking when doing data science stuff you start with raw data, do a
+    bunch of data manipulation, then save artifacts which are designed to be model-ready.
+    I struggle to think of a use case where you *have* to do big data manipulations
+    and modeling jobs on the same machine at the same time. If that does seem like
+    a big problem to you, though, the Nvidia and Polars team is currently investigating
+    explicit memory control, which may be present in future releases. For pure data
+    manipulation workloads, I imagine the automatic handling of RAM and vRAM will
+    be a tremendous time saver to many data scientists and engineers out there.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Exciting stuff, and hot off the press at that. Normally I spend weeks reviewing
+    topics that have been established for months if not years, so a "pre-release"
+    is a bit new for me.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Frankly, I have no idea how impactful this will be on my general workflow. I’ll
+    likely still be rocking pandas for a lot of my cowboy coding in google colab,
+    simply because I’m comfortable with it, but when faced with big dataframes and
+    computationally expensive queries I think I’ll find myself reaching for Polars
+    more often, and I expect to eventually integrate it into a core part of my workflow.
+    A big reason for that is the astronomical speed increase of GPU accelerated Polars
+    over virtually any other dataframe tooling.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Join Intuitively and Exhaustively Explained
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'At IAEE you can find:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Long form content, like the article you just read
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Thought pieces, based on my experience as a data scientist, engineering director,
+    and entrepreneur
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: A discord community focused on learning AI
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Regular Lectures and office hours
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Join IAEE](../Images/f7bb8f638adbb404394a7fc1fa71ebb1.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '[Join IAEE](https://iaee.substack.com/)'
+  prefs: []
+  type: TYPE_NORMAL

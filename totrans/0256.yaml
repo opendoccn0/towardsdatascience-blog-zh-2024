@@ -1,0 +1,339 @@
+- en: Continual Learning – A Deep Dive Into Elastic Weight Consolidation Loss
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/continual-learning-a-deep-dive-into-elastic-weight-consolidation-loss-7cda4a2d058c](https://towardsdatascience.com/continual-learning-a-deep-dive-into-elastic-weight-consolidation-loss-7cda4a2d058c)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Introduction
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: One of the most significant challenges in training artificial neural networks
+    is catastrophic forgetting. This problem arises when a neural network trained
+    on one task (Task A) subsequently learns a new task (Task B) and, in the process,
+    forgets how to perform the original task. In this article, we will explore a method
+    to address this issue known as Elastic Weight Consolidation (EWC). EWC offers
+    a promising approach to mitigate catastrophic forgetting enabling neural networks
+    to retain knowledge of previously learned tasks while acquiring new skills.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*All figures in this article are by author unless otherwise specified*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Intuition
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '![Figure 1: intuition on EWC, figure from the paper](../Images/a299a9f94f5b24030968e7cda2250253.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 1: intuition on EWC, figure from the [paper](https://arxiv.org/pdf/1612.00796)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'It has been shown that there exist many configurations of optimal parameters
+    with a desired low error on a task – gray and yellow regions for tasks A and B
+    respectively in the above figure. Assuming we found one such configuration *θꭺ**
+    for task A, when continuing to train the model from such configuration to a new
+    task B we have three different scenarios:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Simply continuing to train on task B with no penalty we will end up in low level
+    region for task B but performing below the desired accuracy on task A – blue arrow.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Using the L2 constraint of weights of task A might be too strong making the
+    model do well on task A but underfit on task B – green arrow.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: EWC is the solution proposed that will find the parameters in the region where
+    the model performs well on both tasks (intersection between the two regions) –
+    red arrow.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Next, we will explain how this is done.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Theory
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Fisher Information Matrix (FIM)
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Let’s first understand FIM which the EWC method is based on. FIM is a statistical
+    measure that quantifies the amount of information a given data provides about
+    an unknown parameter *θ* we aim to estimate. In the context of continual learning
+    FIM will help to identify neural network parameters that hold less information
+    about data from previous tasks. By updating these parameters, the network can
+    learn new tasks without erasing important information stored in parameters that
+    are highly informative about the previously learned tasks.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To be more formal, suppose *X* is a random variable with a probability density
+    function *f(x|θ)* parameterized by *θ*. The likelihood function for a sample *x*,
+    which is the function of parameters only with data held fixed is:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 2: likelihood function FIM](../Images/f41c793fbba09b91a19ca3ad9c062bf0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 2: likelihood function FIM'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'and log-likelihood:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 3: log-likelihood function FIM](../Images/a31d63c770f34197c1475b22fe8530dd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 3: log-likelihood function FIM'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We can now define FIM as:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 4: definition (a) of FIM](../Images/28a7d6c5bda92226a9d5530dbeea165c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 4: definition (a) of FIM'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'which indicates how sensitive is the log-likelihood function to a small change
+    in the parameter. An equivalent definition that will be useful later is that we
+    can see FIM as the negative expectation of the second derivative of the likelihood
+    function:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 5: definition (b) of FIM](../Images/b3e77418e1abd3d4521a4a0f8d3ff439.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 5: definition (b) of FIM'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As we take the second derivative, we are basically looking at the curvature
+    of the likelihood function.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To illustrate, consider the graph below with two plotted likelihood functions.
+    The ***blue curve*** represents a distribution that is very narrow around its
+    peak, indicating that our data is much more likely around *θ* and decreases rapidly
+    as we move away from it. In contrast, the ***black curve*** represents a broader
+    distribution where the data maintains a similar likelihood even when we move further
+    from *θ*. FIM quantifies this concept – how tightly constrained our data is to
+    a certain value of *θ.* Large FIM (as seen with the blue curve) implies that a
+    small variation in the parameter value will lead to a significant drop in the
+    data’s likelihood under those parameters. Conversely, a small FIM (as seen with
+    the black curve) means that a small variation in the parameter value will result
+    in a minor reduction in the likelihood.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 6: visual illustration of FIM](../Images/ab0ad3663dc5cbc9a775a44f3734135e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 6: visual illustration of FIM'
+  prefs: []
+  type: TYPE_NORMAL
+- en: It turns out that the Fisher Information Matrix is inversely proportional to
+    the variance (or covariance in the multivariate case) of the data. In the graph
+    above, if we assume the curves represent two Gaussian distributions with mean
+    _θ_₀​ and variances σ²ᵦₗᵤₑ​ and σ²ᵦₗₐ꜀ₖ respectively, where σ²ᵦₗᵤₑ​ < σ²ᵦₗₐ꜀ₖ​
+    **FIM is equal to 1/σ²** with hence the blue curve containing more information.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Elastic Weight Consolidation
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Given the data *D* and a neural network with parameters *θ*, our goal is to
+    maximize the probability of the parameters given the data *p(θ|D)*. From Bayes
+    rule we have:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 7: maximization objective](../Images/42737e17f4a4c2e60d0c9f4c5e015ec5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 7: maximization objective'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Applying the logarithm to both sides does not change the maximization objective
+    because the logarithm is a monotonic transformation. Therefore, our objective
+    becomes:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 8: log maximization objective](../Images/c2dd674df2d571e323a41fa4b2f79335.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 8: log maximization objective'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Assuming two independent tasks *D = {A, B}* we have:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 9: log maximization objective with two tasks](../Images/9ee426278584dc5bae18bdf2ab997a3d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 9: log maximization objective with two tasks'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The last follows from A and B independent. Here *log(p(B|θ))* is the loss for
+    task B, *log(p(B))* is the likelihood of B which can be treated as a constant
+    for our optimization as it doesn’t depend on *θ* and *log(p(θ|A))* is the posterior
+    distribution for task A containing all the information about which parameters
+    were important for the task A.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Estimating *log(p(θ|A))* is intractable as computing it would involve integrating
+    a high-dimensional function over the entire parameter space. Thus, it is approximated
+    with a Normal distribution that has as a mean the optimal parameters for task
+    A – *θꭺ** and as the variance the Fisher Information Matrix. Such approximation
+    makes sense as we can assume that the new parameters *θ* for both A and B tasks
+    will be not far from the optimal parameters for task A. Furthermore, among all
+    the parameters of *θꭺ** there will be some parameters that are more important
+    for a good performance on task A and we will not want them to change a lot, which
+    is where the FIM comes in whose values, as previously discussed, indicate how
+    changing a certain parameter will affect the loss on task A in this case, so that
+    change of parameters with higher values in FIM are penalized more.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now, let’s perform the Taylor expansion up to the second term around the optimal
+    weights for task A:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 10: Taylor expansion around optimal parameters for A](../Images/f6462b42ab241837b12b904212cdea44.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 10: Taylor expansion around optimal parameters for A'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'with *log(p(θꭺ*|A))* being a constant that we can ignore in the optimization.
+    We can also ignore the second term as at the optimal *θꭺ** the gradient is zero.
+    Now that we found the expression for *log(p(θ|A))* let’s plug it back into our
+    original formula in Figure 8:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 11: expanded log maximization objective with two tasks](../Images/e78051bb5e2190c7e7e26e6e692bb414.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 11: expanded log maximization objective with two tasks'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Where the second derivative in the second term is the Hessian that can be approximated
+    with the Fisher information matrix according to the definition in Figure 5\. *log(p(B|θ))*
+    is the loss for the new task B, for example, cross-entropy, that we denote Lᵦ(*θ*)​
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Conveniently, we don’t need to perform the second order derivative and can
+    approximate FIM using first order derivative only according to the definition
+    in Figure 4 which is equivalent to the one in Figure 5, i.e the outer product
+    of the gradient of the log-likelihood:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 12: Fisher defined as a vector product between gradients](../Images/ddd17dce774145437c7c960eaa0b94f9.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 12: Fisher defined as a vector product between gradients'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Finally, the overall loss to optimize *L(θ)* becomes:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 13: Final loss](../Images/a395c9431f928ef467ca6c1d988d86e5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 13: Final loss'
+  prefs: []
+  type: TYPE_NORMAL
+- en: with λ being a hyperparameter indicating the importance of maintaining the accuracy
+    on the previous task A.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Side note: the definition above involving the outer product of the gradient
+    vectors captures the covariance structure of the gradients. However, often the
+    **diagonal** approximation of the FIM is used given by the square of the gradients
+    which only computes the variances of the parameters but is computationally less
+    expensive and sufficient for the task:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 14: Fisher approximation](../Images/de63a85c89449489bcac89752510c8c6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 14: Fisher approximation'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Implementation
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Let’s first import some libraries and the MNIST ([[license](https://github.com/zalandoresearch/fashion-mnist/blob/master/LICENSE)](https://github.com/sharmaroshan/MNIST-Dataset/blob/master/LICENSE)
+    for commercial use) and Fashion MNIST (license for commercial use) datasets representing
+    tasks A and B respectively. We also define a simple neural network:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Let’s now train the model on the MNIST task:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Now we define the functions to estimate the FIM and the previous parameters
+    used in the EWC loss:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Finally, let’s continue to train the network on task B with EWC loss:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We get the following accuracies:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We can compare these against running the model without EWC loss:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: Comparing the two we can see that EWC loss helped in maintaining almost unchanged
+    the accuracy on task A while learning task B almost to the same level of accuracy
+    as without the EWC loss.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusions
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In [this](https://arxiv.org/abs/2302.00487) article, we saw one of the techniques
+    that allows a neural network to preserve its knowledge previously learned while
+    continuing to learn new tasks. There are other methods that enable the models
+    to do continual learning such as replay-based ones that store a subset of previous
+    data and replay it when learning new tasks to prevent forgetting, meta-learning
+    approaches, parameter isolation methods that assign different subsets of the model’s
+    parameters to different tasks to avoid interference and others. An interested
+    reader can consult this survey paper for a broader discussion.
+  prefs: []
+  type: TYPE_NORMAL
+- en: References
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[1612.00796 (arxiv.org)](https://arxiv.org/pdf/1612.00796) [https://www.youtube.com/watch?v=82molmnRCg0](https://www.youtube.com/watch?v=82molmnRCg0)
+    [https://abhishekaich27.github.io/data/WriteUps/EWC_nuts_and_bolts.pdf](https://abhishekaich27.github.io/data/WriteUps/EWC_nuts_and_bolts.pdf)
+    [https://github.com/shivamsaboo17/Overcoming-Catastrophic-forgetting-in-Neural-Networks/blob/master/elastic_weight_consolidation.py](https://github.com/shivamsaboo17/Overcoming-Catastrophic-forgetting-in-Neural-Networks/blob/master/elastic_weight_consolidation.py)'
+  prefs: []
+  type: TYPE_NORMAL

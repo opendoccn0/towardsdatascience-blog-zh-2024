@@ -1,0 +1,594 @@
+- en: Real-Time Analytics Solution for Usage-Based API Billing and Metering
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/real-time-analytics-solution-for-usage-based-api-billing-and-metering-f9e7a350f707](https://towardsdatascience.com/real-time-analytics-solution-for-usage-based-api-billing-and-metering-f9e7a350f707)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Photo by Doris Morgan on Unsplash](../Images/bc3fc0794df3b6b24738b3e01f4ab572.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Photo by [Doris Morgan](https://unsplash.com/@d_morgan?utm_source=medium&utm_medium=referral)
+    on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Disclaimer:** *The author of this article is a Developer Advocate at Redpanda,
+    which is a critical component of the solution discussed. The author also brings
+    prior expertise in API Management and Apache Pinot to the table. Hence, the proposed
+    solution is a combination of these technologies aimed at solving a prevalent problem.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: An API business refers to a company that packages its services or functionalities
+    as a set of API (Application Programming Interface) products. These APIs can be
+    sold to new and existing customers, who can then integrate these functionalities
+    into their own applications. The company can generate revenue by charging these
+    customers based on their usage of the APIs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: A company operating an API business needs a data infrastructure component to
+    track API call volume and bill consumers accordingly.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this post, I present a reference architecture for building a real-time API
+    usage tracking solution using [Apache APISIX](https://apisix.apache.org/), [Redpanda](http://redpanda.com),
+    and [Apache Pinot](https://pinot.apache.org/). This post focuses more on the "why"
+    rather than the "how". Consider this as a solution design exercise, not a detailed
+    tutorial. I aim to help you extract the solution pattern as a blueprint and make
+    it reusable in future projects.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Without further ado, let’s begin.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: APIs and API Management
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: If you’re new to APIs and API Management concepts, let me provide a quick introduction
+    first.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*An API is a business capability delivered to consumers over a network.*'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: In a digital business, APIs allow for programmatic access to business operations,
+    eliminating humans in the loop. These business operations can range from creating
+    orders to transferring funds to updating customer addresses in the CRM.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'A typical API environment in a business has three parties involved:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Backend systems** – These are the systems that run business operations.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Consumers** – First-party and third-party applications that wish to consume
+    business operations.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**API proxy** – The intermediary that sits in between acting as a proxy.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/b353d89f6bc8a4a98c04755d5a6bd558.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: The role of the API is to separate internal business systems from consumers,
+    thereby eliminating the need for consumers to handle the complexity of backend
+    systems. In this way, it acts as an abstraction layer. APIs work across various
+    communication protocols, with HTTP being the most commonly used. This is where
+    you get to see RESTful and GraphQL API styles.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In production, organizations often use a full lifecycle API Management platform
+    to manage different stages of an API lifecycle, such as API proxy design, deployment,
+    runtime policy engagement, and monitoring. An API Management platform bundles
+    dedicated components for each stage. In the context of this article, we will use
+    Apache APISIX, an open-source API Management platform distributed under Apache
+    license.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/b0b1780598e3f41c026c4a2fb345e825.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: That being said, the solution we are building here is not tightly coupled with
+    APISIX. It can be integrated with most full lifecycle API Management products
+    available in the market, provided they offer a suitable interface for integration.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Making money with APIs
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Next, let’s see how we can make money with APIs. That is, figuring out a monetization
+    strategy to charge consumers based on their usage.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let me take a realistic example for a better explanation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Consider a real estate valuation company that offers instant property valuations
+    to home buyers and sellers. These valuations are based on simple factors such
+    as postcode, property type, and area. Currently, the company only provides a web-based
+    user interface.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/e9ede38f330ece181b42fd813456696d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: To scale business operations, attract more customers, and break into new market
+    segments, this company decides to become an API business. Meaning, they will package
+    the valuation engine as a set of API products, sell them to new and existing consumers,
+    and bill them based on their API invocation usage.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is achieved by first isolating the valuation engine and placing it behind
+    an API Management platform. This allows consumers to access its functionality
+    through a set of APIs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Isolation of the valuation engine is the first step towards becoming an API
+    business - Image by author](../Images/ce644d2bc6b2a2e58048031656f45175.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Isolation of the valuation engine is the first step towards becoming an API
+    business – Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The valuation API will attract potential consumers from various domains, including
+    but not limited to:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Real estate companies** – Provide an accurate valuation figure for home buyers.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Banks** – House valuation before approving a mortgage.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Insurance providers** – Provide more accurate quotes for home and content
+    insurance.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**The government** – Easily calculates property taxes.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: API monetization model
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: So, how does this company make money? Package the valuation API as a set of
+    API products and sell them with a subscription tier!
+  prefs: []
+  type: TYPE_NORMAL
+- en: A subscription tier is a quota that allows a consumer to make a fixed amount
+    of API calls per month. If that quota exceeds, the consumers will be throttled
+    out or they will be charged for excess usage.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For example, the valuation API can be offered with three subscription tiers
+    as follows.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Bronze** with **10k** requests per month'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Gold** with **100k** requests per month'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Platinum** with **unlimited** requests per month'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![API monetization model](../Images/7626d679fe67d402d46449c0e7b59af8.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: API monetization model
+  prefs: []
+  type: TYPE_NORMAL
+- en: Consumers can subscribe to the API based on their anticipated usage, choosing
+    from various tiers. At the end of the month, the company will bill consumers based
+    on their actual usage.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Our goal is to find an efficient and reliable way to measure API usage for each
+    consumer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Planning the solution
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Now that we understand the problem we are trying to solve, let me walk you through
+    a couple of design decisions before diving into the implementation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: KPI metrics
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The first step is identifying the KPIs or metrics we expect from the solution.
+    I’m particularly interested in the following five.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**API usage** – API invocations per consumer over time'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**API latency** – End-to-end latency to spot sluggish, slow APIs'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Unique users** – How many unique invocations per API?'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Geographical usage distribution** – Where most of the API users are coming
+    from?'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Error count** – More invocations faults means something wrong with the backend'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Ideally, I’d love to see all these visualized on a dashboard like this.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/f3897400c8c1496ef2a898dab753a33d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Stakeholders
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The second design decision is the solution stakeholders – to whom the solution
+    should deliver these metrics. There are primarily three parties.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Customers and partners** – Consumers would love to see their quota usage
+    on a real-time dashboard, along with a billing estimate.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**API operations team** – This team manages the API Management infrastructure,
+    particularly interested in the health information of the APIs, such as latency,
+    throughput, errors, etc.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**API product team** – This team owns API products. They want to run ad-hoc
+    experiments to see which APIs are more popular, the demographics of consumers,
+    etc.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![To whom should the solution serve metrics? - Image by author](../Images/39ba81d5c3b2394432d105beee672844.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: To whom should the solution serve metrics? – Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Batch or real-time?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: As the final design decision, I would make an 80:20 split between real-time
+    and batch metrics.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Data loses its value over time. The sooner we process it, the sooner we can
+    take appropriate action. So we will make the API traffic and health metrics real-time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Consider a situation where a consumer API key is compromised. A rogue API client
+    uses the stolen key or authentication token to invoke APIs on behalf of the consumer.
+    The system could detect this sudden spike in traffic from the API key, identify
+    it as an anomaly, and block the key while alerting the consumer. Upon receiving
+    the alert, the consumer can immediately regenerate the API keys to minimize costs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'However, not every use case requires real-time processing. Some use cases naturally
+    fit well for batch processing, such as:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Monthly usage-based billing reports for customers.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Weekly API health reports for the operations team.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Daily API traffic reports for the product team.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Implementation
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Now we have reached the midpoint of this article and this is where I present
+    you the following solution architecture based on our discussion so far.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Solution architecture - Image by author](../Images/ca86804634326b7c122d1cf69d817af6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Solution architecture – Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: I know the diagram is crowded and there are many unknown technologies in there.
+    So, let me break it down into three layers and discuss each in detail.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Data collection
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: As I mentioned before, an API Management system has several moving parts to
+    perform API lifecycle management operations like design, run time aspects like
+    traffic shaping, authentication, and subscription management. There are more aspects
+    to it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Architectural components of a typical API Management platform](../Images/ad497c8a727e2d76584fb9fe880e5916.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Architectural components of a typical API Management platform
+  prefs: []
+  type: TYPE_NORMAL
+- en: However, the component that we are most interested in is the API gateway. It
+    is where all the API traffic flows through to the backend.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Our first task is to identify a touch point in the API gateway. This will allow
+    us to collect API requests and responses going back and forth. We will then build
+    a data pipeline to move this information to an analytical data store in real-time,
+    facilitating future queries.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Analytics pipeline - first cut (Image by author)](../Images/3ad83d94e1432fbbdb2613c55551de46.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Analytics pipeline – first cut (Image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: However, when implementing this write path, writing data directly to the underlying
+    datastore could potentially introduce several problems.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Tight coupling between the APIM system and the analytics infrastructure**
+    – You could end up rewriting a significant portion of the analytics infrastructure
+    when switching to a new APIM vendor in the future.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Synchronous writes** – Both systems must be available when operational, making
+    it difficult to take the analytics system down for maintenance.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Scalable data ingestion** – Sudden traffic spikes on the API gateway would
+    overwhelm the analytics system, forcing both systems to scale in unison.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: This prompts us to put some kind of buffer in between, decoupling APIM from
+    the analytics infrastructure. A streaming data platform, like Apache Kafka, would
+    be a great fit here as it is capable of ingesting high throughput data streams
+    from the API gateway with a low latency.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We will use [Redpanda](http://redpanda.com), a Kafka API-compatible streaming
+    data platform, in the solution as it provides more performance and simplicity
+    over Kafka. However, if you are fixated on using only Kafka, that’s fine. The
+    solution works seamlessly for both technologies.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'With Redpanda in the middle, our data pipeline looks like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Data pipeline with Redpanda/Kafka in the middle (Image by author)](../Images/e8ce8f0d6cdb0a37225d8c227afd8468.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Data pipeline with Redpanda/Kafka in the middle (Image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: The addition of Redpanda decoupled both systems and made the write path asynchronous.
+    This enables the analytics system to go offline for maintenance and resume from
+    where it left off. Furthermore, Redpanda can absorb sudden traffic spikes, preventing
+    the analytics system from becoming overwhelmed and needing to scale to match the
+    API gateway.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now the question is how to make the connection between APISIX and Redpanda.
+    Luckily, APISIX provides a built-in data sink for Kafka. Whenever an API request
+    is made to the gateway and the response is returned, this sink publishes a record
+    to a Kafka topic in real-time. We can use this sink with Redpanda as it is Kafka
+    API compatible.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/0388d77555f4d628e0b1a8bc0e65ed29.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: APISIX formats individual API invocation as JSON events and includes critical
+    metrics like latency, HTTP status, and the timestamp. These will be mapped to
+    relevant dimensions at the analytics data store.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Sample API invocation event from APISIX Gateway](../Images/b5988ec62c74cc77cc22654ac52a65a7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Sample API invocation event from APISIX Gateway
+  prefs: []
+  type: TYPE_NORMAL
+- en: What if an API Management platform doesn’t come up with a Kafka sink? Well,
+    you could potentially stream the HTTP access log of the API gateway to Kafka as
+    an alternative. You may use a tool like Filebeat or an equivalent for that.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Analytics database
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now that we have API invocation events landing in Redpanda, the next step is
+    to identify a suitable analytics database technology.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Could it be an OLTP database, a key-value store, or a data warehouse? Let’s
+    evaluate them based on the following expectations.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Streaming data ingestion** – Must be able to ingest from real-time data sources,
+    like Kafka. There shouldn’t be any batch data loading here. Streaming ingestion
+    ensures a higher data freshness.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Low-latency queries** – Query latency must be within the sub-second range
+    to satisfy user-facing analytics dashboards.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**High query throughput** – Must be able to handle concurrent queries coming
+    from user-facing analytics dashboards without comprising the latency.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We pick Apache Pinot as the analytics database as it meets all the above criteria.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Apache Pinot is a real-time distributed OLAP database, designed to serve OLAP
+    workloads on streaming data with extremely low latency and high concurrency. Pinot
+    natively integrates with Kafka, allowing real-time ingestion from a Kafka topic
+    as data is generated. The ingested data is indexed and stored in columnar format,
+    enabling efficient query execution on them.
+  prefs: []
+  type: TYPE_NORMAL
+- en: With Pinot in the architecture, our end-to-end data pipeline looks like this.
+    Note that Pinot integrates seamlessly with Redpanda due to its API compatibility.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![End-to-end data pipeline (Image by author)](../Images/57b887717bff49e13938fbd74c6065e1.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: End-to-end data pipeline (Image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Do we need a stream processor in the pipeline? Not really. But it depends on
+    the intended use case.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Instead of using a stream processor, you can use Redpanda’s Wasm-based in-broker
+    data transformations to remove sensitive fields from the API event payload. However,
+    a stateful stream processor like Apache Flink will add more value to the pipeline
+    when:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Real-time joins and enrichment are needed** – You need more dimensions to
+    be propagated to Pinot, which can be derived by joining several streams together.
+    E.g. IP geocoding.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Alerting** – Trigger alerts and fire up downstream event-driven workflows
+    based on anomalies in the usage.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Serving layer
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Our analytics data pipeline is now complete. All pipeline components reside
+    in the data infrastructure layer. If needed, one can access the Pinot query console
+    to run ad-hoc SQL queries to generate metrics.
+  prefs: []
+  type: TYPE_NORMAL
+- en: However, not every stakeholder/user of the solution wants to do that. We need
+    to present metrics to each user group in a manner that they find intuitive and
+    comfortable. This is where we implement the serving layer – the last mile of the
+    analytics.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/b2e765c1b24fc6e78edae01b5a0d9675.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Our priority is the consumers. They need real-time dashboards visualizing their
+    usage and billing estimates. For that, you could build Python-based data applications
+    by leveraging a framework like Streamlit. Pinot Python driver, pinotdb, can bridge
+    the application and Pinot query environment.
+  prefs: []
+  type: TYPE_NORMAL
+- en: User groups requiring BI and ad-hoc exploration, especially the API product
+    owners, could use Pinot’s ODBC interfaces to plug their preferred BI tools, such
+    as Tableau and Apache Superset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For batch workloads, Pinot can be plugged into a query federation engine, like
+    Presto or Trino, via relevant Pinot connectors.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Wrap up
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Let’s wrap up the post by listing the order of the steps in the pipeline implementation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Provision a Redpanda cluster, create topics and set ACLs.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Configure the Kafka sink in APISIX.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Create Pinot schemas and tables.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Massage data as needed.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Create/plug dashboards.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: This solution assumes a self-hosted deployment model where the tools mentioned
+    in the architecture are hosted and managed by the business itself. However, it’s
+    important to note that the same design principles can be applied even if you choose
+    the hosted versions of these tools. Each component in the architecture could potentially
+    be replaced by a hosted service, making the solution highly adaptable to various
+    deployment strategies.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As mentioned earlier, this post primarily addresses "why" instead of "how to".
+    The goal is to understand the underlying solution pattern rather than the precise
+    implementation. Consider this post as a blueprint for your next real-time analytics
+    project. You can adjust it to incorporate different technologies as needed.
+  prefs: []
+  type: TYPE_NORMAL

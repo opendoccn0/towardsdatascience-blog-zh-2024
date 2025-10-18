@@ -1,0 +1,390 @@
+- en: 'Decoding the Hack behind Accurate Weather Forecasting: Variational Data Assimilation'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/decoding-the-hack-behind-accurate-weather-forecasting-variational-data-assimilation-3aea18be36f0](https://towardsdatascience.com/decoding-the-hack-behind-accurate-weather-forecasting-variational-data-assimilation-3aea18be36f0)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Source: https://unsplash.com/](../Images/e7a25b3a4cb4a74f4488e88d9d27e7ba.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Source: [https://unsplash.com/](https://unsplash.com/)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '1\. Quick Start: Why Data Assimilation'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Weather forecasting models are chaotic dynamical systems, where forecasts become
+    unstable due to small perturbations in model states, making blind trust on the
+    forecasts risky. While current forecasting services, such as the European Centre
+    for Medium-Range Weather Forecasts (ECMWF), achieve high accuracy in predicting
+    mid-range (15 days) to seasonal weather. The hack behind the good forecasts lies
+    in the 4-dimensional variational data assimilation (4D-Var), used since 1997 in
+    ECMWF. This algorithm incorporates real-time observations to improve forecasts.
+    As the main technique to minimize the butterfly effect – the high sensitivity
+    to initial conditions – 4D-Var is also widely used in operational time-series
+    forecasting systems across other fields.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![A schematic of the data assimilation in ECMWF. Source: https://www.ecmwf.int/sites/default/files/2023-08/Fact
+    sheet - Reanalysis -v3_1.pdf. Copyright © ECMWF, licensed under CC BY-SA 4.0.](../Images/ba366acb1dd4399778a0e2878c0c6bf1.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'A schematic of the data assimilation in ECMWF. Source: [https://www.ecmwf.int/sites/default/files/2023-08/Fact
+    sheet – Reanalysis -v3_1.pdf](https://www.ecmwf.int/sites/default/files/2023-08/Fact%20sheet%20-%20Reanalysis%20-v3_1.pdf).
+    Copyright © ECMWF, licensed under CC BY-SA 4.0.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'This blog post will introduce the mathematics behind 4D-Var and provide its
+    implementation with a simple example using PyTorch, a modern deep learning framework
+    that provides powerful features to accelerate traditional data assimilation. By
+    the end of this post, you will fully understand how 4D-Var works and be ready
+    to apply it to your own problems. The post is structured as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Quick Start: Why Data Assimilation**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Prerequisites**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Standard 4D-Var Algorithm**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Incremental 4D-Var Algorithm**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**4D-Var Implementation**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Case Study**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Summary**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 2\. Prerequisites
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The derivation of 4D-Var requires basic knowledge of vector calculus, Bayes’
+    theorem, and multivariate statistics. It is totally fine to play with the code
+    without diving into the math. Experience with Python and PyTorch will help you
+    understand the code. The code repository is available at [pytorch-data-assimilation-tutorial](https://github.com/YANGOnion/python-data-assimilation-tutorial).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 3\. Standard 4D-Var Algorithm
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 3.1\. Problem Formulation from Bayes’s Perspective
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Unlike sequential data assimilation methods, such as the [Kalman Filter](https://en.wikipedia.org/wiki/Kalman_filter),
+    which update model states at each time step, 4D-Var performs batch optimization.
+    It updates all model states across several consecutive steps simultaneously. Suppose
+    a simulation model consists of two functions: a state transition model *m* and
+    an observation operator *h*:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/ad276462df1c920e59bf2e8538c2eb34.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Here, x is the model states and y is the model outputs. Due to the sequential
+    dependence of model states, optimizing a batch of states is equivalent to optimizing
+    only the initial state, x0\. Recall [Bayes’ s theorem](https://en.wikipedia.org/wiki/Bayes%27_theorem):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/c9418fe5e2cc9281242a6736bb7bf66d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'When using a Gaussian prior distribution *p*(x) and likelihood *p*(y|x), we
+    have:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/99903678698d5da60d58eeade3693653.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'The posterior probability can be log-transformed into a cost function *J* to
+    be minimized:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/06103a43ca91cb51fa534d15767bb00b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 3.2\. Gradient Descent Optimization
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'The gradient of each term in the cost function is:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/a69150f4ca676c6f5af966f3fc2effa7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'All derivatives can be expressed in the form of [Jacobian matrices](https://en.wikipedia.org/wiki/Jacobian_matrix_and_determinant):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/4dd9bbcc06609abe956178a59bf76acd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '3.3\. Simplification Technique: Adjoint'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'It is much easy to calculate the cost term above in a recursive manner, which
+    leverages [adjoint operator](https://en.wikipedia.org/wiki/Hermitian_adjoint)
+    from linear algebra:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/9efa5b3c8da57422db8cf3258533e787.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'This way propagates information backward in time, allowing the efficient computation
+    of the gradient of the cost function:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/b5517c5e771009a3c9fb4d1db580f05d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '3.4\. Wraping Up: Algorithm'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '![](../Images/2709da3aad572bdbce6e25d19da5b0c4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 4\. Incremental 4D-Var Algorithm
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 4.1\. Problem Formulation
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'If we define the increments of model states and observations:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/81172bf0b279910375dc3fb819fd1215.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Then, the cost function in standard 4D-Var can be rewritten as:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/11e6211ac88df061f123d512a19fb273.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '4.2\. Further Simplification: Tangent Linear Model'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'This brings us to what ECMWF refers to as "[the heart of 4D-Var](https://www.ecmwf.int/en/newsletter/175/earth-system-science/linearised-physics-heart-ecmwfs-4d-var)":
+    linearized physics. This concept is based on the mathematical rule that, when
+    the increment is small, a nonlinear function can be approximated by a [tangent
+    linear model](https://www.ecmwf.int/sites/default/files/elibrary/2018/18542-tangent-linear-and-adjoint-models-data-assimilation.pdf),
+    i.e., the Jacobian of the function:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/6b4bdec9ac14889d6b683615f58a9f12.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'In this way, the nonlinear optimization problem for x0 is transformed into
+    a quadratic optimization problem for the incremental x0:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/18b91397cab454c323834ac886041050.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: A [quadratic optimization](https://en.wikipedia.org/wiki/Quadratic_programming)
+    problem is much easier to solve using methods like [conjugate gradient](https://en.wikipedia.org/wiki/Conjugate_gradient_method)
+    or [Quasi-Newton](https://en.wikipedia.org/wiki/Quasi-Newton_method) optimizers,
+    compared to gradient descent.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '4.3\. Wraping Up: Algorithm'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '![](../Images/821bd5fb628105892117f828214f14a6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 4.4\. VS. Standard 4D-Var
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Incremental 4D-Var breaks the nonlinear optimization problem into multiple
+    linear ones. It does this by dividing the process into two separate loops: an
+    outer loop that updates the state at the initial time step (**x0**), and an inner
+    loop that derives the optimal increment of **x0**. Since the quadratic optimization
+    in the inner loop converges to global optimal values faster than a gradient descent,
+    the outer loop converges more quickly in incremental 4D-Var compared to standard
+    4D-Var.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 5\. 4D-Var Implementation
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: First, import the necessary libraries. The entire pipeline is implemented using
+    PyTorch, which simplifies the derivation of the Jacobian matrix and tangent linear
+    model through its automatic gradient calculation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 5.1\. Standard 4D-Var
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In a standard 4D-Var update step, observations within a time window are used
+    to derive the optimal model state at the start of the window (**x0**). The state
+    **x0** is then updated using gradient descent.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: In each gradient descent step, the total gradient of the cost function is calculated
+    by propagating gradients, represented by Jacobian matrices backward in time. This
+    process is implemented in the function `nonlinear_delta`. You can refer to the
+    algorithm section in this post to understand the following code.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 5.2\. Incremental 4D-Var
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Similar to standard 4D-Var, incremental 4D-Var optimizes the starting state
+    **x0** using the observations within a time window. However, in each optimization
+    step, incremental 4D-Var updates **x0** by directly finding the optimal increment
+    **dx0** through quadratic optimization, which is a simpler problem compared to
+    the nonlinear optimization in standard 4D-Var.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: In the inner loop function `linear_delta`, the tangent linear models—represented
+    by Jacobian matrices along the trajectory starting from the reference state—make
+    the cost function quadratic. This allows the cost function to be minimized by
+    the conjugate gradient method from `scipy.optimize.minimize`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: 5.3\. Assimilation Loop
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In real-world problems, data assimilation is performed in consecutive windows
+    to produce seamless temporal model corrections. The following function is a simplified
+    operational data assimilation module that runs 4D-Var (either standard or incremental)
+    over a period and updates the states for all time steps.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 6\. Case Study
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'This post uses a simplified rainfall-runoff model as a case study. A description
+    of the model can be found in the Problem Overview section of [Addressing the Butterfly
+    Effect: Data Assimilation Using Ensemble Kalman Filter](https://medium.com/towards-data-science/addressing-the-butterfly-effect-data-assimilation-using-ensemble-kalman-filter-9883d0e1197b),
+    and the code for the model and data generation is available in [pytorch-data-assimilation-tutorial](https://github.com/YANGOnion/python-data-assimilation-tutorial).
+    We assess the impact of assimilation on simulation accuracy by comparing the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Simulated runoff (model output)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Assimilated runoff (model output after assimilation)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Observed runoff (ground truth)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The next two figures illustrate these comparisons. Both the standard and incremental
+    4D-Var algorithms produce model states and output variables that align much more
+    closely with the ground truth than those from pure simulation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Trajectories of model states and outputs (true vs. simulated vs. assimilated)
+    in the case study. The assimilation algorithm is standard 4D-Var. Source: by author.](../Images/fbd9e7a0a280373a2c9cf7f45743751a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Trajectories of model states and outputs (true vs. simulated vs. assimilated)
+    in the case study. The assimilation algorithm is standard 4D-Var. Source: by author.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Trajectories of model states and outputs (true vs. simulated vs. assimilated)
+    in the case study. The assimilation algorithm is incremental 4D-Var. Source: by
+    author.](../Images/bed01c3afbccc3bcdd1dbb406bc4f58c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Trajectories of model states and outputs (true vs. simulated vs. assimilated)
+    in the case study. The assimilation algorithm is incremental 4D-Var. Source: by
+    author.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 7\. Summary
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this post, you’ve learned about standard 4D-Var and its more efficient version,
+    incremental 4D-Var – key techniques for stabilizing weather forecasts, which are
+    highly sensitive to weather system states. The post introduces the mathematical
+    foundation of 4D-Var, rooted in Bayesian inference and nonlinear optimization.
+    It also shows how modern computational tools with automatic differentiation, such
+    as PyTorch, simplify the algorithm’s implementation. In real-world operational
+    weather forecasting systems, where data dimensions and volumes are large, integrating
+    4D-Var is far more complex, and many techniques remain to learn.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 8\. Further Reading
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[https://www.ecmwf.int/en/newsletter/175/earth-system-science/linearised-physics-heart-ecmwfs-4d-var](https://www.ecmwf.int/en/newsletter/175/earth-system-science/linearised-physics-heart-ecmwfs-4d-var)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[https://www.ecmwf.int/sites/default/files/elibrary/2003/76079-variational-data-assimiltion-theory-and-overview_0.pdf](https://www.ecmwf.int/sites/default/files/elibrary/2003/76079-variational-data-assimiltion-theory-and-overview_0.pdf)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[https://www.ecmwf.int/en/about/media-centre/news/2022/25-years-4d-var-how-machine-learning-can-improve-use-observations](https://www.ecmwf.int/en/about/media-centre/news/2022/25-years-4d-var-how-machine-learning-can-improve-use-observations)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[https://www.ecmwf.int/sites/default/files/elibrary/2018/18542-tangent-linear-and-adjoint-models-data-assimilation.pdf](https://www.ecmwf.int/sites/default/files/elibrary/2018/18542-tangent-linear-and-adjoint-models-data-assimilation.pdf)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Follow me on [Medium](https://medium.com/@yangwconion) for more updates on how
+    modern data science tools are revolutionizing traditional models in science and
+    industry.
+  prefs: []
+  type: TYPE_NORMAL

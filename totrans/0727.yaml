@@ -1,0 +1,444 @@
+- en: Let’s Write a Composable, Easy-to-Use Caching Package in Python
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/lets-write-a-composable-easy-to-use-caching-package-in-python-171801935540](https://towardsdatascience.com/lets-write-a-composable-easy-to-use-caching-package-in-python-171801935540)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: In this article we’ll walk through the process of building a caching system
+    in python from the ground up. The goal is to…
+  prefs: []
+  type: TYPE_NORMAL
+- en: better understand caching and explore various caching strategies
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: understand why we went for a composition-approach over inheritance
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: learn how and when to apply a cache effectively
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We’ll focus on building a **user-friendly** package that allows you to **easily
+    add caches** to your code. Additionally, we’ll provide a **simple means to extend
+    the cache** by providing it with self-designed behavior. Let’s code!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Before we begin..
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: This article details creating caches that are part of the the [Cachr package
+    on PyPI](https://pypi.org/project/cachr/). All code can be found in this [Github
+    repo](https://github.com/mike-huls/cachr). **Contributions are always welcome**;
+    feel free to submit bug reports, bug fixes, feature requests, documentation improvements
+    or enhancements!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Creating and Publishing Your Own Python Package for Absolute Beginners**](https://towardsdatascience.com/creating-and-publishing-your-own-python-package-for-absolute-beginners-7656c893f387)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Basics: How Caches Work and Terminology'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Caches are high-speed data storage layers designed to temporarily hold data,
+    making it quicker to retrieve. For example, imagine storing product details from
+    a web store in a cache after fetching them from the database. When a user requests
+    the same product information again, you can just quickly retrieve it from the
+    cache; significantly reducing respond time and easing the load on your database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Cache Capacity
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: It isn’t advisable to allow your cache to grow without limits as it can eventually
+    consume all available memory. For this reason we provide a **capacity** to our
+    cache. A cache with a **capacity** of 5 will only allow 5 items in the cache.
+    When a new item needs to be added, we first need to **evict** an existing item
+    to make room.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Choosing What to evict
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: When your cache is full and you want to add a new item, we have to determine
+    which item to evict. The simplest approach is to evict the "oldest" item. Other
+    strategies include evicting the **Least Recently Used (LRU)** item, the **Least
+    Frequently Used (LFU),** or even removing an item at **random**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This decision-making process is know as a **caching strategy** or **replacement
+    policy**. In this article we’ll develop a [package that comes pre-packaged with
+    a few strategies](https://github.com/mike-huls/cachr/tree/master/src/cachr/policies),
+    while also giving you the flexibility to create and apply your own.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Python: **init** is NOT a constructor: a deep dive in Python object creation**](https://towardsdatascience.com/python-init-is-not-a-constructor-a-deep-dive-in-python-object-creation-9134d971e334)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Expiring Cache Items
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Can an item live in your cache forever? In some cases it might be useful to
+    put a new item in your cache with an "expiration date", after which it will be
+    automatically removed. This is particularly useful for caching time-sensitive
+    data, such as authentication tokens.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For example, if an authentication token is valid for 9 hours, we can cache the
+    results of our "get-token-function" with an expiration time of 9 hours. This way,
+    after the initial request, the token can be quickly retrieved from the cache for
+    the next 9 hours, rather than making repeated HTTP request to obtain the token.
+    This approach speeds up your system and reduces unnecessary network calls.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Python args, kwargs, and All Other Ways to Pass Arguments to Your Function**](https://towardsdatascience.com/python-args-kwargs-and-all-other-ways-to-pass-arguments-to-your-function-bd2acdce72b5)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Writing the Cache
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Our goal is to develop a package that contains several **pre-built caches**
+    that are **easy** to use and **efficient**. We also want our package to empower
+    users to **create custom caches** tailored to their specific needs. This process
+    needs to be **straightforward** yet **flexible** enough to accommodate various
+    caching requirements.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: General Approach
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We’ll start by writing a basic caching class that can be initialized with a
+    **caching strategy**. This caching strategy determines the cache’s behavior such
+    as how items are stored and evicted. Furthermore, we make it easy for users to
+    create and apply their own caching strategy, allowing them to fully customize
+    the cache’s functionality to suit their particular use cases.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In technical terms: our cache will be built with the **strategy design pattern**
+    that uses **composition** to **encapsulate the cache’s desired behavior** in specific
+    classes.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Cache Data Structure
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: At its core, a cache is simply a key-value store. While a standard Python `dict`
+    could serve this purpose, we’ll let’s opt for using an `OrderedDict`. The main
+    advantage is that `OrderedDict` maintains a doubly linked list which provides
+    the flexibility we need.
+  prefs: []
+  type: TYPE_NORMAL
+- en: An `OrderedDict` allows us to manipulate the order of items using methods like
+    `move_to_end`. This is particularly useful for implementing various eviction strategies
+    as it lets us efficiently reorder items based on usage. making our cache more
+    effective and easier to manage.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**How to Store and Query 100 Million Items Using Just 77MB with Python Bloom
+    Filters**](https://towardsdatascience.com/how-to-store-and-query-100-million-items-using-just-77mb-with-python-bloom-filters-6b3e8549f032)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: A Cache with a Strategy
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'All caching strategy (like the earlier-discussed LRU, LFU, random etc.) differ
+    from each other in how they handle three ways. Each may have their own, unique
+    behavior in:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Accessing an item**: e.g. update the order of the cache'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Inserting a new item:** e.g. determine where and how a new item is placed
+    in the cache'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Evicting an item:** e.g. which item to remove'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: To manage these variations in behavior, we’ll use the previously mentioned **strategy**
+    design pattern to encapsulate behavior in a strategy-class. This class defines
+    three methods that correspond to the three operations listed above. By doing so
+    we can easily swap out and customize caching strategies as needed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'This is what the caching strategy looks like:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Each strategy will extend the class above and implement its own versions of
+    the methods provided. This design allows us to easily plug different strategies
+    into our `Cache`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In technical terms: we can provide instances of subclasses of `CacheStrategy`
+    to our `Cache` to determine its behavior.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Creating a Cache that accepts a Strategy
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'In the snippet below we define our `Cache`. Notice that it accepts a **capacity**
+    and a **strategy**. The strategy is used by the two main methods of the cache:
+    `get` and `put`. This is where the caches-specific behavior happens.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: In `get`, the strategy’s `on_access` method will be called, which determines
+    what to do before an item is retrieved from the cache. One possibility is that
+    the item will be placed to the back of the cache, making it the most recently
+    used.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In `put`, we will check if the key is alread contained in the cache. If so,
+    we’ll just call the strategy’s `on_access` method again. If the key-value-pair
+    is new then we call the strategy’s `on_insert` method before adding it to the
+    cache. This method will determine which key to evict if the cache is at capacity
+    and how to insert into the cache.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Create a Python Package with Super- Fast Rust Code in 3 Steps**](https://towardsdatascience.com/create-a-python-package-with-super-fast-rust-code-in-3-steps-a27389629beb)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Example Strategies
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Now we have a means to define our caching strategies and a cache that accepts
+    these strategies, let’s bring them together. In this part we’ll create two caching
+    strategies and finally create a cache that implements one of these strategies.
+    Check out the list of all of [Cachr’s current strategies here](https://github.com/mike-huls/cachr/tree/master/src/cachr/policies).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Example strategy 1: default cache'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Creating and adding caching strategies is fairly simple now. We just have to
+    implement the three as defined by CacheStrategy. The strategy below is very basic:
+    *keep track of the order of added items and remove the oldest if the capacity
+    is reached*.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: In an OrderedDict a new item is place at the end of the dictionary. Therefore,
+    popping an item at the front will remove the oldest item.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Example strategy 2: LRU cache'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: This strategy is very similar to the previous but it will move an item to the
+    end of the cache if it’s accessed. Remember that the oldest item lives at the
+    front of the cache. Therefore the least recently used item will be evicted.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Bringing it all together: creating the cache'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Creating a cache is as easy as this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[**Applying Python multiprocessing in 2 lines of code**](https://towardsdatascience.com/applying-python-multiprocessing-in-2-lines-of-code-3ced521bac8f)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: User-friendliness
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this part we’ll focus on making our package more user-friendly by pre-defining
+    certain caches and allowing our `Cache` object to be used as a decorator.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Pre-defined cache types
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'First we’ll define some pre-built caches that we’ll include in the package.
+    An example of this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: Check out [this link](https://github.com/mike-huls/cachr/blob/master/src/cachr/caches.py)
+    for a list of all caches.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Decorate functions with a Cache
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We add some code to our `Cache` class that makes it possible to use it as a
+    decorator. This way we can easily decorate functions like in the example below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: The arguments you pass to the function will be the key w[here](https://github.com/mike-huls/cachr/blob/master/src/cachr/caches.py#L42)
+    the function return value will be the value that gets stored in the cache. You
+    can find the code for providing the decorator access here.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Turn Your Python Function into a Decorator with One Line of Code**](https://towardsdatascience.com/turn-your-python-function-into-a-decorator-with-one-line-of-code-1ebd738f31c0)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Designing a tailor-made cache
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Because we used strategies to compose our cache class in stead of inheritance,
+    we can easily create our own strategy and apply it to the cache:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: This cache has all functionalities of the pre-built caches; it can be used as
+    a decorator and contains all of the convenience methods like `size`, and `clear`
+    .
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Cython for absolute beginners: 30x faster code in two simple steps**](https://towardsdatascience.com/cython-for-absolute-beginners-30x-faster-code-in-two-simple-steps-bbb6c10d06ad)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this article we’ve walked through the development of Cachr. Along the way
+    we’ve found out much about how caches work, when to apply one and how to build
+    one. We’ve opted for using composition, using the strategy pattern to create a
+    cache that is easy to extend and fit to your use-case. This way we can bundle
+    all or our desired behavior in *one* small, readable and understandable class,
+    and even switch out strategies on the fly!
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'I hope this article was as clear as I hope it to be but if this is not the
+    case please let me know what I can do to clarify further. In the meantime, check
+    out my **[other articles](https://mikehuls.com/articles)** on all kinds of programming-related
+    topics like these:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[Git for absolute beginners: understanding Git with the help of a video game](https://mikehuls.medium.com/git-for-absolute-beginners-understanding-git-with-the-help-of-a-video-game-88826054459a)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[Create and publish your own Python package](https://mikehuls.medium.com/create-and-publish-your-own-python-package-ea45bee41cdc)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[Create a fast auto-documented, maintainable, and easy-to-use Python API in
+    5 lines of code with FastAPI](https://mikehuls.medium.com/create-a-fast-auto-documented-maintainable-and-easy-to-use-python-api-in-5-lines-of-code-with-4e574c00f70e)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Happy coding!
+  prefs: []
+  type: TYPE_NORMAL
+- en: — Mike
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*P.S: like what I’m doing? [Follow me](https://mikehuls.medium.com/)!*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Mike Huls – Medium**](https://mikehuls.medium.com)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL

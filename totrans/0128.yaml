@@ -1,0 +1,808 @@
+- en: 'Apple M2 Max GPU vs Nvidia V100 (Part 2): Big Models and Energy Efficiency'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/apple-m2-max-gpu-vs-nvidia-v100-part-2-big-models-and-energy-efficiency-3377000472d2](https://towardsdatascience.com/apple-m2-max-gpu-vs-nvidia-v100-part-2-big-models-and-energy-efficiency-3377000472d2)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'In my **[previous article](https://medium.com/towards-data-science/apple-m2-max-gpu-vs-nvidia-v100-p100-and-t4-8b0d18d08894)**,
+    I compared M2 Max GPU with Nvidia V100, P100, and T4 on MLP, CNN, and LSTM training.
+    The results show that M2 Max can perform very well, exceeding Nvidia GPUs on small
+    model training. But as stated in the article:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[…] these metrics can only be considered for similar neural network types and
+    depths as used in this test.'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'So this second part tests bigger models, focusing on CNN only and comparing
+    M2 Max with the most powerful GPU previously tested: the Nvidia V100.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Another point considered in this test is **memory management**. While the Nvidia
+    GPU is losing a lot of time in memory transfer, the M2 Max GPU has direct access
+    to the unified memory, so it doesn’t require any delay before training the model.
+    Since, as the results shown in the previous article, this makes a big difference
+    for small models trained on a small number of epochs, we remove this effect for
+    bigger models to compare the pure training time only.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For this purpose, we train models on ten epochs, but instead of using the total
+    training time, we capture and average the step’s training duration from the second
+    epoch to the last one. This removes the initialization and memory transfer overhead,
+    which is also partially reflected in the first epoch.
+  prefs: []
+  type: TYPE_NORMAL
+- en: And the last, but nowadays most crucial point, is the **energy consumed** by
+    the GPUs to train a big model. As we will show here, **this is where M2 Max is
+    a real game changer**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In this article, you will find the following tests:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Training four custom CNN ranging from 122,570 to 1,649,482 parameters on **[CIFAR-10](https://www.cs.toronto.edu/~kriz/cifar.html)¹**
+    with batch size ranging from 32 to 1024
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Training **[ResNet50](https://arxiv.org/abs/1512.03385)** model on **[CIFAR-10](https://www.cs.toronto.edu/~kriz/cifar.html)**
+    with batch size ranging from 32 to 1024
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Then, in the two cases, I will compare:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: the raw training performances (epoch duration in milliseconds)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: the energy consumption per epoch
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: the energy efficiency ratio between the two GPUs
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Setup
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: This chapter is a quick reminder of the **[previous article](https://medium.com/towards-data-science/apple-m2-max-gpu-vs-nvidia-v100-p100-and-t4-8b0d18d08894)**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s first compare the M2 Max specs to those of M1.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Compared M2 Max with M1 specs](../Images/4aa3c0dbfb18ebbf792bdfbbe6a13fd6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Compared M2 Max with M1 specs
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*This M2 Max has 30 GPU cores, so we estimated the 10.7 TFLOPS from the 13.6
+    TFLOPS of the 38 GPU cores version.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here are the test environment and TensorFlow version used. Note that compared
+    to the previous article, Google Colab upgraded the TensorFlow version to 2.15.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Benchmark setup](../Images/4baa86ba6ac8e60408692f3988670810.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Benchmark setup
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The environment on M2 Max was created using **[Miniforge](https://github.com/conda-forge/miniforge)**.
+    The installed packages include only the following ones:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: To enable GPU usage, install the **[tensorflow-metal](https://developer.apple.com/metal/tensorflow-plugin/)**
+    package distributed by Apple using **[TensorFlow PluggableDevices](https://blog.tensorflow.org/2021/06/pluggabledevice-device-plugins-for-TensorFlow.html)**.
+    Note that **[Metal](https://developer.apple.com/metal/)** acceleration is also
+    available for **[PyTorch](https://developer.apple.com/metal/pytorch/)** and **[JAX](https://developer.apple.com/metal/jax/)**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Apple says
+  prefs: []
+  type: TYPE_NORMAL
+- en: With updates to Metal backend support, you can train a wider set of networks
+    faster with new features like custom kernels and mixed-precision training.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Models
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The training is conducted on four customized Convolutional Neural Networks (CNNs)
+    and the **[ResNet50](https://arxiv.org/abs/1512.03385)** model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The four custom CNN models are defined as follows.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: _The final layer uses no softmax activation since the categorical cross-entropy
+    loss is defined with from*logits=True.*
+  prefs: []
+  type: TYPE_NORMAL
+- en: They are using the following optimizer and loss function.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The **[ResNet50](https://arxiv.org/abs/1512.03385)** model is instantiated
+    as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The number of parameters for custom CNN and **[ResNet50](https://arxiv.org/abs/1512.03385)**
+    are :'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Number of parameters of each model](../Images/0f3a1c954e17919f37d786b0500e3b92.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Number of parameters of each model
+  prefs: []
+  type: TYPE_NORMAL
+- en: Results
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The results below are based on measurements that eliminate the overhead of memory
+    transfer and initialization. This overhead gives M2 Max a significant advantage
+    in training on a small number of epochs due to its Unified Memory architecture.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This comparison reflects more accurately the global expected performance difference
+    for model training on typically more than 50 epochs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Custom CNN Performances
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Let’s first compare the average training time per epoch of M2 Max and V100.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Average training time per epoch](../Images/a83f13e7794e854b09bf4505aa0ebac0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Average training time per epoch
+  prefs: []
+  type: TYPE_NORMAL
+- en: The average training time per epoch for models 0, 1, and 2 is very near, but
+    V100 always has a slight advantage.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For model 3, the V100 clearly beat the M2 Max performances.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s now compare how many times V100 is faster than M2 Max.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![How many times V100 is faster than M2 Max](../Images/896a691981dee982eeaaaaf76e7c5893.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: How many times V100 is faster than M2 Max
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![How many times V100 is faster than M2 Max (summary)](../Images/6f59e8439bf09525ca238ea397ebe397.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: How many times V100 is faster than M2 Max (summary)
+  prefs: []
+  type: TYPE_NORMAL
+- en: V100 is always faster than M2 Max on every CNN model and every tested batch
+    size, ranging from 1.24 to 2.28 times faster on average.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'One will ask :'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Model 0 is the same as the one used in the previous article, but the results
+    are different here; why?
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: As explained at the beginning, the previous article was considering the whole
+    training time, including initialization and memory transfers, so the whole *fit*
+    function duration. It was also only considering a very small number of epochs
+    *(5 epochs, but this overhead can gives an advantage to M2 Max up to 10 or 20
+    epochs)*. Here the measurement is more suitable to evaluate training for a bigger
+    number of epochs and also consider much larger models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: While the difference may appear disappointing, it is actually quite small. **Furthermore,
+    the results change significantly when we take energy consumption into account**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Custom CNN Energy consumption
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: When running the performance test, we also measure the GPU energy consumption
+    (details at the end of the article).
+  prefs: []
+  type: TYPE_NORMAL
+- en: The following chart shows the **M2 Max GPU energy consumption in Watts** for
+    each model/batch size training combination. The first spike corresponds to the
+    model 0 with a batch size of 32\. The fifth spike corresponds to the model 0 with
+    a batch size of 1024\. The last spike is the model 3 for a batch size of 1024.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![M2 Max energy consumption in Watts](../Images/25df8122599b279816df8382b9c661cb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: M2 Max energy consumption in Watts
+  prefs: []
+  type: TYPE_NORMAL
+- en: The following chart shows the **V100 Max GPU energy consumption in Watts** for
+    each model/batch size training combination.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![V100 energy consumption in Watts](../Images/97c4e6acdb46a2a728cc73b3a35b9f23.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: V100 energy consumption in Watts
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can easily observe that **V100 energy consumption is always much higher than
+    M2 Max**, regardless of the training combination.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In our data, we can also observe that when the GPU does nothing, the energy
+    consumption is the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'V100 : 24W to 25W'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'M2 Max : 16mW to 33mW'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: So when doing nothing, just by having the computer running, V100 consumes about
+    24W while M2 Max consumes 24mW on average, **so one thousand times less**. And
+    we must also note that V100 is running on a server with no GUI and no screen to
+    manage, **while M2 Max manages a 5 K Retina Display**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: After isolating the spikes and averaging their respective energy consumption,
+    I used it to compute the average energy consumption of an epoch in Joules.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As a reminder, a **[Watt](https://en.wikipedia.org/wiki/Watt)** is the unit
+    of power equal to one Joule per second. I don’t use the kWh as this is sometimes
+    poorly understood (because of the presence of the "hour" term). Moreover, kWh
+    is used more as a billing unit, while Joules is used more as a physical unit that
+    is easier to understand.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here are the results of these measures.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Joules per epoch](../Images/414c27652e7f8bca21d38034fb39f63c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Joules per epoch
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We observe that :'
+  prefs: []
+  type: TYPE_NORMAL
+- en: V100 is consuming much more energy than M2 Max in any case
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The smaller the batch size, the more significant the consumption difference
+    is
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: M2 Max shows a much more stable consumption regardless of the batch size compared
+    to V100
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: And here is how many times V100 consumes more energy than M2 Max.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![How many times v100 consumes more energy than M2 Max](../Images/100094c2470eaa0183db83eff71024b8.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: How many times v100 consumes more energy than M2 Max
+  prefs: []
+  type: TYPE_NORMAL
+- en: Depending on the model and batch size, V100 consumes between 2 and 14 times
+    more energy than M2 Max. The bigger the model, the smaller the difference is.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The following table gives the exact ranges.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![How many times v100 consume more energy than M2 Max](../Images/9b181c40a8119cca5c71e0ce1b6f1f27.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: How many times v100 consume more energy than M2 Max
+  prefs: []
+  type: TYPE_NORMAL
+- en: M2 Max consumes less energy, but we previously observed that V100 is also faster
+    on these models. One can argue that consuming two times more energy per epoch
+    but being three times faster makes the V100 globally more efficient.
+  prefs: []
+  type: TYPE_NORMAL
+- en: So, I computed an energy efficiency ratio to determine how many times the M2
+    Max is more efficient than V100\. This is equivalent to "how many times V100 is
+    less efficient than M2 Max" as represented in the plots for convenience.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Its formula is the following.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Energy efficiency ratio](../Images/a6ad59e8c8bd635567c9705c158ef1ad.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Energy efficiency ratio
+  prefs: []
+  type: TYPE_NORMAL
+- en: The bar chart below displays the ratio.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![How many times V100 is less efficient than M2 max](../Images/31dd3b4da7e5f7b79604dd0b4ea78b32.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: How many times V100 is less efficient than M2 max
+  prefs: []
+  type: TYPE_NORMAL
+- en: These results clearly show that M2 Max is much more efficient than V100.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For models 0,1 and 2, M2 Max is always much more energy efficient than V100
+    for every batch size
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: For the batch size of 32, M2 Max is always much more energy efficient than V100
+    in every case
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The only case where V100 becomes slightly more efficient is for model 3 for
+    batch sizes of 512 and 1024
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The following table gives the exact ranges.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![How many times V100 is less efficient than M2 max](../Images/e46ee2d5e9706aed75c1929f8a986302.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: How many times V100 is less efficient than M2 max
+  prefs: []
+  type: TYPE_NORMAL
+- en: On average, M2 Max is 1.21 to 6.84 times more efficient than V100 and can even
+    be more than 11 times more efficient with model 0.
+  prefs: []
+  type: TYPE_NORMAL
+- en: ResNet50
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The previous results show that the difference between M2 Max and V100 relative
+    to the energy consumption per Epoch and efficiency decreases when the model size
+    increases.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s verify it by performing the same tests with **[ResNet50](https://arxiv.org/abs/1512.03385)**,
+    a much bigger model with more than 23 million parameters.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s first compare the average training time per Epoch of M2 Max and V100.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Average training time per epoch](../Images/b6842e16c917b28f3d63788e25069908.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Average training time per epoch
+  prefs: []
+  type: TYPE_NORMAL
+- en: The average training time per Epoch is very near, but V100 always has a small
+    advantage for batch sizes up to 128, which becomes much more significant from
+    a batch size of 512.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s now compare how many times V100 is faster than M2 Max.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![How many times v100 is faster than M2 Max](../Images/f45e0ee7369c7c30d3940bf710931d07.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: How many times v100 is faster than M2 Max
+  prefs: []
+  type: TYPE_NORMAL
+- en: The following table gives the exact ranges.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![How many times v100 is faster than M2 Max](../Images/b625f865214e7d4f9264694a5577edc2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: How many times v100 is faster than M2 Max
+  prefs: []
+  type: TYPE_NORMAL
+- en: V100 is always faster than M2 Max for every tested batch size, ranging from
+    1.13 to 3.27 times faster on average. **But we also note that for the default
+    TensorFlow batch size of 32 and the commonly used batch size of 64, the advantage
+    of V100 is tiny.**
+  prefs: []
+  type: TYPE_NORMAL
+- en: Energy consumption
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: When running the performance test, we also measure the GPU energy consumption
+    (details at the end of the article).
+  prefs: []
+  type: TYPE_NORMAL
+- en: The following chart shows the **M2 Max and V100 GPU energy consumption in Watts**
+    for each batch size.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![ResNet50 Training Energy Consumption](../Images/5813aa7ef1f5981ab4846bf483852513.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: ResNet50 Training Energy Consumption
+  prefs: []
+  type: TYPE_NORMAL
+- en: It is not surprising that V100 consumes more energy than M2 Max. As the batch
+    size increases, both models consume more power, but with a simultaneous decrease
+    in training duration, the overall energy consumption for training decreases.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s now compare the Joules per epoch consumption.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Joules per epoch for ResNet50](../Images/7d18a4deea04853405ab513de7902c67.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Joules per epoch for ResNet50
+  prefs: []
+  type: TYPE_NORMAL
+- en: The V100 consumes much more energy than M2 Max per Epoch for batch sizes up
+    to 128\. This difference becomes smaller for batch sizes of 512 and 1024.
+  prefs: []
+  type: TYPE_NORMAL
+- en: And here is how many times V100 consumes more energy than M2 Max.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![ResNet50 GPU Training energy consumption compared](../Images/1d307d53bab268174e9583fba03cc14b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: ResNet50 GPU Training energy consumption compared
+  prefs: []
+  type: TYPE_NORMAL
+- en: Depending on the batch size, V100 consumes between 1.5 and 7.5 times more energy
+    than M2 Max.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The following table gives the exact ranges.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![ResNet50 GPU Training energy consumption compared](../Images/bcbe006846ccb3e3c9a6f278d39a17d8.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: ResNet50 GPU Training energy consumption compared
+  prefs: []
+  type: TYPE_NORMAL
+- en: And now, let’s compare their energy efficiency.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![How many times V100 is less efficient than M2 max](../Images/5136d9bd8d83fe49d8e912e2676c3747.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: How many times V100 is less efficient than M2 max
+  prefs: []
+  type: TYPE_NORMAL
+- en: These results clearly show that M2 Max is much more efficient than V100 up to
+    batch size of 128, then V100 becomes more efficient for batch sizes of 512 and
+    1024.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The following table gives the exact ranges.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![How many times V100 is less efficient than M2 max](../Images/58219a28f746c878d3264e15190f491e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: How many times V100 is less efficient than M2 max
+  prefs: []
+  type: TYPE_NORMAL
+- en: On average, M2 Max is 2.7 times more efficient than V100 and can even be more
+    than 6.7 times more efficient.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The **[previous article](https://medium.com/towards-data-science/apple-m2-max-gpu-vs-nvidia-v100-p100-and-t4-8b0d18d08894)**
+    compared GPU performances for the whole *fit* function processing, including model
+    initialization and data loading for small models on a few epochs. In this case,
+    M2 Max was faster than V100\. For day-to-day small experiments, M2 Max is a good
+    option for training deep learning models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The question was: what’s happened for bigger models and a high number of epochs?
+    And what about the energy consumption?'
+  prefs: []
+  type: TYPE_NORMAL
+- en: This article compared the performance and energy consumption of M2 Max GPU and
+    V100 for bigger custom models and ResNet50 fully trained on CIFAR-10\. To only
+    consider the pure GPU computing part, instead of the complete *fit* function,
+    we measured the duration of each epoch, removing the first one that is always
+    longer and then computing the average training time per epoch. This procedure
+    removed the memory exchange effect and the difference between CPUs in the two
+    environments.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'On the pure performance side, the results showed that :'
+  prefs: []
+  type: TYPE_NORMAL
+- en: V100 is always faster than M2 Max
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The bigger the model, the bigger the difference, especially for batch sizes
+    of 512 and 1024
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: But surprisingly, when the model size increases a lot, comparing custom model
+    3 (1.6M parameters) with ResNet50 (23M parameters) for batch sizes of 32 and 64,
+    the difference between the two GPUs becomes much smaller with ResNet50 where V100
+    is about 1.13 times faster only compared to 1.7 and 2.1 times faster for model
+    3
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: These results alone make us think V100 is more interesting than M2 Max for training
+    models, but the perspective changed when considering the energy consumption.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We measured the number of Joules per epoch consumed by each GPU for each model
+    and batch size. We also computed an energy efficiency ratio to consider the training
+    time saving related to higher consumption.
+  prefs: []
+  type: TYPE_NORMAL
+- en: M2 Max consumes between 1.5 and 14 times less energy than V100, depending on
+    the model, including ResNet50 and batch size. This difference decreases when the
+    batch size increases.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: M2 Max is always much more efficient for the smallest models than V100.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: M2 Max is much more efficient than V100 up to a batch size of 128 on ResNet50.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: For custom models, on average, M2 Max is 1.21 to 6.84 times more efficient than
+    V100 and can even be more than 11 times more efficient with model 0.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: For RestNet50, on average, M2 Max is 2.7 times more efficient than V100 and
+    can even be 6.7 times more efficient.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: M2 Max is a perfect option for a personal Green AI setup thanks to its very
+    low energy consumption. It also stays silent and cold during the training. An
+    Intel/NVidia configuration in a room is a different story regarding noise and
+    heat.
+  prefs: []
+  type: TYPE_NORMAL
+- en: More generally, a new trend is there. For Green Supercomputing, ARM CPUs like
+    the **[SiPearl](https://sipearl.com/en)** Reha are much more modern and better
+    deals than the old Intel x86 to build scalar nodes. Even Nvidia is now entering
+    the ARM world with **[Grace](https://www.nvidia.com/en-us/data-center/grace-cpu/)**
+    to offer a low-energy alternative.
+  prefs: []
+  type: TYPE_NORMAL
+- en: So, as a conclusion
+  prefs: []
+  type: TYPE_NORMAL
+- en: For people who need pure speed regardless of the impact on the planet, Nvidia
+    will be faster, but only by a minimal magnitude compared to the difference in
+    energy consumption.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: For people concerned with Eco-Friendly or Green AI and those waiting a bit more
+    to get the training done, ARM-based architectures like M2 Max are the way to go.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**A final word about speed vs energy consumption**: Being faster is only essential
+    when a training job (single training or hyper-parameters search) lasts days or
+    weeks. But in these cases, in our research, we generally run our jobs on **[Jean-Zay](http://www.idris.fr/eng/jean-zay/jean-zay-presentation-eng.html)**
+    Supercomputer rather than personal computers.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In most personal computer usage, model training lasts a maximum of a few hours
+    for a job. So the question is: can I wait for 2 hours instead of 1 hour for my
+    results? Knowing my 2-hour job consumes much less energy.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'I’m more concerned with Eco-Friendly AI than pure speed. So my choice is obvious:
+    I’m going to ARM, with M2 Max for small training jobs, but also for inference
+    on some production systems that don’t require GPUs (instances with **[Ampere M128–30](https://amperecomputing.com/products/processors)**),
+    and maybe soon, even for the jobs requiring a Supercomputer (**[SiPearl](https://sipearl.com/en)**),
+    knowing that in this case the GPU nodes will still be NVidia based, at least for
+    the moment.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: How to capture GPU power consumption
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Power consumption for Nvidia GPUs or Apple M can be captured through command-line
+    tools.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I used __ th_e nvidia-sm_i command line for Nvidia, and for M2 Max, I used the
+    MacOSX _powermetric_s command that displays many detailed CPU and GPU statistics,
+    including their energy consumption.
+  prefs: []
+  type: TYPE_NORMAL
+- en: It consists of calling the command every second and capturing the output to
+    a file.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Nvidia power capture
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'For Nvidia, on **[Google Colab](https://colab.research.google.com)** Pro, I
+    first create a shell script to capture the V100 energy consumption every second:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'I run it and capture its PID:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Then, I start the whole training sequence:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: The *tee* command allows me to capture the training output to a file, which
+    is useful for calculating the average epoch duration. At the same time, it displays
+    the output to the notebook so I can monitor the progress. Once the process is
+    completed, I use the *kill* command to stop the energy consumption capture. I
+    find the PID for the process using the *pgrep* command from the previous step.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The energy consumption file looks like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: Then I parse it (one file per batch size) to create a dataframe with time and
+    Watt.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: M2 Max power capture
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'For the M2 Max, I run this first command that captures the GPU energy consumption
+    every second:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: Then, I run the whole training from a Python file with a *tee* like previously.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'At the end of the training, I stop the power capture from the shell with *Ctrl-C*.
+    Here is an example for the ResNet50 test (one file per batch size), where *powermetrics*
+    displays the power in mW:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: Then I simply parse it (one file per batch size) to create a dataframe with
+    time and Watt.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: Then, I filtered the data to keep the highest consumption zone corresponding
+    to where epochs are running.
+  prefs: []
+  type: TYPE_NORMAL
+- en: M2 Max is very stable, so averaging the consumption does not require adjustments;
+    we can use a hard trigger level in Watt to identify when the GPU is doing training.
+    But Nvidia is very unstable as the trigger level can change over time, especially
+    when we do several trainings in a row, like for the four custom models data capture.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The transition between low and high consumption can also be slower, meaning
+    we can capture many values slightly higher than our trigger level but much smaller
+    than the highest levels, meaning the GPU is not yet running the training code.
+    So, to remove this effect of the changing levels and the transition phases, I
+    only kept the values exceeding the quantile 0.3:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: This quantile method is specific to the custom models test. Since the four models
+    and batch size were trained together in a single program, we have only one file
+    to process. However, for ResNet50, training was carried out separately for each
+    batch size, so this quantile method was unnecessary. Instead, I manually selected
+    the zone to capture and avoided power transitions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: You can now use the same method to capture your power consumption.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Sources
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '**Images and Code** : All images and codes in this work are by the author unless
+    explicitly stated otherwise.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Datasets Licences** : [CIFAR-10](https://www.cs.toronto.edu/~kriz/cifar.html)
+    is licensed under the MIT Licence, as per this [paper](https://proceedings.neurips.cc/paper/2021/file/793bc52a941b3951dfdb85fb04f9fd06-Supplemental.pdf),
+    but generally, its license is unknown, as found in [paperswithcode](https://paperswithcode.com/dataset/cifar-10).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[1] Krizhevsky, Alex. [Learning Multiple Layers of Features from Tiny Images.](https://www.cs.toronto.edu/~kriz/learning-features-2009-TR.pdf)
+    (2009).'
+  prefs: []
+  type: TYPE_NORMAL

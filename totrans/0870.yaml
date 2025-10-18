@@ -1,0 +1,261 @@
+- en: Pandas for Data Engineers
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/pandas-for-data-engineers-a191965ac538](https://towardsdatascience.com/pandas-for-data-engineers-a191965ac538)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: In this story, I would like to talk about things I like about Pandas and use
+    often in ETL applications I write to process data. We will touch on exploratory
+    data analysis, data cleansing and data frame transformations. I will demonstrate
+    some of my favourite techniques to optimize memory usage and process large amounts
+    of data efficiently using this library. Working with relatively small datasets
+    in Pandas is rarely a problem. It handles data in data frames with ease and provides
+    a very convenient set of commands to process it. When it comes to data transformations
+    on much bigger data frames (1Gb and more) I would normally use Spark and distributed
+    compute clusters. It can handle terabytes and petabytes of data but probably will
+    also cost a lot of money to run all that hardware. That’s why Pandas might be
+    a better choice when we have to deal with medium-sized datasets in environments
+    with limited memory resources.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Pandas and Python generators
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In one of my previous stories I wrote about how to process data efficiently
+    using generators in Python [1].
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Python for Data Engineers**](https://towardsdatascience.com/python-for-data-engineers-f3d5db59b6dd)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'It’s a simple trick to optimize the memory usage. Imagine that we have a huge
+    dataset somewhere in external storage. It can be a database or just a simple large
+    CSV file. Imagine that we need to process this 2–3 TB file and apply some transformation
+    to each row of data in this file. Let’s assume that we have a service that will
+    perform this task and it has only 32 Gb of memory. This will limit us in data
+    loading and we won’t be able to load the whole file into the memory to split it
+    line by line applying simple Python `split(''n'')` operator. The solution would
+    be to process it row by row and `yield` it each time freeing the memory for the
+    next one. This can help us to create a constantly streaming flow of ETL data into
+    the final destination of our data pipeline. It can be anything – a cloud storage
+    bucket, another database, a data warehouse solution (DWH), a streaming topic or
+    another application. I wrote about data pipeline design here:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Data pipeline design patterns**](https://towardsdatascience.com/data-pipeline-design-patterns-100afa4b93e3)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: So how do we do this in Python?
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Consider this code snippet below. It will process data in chunks using `yield`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Now we would want to create a data frame where data is being processed as a
+    stream of rows (records). In this case, we won’t need to load the whole dataset
+    into the memory as one chunk. This Pandas code will do this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: In a similar way, we can process data in chunks to generate a data frame (below).
+    We still use `cursor.execute(query)` on our database that would extract all records
+    we need but we wouldn’t want to load them into the memory in one go. We will process
+    them in chunks instead and then we will use `pd.concat` to add our new chunk into
+    the final data frame.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Python generators are powerful!
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'We can even yield each chunk from the data frame we create and do something
+    with it, i.e. upload transformed data to cloud storage. In this case, we won’t
+    need to load the whole dataset into the memory. Consider this example below. It
+    will extract data from our database in chunks to load into Pandas. then we will
+    apply some ETL there and upload each chunk to AWS S3\. Now our `df_create_from_batch`
+    is a generator yielding each chunk and we can simply pass this generator to our
+    new function `upload_chunks(chunk_gen,...)` to upload data into cloud storage:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: '`cursor.fetchmany(batch_size)` and `cursor.fetchall()` are typical connection
+    patterns for all modern databases and data warehouse solutions including Snowflake,
+    Postgres and MySQL. Consider this MySQL example below. It will use it too:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Modern DWH solutions are pretty much the same. For instance, in Snowflake we
+    can do that as well and then load it into the data frame.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'I previously wrote about it in one of my stories here [3]:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Advanced ETL Techniques for Beginners**](https://towardsdatascience.com/advanced-etl-techniques-for-beginners-03c404f0f0ac)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Python generators are very useful for scenarios like this one but we can do
+    even more.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can chain generators!
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Let’s imagine that `cursor.fetchmany()` doesn’t exist or won’t work for some
+    reason but we still need to process data in chunks of a given size. We can create
+    our bespoke chunk generator and then pass it to our second generator to apply
+    some ETL logic in chunks. Consider this Python snippet below it chains two generators.
+    This particular technique will be useful when we need to extract data in chunks
+    using a predefined set of ids in SQL query WHERE clause, i.e. running `get_sb_data(sql,
+    ids_str)` using stringified ids parameter.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: Modern data warehouses and Pandas
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Pandas became incredibly popular due to its robust set of data transformation
+    features, including data profiling, cleansing, data frame manipulations and a
+    vast range of connectivity options. It would be reasonable to expect its integration
+    in many data warehouse solution SDKs. Indeed, it is supported by many market leaders.
+    For instance, we can use Pandas and Google Cloud BigQuery library to load data
+    into DWH tables using data frames. We can create our a Cloud Function or an AWS
+    Lambda microservice with the latest version of `google-cloud-bigquery` and `Pandas`
+    library using Docker. Consider this example below. It will provide a function
+    to load data into a BigQuery table using Pandas:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Snowflake DWH has similar features in their Python connector and we can load
+    data from data frames like so:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Snowflake data warehouse offers another improved and extended library called
+    Snowpark to process and load data using Pandas. When we load data into our data
+    warehouse solution using Pandas we can apply the unit test to logic we use in
+    the same way we would do it for any Python app. Consider this example below. It
+    will use `create_dataframe` method:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We can load the whole table into a data frame like so:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Or we can either save it as a table or apply to another table using data frame:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'After we run this we can see that it will be basically translated into this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We can also create Snowflake views, flatten data, filter, cast and chain things
+    using Pandas in Snowflake [4] which makes it an extremely powerful ETL technique.
+    We can apply unit tests with ease when we create views and tables using Snowpark:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: Conclusion
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Pandas library is a great tool for data manipulation, exploratory analysis
+    and data loading. It became incredibly popular due to its robust set of data transformation
+    features, including data profiling, cleansing, data frame manipulations and a
+    vast range of connectivity options. Although there are plenty of articles explaining
+    Pandas basics not many of them actually tell how to use it to load data efficiently.
+    These articles explain how to load large datasets using Pandas and won’t go into
+    the details or further exploratory data analysis. Consider this example below.
+    This is what I keep seeing on the internet again and again:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: With Pandas we can do so much more ETL-wise. Modern data warehouse solutions
+    [5] have it built-in and fully enabled in their libraries and SDKs which makes
+    it a powerful tool for data transformation and loading. I think that being able
+    to process data in data frame chunks coupled with modern DWH capabilities makes
+    data ingestion a lot more functional and easier to unit test. I hope you find
+    this article useful. Please let me know what you think about Pandas and their
+    role in modern ETL process design.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Modern Data Warehousing**](https://towardsdatascience.com/modern-data-warehousing-2b1b0486ce4a)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Recommended read
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[1] [https://towardsdatascience.com/python-for-data-engineers-f3d5db59b6dd](https://towardsdatascience.com/python-for-data-engineers-f3d5db59b6dd)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[2] [https://towardsdatascience.com/data-pipeline-design-patterns-100afa4b93e3](https://towardsdatascience.com/data-pipeline-design-patterns-100afa4b93e3)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[3] [https://towardsdatascience.com/advanced-etl-techniques-for-beginners-03c404f0f0ac](https://towardsdatascience.com/advanced-etl-techniques-for-beginners-03c404f0f0ac)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[4] [https://docs.snowflake.com/en/developer-guide/snowpark/python/working-with-dataframes](https://docs.snowflake.com/en/developer-guide/snowpark/python/working-with-dataframes)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[5] [https://towardsdatascience.com/modern-data-warehousing-2b1b0486ce4a](https://towardsdatascience.com/modern-data-warehousing-2b1b0486ce4a)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[6] [https://pandas.pydata.org/](https://pandas.pydata.org/)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[7] [https://www.dataquest.io/blog/pandas-big-data/](https://www.dataquest.io/blog/pandas-big-data/)'
+  prefs: []
+  type: TYPE_NORMAL

@@ -1,0 +1,621 @@
+- en: Text Generation with GPT
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/text-generation-with-gpt-092db8205cad](https://towardsdatascience.com/text-generation-with-gpt-092db8205cad)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Photo by Aaron Burden on Unsplash](../Images/1e8ccabb1431542516f62fe1569bc16e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Photo by [Aaron Burden](https://unsplash.com/@aaronburden?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
+    on [Unsplash](https://unsplash.com/photos/fountain-pen-on-black-lined-paper-y02jEX_B0O0?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'If you’re working in the data science or machine learning industry, chances
+    are that you’ve heard the term Generative AI before, which refers to AI algorithms
+    capable of creating new content like texts, images, or audio. In this article,
+    we’re going to delve into one of Generative AI models: the GPT model. As you might
+    have guessed, GPT is a foundational model of ChatGPT that can generate sequences
+    of texts.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Specifically, we will shortly discuss the fine-tuning and text generation process
+    of a GPT model. While there are many established libraries and platforms out there
+    that we can use to handle this task, they often abstract away many implementation
+    details, leaving us curious about what actually happens under the hood.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Therefore, we’ll explore the fine-tuning and text generation process in low-level
+    details. This means we’ll cover everything comprehensively, from data preprocessing,
+    model building, setting up the loss function, the fine-tuning process, and the
+    logic behind text generation after fine-tuning the model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: So, without further ado, let’s start with the dataset we’ll be using to fine-tune
+    our GPT model!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: About the Dataset
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The dataset we’ll be using is the _**[TED-talk dataset](https://huggingface.co/datasets/gigant/ted_descriptions)**_,
+    which we can download directly from the HuggingFace Hub. It is listed as having
+    a CC-BY 4.0 license, so there’s no need to worry about copyright.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: In total, the dataset comprises 5705 entries, each containing a URL (*url*)
+    and a description of a TED event (*descr*). For the purpose of this article, we
+    will exclusively use the *descr* part as training data to fine-tune our GPT model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Before we use each description as training data for model fine-tuning, we need
+    to append a special word `<|endoftext|>` to the end of it. This special word will
+    be helpful especially during inference time and we’ll delve the exact reason for
+    this later on in this article. For now, let’s append `<|endoftext|>` to the end
+    of each description in our dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: And that’s all we need from our dataset! Let’s now continue with tokenization
+    process.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: GPT Tokenization
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Our GPT model, much like any other language models, cannot process raw text
+    as an input. Therefore, it is necessary for us to transform our text input into
+    numerical features that can be processed by the model. This process is known as
+    tokenization.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/5e63ef2612cdbe2a8e332510f4599bbb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: There are several methods of tokenization. For instance, BERT uses the SentencePiece
+    method to tokenize input text, while GPT model employs the BPE method.
+  prefs: []
+  type: TYPE_NORMAL
+- en: BPE stands for Byte Pair Encoding, and this method converts our text into numerical
+    features at the sub-word level, allowing a word to possibly have more than one
+    token.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To use BPE, we first need to gather all the available words in our training
+    data. Next, this tokenization method iteratively pairs the most frequent characters
+    from the available words until it reaches the intended vocabulary size that we
+    set in advance. We won’t delve deeper into this tokenization process as it’s not
+    our primary focus in this article. However, if you wish to explore BPE in more
+    detail, you can find additional information ***[here](https://huggingface.co/learn/nlp-course/chapter6/5?fw=pt)***.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In practice, we can implement BPE easily with GPT tokenizer available on HuggingFace.
+    Below is the code to load the tokenizer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'There are three special tokens used by any tokenization method, including GPT
+    tokenizer, to train a language model:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`bos_token`: special token used to indicate the beginning of a sequence'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`eos_token`: special token used to indicate the end of a sequence'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`pad_token`: special token used for padding'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: By default, GPT tokenizer uses a special token `<|endoftext|>`to represent both
+    `bos_token` and `eos_token`, while `pad_token` is set to be optional and the default
+    value is set to *None*. Whether or not we should assign `pad_token` into a dedicated
+    token depends on our data preprocessing method. In this article, we’ll be using
+    padding as part of our data preprocessing method to fine-tune our GPT model, which
+    you’ll see in the later section. For this reason, we should assign `pad_token`
+    into a dedicated token, and as you can see in the code where we load the tokenizer
+    above, we assign `pad_token` to a dedicated token called `<|pad|>`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now that we have initialized the tokenizer, we can start the tokenization process
+    of our input sequence. Let’s say we have the following sequence:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'we can tokenize it with the following code:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'As you can see, the special tokens have dedicated values: `<|endoftext|>` will
+    be converted into 50256, while `<|pad|>` will be converted into 5027\. This tokenized
+    sequence will be the input of our GPT model during the fine-tuning process.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'If you wish, we can alsodecode the tokenization result back into our original
+    sequence with the following method:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: GPT Model
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'GPT stands for Generative Pretrained Model from Transformer. From its name
+    alone, you might have already guessed that the famous Transformer architecture
+    serves as the backbone of this model. One of the most critical components of Transformer
+    architecture is the Transformer layer. In essence, a Transformer layer comprises
+    the following components:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Attention layer:** This layer serves as a fundamental component in the Transformer
+    architecture, allowing the model to capture the semantic meaning of input sequences.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Residual and normalization layer:** This layer facilitates faster convergence
+    during model training. There are two of these layers in a Transformer layer.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Feedforward layer:** A regular self-connected neural network layer placed
+    between the first and second residual & normalization layer.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/69c11eb29471477dec665420377fcf33.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: GPT model consists of several stacks of this Transformer layer and it comes
+    with several variants and evolutions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The very first GPT model was launched by OpenAI in 2018, while the latest version,
+    GPT-4, emerged in 2023\. Each version of GPT represents an improvement over the
+    previous one, and below is a general overview of the evolution of the GPT model:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**GPT-1**: The very first GPT model, launched by OpenAI in 2018, had 117 parameters
+    and 12 stacks of Transformer layers.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**GPT-2**: Introduced by OpenAI in 2019 as an improvement of GPT-1 and it came
+    with several variants. It had parameters ranging from 117 million to 1.5 billion,
+    with Transformer layers ranging from 12 to 48 stacks.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**GPT-3**: Launched in 2020 as an improvement of GPT-2, GPT-3 also featured
+    several variants. It had parameters ranging from 125 million to 175 billion, and
+    Transformer layers ranging from 12 to 96 stacks.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**GPT-3.5**: Introduced by OpenAI as an improvement of GPT-3 and optimized
+    for conversational chat. In this version, the GPT-3 model has been developed by
+    incorporating Reinforcement Learning from Human Feedback (RLHF) to make it more
+    robust in generating texts and responses.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**GPT-4**: Launched in 2023 as an improvement of GPT-3 and GPT-3.5, this is
+    the latest and most advanced model in the GPT series. The detailed architecture
+    of the model itself is still unknown, but it is estimated to have trillions of
+    parameters.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We now understand that the GPT model consists of several stacks of Transformer
+    layers. However, when we examine its architecture, the GPT model appears quite
+    similar to other Transformers-based models, such as BERT. Like GPT, BERT also
+    comprises several stacks of Transformer layers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now, the question arises: what sets GPT apart from other Transformers-based
+    models like BERT? One distinctive difference is that GPT is a Transformer decoder-based
+    model, while other models designed for tasks like text classification, Named Entity
+    Recognition (NER), or question-answering are Transformer encoder-based.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In a Transformer encoder-based model like BERT, the attention layer within a
+    stack of Transformer layer operates in a bi-directional manner. This means that
+    it can consider the entire input sequence, from the first token to the last token,
+    to determine the context of a particular token.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/914167dcf55fc30af49d78523fe5d212.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: The bi-directional nature of the attention layer allows the model to determine
+    the context of each token with respect to the entire input sequence. This property
+    makes the model helpful for text classification, such as determining the sentiment
+    of a review.
+  prefs: []
+  type: TYPE_NORMAL
+- en: On the other hand, in a Transformer-decoder based model like GPT, the attention
+    layer operates in a uni-directional manner. This means that only the preceding
+    tokens should be taken into account when determining the context of a token in
+    a particular position.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/4f05138dbc785ce1af28d3644f9f9668.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'This property is what makes GPT model auto-regressive: it can produce one token
+    at a time based on the context of previous tokens.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The context size of GPT model varies depending on the version. For example,
+    the GPT-1 model has a context size of 512 tokens, GPT-2 has 1024, and GPT-3 has
+    4096\. This means that the GPT-3 model, for example, uses a maximum of 4096 preceding
+    tokens to predict a token at a specific position.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now that we’ve covered the theory, let’s delve into the actual process of fine-tuning
+    a GPT model!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Since GPT-3, GPT-3.5, and GPT-4 are not open-sourced and their size is too large
+    for personal machines, we will focus on using a GPT-2 model instead. This model
+    is open-sourced by OpenAI and is available on HuggingFace for us to use. However,
+    the fine-tuning and text generation concept that we’ll go through in the next
+    section is applicable to any variants of GPT model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/3fc7914a9247b0b24e0c1e994158b0fe.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: The GPT-2 model, as shown in the image above, comes with several variants. The
+    GPT-2 small model comes with 12 stacks of Transformer-decoder layers, while the
+    extra-large one comes with 48 stacks of Transformer-decoder layers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To make everything as simple as possible and to speed up the fine tuning process,
+    we’ll use the GPT-2 small model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As mentioned above, this model consists of 12 stacks of Transformer-decoder
+    layers, and the final stack will output a vector embedding with a size of 768
+    for each token. To map this vector embedding to an actual output (next-token prediction),
+    we need to add a linear layer on top of the final stack of Transformer-decoder
+    layer. The output of the linear layer should be equal to the vocabulary size of
+    GPT-2 model, which, in our case, is 50,258.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s define the model architecture with the help of HuggingFace library
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: GPT Model Fine-Tuning
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'In this section, we’ll fine-tune our GPT-2 model on the TED dataset prepared
+    in the previous section. The first step is to define the DataLoader class for
+    loading the training data in batches. However, if we aim to load the training
+    data in batches, there’s an important consideration: the data in each batch must
+    have the same sequence length.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Each description text in our training data has varying lengths, and this is
+    something that we need to address. One way to solve this is by applying `max_len`
+    parameter during the tokenization process, ensuring that texts with a sequence
+    of tokens longer than `max_len` will be truncated to `max_len`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To set up a proper value for `max_len`parameter, let’s visualize the distribution
+    of sequence length of our dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Image by author](../Images/382cb20214066edc9356aad1183afa01.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: We observe that most, if not all, of our texts have fewer than 256 tokens. Thus,
+    we can set our `max_len` parameter to be 256\. If the sequence length is less
+    than 256, then that sequence will be padded with padding token that we have defined
+    in the previous section until it reaches `max_len`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s create a dataloader class for batch training of our dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Before we fine-tune our model, there is one more step we need to take: defining
+    the loss function.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: For the loss function, we will use the standard cross-entropy loss function,
+    as we can frame the next-token prediction task as a multi-class classification
+    problem. This means that given an input token, we want the model to predict the
+    most likely token available in our vocabulary as the next token to complement
+    our input token.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To train a model for next-token prediction, we can supply our text input sequentially
+    as the training data. As an example, let’s consider an input text ‘*This is a
+    text*,’ which contains four words. We can split this input text into three training
+    data by shifting the text sequentially, one word at a time, and use the next word
+    as the label, as illustrated in the following image.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/304c63992e3d786466f7f270e30ed5c4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: The code below does the same logic as described above in a token level.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now we can fine-tune our model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The training script for fine-tuning our GPT-2 model is a standard PyTorch script
+    that you’ve likely encountered in many tutorials. However, it requires several
+    hours to train our GPT-2 model, even with GPU acceleration, in order to generate
+    meaningful text during the inference time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Therefore, you can implement some steps during the training process, for example
+    saving the model every 4 or 5 epochs, so that you won’t train the model from the
+    very beginning just in case something goes wrong during the fine-tuning process.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you prefer, you can also just download the model weights ***here*** and load
+    them directly for inference.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: GPT Model Text Generation
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Now that we have fine-tuned our model, we can use it to generate text that sounds
+    exactly like TED descriptions, as shown in our training data. There are several
+    steps that we need to understand to use the GPT model for text generation, and
+    we’ll go through these steps in this section.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In a nutshell, the output of our GPT model is a vector with a size equal to
+    the vocabulary size that we set in advance. In our case, the BPE tokenization
+    for GPT-2 in Hugging Face has been trained with a vocabulary size of 50,257, and
+    we added one special token for padding, bringing the final vocabulary size to
+    50,258.
+  prefs: []
+  type: TYPE_NORMAL
+- en: With the help of the Softmax function, the output of our GPT model represents
+    the probability of each token in our vocabulary as the next token given the preceding
+    tokens.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/dfd9146fe63c342847e94a021fb2577c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: At the end, we’ll pick the token with the highest probability as the prediction.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now let’s get deeper into the implementation of text generation using our GPT
+    model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: By default, the GPT model won’t stop generating new token. Thus, we need to
+    specify the maximum number of tokens that we want to generate.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: Aside of specifying the maximum number of tokens generated by the model, we
+    also need to add a constraint in which the model should stop generating a new
+    token as soon as `<|endoftext|>` token is picked as the next token prediction.
+    This is why we need to append `<|endoftext|>` to the end of each training data
+    before fine-tuning process. This special token will act as a sign that our GPT
+    model should stop generating new token.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: GPT model can take thousands of preceding tokens as a context, but in our case
+    as our text has maximum sequence length of 256, then we can set the context size
+    to be 256 as well. This means that our GPT model will only take up to 256 preceding
+    tokens as context to predict the next token.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now we fetch the model prediction. By using the Softmax function, we’ll get
+    a probability of each token in our vocabulary being the next token.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: We can, of course, pick the token with the highest probability as the output.
+    However, this will lead to text generation that is too deterministic. We don’t
+    want the model to always predict the word ‘*car*‘ everytime the context is ‘ I
+    *have a new’*. We need the model to be able to generate various, yet realistic
+    words.
+  prefs: []
+  type: TYPE_NORMAL
+- en: There are several methods that can be used to avoid deterministic nature of
+    text generation in practice. First, we use the method called `top_p`. This is
+    a method where the model picks the smallest possible number of tokens which cumulative
+    probability takes up certain parameter ***p*** that we set in advance. As an example,
+    let’s say we set the `top_p` to be 0.95, then our model will pick smallest possible
+    number of tokens which cumulative probability makes up 95% of probability mass.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/08946d283ee47424536f4a2b5fb2d6cb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: To implement `top_p`, we sort the probabilities of our GPT output. Then, we
+    compute its cumulative probability and apply a filter to only consider outputs
+    whose cumulative probability makes up 95% of the probability mass.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: We can combine `top_p` method with another method called `top_k`, in which the
+    model will only consider the top ***k*** tokens with highest probability. We need
+    to set the ***k*** parameter in advance for this.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/f3ab572090a66f680845690124ad3da7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE17]'
+  prefs: []
+  type: TYPE_PRE
+- en: With the application of `top_k` and `top_p`, instead of having to consider all
+    of the tokens in our vocabulary, we will only end up with small number of promising
+    tokens to consider as the next token. The next step involves recalculating the
+    softmax for this refined set of promising tokens and then randomly selecting one
+    of them as the next token.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE18]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now that we have our next token prediction, we need to append it to the current
+    context to form an updated context for the prediction of the following token.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE19]'
+  prefs: []
+  type: TYPE_PRE
+- en: We can wrap all of the steps that we have done above into a function.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE20]'
+  prefs: []
+  type: TYPE_PRE
+- en: Let’s generate some TED descriptions. Let’s say we give our model a prompt text
+    ‘*How will AI impact*‘ as the context. We can generate the predicted text with
+    the following code.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE21]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Cherry picking a little bit, below are a couple of examples of the text generated
+    by the GPT-2 model after it has been trained for 35 epochs:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: How will AI impact the world? In this thought-provoking talk, futurist Juan
+    Enriquez offers a vision of intelligent life that blends science and design –
+    and makes the case for globalization and the development of AI to solve problems
+    in a way that is both fair, transparent and sustainable.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: How will AI impact our lives? In a talk packed with dystopian implications,
+    AI expert Stephen Hawking offers some ambitious AI research, some realistic threats
+    and realistic tangible ways we can help make future AI smarter and better than
+    we are.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this article, we have learned how to fine-tune a GPT model and how to use
+    it to generate text based on a context provided in advance. I hope this article
+    helps you get started with GPT!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Given the GPT model’s ability to generate text, we can also use it for more
+    advanced applications, such as chatbots, where the model should generate an answer
+    based on a provided question.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As usual, you can find the notebook containing all the code demonstrated in
+    this article at _**[this link](https://github.com/marcellusruben/medium-resources/blob/main/GPT2_TextGeneration/GPT_2_Medium.ipynb)**_.
+  prefs: []
+  type: TYPE_NORMAL

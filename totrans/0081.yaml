@@ -1,0 +1,367 @@
+- en: 'Addressing the Butterfly Effect: Data Assimilation Using Ensemble Kalman Filter'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/addressing-the-butterfly-effect-data-assimilation-using-ensemble-kalman-filter-9883d0e1197b](https://towardsdatascience.com/addressing-the-butterfly-effect-data-assimilation-using-ensemble-kalman-filter-9883d0e1197b)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Source: https://unsplash.com/](../Images/936288f8337890e4df2620c78d1371cc.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Source: [https://unsplash.com/](https://unsplash.com/)'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '1\. Quick Start: Why Data Assimilation'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Many real-world dynamical systems are chaotic, where small changes in initial
+    conditions lead to significant differences in later states. This phenomenon, also
+    known as the butterfly effect, makes it challenging for programmed physical models
+    to predict system behaviors accurately. Data assimilation addresses this issue
+    by integrating observations into model state estimation. It is commonly applied
+    to time-series prediction problems, especially in physical system models like
+    weather forecasting. The Ensemble Kalman Filter (EnKF) is a widely used algorithm
+    in data assimilation with elegant theory and simple implementation, which gains
+    popularity from science to industry.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Illustration of data assimilation. Source: by author.](../Images/5c12b1e927d01b9c1e28397918194f79.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Illustration of data assimilation. Source: by author.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'This post serves as a tutorial on EnKF. It will introduces the basic mathematics
+    of EnKF, provide step-by-step code, and showcase the practical implementation
+    using a toy case. The tutorial is structured as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**1\. Quick Start: Why Data Assimilation**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**2\. Prerequisites**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**3\. Problem Overview**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**4\. How EnKF Works**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**5\. EnKF Implementation**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**6\. Case Study**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**7\. Summary**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**8\. Further Reading**'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 2\. Prerequisites
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: A basic understanding of college-level statistics and linear algebra is sufficient.
+    Feel free to skip the math section if you’re only interested in testing the algorithm.
+    Experience with Python and NumPy is required. The code repository can be found
+    in [https://github.com/YANGOnion/python-data-assimilation-tutorial](https://github.com/YANGOnion/python-data-assimilation-tutorial).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 3\. Problem Overview
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: This tutorial uses rainfall-runoff modeling as a case study, which is a typical
+    time-series prediction problem. The model is simplified to a bucket, where storage
+    first receives rainfall input and experiences evaporation loss, then releases
+    runoff based on the storage level. Rainfall and evaporation rates are the system’s
+    "external inputs", water storage is the system state, and runoff is the observable
+    output.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Illustration of a bucket-type rainfall-runoff model. Source: by author.](../Images/fe7ef364f5313dc9768b216d73ad6192.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Illustration of a bucket-type rainfall-runoff model. Source: by author.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Due to the model’s limited ability to capture the complex real-world processes,
+    discrepancies exist between the simulated and true states, which are later transferred
+    to the output residuals. Data assimilation helps improve the simulation of the
+    output variable by adjusting state values based on real-time output observations.
+    In this tutorial, we manually generate "ground truth" data for the system and
+    compare it with both the simulated and assimilated data, aiming to demonstrate
+    the improvements achieved with EnKF.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Advantages of data assimilation. Source: by author.](../Images/71ba8cdd0cd20c26778047fc9fc50c88.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Advantages of data assimilation. Source: by author.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 4\. How EnKF Works
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 4.1\. Bayesian Interpretation of Kalman Filter
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Data assimilation determines how much model states should be updated based
+    on the observed model output. Sounds familiar? It actually aligns with the idea
+    of Bayesian inference. According to the Bayes’ rule:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/601bfc3346420dd6b47b1591cddea83e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'where **x** is the model states and **y** is the model output. The simulation
+    model consists of two functions, a state transition model *m* and an observation
+    operator *h*:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/b59a973e564e3f9fb4bf24ea16cdee3a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Using Gaussian prior distribution *p*(**x**) and likelihood *p*(**y|x**), we
+    have:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/6cd48069ee00649eb8a4121144f122d0.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'The posterior distribution can be derived as:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![](../Images/abcb1ba4fb1e0380b59f706a194620f5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Here the Kalman Gain **K** balances how much we trust in the model verse the
+    observations. The procedure above for updating model states **x** is called the
+    Kalman Filter (KF).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 4.2\. Ensemble Kalman Filter
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'KF has two major limitations: (1) If model states have extremely high dimensions,
+    we have to store a large covariance matrix of **x** and conduct intense matrix
+    multiplications. (2) If the observation operator *h* is nonlinear, the variance
+    of **y** and the covariance between **x** and **y** can not be explicitly calculated.
+    EnKF solves these two problems by using Monte Carlo sampling of model states.
+    The EnKF procedure is as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Initialization**: Create a ensemble of model states and collect observations:'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![](../Images/b8f0f384c2c9509b56e998cc5bcb25bf.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Forecast step:** Propagate each ensemble member through the state transition
+    to get the prior model states, and then compute the corresponding output:'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![](../Images/eecb6649a64be9019f7cf65bdefbbc6b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Observation update:** Calculate the Kalman Gain **K**:'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![](../Images/c02f583e1da00458359e3aa9ac9d4bdb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Analysis step:** Update the ensemble members, resulting in the posterior
+    model states:'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![](../Images/5f8a0b955c3697232becec4384fb6582.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: '**Iteration:** Initialize the ensemble for next EnKF time step:'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![](../Images/c34c5e51362dd8f5489c13b5af453e47.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Since covariance matrices are calculated empirically from a small ensemble of
+    data, EnKF avoids extensive data storage and algebra computation. Additionally,
+    EnKF relaxes the requirement for a linear observation operator in the KF method.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 5\. EnKF Implementation
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'First import necessary libraries:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 5.1\. EnKF Update Step
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'In an EnKF update step, the posterior ensemble of states from the previous
+    step and the observations from the current step are used to update the current
+    ensemble of states. We define a function to handle this update procedure:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 5.2\. EnKF Loop
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In a time-series prediction problem, such as rainfall-runoff modeling, EnKF
+    runs continuously for each time step, using the updated ensemble of states from
+    the last step. The following function executes EnKF over a period and returns
+    the updated state ensembles for all time steps.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Note that we add certain randomness, i.e., "inflation noise", to the updated
+    ensemble, which prevents the ensemble from collapsing into a narrow range due
+    to the propagation of covariance underestimation over time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 6\. Case Study
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 6.1\. Data Generation
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: First, we define functions to generate synthetic "ground truth" for the states
+    and output observations in the rainfall-runoff modeling case. The function `true_state_transition`
+    is the true system process of model *m*, and `true_observation_operator` is the
+    true system process of model *h* that generates observations with measurement
+    noises. These functions are unseen during the assimilation process.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: We also have simulation models for *m* (`state_transition`) and *h* (`observation_operator`)
+    in the rainfall-runoff modeling case. These models are approximates the system
+    process and are subject to representative errors. This means, they simulate the
+    states and output variable with certain discrepancy to the true values generated
+    by `true_state_transition` and `true_observation_operator`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: Using these functions and synthetic external inputs – rainfall data (`rainfall_data`)
+    and evaporation rate (`evap_coef_data`)—the following code produces the ground
+    truth model states (`true_states`) and output observations (`observations_y`),
+    as well as the simulated model states (`sim_states`) and output (`simulations_y`).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 6.2\. EnKF Application
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'We choose an ensemble size of 30 and run the EnKF with the randomly initialized
+    ensemble to get the updated ensemble of model states for all time steps:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: 6.3\. Evaluation
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Finally, we compare the ground truth with the simulated and assimilated values
+    respectively, for both model states and output variable. The following two figures
+    show that the ground truth values are closer to the assimilated values than to
+    the purely simulated values, demonstrating the effectiveness of EnKF in improving
+    runoff modeling. Without EnKF, small differences between the simulated and true
+    states amplify over time, illustrating a clear "butterfly effect".
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Model state trajectories (true vs. simulated vs. assimilated) in the case
+    study. Source: by author.](../Images/ca09c718a0199b6ad13c76e0d5a7c1d6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Model state trajectories (true vs. simulated vs. assimilated) in the case study.
+    Source: by author.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Model output trajectories (true vs. simulated vs. assimilated) in the case
+    study. Source: by author.](../Images/daa10a7b1a8f99bad91d2bcaaec49b00.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Model output trajectories (true vs. simulated vs. assimilated) in the case
+    study. Source: by author.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 7\. Summary
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Data assimilation helps address the "butterfly effect" in the physical simulation
+    of dynamical systems. Through this post, you have learned the math behind the
+    Ensemble Kalman Filter and applied it to solve a simple data assimilation problem
+    with fewer than 200 lines of code. You are encouraged to replace the simulation
+    model with those from your own study fields, even if they are highly complex physical
+    models. You can also play with the code in more practical scenarios, such as multiple
+    output variables and missing observations.
+  prefs: []
+  type: TYPE_NORMAL
+- en: EnKF is not the only winner in data assimilation. Upcoming tutorials will explore
+    other elegant algorithms, such as variational data assimilation. Please follow
+    me on [Medium](https://medium.com/@yangwconion) to get updates on future articles.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 8\. Further Reading
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[https://en.wikipedia.org/wiki/Ensemble_Kalman_filter](https://en.wikipedia.org/wiki/Ensemble_Kalman_filter)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[https://earth.esa.int/eogateway/documents/20142/3016005/EO-Summer-School-6-4D-Var-and-incremental-4D-Var.pdf](https://earth.esa.int/eogateway/documents/20142/3016005/EO-Summer-School-6-4D-Var-and-incremental-4D-Var.pdf)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[https://www.met.reading.ac.uk/~darc/training/ecmwf_collaborative_training/EnKF_Lecture1_Sanita.pdf](https://www.met.reading.ac.uk/~darc/training/ecmwf_collaborative_training/EnKF_Lecture1_Sanita.pdf)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL

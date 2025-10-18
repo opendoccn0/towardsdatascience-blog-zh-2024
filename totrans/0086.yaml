@@ -1,0 +1,482 @@
+- en: Advanced Query Transformations to Improve RAG
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/advanced-query-transformations-to-improve-rag-11adca9b19d1](https://towardsdatascience.com/advanced-query-transformations-to-improve-rag-11adca9b19d1)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Image by author. AI Generated.](../Images/a752c107b60085e64e1cbdff0b7c82f5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author. AI Generated.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Retrieval augmented generation has become one of the most discussed topics in
+    generative AI literature. With the daily influx of blog articles and scientific
+    papers, it can be challenging to stay updated. However, the popularity of RAG
+    is well-deserved, as no other solution has proven as efficient for mitigating
+    hallucinations in large language models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: RAG enhances a language model’s general knowledge with reliable external sources
+    like Wikipedia pages, private PDFs, etc. That’s why the most important step for
+    RAG is to ensure that our retrieval finds the right documents to feed into the
+    model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We need RAG so much because we currently face limitations in fitting full documents
+    into the context window. Reasons include restricted token length for model inputs,
+    the proportional increase in computational cost, and issues like "lost in the
+    middle" which refers to a phenomenon where models struggle to use information
+    found in the middle of a long input context [2].
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Relationship between model performance and the position of the relevant information
+    in the context window.[2]](../Images/dd63b1d3f17881d6ca39510ee4dec772.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Relationship between model performance and the position of the relevant information
+    in the context window.[2]
+  prefs: []
+  type: TYPE_NORMAL
+- en: If the retrieved documents are too long or irrelevant, as the saying goes, garbage
+    in, garbage out.
+  prefs: []
+  type: TYPE_NORMAL
+- en: There are many techniques for enhancing RAG, creating the additional challenge
+    of knowing when to apply each. In this article, we will analyze query transformations
+    and how to use a router to select the appropriate transformation based on the
+    input prompt.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The idea behind query transformations is that the retriever may not consider
+    a user’s initial prompt particularly similar to the relevant documents in the
+    database. In these cases, we can modify the query to increase its relevance to
+    our sources before retrieving and feeding them to the language model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We will start with a simple RAG application by loading three Wikipedia pages
+    about Nicolas Cage, The Best of Times (the television pilot in which Nicolas Cage
+    made his acting debut), and Leonardo DiCaprio.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We will then split the documents into chunks of 256 characters with no overlap.
+    These chunks will be embedded and indexed in a Vector Store, which stores everything
+    in memory by default, but if you want persistent options, dozens of options are
+    available.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now, we have to make sure that the model answers only based on the context and
+    does not rely on its training data, even if it may have previously learned the
+    answer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: We will test the RAG application we just created using two more complex queries.
+    Let’s take a look at the first one.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Query 1 – "Who directed the pilot that marked the acting debut of Nicolas
+    Cage?"**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The first challenging query requires linking multiple pieces of information:
+    Nicolas Cage’s acting debut and the director of that specific film. The prompt
+    mentions only Nicolas Cage, while the director’s name is not included anywhere.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Since the model doesn’t know the name of the television pilot that marked Cage’s
+    debut, called "The Best of Times", it cannot retrieve the relevant details from
+    the documents we indexed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Simple RAG output for the first query. Image by author](../Images/2a4e77c31e7560440a22967deb5b51cf.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Simple RAG output for the first query. Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Query 2 – "Compare the education received by Nicolas Cage and Leonardo DiCaprio."**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: For the second query, the retriever selects relevant chunks of text only about
+    Leonardo DiCaprio’s education. The chunks about Nicolas Cage are irrelevant, so
+    we cannot get an accurate comparison.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Simple RAG output for the second query. Image by author.](../Images/d113fcfcc4b466f914670563a733eaac.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Simple RAG output for the second query. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s analyze some query transformation techniques and see which works best
+    in each case.
+  prefs: []
+  type: TYPE_NORMAL
+- en: HyDE
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '![HyDE. Image by the author.](../Images/94a16cca448272004482420ee2546510.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: HyDE. Image by the author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Hypothetical Document Embeddings (HyDE) is a technique for generating document
+    embeddings to retrieve relevant documents without needing actual training data.
+    First, an LLM creates a hypothetical answer in response to a query. While reflecting
+    patterns of relevance to the query, this answer includes information that might
+    not be factually accurate.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Next, both the query and the generated answer are transformed into embeddings.
+    The system then identifies and retrieves actual documents from a predefined database
+    that are closest to these embeddings in the vector space.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Illustration of the HyDE model [3]](../Images/a608957d3805c012c3139ccb7f15e491.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Illustration of the HyDE model [3]
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Query 1**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![HyDE RAG output for the first query. Image by author.](../Images/78fbda403f9997d8805688fae893f5d1.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: HyDE RAG output for the first query. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We have made some partial progress – the model’s answer is still incorrect,
+    but it has moved closer to the right response. Specifically, it was now able to
+    identify the name of the television pilot ("Best of Times"). Let’s see what the
+    hallucinated answer looks like.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![HyDE output for the first query. Image by author.](../Images/ff9280d401fd33b412d13508b4ebb6c3.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: HyDE output for the first query. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: While it is not true that Francis Coppola directed "The Best of Times", at least
+    the hallucination included the movie’s name.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Query 2**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![HyDE RAG output for the second query. Image by author.](../Images/369f462ffa53426f53dd267d7deb09f4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: HyDE RAG output for the second query. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The answer is correct because the hallucinated answer improved the output significantly.
+    The LLM already had information about the actors’ education in the training data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![HyDE output for the second query. Image by author.](../Images/f6743b8f72d2523396401f6009c120bb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: HyDE output for the second query. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Sub Questions
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The Sub Questions technique uses a divide-and-conquer approach to handle complex
+    questions. It first analyzes the questions and breaks them down into simpler sub-questions.
+    Each sub-question targets different relevant documents that can provide part of
+    the answer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The engine then gathers the intermediate responses and synthesizes all the partial
+    results into a final response.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Query 1**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Sub Questions RAG output for the first query. Image by author.](../Images/d275d355ec525c13dbd0bb979b1095b6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Sub Questions RAG output for the first query. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Generated Sub Questions for the first query. Image by author.](../Images/6ea357091917a4cc0ab90f5f9dce32f6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Generated Sub Questions for the first query. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: There are no ways to break down this question into simpler sub-questions that
+    would make it easier to answer. The model tried to generate one sub-question but
+    didn’t provide any additional context beyond the original query, wasting computation
+    on ineffective transformations.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Query 2**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Sub Questions RAG output for the second query. Image by author.](../Images/23e3296d9c2f5b73b10da1025e6fc841.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Sub Questions RAG output for the second query. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Generated Sub Questions for the second query. Image by author.](../Images/9bee73640abc46beeafac3de835b87dc.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Generated Sub Questions for the second query. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This time, generating sub-questions was extremely useful because we needed to
+    compare two distinct pieces of information – the educational backgrounds of two
+    different people. Each sub-question can be answered independently using the retrieved
+    context.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Multi-Step Query Transformation
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '![Self-ask + Search Engine [1]](../Images/05b69342e90726597cfa08725f4908cd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Self-ask + Search Engine [1]
+  prefs: []
+  type: TYPE_NORMAL
+- en: The multi-step query transformation approach is based on the self-ask method,
+    where the language model asks and answers follow-up questions to itself before
+    answering the original question. This helps the model combine facts and insights
+    it learned separately during pretraining.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The original paper showed that LLMs often fail to compose two facts together,
+    even if they know each one independently. For example, a model may know Fact A
+    and Fact B but fail to deduce the implication of A and B together.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The self-ask method aims to overcome this limitation. At test time, we simply
+    provide the prompt and question to the model. Then, it automatically generates
+    any necessary follow-up questions to connect facts, compose reasoning steps, and
+    decide when to stop [1].
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Query 1**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Don Mischer directed the pilot that marked the acting debut of Nicolas Cage.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: This is the first time we have had a correct answer to this query! Let’s see
+    the intermediate questions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![MultiStepQueryEngine output for the first query. Image by author.](../Images/cdfa4ca43ac7750f250cda1ea375302b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: MultiStepQueryEngine output for the first query. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The output of the first sub-question was the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Best of Times pilot that marked the acting debut of Nicolas Cage was not
+    directed by anyone in the Coppola family. It was directed by Rod Amateau.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'Having identified the pilot name, the second sub-question now asks specifically
+    about the director:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Who directed the Best of Times pilot that marked the acting debut of Nicolas
+    Cage?
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: This multi-step approach helped the model build on the additional context from
+    the prior question and led us to the correct answer.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Query 2**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Nicolas Cage received education in the field of theater, film, and television
+    at UCLA School of Theater, Film and Television. On the other hand, Leonardo DiCaprio
+    attended the Los Angeles Center for Enriched Studies, Seeds Elementary School,
+    and John Marshall High School. However, DiCaprio dropped out of high school and
+    later earned a general equivalency diploma.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![MultiStepQueryEngine output for the second query. Image by author.](../Images/b47c3a8ae671e43704737dd5a753d6a2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: MultiStepQueryEngine output for the second query. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The multi-step approach was also useful in this case. Our opinion is that for
+    the second query, the sub-question technique from before is a better fit because
+    it can be parallelized. The questions are independent and don’t need to build
+    on top of each other. But a multi-step approach can also be useful.
+  prefs: []
+  type: TYPE_NORMAL
+- en: RouterQueryEngine
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Each query transformation proved useful for different cases. The sub-question
+    decomposition works best for questions that can be broken into simpler sub-questions,
+    like comparing Nicolas Cage and Leonardo DiCaprio’s education.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Multi-step transformation works best for queries that require exploring context
+    iteratively, like linking multiple facets of information.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Simple queries might not need any transformations at all, and applying them
+    would be a waste of resources.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To handle choosing between all these cases, we can use a *RouterQueryEngine*
+    – we give an LLM a set of tools for query transformations and let it decide the
+    best one to apply based on the input prompt.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: We created a router that allows selection between no transformation, sub-question
+    decomposition, or multi-step transformations as needed for each unique query.
+    Let’s examine how the router reasons about which approach to take.
+  prefs: []
+  type: TYPE_NORMAL
+- en: First of all, we will choose a very simple question that needs no transformations.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![RouterQueryEngine output choosing simple_tool. Image by author.](../Images/7e041a891fbe8b5c00dce7f6007bb72b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: RouterQueryEngine output choosing simple_tool. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The router made the right choice by assessing that the query is relatively simple.
+    No query transformations are needed to decompose or expand this question since
+    it asks directly about a single fact regarding Nicolas Cage’s occupation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![RouterQueryEngine output choosing sub_question_tool. Image by author.](../Images/bf7b31cb066f0eba4db790854357e5e3.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: RouterQueryEngine output choosing sub_question_tool. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To answer a comparative question, the router accurately broke it down into simpler
+    sub-questions about each individual.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![RouterQueryEngine output choosing multi_step_tool. Image by author.](../Images/58718199e52d06980c0eb04db457a25d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: RouterQueryEngine output choosing multi_step_tool. Image by author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For the third query, the router recognizes that answering correctly requires
+    linking multiple pieces of contextual information – specifically, identifying
+    the pilot episode that marked Cage’s acting debut and then determining who directed
+    that particular pilot.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Conclusion**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: As we have explored, enhancing RAG through advanced query transformations can
+    significantly improve model performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: While query transformation is just one of many techniques for improving retrieval,
+    it demonstrates the potential and need for customized analysis that merges retrieval
+    with the reasoning capabilities inherent to LLMs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: . . .
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*If you enjoyed this article, join **[Text Generation](https://textgeneration.substack.com/)**
+    – our newsletter has two weekly posts with the latest insights on Generative AI
+    and Large Language Models.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: _You can find the full code for this project on [GitHub](https://github.com/partycia/query_transformations)._
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*You can also find me on [LinkedIn](https://www.linkedin.com/in/ibrezeanu/).*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: . . .
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**References**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[Measuring and Narrowing the Compositionality Gap in Language Models](https://arxiv.org/abs/2210.03350)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[Lost in the Middle: How Language Models Use Long Contexts](https://arxiv.org/abs/2307.03172)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[Precise Zero-Shot Dense Retrieval without Relevance Labels](https://arxiv.org/abs/2212.10496)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL

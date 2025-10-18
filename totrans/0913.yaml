@@ -1,0 +1,343 @@
+- en: 'PySpark Explained: The InferSchema Problem'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/pyspark-explained-the-inferschema-problem-12a08c989371](https://towardsdatascience.com/pyspark-explained-the-inferschema-problem-12a08c989371)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Whether you’re a data scientist, data engineer, or programmer, reading and processing
+    CSV data will be one of your bread-and-butter skills for years.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Most programming languages can, either natively or via a library, read and write
+    CSV data files, and PySpark is no exception.
+  prefs: []
+  type: TYPE_NORMAL
+- en: It provides a very useful **`spark.read`** function. You’ll probably have used
+    this function along with its **`inferschema`** directive many times. So often
+    in fact that it almost becomes habitual.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If that’s you, in this article, I hope to convince you that this is usually
+    a bad idea from a performance perspective when reading large CSV files, and I’ll
+    show you what you can do instead.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Firstly, we should examine where and when inferschema is used and why it’s so
+    popular.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The where and when is easy. Inferschema is used explicitly as an option in the
+    **spark.read** function when reading CSV files into Spark Dataframes.
+  prefs: []
+  type: TYPE_NORMAL
+- en: You might ask, "What about other types of files"?
+  prefs: []
+  type: TYPE_NORMAL
+- en: The schema for Parquet and ORC data files is already stored within the files.
+    So explicit schema inference is not required.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For JSON files, schema inference is applied implicitly by PySpark, so there’s
+    no need to use it for those either.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In non-CSV text files, PySpark normally reads each line of the file into a one-column
+    Dataframe so, again, schema inference is not required.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Explicit schema inference is popular when dealing with CSV data because it solves
+    two common problems.
+  prefs: []
+  type: TYPE_NORMAL
+- en: First, you may not always know the number and data types of the columns in the
+    CSV data you want to read.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Second, even if the CSV schema is well-defined and known, manually crafting
+    a schema for files with many fields to pass into your CSV read function can be
+    cumbersome.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Using inferschema makes a pretty good fist of solving the above problems on
+    your behalf, saving you a load of time and effort. But it comes with a big downside
+    that we’ll talk about later.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the rest of this article, I’ll show you when you ***can*** use inferschema
+    when you shouldn’t and what to do instead.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Setting up a development environment
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: If you want to follow along with the code in this article, you’ll need access
+    to a PySpark development environment.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you’re lucky enough to have access to PySpark either through your work, via
+    the cloud, or a local install, go ahead and use that. Or, if you haven’t already,
+    click on the link below to learn how to use a great online development tool called
+    Databricks Community Edition for free.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Databricks is a cloud-based platform for data engineering, machine learning,
+    and analytics built around Apache Spark and provides a unified environment for
+    working with big data workloads. The founders of Databricks created Spark, so
+    they know their stuff.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**How to access a FREE online Spark development environment**](https://ai.gopubby.com/how-to-access-a-free-online-spark-development-environment-ad8dbba75ed4)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Sourcing a large CSV data file
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We don’t need a complicated data set for our purposes. A set of synthetic sales
+    data with the following schema will suffice.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`order_date` (date)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`customer_id` (int)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`customer_name` (str)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`product_id` (int)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`product_name` (str)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`category` (str)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`quantity` (int)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`price` (float)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`total` (float)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: To source a good-sized data set, I created a PySpark program to create synthetic
+    data and ran it on DataBricks to generate an approximately 10 million record CSV
+    test file. Here is that program.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here are what the first few records look like in tabular form.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: A typical inferschema use case
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now that we have our data, let’s look at how you might typically read this data
+    into a Dataframe using inferschema.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: So, we’re just reading the data into a data frame and then having a quick look
+    at the schema. For small to medium-sized CSV files, this code and the use of inferschema
+    are absolutely fine.
+  prefs: []
+  type: TYPE_NORMAL
+- en: When Spark sees this directive, it examines our input file and derives the most
+    suitable data types for the fields. This can be a useful and time-saving benefit.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can see the schema of our DataFrame from the output of the printSchema()
+    call.
+  prefs: []
+  type: TYPE_NORMAL
+- en: However, for very large files, there is a big snag. That’s because when the
+    inferschema option is used, Spark has to **read** **the whole file** and check
+    each record before it can derive its final schema.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For files that contain millions or even billions of records, that is a serious
+    performance bottleneck.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To give you an idea of the kind of performance hit you can expect to receive,
+    I timed reading my input file with and without using inferschema.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Run 1 – with inferschema**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Run 2— without inferschema**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: As you can see, the runtime is significantly greater when using inferschema
+    than without.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Using inferschema imposed a 31-second overhead on this code. This might seem
+    insignificant, but remember that the size of our input file in big data terms
+    was still relatively modest. If you had hundreds, thousands or more large CSVs
+    to process, it soon adds up.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Importantly, too, if we look at the schema imposed on the data ***without***
+    using inferschema,
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: PySpark has just assigned the String type to each input field. This is not ideal
+    if we need to do further processing or analysis on this data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: So we have a quandary,
+  prefs: []
+  type: TYPE_NORMAL
+- en: Use inferschema. Slower ingestion but accurate data types.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Don’t use inferschema. Quicker ingestion but inaccurate data types.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We know that inferschema is a useful option when reading CSV files, but how
+    do we get around the performance problem when dealing with bigger CSV files?
+  prefs: []
+  type: TYPE_NORMAL
+- en: I have a couple of suggestions that mean you ***can*** both ingest large CSV
+    data quickly ***and*** have an accurate schema.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Workarounds
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 1/ Using a pre-defined schema
+  prefs: []
+  type: TYPE_NORMAL
+- en: The first method involves removing the use of inferschema altogether. Instead,
+    using the built-in PySpark SQL data types – StructType and StructFields – we construct
+    a schema that corresponds to our CSV field types.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can then feed our pre-made schema into the **.schema** option of the **spark.read**
+    command. This method can only be used if you already know the schema of your CSV
+    data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For our example,
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: In our read statement, instead of using inferschema, we use the **.schema**
+    directive like this:-
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: 2/ This second method is useful if you don’t know in advance the schema of your
+    input CSV file(s) or if they contain numerous fields that would make using the
+    first method overly time-consuming.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The main idea is to use inferschema on a small CSV file that’s a subset (just
+    a handful of records) of the larger CSV. Once we have that schema, we can apply
+    it when reading the main CSV file.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The creation of the small subset CSV file can be done manually or programmatically
+    if this is to be part of an automated pipeline.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the example below, I’ve assumed that the smaller, sample CSV file has already
+    been created.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: Using inferschema on the small, sample CSV has almost no performance overhead,
+    but as a side effect, we get a derived schema that will be the same as the one
+    required for the big CSV file. We just supply that schema in the **.schema** option
+    of the **spark.read** function when reading the big file.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Summary
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: We’ve examined the use of one of the most common file reading options used in
+    PySpark when ingesting CSV data files – the **`inferschema`** directive.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I showed that even though it’s a useful option, it can impose a serious performance
+    hit when reading very large CSV data files. This is because when inferschema is
+    used, PySpark has to read the whole file before deciding on the final schema of
+    the file.
+  prefs: []
+  type: TYPE_NORMAL
+- en: That being said, I also highlighted a couple of workarounds that showed you
+    how to avoid using inferschema altogether or to use it in conjunction with other
+    methods to still be able to read large CSV files quickly.
+  prefs: []
+  type: TYPE_NORMAL
+- en: _That’s all for me for now. Hopefully, you found this article useful. If you
+    did, please check out my profile page at [this link](https://medium.com/@thomas_reid).
+    From there you can see my other published stories and subscribe to get notified
+    when I post new content._
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Click on these links for more of my articles related to subjects covered in
+    this story that I think you’ll enjoy.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**PySpark Explained: Delta Table Time Travel Queries**](https://towardsdatascience.com/pyspark-explained-delta-table-time-travel-queries-84d074c9db35)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[**1 Billion Row Challenge – Part 2**](https://levelup.gitconnected.com/1-billion-row-challenge-part-2-19ef66ddab53)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL

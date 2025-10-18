@@ -1,0 +1,874 @@
+- en: 'Automated Prompt Engineering: The Definitive Hands-On Guide'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/automated-prompt-engineering-the-definitive-hands-on-guide-1476c8cd3c50](https://towardsdatascience.com/automated-prompt-engineering-the-definitive-hands-on-guide-1476c8cd3c50)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: What is this about?
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Automated Prompt Engineering (APE) is a technique to automate the process of
+    generating and refining prompts for a Large Language Model (LLM) to improve the
+    model’s performance on a particular task. It uses the idea of prompt engineering
+    which involves manually crafting and testing various prompts and automates the
+    entire process. As we will see it is ***very*** similar to automated hyperparameter
+    optimisation in traditional supervised machine learning.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In this tutorial we will dive deep into APE: we will first look at how it works
+    in principle, some of the strategies that can be used to generate prompts, and
+    other related techniques such as exemplar selection. Then we will transition into
+    the hands-on section and write an APE program from scratch, i.e. we won’t use
+    any libraries like DSPy that will do it for us. By doing that we will get a much
+    better understanding of how the principles of APE work and are much better equipped
+    to leverage the frameworks that will offer this functionality out of the box.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As always, the code for this tutorial is available on [Github](https://github.com/marshmellow77/automated-prompt-engineering-from-scratch)
+    (under [CC BY-NC-SA 4.0 license](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.en)).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Why is it important?
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: When working with organisation I observe that they often struggle to find the
+    optimal prompt for an LLM for a given task. They rely on manually crafting and
+    refining prompts and evaluating them. This is extremely time consuming and is
+    often a blocker for putting LLMs into actual use and production.
+  prefs: []
+  type: TYPE_NORMAL
+- en: And it can sometimes feel like alchemy, as we are trying out different prompts,
+    trying different elements of structure and instructions in hopes of discovering
+    a prompt that finally achieves the desired performance. And in the meantime we
+    actually don’t even know what works and what doesn’t.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author - Created with Imagen 3](../Images/9b810500c378a853f22890396ace7b84.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author – Created with Imagen 3
+  prefs: []
+  type: TYPE_NORMAL
+- en: And that’s just for one prompt, one LLM, and one task. Imagine having to do
+    this in an enterprise setting where there are several LLMs and hundreds of tasks.
+    Manual prompt engineering quickly becomes a bottleneck. It’s slow and, maybe even
+    worse, limits our ability to explore the full range of possibilities that LLMs
+    offer. We also tend to fall into predictable patterns of thinking, which can constrain
+    the creativity and effectiveness of our prompts.
+  prefs: []
+  type: TYPE_NORMAL
+- en: I, for example, always tend to use the same old tricks with LLM prompts, such
+    as chain-of-thought and few-shot prompting. And there’s nothing wrong with that
+    – often, they lead to better results. But I’m always left wondering whether I’ve
+    ‘squeezed the most juice’ from the model. LLMs, on the other hand, can explore
+    a much wider space of prompt designs, often coming up with unexpected approaches
+    that lead to significant performance gains.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To give a concrete example: In the paper *[The Unreasonable Effectiveness of
+    Eccentric Automatic Prompts](https://arxiv.org/pdf/2402.10949),* the authors found
+    that the following prompt worked really well for the Llama-70B model:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Command, we need you to plot a course through this turbulence and locate
+    the source of the anomaly. Use all available data and your expertise to guide
+    us through this challenging situation.**'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '**Captain’s Log, Stardate [insert date here]: We have successfully plotted
+    a course through the turbulence and are now approaching the source of the anomaly.**'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: I mean who would ever come up with a prompt like that? But when experimenting
+    with APE over the past few weeks, I’ve seen over and over again that LLMs are
+    very creative when it comes to coming up with these kind of prompts, and we will
+    see that later in the tutorial as well. APE allows us to automate the process
+    of prompt optimisation and tap into unlocked potential for our LLM applications!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The principles of Automated Prompt Engineering
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Prompt Engineering
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: After lots of experimentation, organisations are now at a point where they are
+    considering using LLMs in production for a variety of tasks such as sentiment
+    analysis, text summarisation, translation, data extraction, and code generation,
+    amongst others. Many of these tasks have clearly defined metrics, and the model
+    performance can be evaluated right away.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Take code generation, for example: we can immediately assess the accuracy of
+    the generated code by running it through compilers or interpreters to check for
+    syntax errors and functionality. By measuring metrics such as the percentage of
+    code that compiles successfully and whether the code actually does what we want
+    it to do, can quickly determine the performance of the LLM on that task.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'One of the best ways to improve a model’s performance on a given task where
+    the metrics are clearly defined is ***prompt engineering***. In a nutshell, prompt
+    engineering is the process of designing and refining the input prompts given to
+    an LLM to elicit the most accurate, relevant, and useful responses. In other words:
+    prompts are one of the ***hyperparameters*** (amongst others such as *temperature*,
+    *top K*, etc) that can be tuned and refined to improve the model’s performance.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: It turns out, however, that manual prompt engineering is time-consuming and
+    requires a good understanding of prompt structures and model behaviours. It can
+    also be difficult for certain tasks to convey instructions accurately and succinctly.
+    And it is suboptimal by nature, because as humans we don’t have the time to try
+    out every possible prompt and its variations.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author - Created with Imagen 3](../Images/75b6d5848138b590c990b005f857e53d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author – Created with Imagen 3
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'It’s a bit like _[hyperparameter optimisation](https://en.wikipedia.org/wiki/Hyperparameter_optimization)_
+    (HPO) in the good old days of supervised machine learning (ML): Manually trying
+    out different learning rates, number of epochs, batch sizes, etc was suboptimal
+    and just not practical. And just like that gave rise to automated HPO back then,
+    the challenges of manual prompt engineering will, in my opinion, lead to the rise
+    of **automated prompt engineering (APE)**.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The core idea behind APE
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In automated HPO for supervised ML, various strategies can be used to systematically
+    explore different combinations of values for the hyperparameters. Random search
+    was pretty simple and straightforward by sampling a fixed number of hyperparameter
+    combinations from a defined search space. A more advanced technique that takes
+    into consideration was Bayesian search, which builds a probabilistic model of
+    the objective function to intelligently select the most promising hyperparameter
+    combinations for evaluation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can apply the same principles to APE, but we first need to address the fact
+    that a prompt is a different type of hyperparameter, as it is text-based. In contrast,
+    traditional ML hyperparameters are numerical, making it straightforward to programmatically
+    select values for them. However, automatically generating text prompts is much
+    more challenging. But what if we had a tool that never tires, capable of generating
+    countless prompts in various styles while continuously improving them? We would
+    need a tool proficient in language understanding and generation… and what could
+    that be? That’s right, it would be an LLM!
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'And it doesn’t stop there: In order to evaluate the response of an LLM in a
+    programmatic way we often need to extract the essence of a model response and
+    compare it to the ground truth. Sometimes that can be done with regular expressions,
+    but more often than not it is not that easy – the model’s response can be formulated
+    in such a way that it is not easy for regular expressions to extract the actual
+    answer. Let’s say the LLM needs to assess the sentiment of a tweet. It might analyse
+    the tweet and respond with'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*"The overall sentiment of this tweet is negative. The user expresses dissatisfaction
+    with the concert experience, mentioning that they didn’t have a positive experience
+    because the music was too loud and that they couldn’t hear the singer."*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: It will be hard to extract the essence of this analysis via regular expression,
+    especially since both words (*positive* and *negative*) are in the response. And
+    if you’re thinking that an LLM would be good at quickly comparing this sentiment
+    analysis to the ground truth (which is usually just the word *negative*) you’d
+    be correct. Therefore we will use yet another LLM to evaluate a model’s response
+    and calculate the metric.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This works because we use the LLMs for distinct tasks. Unlike a scenario where
+    an LLM writes an essay and the same LLM reviews and critiques that essay we use
+    LLM for tasks that are independent from each other and that are well within the
+    realm of their capabilities.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The APE Workflow
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Taking everything we discussed so far and bring it together we arrive at the
+    following workflow of an APE run:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/98d63ec5885a78df7f0e3df2aa4d40b6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s discuss what is happening here:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To get started with APE we need to bring the following ingredients: (1) a ***labelled
+    dataset*** representative of the task we want to create an optimised prompt for,
+    (2) an ***initial prompt***, and (3) an ***evaluation metric*** that we can hill
+    climb against. This is, again, very similar to HPO in supervised ML, where we
+    would bring a training dataset, initial starting value(s) for hyperparameters,
+    and an evaluation metric.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Start with initial prompt:** We kick of the APE workflow with sending the
+    initial prompt and the dataset to the target LLM, which is the LLM which we want
+    to use in production and for which we want to create an optimised prompt.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Generate a Response:** The LLM will generate responses based on the dataset
+    and the initial prompt. If we had, for example, 10 tweets and the initial prompt
+    was "Identify the sentiment in this tweet" the target LLM will create 10 responses,
+    one sentiment classification for each tweet.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Evaluate the Response:** Because our dataset is labelled we have the ground
+    truth for each tweet. The evaluator LLM will now compare the ground truths against
+    the outputs of the target LLM and determine the performance of the target LLM
+    and store the results.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Optimise the Prompt:** Now the optimiser LLM will come up with a new prompt.
+    Exactly how it does that we will discuss below. But as already discussed, this
+    is analogous to how new values for hyperparameters in are chosen, and their are
+    different strategies for that.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Repeat Steps 3–5:** The process of generating responses, evaluating them,
+    and optimising the prompt is repeated iteratively. With each iteration, the prompt
+    gets refined, leading (hopefully) to better and better responses from the LLM.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Select the Best Prompt:** After a certain number of iterations or when a
+    satisfactory performance level is reached we can stop the workflow. At this point
+    the best-performing prompt (along with the scores of all prompts) will be sent
+    back to the user.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: This automated process allows APE to experiment with lots of different prompts
+    within a short amount of time, much faster than any human could.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Strategies for prompt optimisation
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Now, let’s dive into the strategies of prompt optimisation and let’s start
+    with the simplest one: ***random prompt optimisation.*** Despite its simplicity
+    this strategy can yield surprisingly effective results.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Random prompt optimisation
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Like HPO with random search, random prompt optimisation takes a "brute-force"
+    approach. With this strategy we let the optimiser LLM generate a series of random
+    prompts, independent from the prompts and results that came before. The system
+    doesn’t try to learn from previous results; instead it simply explores the wide
+    range of potential prompts randomly.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Optimisation by PROmpting (OPRO)
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: If random prompt optimisation is analogous to random search in HPO, OPRO is
+    analogous to Bayesian search. This strategy was introduced in [this paper](https://arxiv.org/pdf/2309.03409)
+    by Google Deepmind. In OPRO we leverage the results from previous iterations and
+    try actively to hill climb against the evaluation metric. OPRO keeps track of
+    the scores of all previous prompts and sorts this history of prompts based on
+    their performances in a***n optimisation trajectory***, which becomes a valuable
+    source of information, guiding the optimiser LLM towards more effective prompts.
+    If this sounds a bit abstract right now, don’t worry – once we implement this
+    strategy from scratch it becomes clear very quickly.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The key to OPRO is the ***meta-prompt***, which is used to guide the optimiser
+    LLM. This meta-prompt includes not only the usual task description and examples,
+    but also the optimisation trajectory. With this prompt the optimiser LLM can analyse
+    patterns in the optimisation trajectory, identifying the elements of successful
+    prompts and avoiding the pitfalls of unsuccessful ones. This learning process
+    allows the optimiser to generate increasingly more effective prompts over time,
+    iteratively improving the target LLM’s performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/e1c39ca5b07f92d06f86dad5d9db40d9.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We have now reviewed all the theoretical concepts necessary to get started
+    with implementing our very own APE workflow from scratch. But before we do that
+    I want to quickly touch two things: (1) Introducing few-shot prompting and its
+    place in APE and (2) existing APE frameworks.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Beyond Prompt Optimisation: A Glimpse into Exemplar Selection**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: While prompt optimisation plays a crucial role in APE, it’s not the only tool
+    in our toolbox. Before we delve into another powerful technique, let’s take a
+    quick detour to discuss few-shot prompting. As you probably already know, LLMs
+    sometimes need a little nudge in the right direction. Instead of just providing
+    them with instructions and hoping for the best, we can provide them with a few
+    examples of the desired output. This is called ***few-shot prompting***, and it
+    can significantly enhance the LLM’s understanding and performance for the task
+    at hand.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Few-shot prompting can be added to APE via ***exemplar selection***, which
+    aims to find the best few-shot examples for a given task, further enhancing the
+    effectiveness of an optimised prompt. The ides is that once we have found a well-performing
+    optimised prompt through OPRO we can use a few examples to try to further improve
+    the target LLM’s performance. This is where exemplar selection comes in: it systematically
+    tests different sets of examples and keeps track of their performances. And just
+    like prompt optimisation it would automatically determine the best few-shot examples
+    for a given task and a given (optimised) prompt.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is another area of research with immense potential in the realm of APE,
+    but for the purposes of this blog post, we’ll focus solely on prompt optimisation.
+    I will leave exploring exemplar selection as an exercise for you to improve upon
+    the prompt optimisation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Existing APE frameworks
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'You might also be wondering: "If APE is so powerful, are there already tools/libraries/frameworks
+    that can do it for me?" The answer is yes, of course! Libraries like [DSPy](https://github.com/stanfordnlp/dspy)
+    provide ready-made solutions for implementing prompt optimisation (and exemplar
+    selection) techniques. These libraries handle the complex algorithms behind the
+    scenes, so you can focus on using APE without getting bogged down in the technical
+    details.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: But, while these libraries are undoubtedly useful, they often operate as black
+    boxes, hiding the inner workings of the optimisation process. The aim of this
+    blog post and tutorial, however, is to for us to understand what goes on under
+    the hood. And for that, we will get our hands dirty with some coding, and we start
+    right now! 🧑‍💻
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Implementing APE from scratch
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Enough with this pesky theory – let’s get our hands dirty! In this section,
+    we’ll implement the OPRO algorithm from scratch using ***Python***, ***Vertex
+    AI***, and the ***Gemini 1.5 models***. We’ll break down the process step by step,
+    with clear explanations and code snippets along the way. By the end, we’ll have
+    a working OPRO implementation that we can use to optimise our own LLM projects.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The dataset
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: When we talked about the APE workflow we said we need to provide a dataset which
+    we can use to "train" the optimiser LLM. In order to see some uplift in performance
+    we need to use a dataset/task that is hard for LLMs to get right.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Enter the world of geometric shapes – a domain where LLMs often struggle. Spatial
+    reasoning and the interpretation of abstract visual descriptions don’t come naturally
+    to these models and often they fail at tasks that humans find rather easy. For
+    our implementation we choose the _**[geometric_shapes](https://huggingface.co/datasets/lukaemon/bbh/viewer/geometric_shapes)**_
+    dataset from the [Big-Bench Hard](https://github.com/suzgunmirac/BIG-Bench-Hard)
+    (BBH) benchmark (which is open under the [MIT license](https://github.com/suzgunmirac/BIG-Bench-Hard/blob/main/LICENSE)):
+    Given a full SVG path element containing multiple commands, the LLM must determine
+    the geometric shape that would be generated if one were to execute the full path
+    element. Here is an example:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/c40e18eb02e826083cae39926186c74e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Preparing the Data: Training and Test Sets**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In a typical data science project, we split our data into two sets: a training
+    set used to train our model (or, in this case, optimise our prompts) and a test
+    set used to evaluate the model’s performance on unseen data. This separation ensures
+    that we’re not ***overfitting*** to the training data and that our model can generalise
+    to new examples.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'For our OPRO implementation, we’ll follow the same principle. We’ll randomly
+    select 100 examples from the geometric shapes dataset to form our training set
+    and another 100 examples for our test set. The code below demonstrates how to
+    do this using the Hugging Face datasets library:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'This code loads the geometric shapes dataset, shuffles it randomly (using a
+    fixed seed for reproducibility), selects the first 100 examples for training,
+    the next 100 examples for testing, and saves them as CSV files. With our data
+    neatly prepared, we’re ready for the next step: Creating a baseline.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Creating a baseline
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Before we explore whether and how much performance increase we can achieve with
+    APE we need to establish a baseline to be able to measure its impact.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We’ll start by evaluating how well our target LLM performs on the training
+    data – the data we’ll use to guide the prompt optimisation process. This will
+    give us a benchmark for comparison and highlight the need for prompt optimisation.
+    Here’s the Python code for running this baseline evaluation, using Vertex AI and
+    the Gemini 1.5-flash model:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'This code loads our training data and allows us to input an initial prompt
+    which will be used to generate responses. These model responses are then evaluated
+    by the *PromptEvaluator* class which calculates the accuracy of the model with
+    this prompt. Here is how the prompt evaluator works in detail:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Response Generation:** The prompt_evaluator takes our prompt and uses it
+    with the target LLM (*gemini-1.5-flash* in our case) along with the questions
+    from the dataset to generate responses for each question.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Comparison with Ground Truth:** The prompt evaluator the compares each model
+    answer with the corresponding ground truth.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Accuracy Calculation:** The prompt_evaluator counts how many responses match
+    the ground truth and calculates the accuracy.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Below an example of such an evaluation:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/f2dca46736253b936b8feb6c8408c860.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this case the target model’s response contained the correct answer *(E)*
+    and the evaluation model compared that response with the ground truth and returned
+    ***true***, indicating that the target LLM solved the task correctly.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Establishing the baseline**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now let’s go ahead and create a baseline for very basic prompt:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '"Solve the given problem about geometric shapes."'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/849569cc81abeeacb2625c20b327908d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'As we can see the performance is a not great with only 36% accuracy, there
+    should be plenty of room for improvement. Before we use APE, though, let’s try
+    another prompt using a technique that has proven to be quite impactful with LLMs
+    despite only a minimal alteration of the original prompt: chain-of-thought (CoT)
+    reasoning. CoT prompts guide the LLM to break down complex problems into smaller
+    steps, leading to more logical and accurate reasoning.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Our CoT prompt will be:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '"Solve the given problem about geometric shapes. **Think step by step.**"'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/3218a09b4b995325ad828259ece575b2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Interesting: the accuracy jumps to 52% on the training data, demonstrating
+    that even a simple add-on like *"Think step by step"* can significantly enhance
+    the LLM’s performance. Let’s use this improved prompt as our baseline and starting
+    point for APE workflow.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Implementing the OPRO optimiser
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'So, we already have implemented the evaluation mechanism for the baseline and
+    now we are almost ready to implement the optimiser, which is the missing piece
+    in the puzzle to complete our APE workflow. Let’s do this step by step (pun intended
+    😉 ):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**1\. Setting the Stage: Models and Configurations**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We have already seen that we use Gemini 1.5 Flash as target model. This means
+    that, by the end of this process, we want to deploy 1.5 Flash into production
+    with an optimised prompt. Here is the full list:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Target LLM:** This is the LLM we’re trying to optimise for the geometric
+    shapes task. We’ll use ***gemini-1.5-flash*** because it’s fast and cost-effective,
+    making it ideal for real-world applications where speed and efficiency are crucial.
+    We use a temperature of zero because we want to reduce creativity (and possible
+    hallucinations) for this task as much as possible.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Optimiser LLM:** This LLM is responsible for generating and refining the
+    prompts, a task that demands creativity and nuance. We’ll use the more powerful
+    ***gemini-1.5-pro*** to ensure we get high-quality and diverse prompt suggestions.
+    We also want this model to be rather creative, which is why we use temperature
+    0.7.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Eval LLM:** It turns out that comparing a free form answer with a ground
+    truth is a rather straightforward task for LLMs. Because of that we can again
+    use the cost-efficient 1.5 Flash for this task with a temperature of zero.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**2\. Crafting the Meta-Prompt**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As mentioned earlier, the meta-prompt is the guiding mechanism that instructs
+    the optimiser LLM on how to generate effective prompts. It’s like a recipe that
+    combines (1) the optimisation goal, (2) examples of the task, and (3) the history
+    of previous prompts and their performance – the optimisation trajectory.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Here’s the skeleton for the meta-prompt template we’ll be using:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: I have some prompts along with their corresponding accuracies. The prompts are
+    arranged in ascending order based on their accuracy, where higher accuracy indicate
+    better quality. {prompt_scores}
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Each prompt was used together with a problem statement around geometric shapes.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: This SVG path element draws a (A) circle (B) heptagon (C) hexagon (D) kite (E)
+    line (F) octagon (G) pentagon (H) rectangle (I) sector (J) triangle (B) Write
+    a new prompt that will achieve an accuracy as high as possible and that is different
+    from the old ones. …
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'Notice the _**{prompt_scores}**_ placeholder. This is where the optimisation
+    trajectory will be inserted during runtime. As a reminder: we will sort these
+    prompt-accuracy pairs in ascending order of accuracy, meaning the least effective
+    prompts will appear first, and the most effective ones will be at the end. This
+    helps the optimiser LLM to identify patterns and trends in prompt performance,
+    learning which prompts were less and which were more successful.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**3\. The OPRO Loop: Generate, Evaluate, Refine**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now we have everything in place and we can let the APE algorithm generate a
+    fixed number of prompts, evaluate them, and refine the prompts based on the meta-prompt
+    and the optimisation trajectory in it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'N.B.: To speed up this process, we will leverage the power of asynchronous
+    programming. This allows us to send multiple requests to the Gemini API simultaneously
+    and process the responses in parallel, rather than waiting for each request to
+    complete one by one.'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: To use asynchronous programming with the Gemini API, you’ll need to ensure you
+    have an appropriate Queries Per Minute (QPM) limit set in your Vertex AI project
+    settings. Higher QPM limits allow for more parallel requests, further accelerating
+    the evaluation process. Alternatively, we could reduce the number of records in
+    the dataset.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'The main logic of the loop is a s follows (details can be found in the code
+    in the GH repo):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: '***Sidenote: A peek into the optimiser’s "thought process"***'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'What I found quite fascinating when running this workflow was inspecting the
+    optimiser’s "though process" when trying to come up with new prompts. Just as
+    instructed in the meta-prompt it analyses the previous results and identifies
+    patterns:'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/e82a8bed08d90744a2839077b4d76d48.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: It then proposed a new prompt based on that analysis. The double square brackets
+    around the new prompt serve as a clear delimiter, making it easy for our code
+    to identify and extract the new prompt from the optimiser’s output.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '**4\. Organising the Results**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To make it easy to analyse the results of our APE run, our code will create
+    a dedicated folder for each run, organised with timestamps. Within this folder,
+    we will have a subfolder for each generated prompt, named prompt_1, prompt_2,
+    and so on. Let’s peek inside one of these prompt folders:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**prompt.txt:** This file contains the plain text of the prompt itself. We
+    can easily open this file to see the exact wording of the prompt.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**evaluation_results.csv:** This CSV file holds the detailed evaluation results
+    for the prompt. We find the following columns:'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**question:** The original question from the training data.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**answer:** The correct answer to the question.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**model_response:** The response generated by the target LLM when given this
+    prompt.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**is_correct:** A boolean value indicating whether the LLM’s response was correct.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/21f92408a0c602df83da5589192570dd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: By examining these files for each prompt, we can gain insights into how different
+    prompts influence the LLM’s performance. We can analyse the specific questions
+    the LLM got right or wrong, identify patterns in successful prompts, and track
+    the evolution of prompt quality over time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In addition to these prompt-specific folders, the main run folder will also
+    contain the final results:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**prompt_history.txt:** A file listing the prompts in the order they were generated,
+    providing a chronological view of the optimisation process.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**prompt_history_chronological.txt:** A file listing the prompts sorted by
+    their accuracy on the training data, allowing you to see the progression of prompt
+    quality.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/8bb99880fab6898ba5f96f854742a009.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**5\. Selecting and testing the best-performing prompt**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: After completing all iterations of the OPRO loop, we will have a collection
+    of prompts and their associated accuracies, neatly stored in the run folder. At
+    the end of the run, the program will output the best-performing prompt, its accuracy,
+    and the improvement over the starting prompt.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/9fc7f4c8f44a5c7c949e401220e548cc.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Wow, 81%, that is quite the improvement! And the new prompt is also quite creative,
+    in my opinion: **It came up with the idea to count how many "L" commands are in
+    the SVG path and uses that as an indicator for which shape has been drawn!**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We can now use this prompt and incorporate it into your LLM workflow. But before
+    we do that there is one more test we should run: Testing this prompt on the unseen
+    test data. This will tell us whether the prompt’s effectiveness generalises beyond
+    the training data.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'First we need to establish a baseline on the ***test data*** (the baseline
+    we establish above was for the ***training data***):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/2c93963d370749575a8060f484bbbb64.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: We achieve 54% accuracy on the test data with our CoT prompt. This will serve
+    as our benchmark for evaluating the effectiveness of our APE run.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now let’s run our optimised prompt on this test dataset:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/c9cb4896cebc7d5706a7ab3d4c13f25f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**We achieved 85%!** That is an amazing improvement of 31 percentage points
+    compared to our CoT prompt 😃'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Conclusion**'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Congratulations! We have successfully discovered a new, better performing prompt
+    for the _**geometric_shapes**_ dataset. It’s a testament to the power of APE and
+    the effectiveness of the OPRO algorithm.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As we now have see, crafting effective prompts can significantly impact an LLM’s
+    performance, but the manual process of tweaking and experimenting can be time-consuming
+    and difficult to scale. That’s why, in my opinion, APE is starting to emerge as
+    a game-changer, enabling us to harness the power of automation to optimise prompts
+    and unlock the full potential of LLMs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In this blog post, we’ve explored the core ideas of APE, focusing on a the OPRO
+    strategy – the *"Bayesian search"* of prompt optimisation. We’ve seen how OPRO
+    uses a meta-prompt that incorporates the optimisation trajectory, allowing the
+    optimiser LLM to learn from past successes and failures and iteratively refine
+    its prompt generation strategy.
+  prefs: []
+  type: TYPE_NORMAL
+- en: But we didn’t stop at theory – we also got practical by implementing an APE
+    workflow from scratch using Vertex AI and Google’s Gemini 1.5 models. By building
+    it ourselves, we gained a deeper understanding of the process and are now well
+    equipped to use APE when deploying LLM workloads into production. Our implementation
+    successfully discovered a new prompt that boosted the accuracy on the challenging
+    _**geometric_shapes**_ task from a baseline of 49% to an impressive 85% on the
+    unseen test dataset.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Of course, our implementation is just a starting point. There are many ways
+    to enhance it further. You could experiment with different meta-prompt structures,
+    incorporate human feedback into the optimisation process, explore more sophisticated
+    evaluation metrics, or even combine OPRO with other APE techniques like exemplar
+    selection. The possibilities are vast, and the potential for improvement is immense.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Feel free to use the code repository (which is under [CC BY-NC-SA 4.0 license](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.en))
+    to explore APE and improve upon the current implementation 🤗
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Heiko Hotz
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 👋 Follow me on [Medium](https://heiko-hotz.medium.com/) and [LinkedIn](https://www.linkedin.com/in/heikohotz/)
+    to read more about Generative AI, Machine Learning, and Natural Language Processing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 👥 If you’re based in London join one of our [NLP London Meetups](https://www.meetup.com/nlp_london/).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by author](../Images/89843a84c25fc0011287fcdba4b323bf.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by author
+  prefs: []
+  type: TYPE_NORMAL

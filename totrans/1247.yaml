@@ -1,0 +1,993 @@
+- en: 'Vision Mamba: Like a Vision Transformer but Better'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/vision-mamba-like-a-vision-transformer-but-better-3b2660c35848](https://towardsdatascience.com/vision-mamba-like-a-vision-transformer-but-better-3b2660c35848)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Image by Sascha Kirch.](../Images/bdf770b18d99f88a5494370ed1399b75.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by [Sascha Kirch](https://medium.com/@SaschaKirch).
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is part 4 of my new multi-part series [🐍 Towards Mamba State Space Models
+    for Images, Videos and Time Series](https://medium.com/@SaschaKirch/list/mamba-state-space-models-for-images-videos-and-timeseries-861ae0ad08fb).
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: The field of computer vision has seen incredible advances in recent years. One
+    of the key enablers for this development has been undoubtedly the introduction
+    of the Transformer. While the Transformer has revolutionized natural language
+    processing, it took us some years to transfer its capabilities to the vision domain.
+    Probably the most prominent paper was the [Vision Transformer (ViT)](https://arxiv.org/abs/2010.11929),
+    a model that is still used as the backbone in many of the modern architectures.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'It’s again the Transformer’s *O(L²)* complexity that limits its application
+    as the image’s resolution grows. Being equipped with the [Mamba selective state
+    space model](https://medium.com/towards-data-science/here-comes-mamba-the-selective-state-space-model-435e5d17a451?sk=602b692eda48c19b2b2f4b0a7198bbcb),
+    we are now able to let history repeat itself and transfer the success of SSMs
+    from sequence data to non-sequence data: Images.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '❗ Spoiler Alert: VisionMamba is 2.8x faster than [DeiT](https://arxiv.org/abs/2012.12877)
+    and saves 86.8% GPU memory on high-resolution images (1248×1248) and in this article,
+    you’ll see how this is possible.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Mamba State Space Models for Images, Videos and Time Series**](https://medium.com/@SaschaKirch/list/861ae0ad08fb)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Outline
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[Where We Left Off in Part 3](#5b2f)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[History Repeats Itself: From Vision Transformer to Vision Mamba](#9253) 2.1
+    [Why Are ViT’s Images Worth 16×16 Words?](#e18b) 2.2 [Why Not Using Pixels Instead
+    of Patches?](#3d2d) 2.3 [How Does Mamba Fits into All This?](#6fa1) 2.4 [Going
+    Bidirectional](#4da4) 2.5 [Isn’t Attention and Selectivity Basically the Same?](#6bb1)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[Architecture of Vision Mamba](#4471) 3.1 [Vision Mamba Encoder Block](#02b3)
+    3.2 [What’s the Best Bidirectional Design?](#bda3) 3.3 [Position Embeddings: Why
+    and Where to Place Them?](#6bf2) 3.4\. [What Kind of Positional Embeddings Are
+    Used?](#2f69)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[Experiments: Vision Mamba vs. Transformers](#4393) 4.1 [Performance: Classification,
+    Detection and Segmentation](#466e) 4.2 [Resources: Speed and Memory Footprint](#dbc0)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[Wrapping Up Vision Mamba](#cd4b) 5.1 [Summary](#c918) 5.2 [Continue Reading
+    Part 5](#5b1f)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[Further Readings & Resources](#f370)'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Where We Left Off in Part 3
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[**Here Comes Mamba: The Selective State Space Model**](https://towardsdatascience.com/here-comes-mamba-the-selective-state-space-model-435e5d17a451)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: In part 3 we introduced Mamba as a new general-purpose architecture similar
+    to the multi-head attention in the Transformer decoder. It incorporated selectivity
+    into the state space model, transforming it into time-varying system.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We gained a whole lot in terms of performance, but we lost the duality of the
+    LTI system, where a recurrent system can be represented as a convolution.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Hence Mamba was still fast at inference time but had to develop a new technique
+    to enable fast and efficient training: the selective scan algorithm.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: This algorithm combined the associative parallel scan, kernel fusion, and the
+    recomputation of gradients and carefully designed a CUDA implementation to be
+    competitive with the Transformer in terms of performance and surpassing it in
+    terms of speed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '2\. History Repeats Itself: From Vision Transformer to Vision Mamba'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: It was a big day for deep learning, when back in 2017 A. Vaswani et .al. introduced
+    the transformer architecture in [Attention Is All You Need](https://arxiv.org/abs/1706.03762).
+    This new model architecture did not only allow parallelizing the training process
+    but also had basically no intrinsic bias and it seemed that the more data you
+    throw at it the more performant it became.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Nearly everything related to sequences was done with the Transformer, resulting
+    in a revolutionary time for NLP with prominent architectures like [BERT](https://arxiv.org/abs/1810.04805),
+    [GPT](https://arxiv.org/abs/2005.14165) or [T5](https://arxiv.org/abs/1910.10683).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'People desperately wanted to benefit from the Transformer’s performance and
+    its scaling laws for other data modalities beside text, but it wasn’t until 2020,
+    when another big paper by A. Dosovitskiy et. al. was released, finally applying
+    Transformers on images: [An Image is Worth 16×16 Words: Transformers for Image
+    Recognition at Scale](https://arxiv.org/abs/2010.11929).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: And here we are, in 2024, with a new promising architecture, namely Mamba, previously
+    applied only to sequence-like data such as text and analog signals. What could
+    be the next step? 🤔
+  prefs: []
+  type: TYPE_NORMAL
+- en: Exactly, take the vision transformer paper and simply replace all occurrences
+    of the word "Transformer" with the word "Mamba" and we are done!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 1: Comparing the ViT-Vision Transformer and the ViM-Vision Mamba models.
+    Images taken from A. Dosovitskiy et. al. and L. Zhu et. al., annotated by Sascha
+    Kirch.](../Images/d6f1ce780ef0dbc732121e57fe1120c7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 1: Comparing the ViT-Vision Transformer and the ViM-Vision Mamba models.
+    Images taken from [A. Dosovitskiy et. al.](https://arxiv.org/abs/2010.11929) and
+    [L. Zhu et. al.](https://arxiv.org/abs/2401.09417), annotated by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Ok, that wasn’t a good joke. Off course it is not that simple and there is much
+    more to it.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**❓ So, why would we like to replace the Transformer with Mamba in the first
+    place when working with images?**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2.1 Why Are ViT’s Images Worth 16×16 Words?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'What a strange thing to say… It is actually quite simple: The Transformer originates
+    from natural language processing, where it was applied on sequences of words.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In ViT, to leverage the power of the Transformer for computer vision, an image
+    was divided into 16×16 patches, and each patch was fed as an input into the Transformer.
+    What previously have been words have now been individual image patches.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 2: Comparing Transformer architectures for image classification and
+    language modelling. Image by Sascha Kirch.](../Images/7a17916767f674315274158b9f0ed58f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 2: Comparing Transformer architectures for image classification and
+    language modelling. Image by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'From this we can make quite an interesting observation: the Transformer block
+    itself is independent from the data modality and from the actual task. It simply
+    inputs a set of vectors and outputs a set of vectors. The way the data is prepared
+    depends on the data modality at hand and the task we want to solve depends on
+    what we are doing with those output vectors.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Coming back to ViT: We said the image was divided into 16×16 patches. The entire
+    image though had a resolution of only 224×224 pixels during training (384 during
+    fine-tuning), meaning each patch had a size of 14×14 pixels.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2.2 Why Not Use Pixels Instead of Patches?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Even for that low resolution and that relatively large patch size, the compute
+    requirements were already quite intense. The reason for that is that the work
+    complexity of the Transformer scales quadratically with the sequence length *L,*
+    often described as *O(L²)*. This is the direct consequence of the attention mechanism
+    that for each of the *L* tokens calculates how much it attends to the *L* other
+    tokens. For 2D image patches that is even worse than for 1D sequence data. If
+    you double the resolution (let’s say *448×448*) you end up with 4x more patches,
+    i.e. *32×32=1024* instead of *16×16=256* as before.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**❗ So, high resolution images are quite complicated to realize with a Transformer.**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: A looot of research has been focused on making the attention mechanism faster
+    (e.g. [Linformer](https://arxiv.org/abs/2006.04768) and [FlashAttention](https://arxiv.org/abs/2205.14135))
+    or be able to process higher resolution images e.g. the [Swin Transformer](https://arxiv.org/abs/2103.14030)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'To gain some intuition on that, let’s see how the number of image patches changes,
+    if we keep the patch size constant and double image height and image width:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 3: Increase in number of patches if doubling the image''s resolution
+    while keeping the patch''s resolution fixed. Image by Sascha Kirch.](../Images/a9803b0beda6b93201d3db766efd7bcc.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 3: Increase in number of patches if doubling the image’s resolution
+    while keeping the patch’s resolution fixed. Image by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'And now lets see what happens if we keep the resolution of the image constant
+    and simply decrease the size of the patch:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 4: Increase in number of patches if keeping the image''s resolution
+    fixed while dividing the patch''s resolution by 2\. Image by Sascha Kirch.](../Images/27b068fdc9f80cdb91140006ff0441ee.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 4: Increase in number of patches if keeping the image’s resolution fixed
+    while dividing the patch’s resolution by 2\. Image by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In both cases the number of patches increased by a factor of 4\. Note that we
+    only talked about the increase in the sequence length *L*. For the attention mechanism
+    in the Transformer with its work complexity *O(L²)* that would mean a factor of
+    4*²=16* more computations and memory.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Also think about the performance impact of the patch size for a moment: the
+    larger the patch, the more difficult it becomes to deal with smaller objects in
+    the image. Decreasing the size of the patch has the same effect as increasing
+    the resolution of the image and rapidly increases the number of patches.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**❗ Small patches are also quite complicated to realize with the standard Transformer
+    architecture.**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: I guess by now you have a good intuition what would happen in an extreme case
+    of taking a 4k image with its 3840×2160 pixels and using a patch size of 1×1\.
+    It would result in a sequence length of 8,294,400\. Not saying it is a good idea
+    to use such small patches, but you get the idea. 🤓
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Get an email whenever Sascha Kirch publishes 🚀** _Get an email whenever
+    Sascha Kirch publishes 🚀 Looking to learn more about deep learning or simply stay
+    up to dat_e…medium.com](https://medium.com/@SaschaKirch/subscribe)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 2.3 How Does Mamba Fits into All This?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In previous parts of this series we introduced [state space models](https://medium.com/towards-data-science/structured-state-space-models-visually-explained-86cfe2757386)
+    and especially [Mamba](https://medium.com/towards-data-science/here-comes-mamba-the-selective-state-space-model-435e5d17a451)
+    as an alternative to the Transformer architecture that promises better scaling
+    laws with increased sequence lengths in terms of compute and memory requirements.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Towards Mamba State Space Models for Images, Videos and Time Series**](https://towardsdatascience.com/towards-mamba-state-space-models-for-images-videos-and-time-series-1e0bfdb5933a)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Up until now, Mamba has been designed for and applied on data of sequential
+    nature like time signals or text. The challenge with images is, they are inherently
+    non-sequential and contain spatial information such as local texture and global
+    structure.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Images are divided into patches and those are unrolled into a sequence, but
+    there are many ways to unroll the image patches into a sequence. So, which one
+    should we use?
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 5: Various ways to unroll a 2D grid of patches into a 1D sequence
+    of patches. Image by Sascha Kirch.](../Images/ee490340d1647318b78f2c582033f134.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 5: Various ways to unroll a 2D grid of patches into a 1D sequence of
+    patches. Image by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Recall that Mamba is a state space model. It recurrently updates its states
+    from the previous state and new inputs. Hence, the order of inputs is quite important!
+    In the attention-based Vision Transformer we didn’t really need to care, because
+    the attention mechanism has access to all other tokens of the sequence at any
+    time. As long as we add the positional encoding to associate the patch with its
+    spatial position we are fine.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s consider the following example comparing state space models with attention-based
+    model on which information of the input is available in their states at different
+    positions:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 6: State Space Model vs. Attention: How much information is contained
+    in the model''s state at different positions of the sequence. Image by Sascha
+    Kirch.](../Images/87f8a547cda779e4ec1a23b6392a64ca.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 6: State Space Model vs. Attention: How much information is contained
+    in the model’s state at different positions of the sequence. Image by [Sascha
+    Kirch](https://medium.com/@SaschaKirch).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Note that in case of state space models, because of their recurrent nature,
+    the state in the beginning of the sequence is less informed than the state at
+    the end of the sequence. In the attention-based model, each state is equally informed
+    by all other inputs of the sequence, regardless of their position.
+  prefs: []
+  type: TYPE_NORMAL
+- en: ❓ **The question is, how do we add information of later patches in the sequence
+    to earlier ones when using the SSM on images?**
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2.4 Going Bidirectional
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Well, one way to add information is to run the SSM twice: once forward and
+    once backward. After that, we combine their respective results ([Later in section
+    3](#4471) we’ll see how this is done when diving into the architecture).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 7: How a bidirectional scan of the sequence affects the information
+    contained in the state of the SSM at different positions of the sequence. Image
+    by Sascha Kirch.](../Images/210d20618b0713663f5f5a84d26382dc.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 7: How a bidirectional scan of the sequence affects the information
+    contained in the state of the SSM at different positions of the sequence. Image
+    by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We can make some interesting observations here:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: If we are looking at some state *h* in the middle of the sequence, let’s say
+    *h[3]*, the final state is informed from both the forward and the backward passes.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: In state towards the end of the sequence (either *h[8]* or *h[0]*), mainly one
+    of the two scanning direction contribute.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: The forward scan and the backward scan are realized using two different SSMs!
+    That also means that their state updates do not contain information about the
+    other state. It is the outputs constructed from those states that are combined
+    afterwards!
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Point 3 is quite interesting. Other papers like [VMamba](https://arxiv.org/abs/2401.10166)
+    (parallel work similar to VisionMamba, released 1 day later) and [MambaMixer](https://medium.com/towards-data-science/towards-mamba-state-space-models-for-images-videos-and-time-series-1e0bfdb5933a?sk=8aaecd0fc979e1e95ac2a8e62946064b#efef)
+    (more details in part 6 of this series) add even more scanning directions (i.e.
+    4 as defined by the cross-scan) and have a slightly different architecture. Still,
+    multiple SSMs are used for multiple scans.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2.5\. Isn’t Attention and Selectivity Basically the Same?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'That’s an interesting but also difficult question to answer. Actually, some
+    work focus on exactly that: showing that in some cases Mamba’s selectivity is
+    basically the same as attention. There is *[The Hidden Attention of Mamba Models](https://arxiv.org/abs/2403.01590)*
+    and also *[Mamba-2](https://medium.com/towards-data-science/towards-mamba-state-space-models-for-images-videos-and-time-series-1e0bfdb5933a?sk=8aaecd0fc979e1e95ac2a8e62946064b#1708)*
+    (what we will dive into in part 7 of this series).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: After all, both models aim to find areas to focus on and areas to ignore in
+    the data provided.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 8: Selectivity and Attention on images. Image by Sascha Kirch.](../Images/bac565ff84960ae0057247cf295b120d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 8: Selectivity and Attention on images. Image by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The restrictions mentioned in most papers when drawing the connection between
+    selectivity and attention is that SSMs behaves like causal attention such as in
+    autoregressive sampling. In other words, we can only attend to past samples in
+    the sequence since future samples are masked in the attention mask. Suddenly this
+    duality feels slightly more natural, right? The difference between both methods
+    is, that SSMs have a compressed state that represents the past and attention is
+    not compressing its state at all having access to all samples at any time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: While the Transformer decoder is usually used as an autoregressive model when
+    generating new text in an NLP task, for images we do not enforce these same restrictions
+    and neither do we do it in a Transformer Encoder. The Transformer can attend to
+    any patch at any time. We gain a lot by using SSMs on images (especially speed
+    and memory consumption), but still intuitively it feels like it should not be
+    as performant as attention, right?
+  prefs: []
+  type: TYPE_NORMAL
+- en: In Fact, as we will see in section 3.2 when aiming to find the best bidirectional
+    design, we’ll see the importance of the joint forward and backward scan pattern
+    for Vision Mamba’s performance. So, apparently, there is no need to let everything
+    attend to everything like the Transformer does, at least not in the presented
+    tasks of object detection and image segmentation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 3\. **Architecture** of Vision Mamba
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Equipped with some intuition on how Mamba could be a good fit for image data,
+    let’s review Vision Mamba’s architecture:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 9: Top-Level architecture of Vision Mamba (Vim). Image by L. Zhu et.al.,
+    annotated by Sascha Kirch.](../Images/a617d75f48e6a7dbc640efdfe655bbc2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 9: Top-Level architecture of Vision Mamba (Vim). Image by [L. Zhu et.al.](https://arxiv.org/abs/2401.09417),
+    annotated by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Compared to the ViT, Vision Mamba has two obvious differences: We have a Mamba
+    encoder block instead of a Transformer encoder block and we insert the CLS token
+    in the middle of the sequence rather than at the beginning.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'On arxiv you’ll find two versions of Vision Mamba: [v1](https://arxiv.org/abs/2401.09417v1)
+    and [[v2](https://arxiv.org/abs/2401.09417v2)](https://arxiv.org/abs/2401.09417v2).
+    In v2 they mainly clarified the position of the CLS token, added a fine-tuning
+    procedure for image classification, updated the images and added an extra ablation
+    study concerned with different positions of the CLS token.'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 3.1 Vision Mamba Encoder Block
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Having seen the top-level illustration of the architecture, let’s zoom in to
+    better understand what happens inside the encoder block.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Note that the names of dimensions and names for the modules are the same as
+    in the [official code implementation of the Vision Mamba Model](https://github.com/hustvl/Vim/blob/b9cf48f1d6d1693308407b304222cfdcd863297b/vim/models_mamba.py#L229-L552)
+    to better understand how it can be configured and what is happening.
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Figure 10: Detailed block diagram of the Mamba-Block used in Vision Mamba.
+    In this example: L=4, d_model=3, expand=2, d_inner=6\. Image by Sascha Kirch.](../Images/7acb0ce95e64ae3b57deb95b1790c64e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 10: Detailed block diagram of the Mamba-Block used in Vision Mamba.
+    In this example: L=4, d_model=3, expand=2, d_inner=6\. Image by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: There is a lot going here so let us go through it step by step.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s start with the **inputs and outputs**. Each block gets the `hidden_states`
+    and the `residuals` from the previous layer as an input. Those are added in the
+    beginning of the encoder, not at the end like shown in the top-level image. Further,
+    they added a drop path regularization that occasionally drops the entire `hidden_states`.
+    The block outputs the new `hidden_states` and `residual` to the next block. Notice
+    that input and output have the same tensor dimensions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Continuing with **the main block** and just like in [the Mamba block](https://medium.com/towards-data-science/here-comes-mamba-the-selective-state-space-model-435e5d17a451#fac5),
+    we first normalize the input using RMS layer normalization and then linearly project
+    it from `d_model` dimensions into `2*d_inner` dimensions, where `d_inner` is defined
+    as `expand*d_model`. Inside the code `expand` defaults to 2\. This output of `in_proj`
+    is then split into 2 different paths, both of which are now of dimension `[L,
+    d_inner]`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: While one path is used as a skip connection, the other path is split again and
+    fed into **two independent SSMs**, both with their own set of parameters, their
+    own 1D convolution and their own states. Unlike indicated in the top-level architecture,
+    these are not forward and backward SSMs, but rather two SSMs run forward, but
+    the backward path simply flips the sequence.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**After the Selective SSM blocks**, the two paths are combined and projected
+    back from `d_inner` to `d_model` to form the final output.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Paper Walkthroughs by Sascha Kirch**](https://medium.com/@SaschaKirch/list/89c7847da8e2)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 3.2 What’s the Best Bidirectional Design?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'In their ablation studies, they experiment with 3 different choices of bidirectional
+    layer design:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 11: Various designs to incorporate bidirectionality into state space
+    models. Image by Sascha Kirch.](../Images/83580baf7ea4fa588a3a89d15b8f9acd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 11: Various designs to incorporate bidirectionality into state space
+    models. Image by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Their final choice is the **Bidirectional SSM + Conv1D**, where each scan direction
+    gets its own SSM (including the projections `x_proj` and `dt_proj`) and their
+    own Conv1D. _[Check-out their code.](https://github.com/hustvl/Vim/blob/b9cf48f1d6d1693308407b304222cfdcd863297b/mamba-1p1p1/mamba_ssm/modules/mamba_simple.py#L139-L165)_
+  prefs: []
+  type: TYPE_NORMAL
+- en: The **Bidirectional Layer**, takes two simple Mamba Blocks, but one of those
+    is input with the flipped input sequence. The resulting `hidden_states` and `residuals`
+    are simply added together to form the final output. _[Check-out their code.](https://github.com/hustvl/Vim/blob/b9cf48f1d6d1693308407b304222cfdcd863297b/vim/models_mamba.py#L486-L501)_
+  prefs: []
+  type: TYPE_NORMAL
+- en: Finally, the **Bidirectional SSM**, adds a second SSM for the backward scan,
+    BUT reuses the forward convolution and the input projections inside the SSM that
+    construct matrices *B* and *Δ.* Hence only the state matrix A is learned. _[Check-out
+    their code.](https://github.com/hustvl/Vim/blob/b9cf48f1d6d1693308407b304222cfdcd863297b/mamba-1p1p1/mamba_ssm/modules/mamba_simple.py#L130-L138)_
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here are the results of their ablation studies for image classification ImageNet
+    and semantic segmentation on ADE20k.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 12: Ablation results of different bidirectional designs comparing
+    version v1 and v2 of the arxiv paper. Tables by L. Zhu et.al., annotated by Sascha
+    Kirch.](../Images/54588425ef887f840a0b9ff8f2f71eff.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 12: Ablation results of different bidirectional designs comparing version
+    v1 and v2 of the arxiv paper. Tables by [L. Zhu et.al.](https://arxiv.org/abs/2401.09417),
+    annotated by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Interestingly those metrics changed between the different versions of the paper.
+    It looks like they spent some extra effort to improve upon their previous results.
+    Though, it is a bit suspicious that only the metrics for their proposed solution
+    changed so let’s hope it is no confirmation bias 🤭 In version 1 it looked like,
+    no bidirectional scan is required for global image classification, but it becomes
+    more important for dense prediction tasks like semantic segmentation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '3.3 Position Embeddings: Why and Where to Place Them?'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'After reading the Vision Mamba paper for the first time (and even after the
+    2nd and 3rd time 😅 ) I was left with 2 big question marks:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Why do we need positional embeddings at all, we have a recurrent sequence model?
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Why should we add them in the middle, isn’t the last state the most informed
+    one due to the sequential update of the states?
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**❓ So, why do we even need positional embeddings in the first place?**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'This is what the creators of the Transformer said about that:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*"Since our model contains **no recurrence** and **no convolution**, in order
+    for the model to make use of the order of the sequence, we **must inject some
+    information about the relative or absolute position** of the tokens in the sequence."
+    – [A. Vaswani et. al., Attention is all you need.](https://arxiv.org/abs/1706.03762)*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: That’s interesting, because Mamba is a selective SSM and its recurrency is one
+    of its major motivations to use it. We update the state sequentially combining
+    new inputs with the previous state so intuitively the model should know to which
+    position the token belongs to.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The authors of Vision Mamba don’t go much into detail of why we need the position
+    embeddings, but if you look carefully, you’ll find two small hints:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*"[…] SSMs for data-dependent global visual context modeling and **position
+    embeddings for location-aware visual recognition**. […] the **position embedding
+    in Vim block provides the awareness for spatial information**, which enables Vim
+    to be more robust in dense prediction tasks."*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: How I interpret this is, that the position embedding is rather to locate tokens
+    in the spatial context than in the position of the sequence. As we learned earlier,
+    a 2D image is a non-sequential data representation. While this kind of makes sense,
+    we still have a recurrent SSM and if we feed the image patches every time in the
+    same order, we should be able to infer the spatial location, right? At least that’s
+    what my gut tells me.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '❗ My own speculative opinion on why it still might be a good idea to add position
+    embeddings: *(Let me know in the comments if you share this view or have an alternative
+    intuition!)*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: It is a very deep-learning thing to do, right? If you are not sure if it works
+    or not, let the model decide if it is useful or not. The weights of the model
+    will adjust accordingly during training. If it is useful, it will be used. If
+    it is not, the model will learn to ignore it.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: While the SSM itself might be a recurrent model, it is still wrapped by some
+    other layers such as linear projections and convolutions. Those layers might benefit
+    from that extra information either preparing the data before it is fed into the
+    SSM or correcting the output of the SSM based on the position of a patch.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'It is also some sort of bias to the model: why waste resources and let the
+    model figure out which patch belongs to which position if we know it and can tell
+    the model? Further note that through the skip connections, this information is
+    available at the input of all encoder blocks.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**❓ Why should we add the positional embedding in the middle?**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'First let’s have a look on their ablation results and how the different strategies
+    could be visualized:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 13: Comparing different classification strategies and CLS token positions.
+    Table taken from L. Zhu et.al., image by Sascha Kirch.](../Images/bcc03f8fc7280343f7b4b698410077b5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 13: Comparing different classification strategies and CLS token positions.
+    Table taken from [L. Zhu et.al.](https://arxiv.org/abs/2401.09417), image by [Sascha
+    Kirch](https://medium.com/@SaschaKirch).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: What I find quite interesting is, why did they not test a with "Tail CLS Token"
+    or simply take the output of the last token since in the recurrent update that
+    would be constructed from the most informed state?
+  prefs: []
+  type: TYPE_NORMAL
+- en: So, it feels kind of strange, that the best performing option is to use the
+    middle cls token. The authors where not very specific on why they think this is
+    the best option.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '❗ So here is my own speculative opinion on that: *(Let me know in the comments
+    what you think could be an explanation!)*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: First, let us appreciate that adding a CLS token in general improves the classification
+    performance, so let’s forget about the mean pool and max pool configuration.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Further, remember that they implemented a forward and a backward SSM into their
+    encoder blocks, so, at different positions of the sequence, each scan has seen
+    different portions of the image.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 14: Relative amount of patches each scan has seen at various positions
+    of the input sequence. Image by Sascha Kirch.](../Images/9bdcf850894dd1b771824122c86315b9.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 14: Relative amount of patches each scan has seen at various positions
+    of the input sequence. Image by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Having this in mind, let’s go over the different CLS token types:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Head CLS Token** – It has the 2nd highest score. I guess this comes from
+    the fact, that the final state of the backward scan is at the head of the sequence,
+    meaning it is the most informed state. The forward scan on the other hand, has
+    seen no samples so far. The forward scan would be most informed at the tail of
+    the sequence. So, I guess a head CLS token would have the similar performance
+    as a tail CLS token (which they did not test). Both token types head and tail,
+    have their main contribution either from the backward scan or the forward scan
+    respectively.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Double CLS Token** – It is slightly worse than the head CLS token. I guess
+    this is again because for the outer tokens, either the forward or the backward
+    scan dominates the prediction. Since the states are not coupled, but are independent
+    from each other, they might not agree and have focused on different things in
+    their selective state update.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Middle CLS Token** – The best performing option. Notice that the middle of
+    the sequence corresponds to the center patch of the image. Also, there is a thing
+    called the *photographer’s bias*, where in most photos the object of interest
+    is placed in the center of the image. Since a SSM has a compressed state, it must
+    decide what to keep and what to forget when updating its state. So, in my opinion
+    one reason for the good performance of the middle CLS token could be combination
+    of the photographer’s bias together with the fact that the corresponding state
+    for the center patch haven’t had to forget prio information in favor of new inputs,
+    yet.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 3.4 What Kind of Positional Embeddings Are Used?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: As you might know, there are a lot of ways one could encode the position of
+    a token and all those techniques come with different pros and cons. You could
+    use absolute positions like an index or evaluating sinusoidal functions, you could
+    use relative distances between the tokens, or something more sophisticated such
+    as [Rotary Positional Embeddings (RoPE)](https://arxiv.org/abs/2104.09864), like
+    it is used in modern LLMs like Meta’s LLaMa or Google’s [PaLM](https://arxiv.org/pdf/2204.02311).
+  prefs: []
+  type: TYPE_NORMAL
+- en: So, just for completeness, they don’t mention it in the paper, but [from their
+    code we can see](https://github.com/hustvl/Vim/blob/b9cf48f1d6d1693308407b304222cfdcd863297b/vim/models_mamba.py#L300)
+    that they learn absolute positional embeddings.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Note: In the code of VisionMamba you’ll find an implementation of [Rotary Positional
+    Embeddings (RoPE)](https://arxiv.org/abs/2104.09864). Apparently none of their
+    models activate those and they also don’t mention it in the paper. So, either
+    it was not working properly or it was so good they are currently writing on a
+    new paper *😁*'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '4\. Experiments: Vision Mamba vs. Transformers'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Let’s briefly look on how Vision Mamba performs compared to its Transformer-based
+    predecessor: DeiT.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We are mainly concerned with two aspects: Its performance for various downstream
+    tasks and the required resources in terms of inference speed and GPU memory footprint.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '4.1 Performance: Classification, Detection and Segmentation'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'The paper presented us experiments for 4 different downstream tasks, namely:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Image Classification on ImageNet-1k
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Semantic Segmentation on ADE20k
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Object detection on COCO
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Instance Segmentation on COCO
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '![Figure 15: Performance comparision between VisionMAmba (ViM) and DeiT. Plot
+    and values taken from L. Zhu et.al., illustrated by Sascha Kirch.](../Images/c128b2296653849b1354828a4a50c8f8.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 15: Performance comparision between VisionMAmba (ViM) and DeiT. Plot
+    and values taken from [L. Zhu et.al.](https://arxiv.org/abs/2401.09417), illustrated
+    by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can see that Vim performs especially well on large objects. The intuition
+    is, that large objects occupy more space on the image hence appear in more image
+    patchs, meaning the span a larger range in the input sequence.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '4.2 Resources: Speed and Memory Footprint'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: To compare the resource needs of each of the model architectures, they performed
+    batch inference on the vision backbones on a GPU with 80GB of memory.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Figure 16: Comparing inference speed and memory needs for various image resolutions
+    between VisionMAmba (ViM) and DeiT. Image by L. Zhu et.al., annotated by Sascha
+    Kirch.](../Images/6d4a43401c4bb14b76f661a165863426.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Figure 16: Comparing inference speed and memory needs for various image resolutions
+    between VisionMAmba (ViM) and DeiT. Image by [L. Zhu et.al.](https://arxiv.org/abs/2401.09417),
+    annotated by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We see that due to the sub quadratic scaling of the Mamba architecture, especially
+    high-resolution images benefit from the Vision Mamba architecture.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Interestingly, the inference speed is quite similar for resolutions up until
+    738\. Probably because we have to move more data and need to perform more computations
+    and from that point on we cannot use the HW resources as efficient as before (e.g.
+    more memory reads, no coalesced memory accesses, exceeding size of shared memory
+    and need to go to global memory, etc.), but that’s just another of my hypothesis
+    that might be wrong.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 5\. Wrapping Up Vision Mamba
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 5.1 Summary
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Vision Mamba applied Mamba-like state space models on images. The sub quadratic
+    scaling law of Mamba-like state space models compared to their Transformer-based
+    counter parts is especially well suited for dense-prediction tasks on high-resolution
+    images.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We have seen from the top-level architecture of Vision Mamba and Vision Transformer
+    that they might appear to be quite similar. Their fundamental differences on how
+    sequences are incorporated into their state representation, required us to revisit
+    initial design choices of the Vision Transformer and we had to hypothesize why
+    and how we can transfer them to Vision Mamba.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We are now equipped with a model that can handle very long sequences efficiently
+    and is capable to deal with non-sequential data such as images. **❓ And, what
+    data modality deals with very long sequences of non-sequential data?**
+  prefs: []
+  type: TYPE_NORMAL
+- en: Videos, exactly! So, that’s what we will dive into next.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Thank You!
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '*🤝* I’d like to t**hank you,** **t**he readers of my stories, **for your constant
+    support,** c**lapping f**or my stories and, f**ollowing m**e to never miss any
+    of my latest articles. It is you who motivates me to continue writing, dive deep
+    into complex topics, and become a better engineer/researcher by writing about
+    them. Y**ou are awesome!**'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 5.2 Continue Reading Part 5
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '**VideoMamba – Understanding Videos***🔜* I am currently writing Part 5 of the
+    series. I’ll paste the link here once it is published!'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: In Part 5 we will learn about deep learning for videos in general which we then
+    us to motivate why Mamba-based models could be beneficial. Equipped with this
+    intuition, we’ll dive deeper into the VideoMamba model architecture and how it
+    evolved from VisionMamba to deal with long range dependencies through time while
+    still beeing able to detect short-term actions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We’ll also see how VideoMamba can be combined with text resulting in a modern
+    multi-modal model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Finally, we will close part 5 by comparing its performance with previous transformer-based
+    and convolution based approaches.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 6\. Further Readings & Resources
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[**Paper Walkthroughs by Sascha Kirch**](https://medium.com/@SaschaKirch/list/89c7847da8e2)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[**Mamba State Space Models for Images, Videos and Time Series**](https://medium.com/@SaschaKirch/list/861ae0ad08fb)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Blog Posts
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[Part 1]: [Towards Mamba State Space Models for Images, Videos and Time Series](https://towardsdatascience.com/towards-mamba-state-space-models-for-images-videos-and-time-series-1e0bfdb5933a?sk=8aaecd0fc979e1e95ac2a8e62946064b)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[Part 2]: [Structured State Space Models Visually Explained](https://towardsdatascience.com/structured-state-space-models-visually-explained-86cfe2757386?sk=479768bd75ecf8d410f902b7ad8c0836)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[Part 3]: [Here Comes Mamba: The Selective State Space Model](https://medium.com/towards-data-science/here-comes-mamba-the-selective-state-space-model-435e5d17a451?sk=602b692eda48c19b2b2f4b0a7198bbcb)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Papers:'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[Mamba: Linear-Time Sequence Modeling with Selective State Spaces](https://arxiv.org/abs/2312.00752)
+    by A. Gu et.al., 1 Dec. 2023'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[Vision Mamba: Efficient Visual Representation Learning with Bidirectional
+    State Space Model](https://arxiv.org/abs/2401.09417) by L. Zhu et.al., 17 Jan.
+    2024'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[VMamba: Visual State Space Model](https://arxiv.org/abs/2401.10166) by Y.
+    Liu et. al, 28 Jan. 2024'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[[Transformer] Attention is All You Need](https://arxiv.org/abs/1706.03762)
+    by A. Vaswani et. al., 12 Jun. 2017'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[[DeiT] Training data-efficient image transformers & distillation through attention](https://arxiv.org/abs/2012.12877)
+    by H. Touvron et.al., 23 Dec. 2020'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[[ViT] An Image is Worth 16×16 Words: Transformers for Image Recognition at
+    Scale](https://arxiv.org/abs/2010.11929) by A. Dosovitskiy et. al., 22 Oct. 2020'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[The Hidden Attention of Mamba Models](https://arxiv.org/abs/2403.01590) by
+    A. Ali et.al., 3 Mar. 2024'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[Mamba-2: Transformers are SSMs: Generalized Models and Efficient Algorithms
+    Through Structured State Space Duality](https://arxiv.org/abs/2405.21060) by A.
+    Gu et.al., 31 May 2024'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Code
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[Official Code Repository of Vision Mamba](https://github.com/hustvl/Vim)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL

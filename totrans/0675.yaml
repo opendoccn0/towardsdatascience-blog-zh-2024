@@ -1,0 +1,496 @@
+- en: Integrating Multimodal Data into a Large Language Model
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/integrating-multimodal-data-into-a-large-language-model-d1965b8ab00c](https://towardsdatascience.com/integrating-multimodal-data-into-a-large-language-model-d1965b8ab00c)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Large language models (LLMs) have a knowledge cutoff date and cannot answer
+    queries to specific data not present in their knowledge base. For instance, LLMs
+    cannot answer queries about data regarding a company’s meeting minutes from the
+    last year. Similarly, LLMs are prone to hallucinate and provide plausible-looking
+    wrong answers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To overcome this issue, Retrieval Augment Generation (RAG) solutions are becoming
+    increasingly popular. The main idea of an RAG is to integrate external documents
+    into LLMs and guide its behavior to answer questions only from the external knowledge
+    base. This is done by chunking the document(s) into smaller chunks, computing
+    each chunk’s embeddings (numerical representations), and storing the embeddings
+    as an index in a specialized vector database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The RAG workflow: a query is converted to embeddings, matched with a vector
+    database by a retrieval model, and combined with retrieved data to produce a response
+    via an LLM (image by author).](../Images/21a6a7555a42fead930f8089fed30ec4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'The RAG workflow: a query is converted to embeddings, matched with a vector
+    database by a retrieval model, and combined with retrieved data to produce a response
+    via an LLM (image by author).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Contextual Retrieval RAG
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'The process of matching the user’s query with the small chunks in the vector
+    database usually works well; however, it has the following issues:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The answer to a question may require multiple chunks which could be far from
+    each other. Due to the loss of context, finding all the related chunks is not
+    possible. For instance, consider a question for a legal document: " What are the
+    conditions of partnership termination between Alpha A and Beta B companies?" One
+    of the chunks in the document may read, "*The agreement may be terminated under
+    specific conditions*". However, due to the absence of any contextual information
+    (no company names), this chunk cannot be selected during the retrieval process.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: For some questions, the old-school *best match* search can work better than
+    semantic search, especially for exact matches. For instance, in an e-commerce
+    document, the answer to a query "*What is Product ID ZX-450?*" by a semantic search
+    method may bring information about several products, while missing the exact "*ZX-450*"
+    product.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The information retrieved from the vector database is relayed to the LLM which
+    generates the final answer based on the query. During this process, the LLM has
+    to decide the most suitable chunks to generate the final answer. Too many retrieved
+    chunks could result in irrelevant information in the response. Therefore, the
+    LLM must have a ranking mechanism.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: In response to these issues, Anthropic recently introduced a [method](https://www.anthropic.com/news/contextual-retrieval)
+    to add context to each chunk which showed significant performance improvement
+    over naive RAG. After splitting a document into chunks, this method first assigns
+    a brief context to each chunk by sending the chunk to the LLM along with the entire
+    document as a context. Subsequently, the chunks appended by the context are saved
+    to the vector database. They further combined the contextual chunking with *best
+    match* using the *[bm25 retriever](https://pub.aimind.so/understanding-the-bm25-ranking-algorithm-19f6d45c6ce)*
+    that searches documents using the BM25 method, and a re-ranker model that assigns
+    raking scores to each retrieved chunk based on its relevance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Multimodal RAG with Contextual Retrieval
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Despite significant performance improvements, Anthropic demonstrated the applicability
+    of these methods only to text. A rich source of information in many documents
+    is images (graphs, figures) and complex tables. If we parse only text from documents,
+    we will not be able to get insights into other modalities in the documents. The
+    documents containing images and complex tables require efficient parsing methods
+    which entails not only properly extracting them from the documents, but also understanding
+    them.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Assigning context to each chunk in the document using Anthropic’s latest model
+    (*claude-3–5-sonnet-20240620*) could involve high cost in the case of large documents,
+    as it involves sending the whole document with each chunk. Although Claude’s [prompt
+    caching](https://www.anthropic.com/news/prompt-caching) technique can significantly
+    reduce this cost by caching frequently used context between API calls, the cost
+    is still much higher than OpenAI’s cost-efficient models such as *gpt-4o-mini*.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'This article discusses an extension of the Anthropic’s methods as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Using *LlamaParse* to extract all content, from text to tables to images, into
+    well-structured markdown.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Instead of using text splitters to split the documents into chunks, node parsers
+    are used to parse documents into *nodes*. This involves not just splitting text
+    but also understanding the document’s structure, semantics, and metadata.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: OpenAI’s extremely cost-efficient LLM *gpt-4o-mini* and embedding model *text-embedding-3-small*
+    are used for assigning context to each node, generating the final response, and
+    computing the node’s embeddings.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: After the Anthropic [blog post](https://www.anthropic.com/news/contextual-retrieval)
+    on contextual retrieval, I found a partial implementation with OpenAI at this
+    GitHub [link](https://github.com/lesteroliver911/contextual-doc-retrieval-opneai-reranker?tab=readme-ov-file).
+    However, it uses traditional chunking and *LlamaParse* without the recently introduced
+    [premium mode](https://www.llamaindex.ai/blog/introducing-llamaparse-premium).
+    I found Llamaparse’s premium mode to be significantly efficient in extracting
+    different structures in the document.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Anthropic’s contextual retrieval [implementation](https://github.com/run-llama/llama_parse/blob/main/examples/multimodal/multimodal_contextual_retrieval_rag.ipynb)
+    can also be found on [GitHub](https://github.com/run-llama/llama_index/blob/main/docs/docs/examples/cookbooks/contextual_retrieval.ipynb)
+    which uses *LlamaIndex* abstraction; however, it does not implement multimodal
+    parsing. At the time of writing this article, a more recent implementation came
+    from *LlamaIndex* that uses multimodal parsing with contextual retrieval. This
+    implementation uses Anthropic’s LLM (*claude-3–5-sonnet-2024062*) and [Voyage’s
+    embedding model](https://docs.voyageai.com/docs/embeddings) (*voyage-3*). However,
+    they do not explore *best search 25* and *re-ranking* as mentioned in Anthropic’s
+    blog post.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The contextual retrieval implementation discussed in this article is a low-cost,
+    multimodal RAG solution with improved retrieval performance with BM[2](https://github.com/run-llama/llama_index/blob/main/docs/docs/examples/cookbooks/contextual_retrieval.ipynb)5
+    search and re-ranking. The performance of this contextual retrieval-based, multimodal
+    RAG (CMRAG) is also compared with a basic RAG and *LlamaIndex’s* implementation
+    of contextual retrieval. Some functions were re-used with required modifications
+    from these links: [1](https://colab.research.google.com/drive/1PcuVqUQjacMt18p8LwODnjbsXOFMurwa?usp=sharing#scrollTo=s-bxSMSa-qJe),
+    2, [3](https://github.com/run-llama/llama_parse/blob/main/examples/multimodal/multimodal_contextual_retrieval_rag.ipynb),
+    [4](https://github.com/lesteroliver911/contextual-doc-retrieval-opneai-reranker?tab=readme-ov-file).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '***The code of this implementation is available on [GitHub](https://github.com/umairalipathan1980/Multimodal-contextual-RAG.git).***'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The overall approach used in this article to implement the CMRAG is depicted
+    as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The parsed nodes are assigned context before saving to the vector database.
+    The contextual retrieval involves combining embeddings (semantic search) and TF-IDF
+    vectors (best match search), followed by re-ranking by a re-ranker model and final
+    response generation by the LLM. (image by author)](../Images/3e9460280ef0d282e6ccc20021cca962.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The parsed nodes are assigned context before saving to the vector database.
+    The contextual retrieval involves combining embeddings (semantic search) and TF-IDF
+    vectors (best match search), followed by re-ranking by a re-ranker model and final
+    response generation by the LLM. (image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s delve into the step-by-step implementation of CMRAG.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Multimodal Parsing
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The following libraries need to be installed for running the code discussed
+    in this article.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: All libraries to be imported to run the whole code are mentioned in the [GitHub
+    notebook](https://github.com/umairalipathan1980/Multimodal-contextual-RAG.git).
+    For this article, I used [Key Figures on Immigration](https://emn.fi/wp-content/uploads/EMN_maahanmuuton-tunnusluvut_2023-EN-1.pdf)
+    in Finland ([licensed under CC By 4.0, re-use allowed](https://commission.europa.eu/legal-notice_en))
+    which contains several graphs, images, and text data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*LlamaParse* offers [multimodal parsing](https://docs.cloud.llamaindex.ai/llamaparse/features/multimodal)
+    using a vendor multimodal model (such as *gpt-4o*) to handle document extraction.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: In this mode, a screenshot of every page of a document is taken, which is then
+    sent to the multimodal model with instructions to extract as markdown. The markdown
+    result of each page is consolidated into the final output.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The recent *[LlamaParse Premium mode](https://www.llamaindex.ai/blog/introducing-llamaparse-premium)*
+    offers advanced multimodal document parsing, extracting text, tables, and images
+    into well-structured markdown while significantly reducing missing content and
+    hallucinations. It can be used by creating a free account at *[Llama Cloud](https://cloud.llamaindex.ai/)*
+    Platform and obtaining an API key. The free plan offers to parse 1,000 pages per
+    day.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'LlamaParse premium mode is used as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: We start with reading a document from a specified directory, parse the document
+    using the parser’s _get_json*result*() method, and get image dictionaries using
+    the parser’s _get*images*() method. Subsequently, the nodes are extracted and
+    sent to the LLM to assign context based on the overall document using the _retrieve*nodes*()
+    method. Parsing of this document (60 pages), including getting image dictionaries,
+    took 5 minutes and 34 seconds(a one-time process).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![The fourth page of the report (Source: Key Figures on Immigration)](../Images/ce85989fee3e709b394f640a4af0c6ad.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'The fourth page of the report (Source: [Key Figures on Immigration](https://emn.fi/wp-content/uploads/EMN_maahanmuuton-tunnusluvut_2023-EN-1.pdf))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![The fourth page in the report represented by the first node of the JSON results
+    (image by author)](../Images/a5a4099c317afd4ace7641b07319209c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The fourth page in the report represented by the first node of the JSON results
+    (image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Contextual Retrieval
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Individual nodes and the associated images (screenshots) are extracted by _retrieve*nodes*()
+    function from the parsed _josn*results.* Each node is sent to **assign*context*()
+    function along with all the nodes (*doc* variable in the below code). The** assign*context*()
+    function uses a prompt template _CONTEXT_PROMPT*TMPL* (adopted and modified from
+    this [source](https://github.com/lesteroliver911/contextual-doc-retrieval-opneai-reranker?tab=readme-ov-file))
+    to add a concise context to each node. This way, we integrate metadata, markdown
+    text, context, and raw text into the node.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The following code shows the implementation of _retrieve*nodes*() function.
+    The two helper functions, __get_sorted_image*files*() and _get_img_page*number*(),
+    get sorted image files by page and the page number of images, respectively. The
+    overall aim is not to rely solely on the raw text as the simple RAGs do to generate
+    the final answer, but to consider metadata, markdown text, context, and raw text,
+    as well as the whole images (screenshots) of the retrieved nodes (image links
+    in the node’s metadata) to generate the final response.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here is the depiction of a node corresponding to the first page of the report.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Node with context and metadata added (image by author)](../Images/b414977182ee9c3be9b77f87098f486f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Node with context and metadata added (image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Enhancing Contextual Retrieval with BM25 and Re-ranking
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: All the nodes with metadata, raw text, markdown text, and context information
+    are then indexed into a vector database. BM25 indices for the nodes are created
+    and saved in a pickle file for query inference. The processed nodes are also saved
+    for later use (_text_node_with*context.pkl*).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: We can now initialize a query engine to ask queries using the following pipeline.
+    But before that, the following prompt is set to guide the behavior of the LLM
+    to generate the final response. A multimodal LLM (*gpt-4o-mini*) is initialized
+    to generate the final response. This prompt can be adjusted as needed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: Integrating the Whole Pipeline in a Query Engine
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The following *QueryEngine* class implements the above-mentioned workflow. The
+    number of nodes in BM25 search (_top_n*bm25*) and the number of re-ranked results
+    (_top*n*) by the re-ranker can be adjusted as required. The BM25 search and re-ranking
+    can be selected or de-selected by toggling the _best_match*25* and _re*ranking*
+    variables in the GitHub code.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here is the overall workflow implemented by *QueryEngine* class.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Find query embeddings
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Retrieve nodes from the vector database using vector-based retrieval
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Retrieve nodes with BM25 search (*if selected*)
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Combine nodes from both BM25 and vector-based retrieval. Find the unique number
+    of nodes (remove duplicated)
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Apply re-ranking to re-rank the combined results (*if selected)*. Here, we use
+    Cohere’s *rerank-english-v2.0* re-ranker model. You can create an account at [Cohere’s
+    website](https://dashboard.cohere.com/api-keys) to get the trial API keys.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Create image nodes from the images associated with the nodes
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Create context string from the parsed markdown text
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Send the node images to the multimodal LLM for interpretation.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Generate the final response by sending the text nodes, image node descriptions,
+    and metadata to the LLM.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: An advantage of using OpenAI models, especially *gpt-4o-mini*, is much lower
+    cost for context assignment and query inference running, as well as much smaller
+    context assignment time. While the basic tiers of both OpenAI and Anthropic do
+    quickly hit the maximum rate limit of API calls, retry time in Anthropic’s basic
+    tier vary and could be too long. Context assignment process for only first 20
+    pages of this document with *claude-3–5-sonnet-20240620* took approximately 170
+    seconds with prompt caching and costed 20 cents (input + output tokens). Whereas,
+    *gpt-4o-mini* is roughly 20x cheaper compared to Claude 3.5 Sonnet for input tokens
+    and roughly 25x cheaper for output tokens. [OpenAI claims to implement prompt
+    caching](https://platform.openai.com/docs/guides/prompt-caching#:~:text=Caching%20is%20available%20for%20prompts,depending%20on%20the%20prompt's%20length.)
+    for repetitive content which works automatically for all API calls.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In comparison, the context assignment to nodes in this entire document (60 pages)
+    through *gpt-4o-mini* completed in approximately 193 seconds without any retry
+    request.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'After implementing the *QueryEngine* class, we can run the query inference
+    as follows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here is the markdown response to this query.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Response to the query (image by author)](../Images/d2723f73c7026588c8627f257ecedcbd.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Response to the query (image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: The pages cited in the query response are the following.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![One of the cited pages (page 9) in the above query. The extracted information
+    is shown in red rectangle (Source: Key Figures on Immigration)](../Images/3a0d1355e57cdcfb1b69535a6b613de4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'One of the cited pages (page 9) in the above query. The extracted information
+    is shown in red rectangle (Source: [Key Figures on Immigration](https://emn.fi/wp-content/uploads/EMN_maahanmuuton-tunnusluvut_2023-EN-1.pdf))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now let’s compare the performance of gpt-4o-mini based RAG (LlamaParse premium
+    + context retrieval + BM25 + re-ranking) with Claude based RAG (LlamaParse premium
+    + context retrieval). I also implemented a simple, baseline RAG which can be found
+    in GitHub’s notebook. Here are the three RAGs to be compared.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Simple RAG in LlamaIndex using *SentenceSplitter* to split the documents into
+    chunks (_chunk*size* = 800, _chunk*overlap*= 400), creating a vector index and
+    vector retrieval.
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: CMRAG (*claude-3–5-sonnet-20240620*, *voyage-3*) – LlamaParse premium mode +
+    context retrieval
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: CMRAG (*gpt-4o-mini, text-embedding-3-small*) – LlamaParse premium mode + context
+    retrieval + BM25 + re-ranking
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: For the sake of simplicity, we refer to these RAGs as RAG0, RAG1, and RAG2,
+    respectively. Here are three pages from the report from where I asked three questions
+    (1 question from each page) to each RAG. The areas highlighted by the red rectangles
+    show the ground truth or the place from where the right answer should come from.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Page 4 of the document (Source: Key Figures on Immigration)](../Images/e3873bcded6d45de184b8b0261bac8b2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Page 4 of the document (Source: [Key Figures on Immigration](https://emn.fi/wp-content/uploads/EMN_maahanmuuton-tunnusluvut_2023-EN-1.pdf))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Page 12 of the document (Source: Key Figures on Immigration)](../Images/5015a0ac979fec8b501808217cd2987e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Page 12 of the document (Source: [Key Figures on Immigration](https://emn.fi/wp-content/uploads/EMN_maahanmuuton-tunnusluvut_2023-EN-1.pdf))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Page 20 of the document (Source: Key Figures on Immigration)](../Images/5d8d25ace51fe1e80eddfe4249ad53f3.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Page 20 of the document (Source: [Key Figures on Immigration](https://emn.fi/wp-content/uploads/EMN_maahanmuuton-tunnusluvut_2023-EN-1.pdf))'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here are the responses to the three RAGs to each question.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Comparison of basic RAG, Claude-based CMRAG, and gpt-4o-mini based CMRAG
+    (image by author)](../Images/b863c5f51561b904df3c807b764f34cf.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Comparison of basic RAG, Claude-based CMRAG, and gpt-4o-mini based CMRAG (image
+    by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: It can be seen that RAG2 performs very well. For the first question, RAG0 provides
+    a wrong answer because the question was asked from an image. Both RAG1 and RAG2
+    provided the right answer to this question. For the other two questions, RAG0
+    could not provide any answer. Whereas, both RAG1 and RAG2, provided right answers
+    to these questions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Overall, RAG2’s performance was equal or even better than RAG1 in many cases
+    due to the integration of BM25, re-ranking, and better prompting. It provides
+    a cost-effective solution to a contextual, multimodal RAG. A possible integration
+    in this pipeline could be hypothetical document embedding (*hyde*) or query extension.
+    Similarly, open-source embedding models (such as *all-MiniLM-L6-v2*) and/or light-weight
+    LLMs (such as *gemma2* or *phi-3-small*) could also be explored to make it more
+    cost effective.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*If you like the article, please clap the article and follow me on Medium and/or
+    [LinkedIn](http://www.linkedin.com/in/uakhan80)*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: GitHub
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'For the full code reference, please take a look at my repo:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**GitHub – umairalipathan1980/Multimodal-contextual-RAG: Multimodal contextual
+    RAG**](https://github.com/umairalipathan1980/Multimodal-contextual-RAG.git)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL

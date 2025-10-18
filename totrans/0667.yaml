@@ -1,0 +1,341 @@
+- en: Improving RAG Performance Using Rerankers
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/improving-rag-performance-using-rerankers-6adda61b966d](https://towardsdatascience.com/improving-rag-performance-using-rerankers-6adda61b966d)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Created by author using Stable Diffusion XL](../Images/d29b5eb0a75119c7afd627f7ef1724e4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Created by author using Stable Diffusion XL
+  prefs: []
+  type: TYPE_NORMAL
+- en: Introduction
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: RAG is one of the first tools an engineer will try out when building an LLM
+    application. It’s easy enough to understand and simple to use. The primary motive
+    when using vector search is to gather enough relevant context so that the output
+    of the LLM is of higher quality.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Although vector search can perform quite well out of the box, there are still
+    many cases where the results don’t hit the mark. For example, with vector embedding
+    the `top k` results might not contain all the relevant information. To compensate
+    for this, `top k` can be set to a larger value. However, this comes with a new
+    set of problems.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The number of documents exceeds the size of the LLM context window](../Images/d22ca27694acc0df4132c9d5e8f6752e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The number of documents exceeds the size of the LLM context window
+  prefs: []
+  type: TYPE_NORMAL
+- en: Even though LLMs support larger context windows, there is only so much information
+    you can fit. The higher the `top k` value, the more difficult it becomes to fit
+    everything into the context. Although the embeddings are sorted by cosine similarity,
+    this doesn’t guarantee that the most pertinent content will be at the top. This
+    is partly because vector search typically relies on pre-computed embeddings, which
+    may not fully capture the query-specific relevance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: These limitations highlight the need for a method to further refine and re-order
+    the retrieved results based on their relevance to the specific query at hand.
+    This is where more sophisticated ranking techniques come into play.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Purpose of rerankers
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: To address the limitations of vector search, rerankers can be incorporated as
+    an additional data filter in your RAG pipeline. At its core, a reranker is a cross-encoder
+    model designed to compute the similarity between two pieces of text with high
+    precision. Rerankers are trained on pairs of text with ranking-specific loss functions
+    that directly optimize for ranking performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Rerankers output a **score** that represents the similarity between texts. This
+    score is calculated by directly comparing the pieces of text, so it tends to be
+    more accurate than computing semantic similarity between vectors. Rerankers can
+    consider factors like semantic meaning, context, and even subtle implications
+    that might be missed by vector embeddings alone.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Rerankers compute the score between two pieces of text](../Images/b6f0a7092742d0b0c410b1c65594be8d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Rerankers compute the score between two pieces of text
+  prefs: []
+  type: TYPE_NORMAL
+- en: So if rerankers are so good, why even use vector embeddings in the first place?
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'Rerankers, while more accurate, are significantly slower than vector similarity
+    calculations. For this reason, rerankers are often used as a second pass after
+    the vector similarity has been computed. This two-stage approach combines the
+    speed of vector search with the precision of rerankers. Here is what the flow
+    would look like:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![The first stage is semantic similarity and the second is using the reranker](../Images/5bb057abf9666a5514b3c44a46dfbd87.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: The first stage is semantic similarity and the second is using the reranker
+  prefs: []
+  type: TYPE_NORMAL
+- en: Using rerankers in practice
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'In this section, I’ll show how to use an open-source reranker ([BGE Reranker
+    Large](https://huggingface.co/BAAI/bge-reranker-large)) on some documents, in
+    this case, [stories from the Odyssey](https://www.gutenberg.org/cache/epub/13725/pg13725-images.html).
+    We’ll do the following steps:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Extract text from the document and break it into multiple chunks
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Create vector embeddings for each chunk of text
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Retrieve similar embeddings to the input query
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Rerank the embeddings to get the most relevant content
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**Installing and import python requirements**'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: For this tutorial, we’ll be using the pytesseract python package to perform
+    OCR on the text. Then we’ll use langchain’s text splitter to create chunks of
+    text.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Document parsing and chunking
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'What’s happening here:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We create an empty list called `texts` which will hold our chunked text. We
+    also instantiate a `RecursiveCharacterTextSplitter` from langchain to make chunking
+    easier.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Next, using fitz we can open up any PDF file.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Then, we process the PDF page by page. Here pytesseract is used to extract the
+    text from each image.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Lastly, the extracted text is chunked using the Langchain text splitter.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Setting up the embedding model
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: An embedding model helps to quickly find the most similar pieces of text to
+    a query. Open-source embedding models such as [BGE large](https://huggingface.co/BAAI/bge-large-en-v1.5)
+    can provide great results.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'What’s happening:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The `setup_embedding_model` function downloads the bge-large-en-v1.5 model and
+    tokenizer from hugging face and loads it into GPU memory.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The `create_embedding` takes a list of texts as input and outputs a list of
+    vector embeddings by passing it through the model.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Testing the output with just embeddings
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Before we implement the reranker portion, let’s see what results we get with
+    just embeddings. This will serve as a baseline and will allow us to compare the
+    results with the reranker.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'What’s happening:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Using the functions defined in the previous steps we chunk the text and create
+    a vector embedding for each chunk.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The input query, *Why was Odysseus stuck with Calypso?* also gets converted
+    to an embedding so that we can check the semantic similarity with the rest of
+    the chunks.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Using cosine similarity the top k closest vectors to the input query are printed
+    out.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Here is the output from running the code above:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: While all of the chunks are about Odysseus and Calypso, the top 5 chunks don’t
+    really contain the information required to answer the question. Vector search
+    can help find the most similar content which is not necessarily the most *relevant*
+    content. When embeddings are created, there is some information in the original
+    text that gets lost. Because of this, there is a chance that the top k vectors
+    don’t contain all of the relevant information.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Adding the second stage: rerankers'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: To solve the relevancy issue, we can increase top k to a larger number. But
+    now, there would be too much information and it may not fit inside the context
+    window of an LLM.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To filter out the most relevant content from the top k chunks, we can use rerankers.
+    To work nicely with the embedding model, BAAI has also created a reranker model
+    [BAAI/bge-reranker-large](https://huggingface.co/BAAI/bge-reranker-large).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'What’s happening:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Similar to how the embedding model was set up, the reranker is also instantiated.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The reranker expects pairs of text as input. `pairs` is a list with each element
+    containing the input query text and text from the top k chunks.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: This reranker outputs a list of scores that represents the relevancy between
+    the input query and the chunk of text. The scores and text chunks are zipped together
+    and sorted so that the most relevant chunks are at the top of the list.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Here is the output after reranking:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: After using the reranker, we have mostly the same chunks that we got from doing
+    semantic search. However, the position of each chunk has changed. The top 5 reranked
+    chunks are much more relevant to the input query than the results from the semantic
+    search earlier.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Going back to the big picture, the main reason to use RAG is to improve the
+    output quality of the LLM. Using vector embeddings with semantic similarity is
+    a quick and effective way to boost RAG performance. However, when working at scale
+    with millions of documents, vector search can often fall short, and gathering
+    the relevant context becomes difficult.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To further improve the performance of the RAG pipeline, rerankers can be easily
+    integrated to ensure the most relevant content is fed to the LLM. Rerankers give
+    you improved accuracy but come at the cost of additional latency. For this reason,
+    the two-stage RAG pipeline efficiently uses both semantic search and rerankers
+    to get a good balance of both speed and accuracy.
+  prefs: []
+  type: TYPE_NORMAL
+- en: That’s it for now, peace out.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Enjoyed This Story?
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '*Consider [subscribing](https://medium.com/@het.trivedi05/subscribe) for free.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Get an email whenever Het Trivedi publishes.**](https://medium.com/@het.trivedi05/subscribe)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Images
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: If not otherwise stated, all images are created by the author.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Works Cited
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Stories From The Odyssey: [https://www.gutenberg.org/cache/epub/13725/pg13725-images.html](https://www.gutenberg.org/cache/epub/13725/pg13725-images.html)
+    (Project Gutenberg License)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL

@@ -1,0 +1,375 @@
+- en: 'Don’t Crash Your App: Load Records from the Database in Batches for Better
+    Performance'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/dont-crash-your-app-load-records-from-the-databse-in-batches-for-better-performance-ab09f3598d96](https://towardsdatascience.com/dont-crash-your-app-load-records-from-the-databse-in-batches-for-better-performance-ab09f3598d96)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'This article is about optimizing the communication between your Python app
+    and a database so that your app runs smoothly and your database server doesn’t
+    melt. This article addresses a common **inefficiency: the habit of loading all
+    data from a query at once.**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'When faced with queries that returns a lot of records it’s **often impractical
+    or even impossible to load all returned records.** Instead of loading *all* results
+    in memory and then processing row-by-row, in this article we’ll find out how to
+    **load many small chunks**. Instead of loading 1 million records and processing
+    we’ll load a 400 batches of 2.500 records each! This way your app doesn’t have
+    to load all results in memory which has clear benefits:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Enhanced memory usage
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Better perceived response times
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Reduces database stress
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We will also take a look under the hood and dive into the technical details
+    of this technique, showing you exactly how it works behind the scenes. Let’s code!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Why use fetchmany
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'The `fetchmany` method of SQLAlchemy (or similar methods in other libraries),
+    allows you to fetch the same result in batches. In many cases this approach can
+    be better than fetching all rows at once (`fetchall`) or one at a time (`fetchone`).
+    In some cases retrieving many small batches can be the better choice over fetching
+    all records for several reasons:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**1\. Memory Efficiency**In many cases batching through the dataset is much
+    more **memory-efficient** since it prevents you from having to load all data in
+    memory. This is essential when your dataset is t**oo large to fit in memory.**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**2\. Perceived response times** Batching leads to a better **perceived** **response
+    time** since we can start processing the first batch after a small wait instead
+    of waiting for the entire result set to be fetched.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: This can lead to a better *perceived* response time in user-facing apps where
+    responsiveness is required to maintain a smooth user experience. As an example
+    think about loading the first 25 articles and loading the next batch when we’re
+    all scrolled down on the page.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**What is the difference between UNION and JOIN in SQL?**](https://towardsdatascience.com/what-is-the-difference-between-union-and-join-in-sql-c7cff3975ff4)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '**3\. Reduces database load**Retrieving data in batches helps spread the load
+    on the database out over time. This staggered approach r**educes the load on our
+    database.** Additionally it helps maintain a better overall performance of the
+    database server. Retrieving large amounts of data puts a significant load on the
+    server that might impact the performance of other applications using the same
+    database.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**4\. More efficient use of database connections**Maintaining an open database
+    connection while processing a large result set can be inefficient and can limit
+    the scalability of your application.By fetching and processing data in batches
+    you can reduce the duration that each connection needs to remain open, making
+    m**ore efficient use of available database connections.** This approach allows
+    the database to manage more concurrent connections efficiently.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**SQL – DELETE INTO another table**](https://towardsdatascience.com/sql-delete-into-another-table-b5b946a42299)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Analogy
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Let’s think of an analogy: imagine a truck full of bricks arrives at the build
+    site. We have a few brick layers that need the bricks to build a wall. Instead
+    of trying to transport a whole pallet full of bricks from the truck to the build
+    site it’s a better idea to walk back and forth a few time with a wheelbarrow full
+    of bricks. This is useful for a number of reasons:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Transporting the whole pallet on your own will take a very long time because.
+    Additionally the bricklayers have no room to store all the bricks.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The bricklayers can already start working after you deliver the first wheelbarrow.
+    Meanwhile you can walk back and forth for the second batch.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: It’s much less busy at the truck; you only block the entrance for a short time
+    while loading up your wheelbarrow. This way other workers can retrieve bricks
+    for other teams of bricklayers.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[**Python args, kwargs, and All Other Ways to Pass Arguments to Your Function**](https://towardsdatascience.com/python-args-kwargs-and-all-other-ways-to-pass-arguments-to-your-function-bd2acdce72b5)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Practical Example
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: To demonstrate how `fetchmany` works solve a very simple problem. Let’s imagine
+    we’re a web shop and we want to send a personalized email to all of our clients.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'For this purpose we have a table that contains **2 million clients** (our shop
+    is *very* successful). The table is called `clients` and looks like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[**Python: **init** is NOT a constructor: a deep dive in Python object creation**](https://towardsdatascience.com/python-init-is-not-a-constructor-a-deep-dive-in-python-object-creation-9134d971e334)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The straightforward Approach
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'The most straightforward approach is to just query all records and send them
+    all to the function that sends personalized client emails:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The benefit of this approach is that it’s pretty easy. The downsides are pretty
+    clear too: we have to load 2 million clients into memory and pass them to the
+    `send_email_to_clients` function.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Using fetchmany
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Let’s be nice to our app and database and retrieve chunks. We can do this with
+    an sqlalchemy method called `fecthmany`. This is what that looks like:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: It’s a pretty easy change; we just replace `result.fecthall()` by `result.fatchmany()`.
+    This method returns sequences of rows until there are no more, at which point
+    it returns an empty sequence.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Next we use the rare [walrus operator](https://mikehuls.medium.com/actual-practical-uses-for-the-walrus-operator-in-python-examples-b13ea7baaa6b)
+    to store the rows in a variable called `found_rows` until there are no more. This
+    is a batch of 1000 record, as specified by the `size` parameter. We can use this
+    batch exactly like in the previous part and send the batch to the `send_email_to_clients`
+    function.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**A complete guide to using environment variables and files with Docker and
+    Compose**](https://towardsdatascience.com/a-complete-guide-to-using-environment-variables-and-files-with-docker-and-compose-4549c21dc6af)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'What happens under the Hood: how fetchmany works'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Let’s take another look at the query and see that it consists of two parts:
+    **executing the query** and **fetching the results**.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Let’s break this down:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 1\. Execute the Query
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: The `con.execute` method sends the SQL (defined in `stmt_select`) to the database,
+    which executes it and prepares a result set. At this point all data that matches
+    the query is identified but has not necessarily been transferred.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 2\. Fetching Results
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Fetching means actually transferring the data from the database to our Python
+    app. This is where the `result`methods come into play:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`result.fetchall()` moves *all* the records from the database to our app'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`result.fetchmany()` fetches results in batches'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: The clear upside is that we don’t have to send *all* records with the latter
+    method. This is essential when the result set is too large to fit in our Python
+    app’s memory. Transferring smaller objects is faster and takes less memory to
+    process.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Applying Python multiprocessing in 2 lines of code**](https://towardsdatascience.com/applying-python-multiprocessing-in-2-lines-of-code-3ced521bac8f)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Implementation Consideration
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: When using `fetchmany`, it’s important to choose an appropriate batch size.
+    Too small a batch size can lead to inefficiency due to the overhead of making
+    many small fetches, while too large a batch size can negate the benefits of using
+    `fetchmany` in the first place. The optimal batch size depends on the specific
+    application and the size of the rows being fetched.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**The easiest way to UPSERT with SQLAlchemy**](https://towardsdatascience.com/the-easiest-way-to-upsert-with-sqlalchemy-9dae87a75c35)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Use cases
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Many use cases have to do with maintaining high performance without melting
+    your machine. We manage resource utilization effectively by spreading out the
+    work over time. This principal knows many use cases:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Use case 1: Batch Data Migration/Processing'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: When migrating large amounts of data between databases, `fetchmany` can be used
+    to fetch and insert data in batches. This reduces the risk of overwhelming either
+    the source or target database and allows for progress tracking and potentially
+    resuming the migration if it is interrupted.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the same way you can use `fetchmany` to stream data from a **database to
+    a file** without running into memory limitations. In machine learning workflows,
+    `fetchmany` can be used to **load training data in batches**. This approach can
+    help in optimizing the training process, especially when dealing with large datasets.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Use case 2: Web Pagination'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: For web applications that display large sets of database records (like search
+    results or log entries), `fetchmany` can be used to implement server-side pagination.
+    In stead of having your webpage wait for the API that is loading and sending the
+    entire dataset, it’s more efficient to fetch only the subset of records needed
+    for the current page. This improves the response time of the application.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Use case 3: Data Feeds and Integrations'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Sending data in manageable chunks can be useful for systems with rate limits
+    or where network bandwidth is a concern.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Simple trick to work with relative paths in Python**](https://towardsdatascience.com/simple-trick-to-work-with-relative-paths-in-python-c072cdc9acb9)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: In this article I’ve hoped to demonstrate that you can easily upgrade the behavior
+    of your database connections to retrieve results in batches instead. Not only
+    is this approach more manageable for your app, using less memory, user also perceive
+    it as being faster since they only have to await the first, small batch before
+    processing can begin.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'I hope this article was as clear as I hope it to be but if this is not the
+    case please let me know what I can do to clarify further. In the meantime, check
+    out my **[other articles](http://mikehuls.com)** on all kinds of programming-related
+    topics like these:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[Git for absolute beginners: understanding Git with the help of a video game](https://mikehuls.medium.com/git-for-absolute-beginners-understanding-git-with-the-help-of-a-video-game-88826054459a)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[Create and publish your own Python package](https://mikehuls.medium.com/create-and-publish-your-own-python-package-ea45bee41cdc)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[Create a fast auto-documented, maintainable, and easy-to-use Python API in
+    5 lines of code with FastAPI](https://mikehuls.medium.com/create-a-fast-auto-documented-maintainable-and-easy-to-use-python-api-in-5-lines-of-code-with-4e574c00f70e)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Happy coding!
+  prefs: []
+  type: TYPE_NORMAL
+- en: — Mike
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*P.S: like what I’m doing? [Follow me](https://mikehuls.medium.com/)!*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Mike Huls – Medium**](https://mikehuls.medium.com)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL

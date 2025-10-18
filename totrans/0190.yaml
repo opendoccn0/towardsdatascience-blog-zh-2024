@@ -1,0 +1,1310 @@
+- en: Building a Knowledge Graph From Scratch Using LLMs
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/building-a-knowledge-graph-from-scratch-using-llms-f6f677a17f07](https://towardsdatascience.com/building-a-knowledge-graph-from-scratch-using-llms-f6f677a17f07)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Turn your Pandas data frame into a knowledge graph using LLMs. Build your own
+    LLM graph-builder from scratch, implement LLMGraphTransformer by LangChain, and
+    QA your KG.
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '![Knowledge Graph about 1000 Movies from Wikipedia - Image by Author](../Images/f091836f390d60b5ca788a974905608a.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Knowledge Graph about 1000 Movies from Wikipedia – Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: In today’s AI world, knowledge graphs are becoming increasingly important, as
+    they enable many of the knowledge retrieval systems behind LLMs. Many data science
+    teams across companies are investing heavily in retrieval augmented generation
+    (RAG), as it’s an efficient way to improve the output accuracy of LLMs and prevent
+    hallucinations.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'But there is more to it; on a personal note, graph-RAG is democratizing the
+    AI space. This is because before if we wanted to customize a model to a use-case
+    – either for fun or business – we would have three options: pre-training the model
+    providing a bigger exposure to a dataset within the industry of your use-case,
+    fine-tuning the model on a specific dataset, and context prompting.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As for pre-training, this option is incredibly expensive and technical, and
+    it’s not an option for most developers.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Fine-tuning is easier than pre-training, and although the cost of fine-tuning
+    depends on the model and the training corpus, it’s generally a more affordable
+    option. This one was the go-to strategy for most of the AI developers. However,
+    new models are released every week and you would need to fine-tune a new model
+    constantly.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The third option involves providing the knowledge directly in the prompt. However,
+    this works only when the knowledge required for the model to learn is relatively
+    small. Even though the context for the models is getting bigger and bigger, the
+    accuracy of recalling an element is inversely correlated to the size of the context
+    provided.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Neither of the three options sounds like the right one. Is there another option
+    for the model to learn all the knowledge required to be specialized in a certain
+    task or topic? No.
+  prefs: []
+  type: TYPE_NORMAL
+- en: But, the model doesn’t need to learn all the knowledge at once, as when we interrogate
+    the LLM we are likely trying to get one or a few pieces of information. Here comes
+    graph-RAG to help, by providing an informational retrieval that based on the query
+    retrieves the information needed, without requiring any further training.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s take a look at what a **Graph-RAG** looks like:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Graph Building**: here, we create nodes (entities) and edges (relationships)
+    from a data source and load them into our KG. This is usually a more manual step
+    where we use a query language, often OpenCypher to upload both entities and connect
+    them to each other via edges.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Node indexing**: this step involves creating a data structure that will allow
+    us to retrieve the data efficiently. In knowledge graphs, this typically involves
+    creating a vector search index, where every index is associated with a vector
+    embedding.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Graph retriever**: here, we build a retrieval function that will allow us
+    to compute a similarity score and retrieve the most relevant nodes that will be
+    used as context for the LLM to provide an answer. In the simplest case, we compute
+    the cosine similarity over the query, which is converted to a vector embedding,
+    and all the vector embeddings in the vector index.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**RAG Evaluation**: the last step is useful to actually measure the accuracy
+    and performance of the LLM. It’s useful during experimentation to perform how
+    different LLMs, and RAG frameworks perform on your specific use case.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Now that we have an overall view of what a RAG pipeline consists of, we may
+    be attracted to just jump and experiment with complex math functions for graph
+    retrieval to guarantee the best information retrieval accuracy possible. But …
+    hold on. We don’t have a knowledge graph yet. This step may seem like the classic
+    data cleaning and preprocessing step in data science (boring…). But what if I
+    tell you there is a better alternative? An option that introduces more science
+    and automation. Indeed, recent studies are focusing on how to automate the construction
+    of a Knowledge Graph, since this step is key for good information retrieval. Just
+    think about it, if the data in the KG is not good, there is no way your graph-RAG
+    will have a state-of-the-art performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In this article, we will delve into the first step: How to build a knowledge
+    graph without actually building it.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: From CSV to Knowledge Graph
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Now, let’s go over a practical example to make things more concrete. Let’s
+    tackle one of the most important existential issues: what movie to watch? … How
+    many times have you been bored, and tired from work and the only thing you could
+    do was watch a movie? You start scrolling among movies until you realize that
+    two hours have passed by.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: To solve this issue, let’s create a knowledge graph using a [Wikipedia Movie
+    Dataset](https://www.kaggle.com/datasets/jrobischon/wikipedia-movie-plots), and
+    chat with the KG. Firstly, let’s implement a "from scratch" solution using LLMs.
+    Then, let’s look at one of the latest implementations via LangChain (still in
+    the experimental phase as of November 2024), one of the most popular and powerful
+    LLM frameworks available, and another popular solution with LlamaIndex.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s download this public dataset from Kaggle ([License: CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Wikipedia Movie Plots**](https://www.kaggle.com/datasets/jrobischon/wikipedia-movie-plots)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: 'Or if you are lazy, just go ahead and clone my GitHub repo:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**GitHub – cristianleoo/rag-knowledge-graph**](https://github.com/cristianleoo/rag-knowledge-graph)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: The folder `knowledge-builder` contains both the Jupyter Notebook and the data
+    we will be covering in this article.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Prerequisites
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Before we can start, we need to have access to Neo4j Desktop and an LLM API
+    Key or a local LLM. If you already have them, feel free to skip this section and
+    jump to the action. If not, let’s set them up, and don’t worry it will be completely
+    free.
+  prefs: []
+  type: TYPE_NORMAL
+- en: There are several ways to leverage Neo4j, but for the sake of simplicity we
+    will use Neo4j desktop, hence we will host the database locally. But it’s a small
+    dataset, so you won’t be destroying your laptop by running this application.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To install Neo4j simply visit the [Neo4j Desktop Download Page](https://neo4j.com/download/?utm_source=GSearch&utm_medium=PaidSearch&utm_campaign=Evergreen&utm_content=AMS-Search-SEMCE-DSA-None-SEM-SEM-NonABM&utm_term=&utm_adgroup=DSA&gad_source=1&gclid=CjwKCAiAxea5BhBeEiwAh4t5K2poPd-WtFHvrB6_1SD4ON3P9iVZ4SIZSqrdqDDWPsc7A5bqGwFiVBoCPfcQAvD_BwE)
+    and click Download. Open **Neo4j Desktop** after installation. Sign in or create
+    a **Neo4j account** (required to activate the software).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Once logged in, create a **New Project**:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Click on the **`+`** button in the top-left corner.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Name your project (e.g., "Wiki Movie KG").
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Inside your project, click on **`Add Database`**. Select **Local DBMS** and
+    click **Create a Local Graph**.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Configure your database:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Name**: Enter a name (e.g., `neo4j`).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Password**: Set a password (e.g., `ilovemovies`). Remember this password
+    for later.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Click **Create** to initialize the database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Next, let’s move to our LLM. The preferred way of running this notebook is using
+    Ollama. **Ollama** is a locally hosted LLM solution that lets you download and
+    set up LLMs on your laptop really really easily. It supports many open-source
+    LLMs including Llama by Meta and Gemma by Google. I prefer this step as running
+    your local LLM is free (excluding the degradation/energy cost of your laptop),
+    and private, and it’s just more exciting.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To download Ollama visit [Ollama’s official website](https://ollama.ai/), and
+    download the installer for your operating system. Open the **Ollama** application
+    after installation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Open a terminal and use the following command to list available models:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: Install and run a model. we will be using `qwen2.5-coder:latest` , which is
+    a 7B Language Model fine-tuned on code tasks.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Verify the installation:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'You should now see:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: Another free alternative is Gemini by Google, which lets us run 1500 requests
+    per day. This solution actually outperforms the previous one since we are using
+    a bigger and more powerful model. However, you may hit the limit depending on
+    how many times you execute the script in a day.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To get a free API Key with Gemini, visit the [website](https://www.googleadservices.com/pagead/aclk?sa=L&ai=DChcSEwiL4OC_neSJAxV-cEcBHSPmEjUYABAAGgJxdQ&co=1&ase=2&gclid=CjwKCAiAxea5BhBeEiwAh4t5K-5Er62K62POougv5RZFpAglDFSVg43SrYLQM6MWWPP9LuJpTrnjTRoCNo4QAvD_BwE&ei=SlU6Z8KoOdWt5NoP0oio6QY&ohost=www.google.com&cid=CAESVuD2RgfXSVKvkdgIqHdVxFkchLNjCfya9TRqTM6SsW3mXjsq4CFoeiUD5rFUM47GMTu1RN9W0JE9DzrlzBDI75iT7oDTASAPGQU8SpT5_Z6M101LwjzM&sig=AOD64_3PJYSJ7hFfGD_flW0QfFen0Mypnw&q&sqi=2&nis=4&adurl&ved=2ahUKEwjC9dq_neSJAxXVFlkFHVIEKm0Q0Qx6BAgLEAE)
+    and click "Get an API Key". Then follow the instructions and copy the API key
+    generated. We will use it in a moment.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Graph Builder from Scratch
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Let’s start by importing a few libraries required for the project:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'As you can see, LangChain doesn’t do a good job with the code organization,
+    resulting in quite a few lines of import. Let’s break down the libraries we are
+    importing:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**`os` and `dotenv`**: Help us manage environment variables (like database
+    credentials).'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**`pandas`**: Used to handle and process the movie dataset.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**`neo4j`**: This library connects Python to the Neo4j graph database.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**`langchain`**: Provides tools to work with Language Models (LLMs) and graphs.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**`tqdm`**: Adds a nice UI to print statements. We will use it to show a progress
+    bar in loops, so we know how much processing is left.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: '**`warnings`**: Suppresses unnecessary warnings for a cleaner output.'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'We load the movie dataset, which contains information about 34,886 movies from
+    around the world. The dataset is publicly available on [Kaggle](https://www.kaggle.com/datasets/jrobischon/wikipedia-movie-plots)
+    ([License: CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). However,
+    if you cloned my GitHub repo, the dataset will already be present in the data
+    folder:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Here, we can see the following features:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Release Year:* The year in which the movie was released'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '*Title:* The movie title'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '_Origin/Ethnicity: The o_rigin of the movie (i.e. American, Bollywood, Tamil,
+    etc.)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '*Director:* Director(s)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '*Plot:* Main actor and actresses'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '*Genre:* Movie Genre(s)'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '*Wiki Page:* URL of the Wikipedia page from which the plot description was
+    scraped'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '*Plot:* Long-form description of movie plot'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'By looking at these features, we could quickly come up with some of the labels
+    and relationships we would like to see in our KG. Since this is a movie dataset,
+    a movie would be one of them. Moreover, we may be interested in querying for specific
+    actors and directors. Hence, we end up with three labels for our nodes: Movie,
+    Actor, and Director. Of course, we could include more labels. However, let’s stop
+    here for the sake of simplicity.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'For the sake of simplicity, let’s clean a little bit this dataset, and extract
+    only the first 1000 rows:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here, we are dropping the `Wiki Page` column, which contains the link to the
+    Wikipedia page. However, feel free to keep it, as this could be a property for
+    the `Movie` nodes. Next, we drop all the duplicates by title, and we clean all
+    the *string* (`object`) columns. Lastly, we keep only the first 1000 movies.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Since our knowledge graph will be hosted on Neo4j, let’s set up a helper class
+    to establish the connection and provide useful methods:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: In the initialization (`__init__`), we set up the connection to the Neo4j database
+    using the database URL (`uri`), username, and password. We will pass these variables
+    later when we initialize the class.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The method**`close`** terminates the connection to the database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**`reset_database`** deletes all nodes and relationships in the database using
+    the Cypher command `MATCH (n) DETACH DELETE n`.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**`execute_query`** runs a given query (like adding a movie or fetching relationships)
+    and returns the results.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, let’s connect to the database using the helper class:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: By default `uri`, and `user` will match the ones provided above. As for `password`
+    , this will be the one you defined while creating the database. Moreover, let’s
+    **`reset_database`** to ensure we start with a clean slate by removing any existing
+    data.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'If you encounter any errors related to APOC not being installed in your database,
+    go to Neo4j -> click on the database -> Plugins -> Install APOC:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Neo4j Desktop - Image by Author](../Images/7c63871aa5f7a9e4bd4171af713474f9.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Neo4j Desktop – Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: We now need to take each movie from the dataset and turn it into a node in our
+    graph. In this section, we will do it manually, whereas in the next sections,
+    we will leverage an LLM to do it for us.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: Let’s create two short functions – **`parse_number` and `clean_text`** – to
+    convert data into numbers for numerical columns, and properly format the text
+    columns. If the conversion fails (e.g., if the value is empty), they return `None`
+    in case of a numerical column, and an empty string for object columns.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, let’s create a to iteratively load data into our KG:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: Two important keywords to know to understand the Cypher query above are `MERGE`
+    and `SET`.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**`MERGE`** ensures the node or relationship exists; if not, it creates it.
+    Therefore, it combines both the `MATCH`, and `CREATE` clauses, where `MATCH` allows
+    us to search within the graph for a certain structure, and `CREATE` to create
+    nodes and relationships. Therefore, `MERGE` first check if the node/edge we are
+    creating doesn’t exist, if it doesn’t then it creates it.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the function above we use `MERGE` to create a node for every Movie, Director,
+    and Actor. In particular, since we have features for actors (Star1, Star2, Star3,
+    and Star4), we create an Actor node for each column.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, we create two relationships: one from Director to Movie (`DIRECTED`),
+    and from Actor to Movie (`ACTED_IN`).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**`SET`** is used to update node or edge properties. In this case, we are providing
+    the Movie node with Year, Rating, Genre, Runtime, and Overview; and the Director,
+    and Actor with a Name property.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Also, note that we are using the special symbol `$` to define a parameter.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, let’s call the function and load all the movies:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: It will take approximately a minute to load all 1000 movies.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once, the execution is completed, let’s run a Cypher query to check if the movies
+    are uploaded correctly：
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE12]'
+  prefs: []
+  type: TYPE_PRE
+- en: This query should now look familiar. We used **`MATCH`** to find patterns in
+    the graph.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`(m:Movie)`: Matches nodes labeled "Movie".'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`[:ACTED_IN]`: Matches relationships of type "ACTED_IN".'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '`(a:Actor)`: Matches nodes labeled "Actor".'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Also, we used **`RETURN`** to specify what to display—in this case, movie titles
+    and actor names, and**`LIMIT`** to restrict the result to the first 10 matches.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'You should get an output similar to this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE13]'
+  prefs: []
+  type: TYPE_PRE
+- en: Ok, this list of 10 records representing movies and actors confirms that the
+    movies have been uploaded on the KG.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, let’s see the actual graph. Switch to Neo4j Desktop, select the Movie
+    database you created for this exercise, and click open with Neo4j Browser. This
+    will open a new tab where you will able to run Cypher queries. Then, run the following
+    query:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE14]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'You should now see something like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Manual Knowledge Graph - Image by Author](../Images/986a2c45ae776a8176307464f0859984.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Manual Knowledge Graph – Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: Quite cool right?
+  prefs: []
+  type: TYPE_NORMAL
+- en: However, this did require some time to explore the dataset, do some cleaning,
+    and manually write the Cypher queries. But come on, it’s the Chat GPT era, of
+    course, we don’t need to do that anymore unless you want it. Multiple approaches
+    are showing several ways to automate this process. In the next section, we will
+    create a basic one leveraging an LLM.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Creating a Custom LLM to Automate Data Upload
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In this section, we create a custom process where an LLM automatically generates
+    node definitions, relationships, and Cypher queries based on the dataset. This
+    approach could be used on other Dataframes as well as automatically recognize
+    the schema. However, consider that it won’t match the performances of modern solutions,
+    like LLMGraphTransformer from LangChain, which we will cover in the next section.
+    Instead, use this section to understand a possible "from-scratch" workflow, to
+    get creative, and later design your own `Graph-Builder`. Indeed, if there is one
+    main limitation of the current **SOTA** (*State-Of-The-Art*) approaches, that’s
+    being highly sensitive to the nature of data, and patterns. Therefore, being able
+    to think outside the box is incredibly important in order to either design your
+    Graph-RAG framework from scratch or being able to adapt an existing SOTA Graph-RAG
+    to your needs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Now, let’s get into it, and set up the LLM we will be using for this exercise.
+    You could use any LLM supported by LangChain for this exercise, as long as it’s
+    enough powerful to match decent performances.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Two free approaches are Gemini, which is free up to 1500 requests per day using
+    their `Gemini Flash` model, and `Ollama`, which lets you easily download open-source
+    models on your laptop and set up an API that you can easily call using LangChain.
+    I tested the notebook with both Gemini, and custom Ollama models, and although
+    Gemini guarantees superior performances, I would highly recommend going with Ollama
+    for learning purposes, as playing around with "your own" LLM is just more cool.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the Ollama example, we will be using `qwen2.5-coder 7B`, which is fine-tune
+    on Code-specific tasks, and has impressive performance on code generation, reasoning,
+    and fixing. Based on your memory availability, and laptop performance, you could
+    download the 14B, or 32B version, which would guarantee higher performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s initialize the model:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE15]'
+  prefs: []
+  type: TYPE_PRE
+- en: If you chose Gemini as your solution, uncomment the first line of code, and
+    comment on the second one. Also, if you chose Gemini, remember to provide the
+    API Key.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s start by extracting the structure of the dataset and defining the nodes
+    and their properties:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE16]'
+  prefs: []
+  type: TYPE_PRE
+- en: For each column in the dataset (e.g., `Genre`, `Director`), we display a few
+    sample values. This gives the LLM an understanding of the data format and typical
+    values for each column.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE17]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Generating Nodes**Next, we use an L**LM prompt template** to instruct the
+    model on how to extract nodes and their properties. Let’s first take a look at
+    what the whole code looks like:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE18]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Here, we first set up logging using the `logging` library, which is a Python
+    module to track events during execution (like errors or status updates):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE19]'
+  prefs: []
+  type: TYPE_PRE
+- en: We use **`basicConfig`** to configure logging to display messages of level `INFO`
+    or higher, and initiate the **`logger`** instance, which we will use throughout
+    the code to log messages.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This step is not really required, and you could replace it with just print statements.
+    However, it’s a good engineering practice.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, we create a function to validate the nodes generated by the LLM:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE20]'
+  prefs: []
+  type: TYPE_PRE
+- en: The input of the function is a dictionary, where keys are node labels (e.g.,
+    `Movie`) and values are dictionaries of properties (e.g., `title`, `year`).
+  prefs: []
+  type: TYPE_NORMAL
+- en: First, the function checks if `node_def` is a dictionary, and verifies that
+    each value in the dictionary is also a dictionary and that all keys inside these
+    dictionaries are strings. Then it returns **`True`** if the structure is valid.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, we create a function to invoke the LLM chain and actually generate the
+    nodes:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE21]'
+  prefs: []
+  type: TYPE_PRE
+- en: If you are not familiar with decorators, you may be wondering what `@retry(...)`
+    is doing. Look at this as a wrapper function that surrounds the actual `get_node_definitions`
+    function. In this case, we call the `retry` decorator, which automatically retries
+    the function if an error occurs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**`stop_after_attempt(3)`**: Retries up to 3 times.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**`wait_exponential`**: Adds an increasing delay between retries (e.g., 4s,
+    8s, 16s).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'The inputs for our functions are:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**`chain`**: The LangChain pipeline (prompt + LLM). We will define the chain
+    later.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**`structure`**: The dataset structure (columns and sample values).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**`example`**: A sample node definition to guide the LLM.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Next, **`chain.invoke`** sends the `structure` and `example` to the LLM and
+    receives a response as a string. **`ast.literal_eval`** converts the string response
+    into a Python dictionary.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We check if the parsed dictionary is in the correct format using `validate_node_definition`,
+    which raises a `ValueError` if the structure is invalid.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE22]'
+  prefs: []
+  type: TYPE_PRE
+- en: If the response cannot be parsed or validated, the error is logged, and the
+    function raises an exception.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, let’s provide a prompt template to the LLM to guide it on the node generation
+    task:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE23]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Note that we are providing the node structure defined at the beginning of this
+    section, and an example of how to generate a dictionary of nodes:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE24]'
+  prefs: []
+  type: TYPE_PRE
+- en: In the example, the keys are Node labels (e.g., `Movie`, `Director`), and the
+    values are dictionaries of properties mapped to dataset columns (e.g., `row['property1']`).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, let’s execute the chain:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE25]'
+  prefs: []
+  type: TYPE_PRE
+- en: In LangChain we create a chain using the structure `prompt | llm | ...` , which
+    combines the prompt template with the LLM, forming a pipeline. We use **`get_node_definitions`**
+    to fetch and validate the node definitions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If the process fails, the error is logged, and the program raises an exception.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'If the process succeeds, it will generate something similar to this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE26]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Generate Relationships**Once nodes are defined, we identify relationships
+    between them. Again let’s first take a look at what the whole code looks like:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE27]'
+  prefs: []
+  type: TYPE_PRE
+- en: Since this code requires a few more operations the node generation, we organize
+    the code in a class – `RelationshipIdentifier` – to encapsulate all the logic
+    for relationship extraction, validation, and logging.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We use a similar logic, hence we provide a relationship example:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE28]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Here, each relationship is a tuple with:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Start Node Label**: The label of the source node (e.g., `Movie`).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Relationship Label**: The connection type (e.g., `DIRECTED_BY`).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**End Node Label**: The label of the target node (e.g., `Director`).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Next, we define the actual prompt template:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE29]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'In this case, we have three input variables:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**`structure`**: The dataset structure, listing columns and sample values.
+    We defined it at the beginning of the section.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**`node_definitions`**: A dictionary of node labels and their properties. These
+    are the nodes generated by the LLM in the previous section.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**`example`**: Example relationships in tuple format.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Next, we initialize the class with three attributes:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE30]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**`llm`**: The Language Model to process the prompt (e.g., GPT-3.5 Turbo).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**`logger`**: Optional; logs progress and errors (defaults to a standard logger
+    if not provided).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**`self.chain`**: Combines the prompt template with the LLM to create a reusable
+    pipeline.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Similarly to before, we create a method to validate the generated relationships:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE31]'
+  prefs: []
+  type: TYPE_PRE
+- en: The method checks if each item is a tuple if each tuple contains exactly three
+    elements, and if all elements are strings (e.g., node labels or relationship types).
+    Lastly, it returns `TRUE` if the conditions are satisfied, otherwise `FALSE` .
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, we create a method to invoke the chain and generate the relationships:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE32]'
+  prefs: []
+  type: TYPE_PRE
+- en: We use again the retry decorator to reattempt the LLM chain in case of failure
+    and invoke the chain similarly to how we invoked it in the nodes generation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Additionally, we use**`ast.literal_eval`** to convert the LLM’s string output
+    into a Python list and`validate_relationships` to ensure the output format is
+    correct.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE33]'
+  prefs: []
+  type: TYPE_PRE
+- en: If the method fails, it logs the errors and retries the process up to 3 times.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The last method Returns unique relationship labels (e.g., `DIRECTED_BY`, `ACTED_IN`):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE34]'
+  prefs: []
+  type: TYPE_PRE
+- en: It calls the`identify_relationships` method to get the list of relationships.
+    Then, it extracts the second element (relationship label) from each tuple, uses
+    `set` to remove duplicates, and converts the result back to a list.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Now, it’s finally time to generate the relationships:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE35]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'If the LLM is successful within the 3 attempts it returns a list of relationships
+    in tuple format similar to the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE36]'
+  prefs: []
+  type: TYPE_PRE
+- en: '**Generate Cypher Queries**With nodes and relationships defined, we create
+    Cypher queries to load them into Neo4j. The process follows a similar logic to
+    both node generation and relationship generation. However, we define a couple
+    more steps for validation, since the output generated will be used to load the
+    data into our KG. Therefore, we need to maximize our chances of success. Let’s
+    first take a look at the whole code:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE37]'' in response:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: response = response.split('[PRE38]
+  prefs:
+  - PREF_IND
+  - PREF_IND
+  - PREF_IND
+  - PREF_IND
+  type: TYPE_NORMAL
+- en: 'We provide a prompt template to help the LLM:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE39]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Now we provide four inputs to the prompt:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**`structure`**: Dataset structure for context.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**`node_definitions`**: Generated Nodes and their properties.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**`relationships`**: Generated Edges between nodes.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**`example`**: Example queries for formatting reference.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '[PRE40]'
+  prefs: []
+  type: TYPE_PRE
+- en: We initialize the class in the same fashion as the relationship class.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, we define a validation method to check the generated output:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE41]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'This method does two validation steps. First a basic validation with regular
+    expressions:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE42]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'This ensures the query contains essential Cypher syntax:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**`CREATE`**: Ensures nodes and relationships are being created.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**`{.*?}`**: Ensures properties are included.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**`-[:.*?]->`**: Ensures relationships are correctly formatted.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Then, it performs an advanced validation with LLM:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE43]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The validation is specified in the prompt where we ask the LLM to make sure
+    that we have:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Valid CREATE statements
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Proper property formatting
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Valid relationship syntax
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: No missing parentheses
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Valid property names
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Valid relationship types
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 'Even though we should be in a good state as of now, let’s add a method, to
+    further sanitize the generated output:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE44]'
+  prefs: []
+  type: TYPE_PRE
+- en: In particular, we are removing unnecessary spaces, as well as line breaks (`n`),
+    and fix potential formatting issues with dataset references (e.g., `row['property1']`).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Please consider updating this method based on the model you are using. Smaller
+    models will likely require more sanitization.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, we define a query invocation method:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE45]'' in response:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: response = response.split('[PRE46]
+  prefs:
+  - PREF_IND
+  - PREF_IND
+  - PREF_IND
+  - PREF_IND
+  type: TYPE_NORMAL
+- en: 'This method works similarly to the one in the relationship builder class, with
+    the only addition of:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE47]'' in response:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: response = response.split('[PRE48]
+  prefs:
+  - PREF_IND
+  type: TYPE_NORMAL
+- en: Here, the LLM may provide an additional markdown format to specify it’s a code
+    block. If this is present in the LLM’s response, we only retrieve the code within
+    the triple backticks.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, we define a method to break a single string of Cypher queries into individual
+    statements:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE49]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'For example, this Cypher query:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE50]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'This will turn into this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE51]'
+  prefs: []
+  type: TYPE_PRE
+- en: This will be useful so we can iterate over a list of queries.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Lastly, we initialize the class and generate the Cypher queries:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE52]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'In case of success, the output will look like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE53]'
+  prefs: []
+  type: TYPE_PRE
+- en: Finally, we iterate over the dataset and execute the generated Cypher queries
+    for each row.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE54]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Note that we define an empty string variable `logs` which we will use to capture
+    potential failures. Also, we add a sanitize function to pass to each value in
+    the row input:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE55]'
+  prefs: []
+  type: TYPE_PRE
+- en: This will prevent strings containing double quotes from breaking the query syntax.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, we loop over the dataset:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE56]'
+  prefs: []
+  type: TYPE_PRE
+- en: As I mentioned at the beginning of the exercise, we use `tqdm` to add a nice-looking
+    progress bar to visualize how many rows have been processed. We pass **`df.iterrows()`**
+    to iterate through the DataFrame, providing the index and the row data.**`total=total_rows`**
+    is used by `tqdm` to calculate progress. We add**`desc="Loading data to Neo4j"`**
+    to provide a label for the progress bar. Lastly, **`position=0, leave=True`**
+    ensures the progress bar stays visible in the console.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Next, we replace placeholders like `row['column_name']` with the actual dataset
+    values passing each value in the `sanitize_value` function, and execute the query.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s check if our dataset is now uploaded. Switch to the Neo4j browser, and
+    run the following Cypher query:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE57]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'In my case, the LLM generated the following graph:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Custom LLM generated Knowledge Graph - Image by Author](../Images/3d8cb859af0eff17a7a7b275e341bb25.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Custom LLM generated Knowledge Graph – Image by Author
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is pretty similar to the knowledge graph we uploaded manually. Not bad
+    for a Naïve LLM right? Even though that required quite some code, we can now reuse
+    it for multiple datasets, and more importantly, we can use it as a base to create
+    more complex LLM graph builders.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In our example, we haven’t helped our LLM by providing entities, relationships,
+    and properties for both. However, consider adding them as examples to increase
+    the performance of the LLM. Moreover, modern approaches leverage the chain of
+    thought to come up with additional nodes and relationships, this makes the model
+    sequentially reason over the output to further improve it. Another strategy can
+    be providing samples of rows to better adapt to the values provided in each row.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the next example, we will see a modern implementation of Graph-RAG with LangChain.
+  prefs: []
+  type: TYPE_NORMAL
+- en: LLMGraphTransformer with LangChain
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: To make our graph smarter, we use LangChain to extract entities (movies, actors,
+    etc.) and relationships from text descriptions. `LLMGraphTransformer` is designed
+    to **transform text-based documents into graph documents** using a Language Model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s start by initializing it:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE58]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'The LLM provided is the same one we used for our custom Graph Builder. In this
+    case, we are using the default parameters to give freedom to the model to experiment
+    with nodes, edges, and properties. However, there are a few parameters that are
+    worth knowing to potentially further boost the performances of this algorithm:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**`allowed_nodes`** and **`allowed_relationships`**: We haven’t specified,
+    so by default, all node and relationship types are allowed.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**`strict_mode=True`**: Ensures that only allowed nodes and relationships are
+    included in the output if constraints are specified.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**`node_properties=False`**: Disables property extraction for nodes.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**`relationship_properties=False`**: Disables property extraction for relationships.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**`prompt`**: Pass a `ChatPromptTemplate` to customize the context of the LLM.
+    This is similar to what we have done in our custom LLM.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'One caveat of this algorithm is that it’s quite slow, especially considering
+    we are not providing a list of nodes and relationships. Therefore, we will only
+    use 100 rows out of the 1000 available in the dataset to speed things up:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE59]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Next, let’s prepare our dataset. We said "`LLMGraphTransformer` is designed
+    to **transform text-based documents into graph documents"**, this means that we
+    need to turn our pandas dataframe into text:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE60]'
+  prefs: []
+  type: TYPE_PRE
+- en: This will convert each row into text and add it to a LangChain `Document` object,
+    which is compatible with LangChain’s `LLMGraphTransformer` .
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, we run the LLM and start the generation:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE61]'
+  prefs: []
+  type: TYPE_PRE
+- en: Note that in this case, we are using `await`, and `aconvert_to_graph_documents`
+    instead of `convert_to_graph_documents` to process documents asynchronously, enabling
+    faster execution in large-scale applications.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Next, sit tight because this will take a few minutes (~30 minutes). Once, the
+    conversion is finished let’s print the generated nodes and relationships:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE62]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'In my case, I got the following:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE63]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Next, it’s time to add the generated graph documents to our knowledge graph.
+    We can do that by leveraging the LangChain integration of Neo4j:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE64]'
+  prefs: []
+  type: TYPE_PRE
+- en: Let’s store the graph connection in the `graph` variable passing the same URL,
+    username, and password you used at the beginning of this application. Then, let’s
+    call the `add_graph_documents` method to add all the graph documents to our database.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Once, the process is complete, let’s switch to Neo4j Browser one last time,
+    and check our new knowledge graph.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'As always, run the following query to see the knowledge graph:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE65]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'In my case, the KG looks like this:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Knowledge Graph generated by `LLMGraphTransformer - Image by Author`](../Images/672806f7249c947538f6d3d6a8ae4d0b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Knowledge Graph generated by **`LLMGraphTransformer** – Image by Author`
+  prefs: []
+  type: TYPE_NORMAL
+- en: Well, that’s a knowledge graph.
+  prefs: []
+  type: TYPE_NORMAL
+- en: But we are not done yet. You may remember that our mission is to actually interrogate
+    the knowledge graph to help us find movies. In this article, I will provide a
+    simple Text to Cypher approach which will leverage an LLM to generate a Cypher
+    query, run the Cypher query, and use the retrieved information as context to answer
+    the user query. However, consider that this is just a simple approach, and we
+    will explore advanced retrieval methods in a future article.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'First of all, let’s refresh the schema of the graph since we will use it to
+    give an understanding of our KG to the LLM:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE66]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'Now, it’s time to set up the QA chain:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE67]'
+  prefs: []
+  type: TYPE_PRE
+- en: If you are using Gemini, make sure to switch to a chat model by uncommenting
+    the `llm` variable at the top.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the code above we provide a prompt to the LLM to help it with the generation,
+    and the schema of the graph passing the graph variable.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Finally, let’s ask it something:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE68]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'In my case, the output is:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE69]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'By setting `verbose=True` we output the intermediate step: generated Cypher
+    query, and context provided.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: This article served as an introduction to a modern approach to building a knowledge
+    graph. First, we explored a traditional approach and had an overview of the Cypher
+    language, then created a Naïve LLM graph builder to automate the Graph-building
+    process matching the performances achieved during the manual process. Lastly,
+    we went a step further and introduced `LLMGraphTransformer` by LangChain which
+    significantly improved our KG. However, this is just the beginning of our Graph
+    RAG journey specifically our graph builder journey. There are many more modern
+    approaches we need to explore and build from scratch, and we will do that in future
+    articles.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Moreover, the strategies we talked about above are still not considering the
+    second component of Graph-RAG: the graph retriever. Although improving the actual
+    graph will also improve retrieval performances, we are still not thinking of a
+    retrieval point of view. For example, following the direction we have taken for
+    now, the more labels, nodes, edges, and properties, the better. However, that’s
+    actually making it harder for the retriever function to identify the right information
+    to retrieve. Indeed, modern approaches also consider following a tree structure
+    in the knowledge graph, by creating macro-areas and further breaking them down
+    into micro-areas to help the retrieval.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As of now, I would like you to test all this code on a different dataset, and
+    get creative with the customization of our Naïve LLM graph-builder. Although `LLMGraphTransformer`
+    seems a very convenient choice to speed up a flexible graph-builder with a minimum
+    amount of code, this method required much more time to build our KG. Moreover,
+    building it from scratch will make sure you are grasping and fully understanding
+    every component behind Graph-RAG.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Get ready for more Graph-RAG in future articles!
+  prefs: []
+  type: TYPE_NORMAL

@@ -1,0 +1,310 @@
+- en: Python Concurrency – A Brain-Friendly Guide for Data Professionals
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/python-concurrency-a-brain-friendly-guide-for-data-professionals-a6215a3e9e26](https://towardsdatascience.com/python-concurrency-a-brain-friendly-guide-for-data-professionals-a6215a3e9e26)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Python is often criticized for being among the slowest programming languages.
+    While that claim does hold some weight, it’s vital to point out that Python is
+    often the first programming language newcomers learn. Hence, most of the code
+    is highly unoptimized.
+  prefs: []
+  type: TYPE_NORMAL
+- en: But Python does have a couple of tricks up its sleeve. Taking advantage of concurrent
+    function execution is stupidly simple to implement, yet it can reduce the runtime
+    of your data pipelines tenfold. **Instead of hours, it’ll take minutes**. All
+    for free.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Today you’ll see how concurrency works in Python, and you’ll also learn how
+    to deal with exception handling, custom callbacks, and rate limiting. Let’s dig
+    in!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: JSON Placeholder – Your Data Source for the Day
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The first order of business is configuring a data source. I wanted to avoid
+    something proprietary and something that would take ages to set up. [JSON Placeholder](http://jsonplaceholder.typicode.com)
+    – a free REST API service – is the perfect candidate.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image 1 - Available endpoints (image by author)](../Images/dd8fec8391c92b121f3253d75f1bb79e.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image 1 – Available endpoints (image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To be more precise, you’ll use the `/posts/<post-id>` endpoint that returns
+    a simple JSON object:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image 2 - Sample API response (image by author)](../Images/60868beb32232900188cdf4bda600b28.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image 2 – Sample API response (image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: I hear you saying – *But making an API request will take a split second to finish!*
+    That’s true, but there’s always a way to slow it down.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Default Approach – Run Away and Never Look Back
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'Since a simple API call takes a split second to run, let’s make it slower to
+    simulate a typical task in your data pipeline. The `get_post(id: int)` function
+    will:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Check for a valid `post_id`— up to 100 is considered valid
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Sleep for a random number of seconds between 1 and 10
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Make an API request to get the post, raise an error if it occurs, or return
+    the response otherwise
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'The sleeping part makes sure the function takes a while to finish:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Image 3 - Default approach fetch results (image by author)](../Images/3593f3e556f86e4260111894971af96d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image 3 – Default approach fetch results (image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Time to sleep is completely random, so you’re likely to get a different result.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Things get painfully slow when you have to run this function multiple times**.
+    Python newcomers often opt for a loop, similar to the example below:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Image 4 - Default approach fetch results (2) (image by author)](../Images/82a9aa5b245ead7c777b11b385238e98.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image 4 – Default approach fetch results (2) (image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 53 seconds! That’s the problem with sequential execution. Luckily for you, concurrency
+    can help.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Say Hello to Your New Best Friend – ThreadPoolExecutor
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Instead of a traditional loop, you can use the `ThreadPoolExecutor` class, which
+    is a high-level interface for running functions asynchronously using threads.
+    If your machine has 8 cores, this class will run the function on 12 threads by
+    default (number of cores + 4).
+  prefs: []
+  type: TYPE_NORMAL
+- en: The `ThreadPoolExecutor` class is easy to use, and it manages a pool of worker
+    threads for you. No manual intervention is needed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s see how it works in practice.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The Simplest Way to Run Tasks Concurrently in Python
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: You’ll want to import `ThreadPoolExecutor` and the `as_completed()` function.
+    The custom `get_post()` function remains unchanged.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The real magic happens below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Essentially, you’re creating a new `ThreadPoolExecutor` through the context
+    manager syntax (the most common approach). Inside, you’re using the `submit()`
+    method to add tasks to the executor. The first parameter of this method is your
+    function name, followed by its parameter values. You can dynamically iterate over
+    a range of values for `post_id` using Python’s list comprehension.
+  prefs: []
+  type: TYPE_NORMAL
+- en: A `Future` object is returned by the `submit()` function.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The `as_completed()` function will extract and print the result as individual
+    threads finish with execution:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Image 5 - Python concurrent execution (image by author)](../Images/ac16859e048d6dbd36cb0b043c8e5474.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image 5 – Python concurrent execution (image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: We’re down to 10 seconds from 53.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Why 10?* Because the longest running call to `get_post()` decided to sleep
+    for 10 seconds. My machine has 12 CPU cores (16 `ThreadPoolExecutor` workers),
+    meaning all tasks were submitted to the executor at the same time.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Scaling Things Up
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Let’s now see what happens if you decide to **concurrently run more tasks than
+    you have workers available**. Only a single line of code was changed, as indicated
+    by the comment above:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Image 6 - Python concurrent execution (2) (image by author)](../Images/11e4caedc4f81d3b773e564a18015001.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image 6 – Python concurrent execution (2) (image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Long story short, `ThreadPoolExecutor` will start by running (num cores + 4)
+    tasks at the time, and proceed with others as workers become available.
+  prefs: []
+  type: TYPE_NORMAL
+- en: How to Handle Failure
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Sometimes, the function you want to run concurrently will fail. Inside the `for
+    future in as_completed(futures):` block, you can add a `try/except` block to implement
+    exception handling.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To demonstrate, try submitting futures for `post_id`s up to 150 – as the `get_post()`
+    function will raise an error for any `post_id` above 100:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Image 7— Python concurrent execution (3) (image by author)](../Images/0ccfbe5554136917da0d120647bef8b4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image 7— Python concurrent execution (3) (image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: You can see that exception handling works like a charm. **The order of execution
+    is random**, but that’s irrelevant.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Want to Do Custom Stuff? Add Callbacks
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: In case you don’t want to cram a bunch of code into the `for future in as_completed(futures):`
+    block, you can call `add_done_callback()` to call your custom Python function.
+    This function will have access to the `Future` object.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The following code snippet calls `future_callback_fn()` when execution on an
+    individual thread finishes:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Image 8 - Python concurrent execution (4) (image by author)](../Images/36c86e6acb5afa262254898b0b91b74b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image 8 – Python concurrent execution (4) (image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is a great way to keep the code inside `__main__` short and sweet.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Rate Limiting – How to Get Around That Pesky HTTP 429 Error
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Every data professional works with REST APIs. While calling their endpoints
+    concurrently is a good way to reduce the overall runtime, it can result in a`HTTP
+    429 Too Many Request` status.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**The reason is simple** – the API owner doesn’t want you making thousands
+    of requests every second for the sake of performance. Or maybe, they’re restricting
+    the traffic volume based on your subscription tear.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Whatever the case might be, an easy way around it is to install the `requests-ratelimiter`
+    library and limit how many requests can be made per day, hour, minute, or second.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The example below demonstrates how to set a limit to 2 requests per second:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Image 9— Python concurrent execution (5) (image by author)](../Images/a17c624da4f8871696c1a79134853e64.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image 9— Python concurrent execution (5) (image by author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: The code still works flawlessly, but might take more time to finish. Still,
+    it will be miles ahead of any sequential implementation.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Summing up Python Concurrency
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Concurrency in Python requires a couple of additional lines of code, but is
+    worth it 9/10 times. If your data pipeline fetches data from multiple sources,
+    and the result of one fetch isn’t used as an input to the other, concurrency is
+    a guaranteed way to speed things up.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Just imagine if you were building a web scraper that parses multiple pages with
+    identical structures. Doing so concurrently would have a massive positive impact
+    on the overall runtime.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Or if you’re downloading data from cloud object storage. Simply write a function
+    to download all files in a folder, and then run it concurrently on the root folder
+    contents.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The applications are endless, but it does require a bit of thinking ahead.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Read next:**'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Python One Billion Row Challenge – From 10 Minutes to 4 Seconds**](https://towardsdatascience.com/python-one-billion-row-challenge-from-10-minutes-to-4-seconds-0718662b303e)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL

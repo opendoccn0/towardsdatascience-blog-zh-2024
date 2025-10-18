@@ -1,0 +1,549 @@
+- en: 'Line-By-Line, Let’s Reproduce GPT-2: Section 3 – Training'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/line-by-line-lets-reproduce-gpt-2-section-3-training-f2fef87880fc](https://towardsdatascience.com/line-by-line-lets-reproduce-gpt-2-section-3-training-f2fef87880fc)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: In the first blog post, we went about coding up the architecture for the Transformer.
+    In the second blog post, we optimized the NVIDIA interactions. To round out our
+    series, we will now pre-train the GPT-2 Model. If you haven’t already, I highly
+    recommend [checking out Andrej Karpathy’s "Let’s reproduce GPT-2 (124M)" video](https://www.youtube.com/watch?v=l8pRSuU81PU),
+    and the two previous entries in our series below.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[**Line By Line, Let’s Reproduce GPT-2: Section 1**](https://towardsdatascience.com/line-by-line-lets-reproduce-gpt-2-section-1-b26684f98492)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: ''
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[**Line-By-Line, Let’s Reproduce GPT-2: Section 2 – Hardware Optimization**](https://towardsdatascience.com/line-by-line-lets-reproduce-gpt-2-section-2-hardware-optimization-86e71c91d9bb)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: Without further ado, let’s dive in!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Before we start pre-training, we’ll want to make a few modifications to the
+    code both for better performance and then for better visibility while we train.
+    Note that we will be modifying many parts of the code multiple times, so if you’re
+    following along note that you won’t be able to run the code until the very end.
+  prefs: []
+  type: TYPE_NORMAL
+- en: AdamW Hyperparameters
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The first thing we do here is adjust our AdamW hyperparameters to follow more
+    closely with the GPT-3 training. While we’ve mostly been following the GPT-2 setup,
+    the GPT-2 paper does not specify its AdamW betas or epsilon, so instead we will
+    follow the GPT-3 setup.
+  prefs: []
+  type: TYPE_NORMAL
+- en: GPT-3 set the betas at 0.9 and 0.95 (note that the defaults in PyTorch as of
+    writing were 0.9 and 0.999) along with an epsilon of 1e-8 (note that this is equal
+    to the PyTorch default as of writing).
+  prefs: []
+  type: TYPE_NORMAL
+- en: The AdamW Optimizer is complex, so I won’t go too far into the details here.
+    For our purposes, the betas are two values we use to tell AdamW how far to look
+    into the past. Beta-1 informs the decay rate of the moving average of gradients,
+    and Beta-2 informs the decay rate of the moving average of squared gradients.
+    The optimizer users these values (along with the learning rate) in determining
+    the optimal next value to set given its current position in the loss function.
+  prefs: []
+  type: TYPE_NORMAL
+- en: By changing the second beta from .99 to 0.95, we are telling the optimizer not
+    to look as far in the past as before. Epsilon meanwhile tells the model how much
+    at minimum to move weights. 1e-8 appears to be the value set based off empirical
+    results.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Gradient Clipping
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Next from the GPT-3 paper, we will clip the gradients. The idea here is to hedge
+    against a bad batch. If you have a bad batch, you wind up having your model overcompensate
+    by adjusting more parameters than it really should. This can result in overwriting
+    good parameter values within the model, effectively reversing previous steps.
+    To avoid this overcompensation, we clip the gradient so that it has a maximum
+    norm. This mathematically means that our gradients cannot be above a certain size
+    (1.0 in this case).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: While this prevents our model from changing a lot in the beginning, it also
+    prevents it from changing too much from one specific batch. As at the beginning
+    it will be changing across multiple batches in a row this shouldn’t be an issue.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Note though that this is kind of a ‘band-aid’ fix to the problem of bad data
+    in our training dataset. When a bad batch appears in the dataset it can have issues
+    that this only mitigates. Removing it entirely and having a high quality dataset
+    is best.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Learning Rate Scheduler
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Let’s go a little deeper about when we want the model to change its parameters.
+    We use the learning rate value to tell the optimizer how much it should be changing
+    the values. If there is one hyperparameter that changes behavior drastically,
+    it is this one. This value determines how big of a step the optimizer takes on
+    the loss function after each training step. Too big and you overcorrect, too small
+    and you don’t correct enough.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the past we set this at a constant value, but as we expect more changes at
+    the beginning than at the end, we are going to write a scheduler to adjust the
+    learning rate during training.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Our code below starts in the warmup stage when it will use the max learning
+    rate. This makes sense as most of the stored weights are random and so major changes
+    to these weights are likely required.
+  prefs: []
+  type: TYPE_NORMAL
+- en: After our warmup is done, we are in a phase where we want to lower the learning
+    rate to stop changing as many of the weights and thus keep more of the weights
+    the same or similar between rounds. The theory here is that as the model is training
+    the weights are getting closer and closer to good values, so any major changes
+    due to a high learning rate is counter productive. We are using cosine decay to
+    determine how quickly we decay to the minimum learning rate.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: Note that in the GPT-3 paper, they had a number of steps where the learning
+    rate would simply be the minimum learning rate, whereas in the above we only hit
+    that at the end of our training.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Table 2.1 from "Language Models are Few-Shot Learners"](../Images/c6499b0eb786728c147a703723c3b4de.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Table 2.1 from ["Language Models are Few-Shot Learners"](https://arxiv.org/pdf/2005.14165)
+  prefs: []
+  type: TYPE_NORMAL
+- en: One other thing to note here is that the learning rates tend to get smaller
+    as you have larger models. The idea here is that with larger models you have more
+    weights to memorize things, so it’s alright if you are not updating them as often
+    at the beginning. In my opinion, this is an interesting place to do further research,
+    as model distillation has shown that big models (such as Llama 3.1 405B) can have
+    much of their performance retained in dramatically smaller models (like the Llama3.1
+    70B).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Weight Decay and Fused AdamW
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Next, we are going to setup the optimizers to have weight decay, or where we
+    are putting a depreciating calculation onto our weights after each training step.
+    The thinking here is to avoid overfitting. As we decay these weights, we are forcing
+    the optimizer to continually increase their value to keep them high. This dynamic
+    makes it highly unlikely a few weights get very high values and begin to dominate.
+    The default for AdamW is 0.01, which is 10x smaller than what we intend to use
+    for our training.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In the below, we split up the parameters into categories that we want to decay
+    and ones that we won’t. Our focus here is to weight decay the ones involved in
+    matrix multiplication and for the embeddings. We can filter these out by selecting
+    weights with dimensions greater than 1.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Another item that Karpathy points out is the use of used kernels for AdamW.
+    [Like we went over last time](https://medium.com/towards-data-science/line-by-line-lets-reproduce-gpt-2-section-2-hardware-optimization-86e71c91d9bb),
+    fused kernels are a way to optimize memory movements and computational efficiency
+    within the GPU so that more calculations happen while the relevant data is in
+    SRAM. By using the used version of AdamW, we gain a major speedup in our code.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Gradient Accumulation
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Returning to our GPT-3 table, we should note that the only variable in this
+    table we have yet to hard-code is the batch size. In this paper, they used a batch
+    size of 500,000 tokens. If we processed that many naively, given that our maximum
+    sequence length (T) is equal to 1024, we would need to have a B value of 488 (500,000/1024
+    ~= 488). Even using high-quality GPUs of today, we do not have enough memory for
+    this.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Table 2.1 from "Language Models are Few-Shot Learners"](../Images/c380af8cb10299004716e52dd89776fe.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Table 2.1 from ["Language Models are Few-Shot Learners"](https://arxiv.org/pdf/2005.14165)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Nevertheless, we do want to use the exact batch size, so we turn to gradient
+    accumulation to fix the issue. The idea here is to do many ‘micro batches’ and
+    then sum up their gradients to get the equivalent result of having run one regular
+    batch.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Note that to avoid a mathematical disruption to our gradient calculation, we
+    have to scale our loss for the number of gradient steps that we will be taking
+    in total ( loss = loss / grad_accum_steps ).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: Distributed Data Parallelization
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: This is the game changer. Before we make this change, our code was running on
+    only one GPU. With the Distributed Data Parallelization (ddp) we’re about to implement,
+    it will now begin using all of the 8 A100s we provisioned. Naturally, this is
+    also where a lot of the complexity of our code is going to arise.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Rank vs Local Rank*'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Our first major change is to set the necessary variables to use ddp. Inside
+    of our os environment, there is a variable called RANK in the environment. You
+    will not see this set anywhere in our code. Instead, it is set when we run our
+    program via the command `torchrun - standalone - nproc_per_node=8 train_gpt2.py`.
+    This command tells us that we will be running 8 processes on each node in our
+    cluster.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: To start walking through our code, we determine if we are running on ‘ddp’ if
+    our RANK is not equal to -1 (the default for when it is not set). Once we know
+    we are using ddp, we tell PyTorch to use nccl (Nvidia Collective Communcations
+    Library) to handle the connection between the GPUs. This helps us synchronize
+    gradient accumulations later on. Then, we capture the environment variables relevant
+    to us. `WORLD_SIZE` tells us how many GPUs are involved (in our case 8). `RANK`
+    helps us identify each process running throughout the entire job, while `LOCAL_RANK`
+    helps identify a process running on a specific node.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The example below is helpful to see the difference between `RANK` and `LOCAL_RANK`:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by Author - Rank vs Local Rank between 2 nodes](../Images/d70a6a7b726e57dbccced41f283f3d58.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by Author – Rank vs Local Rank between 2 nodes
+  prefs: []
+  type: TYPE_NORMAL
+- en: We choose `RANK` of 0 arbitrarily to the master process which will handle all
+    the accumulation and checkpointing in our training.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Loading in Data to the Processes
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Now that we’re running parallel processes, we need to make sure each process
+    has its own distinct data to train off. To do so, we are adjusting our `next_batch()`
+    function so that the `current_position` variable we use to set aside tokens for
+    each batch is distinct for each process we’re running.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: In our training loop we need to be careful to avoid having our accumulators
+    and gradients distort. We first make sure that only when we are on the last microstep
+    of the batch do we run the backwards gradient.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: Then after the batch is done, we run the below reduce to average out all of
+    the loss found. This helps make sure that the processes don’t get out of sync
+    and that their loss values are appropriately calculated with the other processes.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: With that, we’ve readied our code to run in parallel! A lot of the major complexity
+    is handled by `nccl` , but throughout the training loop we’ll need to be careful
+    not to accidentally give our calculations side effects.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Training Corpus Improvements
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Data Sets
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Up until now, we’ve been training off of the Shakespeare text. If there is
+    one most important truth of Machine Learning it is this: data quality is of paramount
+    importance. Thus, we are going to upgrade our data set to upgrade our model.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: There are a few high quality sets that Karpathy points out. [Red Pajama](https://huggingface.co/datasets/togethercomputer/RedPajama-Data-1T)
+    was created by trying to recreate the dataset Meta used to train Llama1\. It’s
+    pulling from Wikipedia, Github, ArXiv, StackExchange, a cleaned version of Common
+    Crawl (C4) and Common Crawl itself. There was also a major effort to deduplicate.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[Slim Pajama](https://www.cerebras.net/blog/slimpajama-a-627b-token-cleaned-and-deduplicated-version-of-redpajama)
+    takes Red Pajama and further cleans and deduplicates it, bringing down the total
+    token count. While more data is generally good, the higher quality you can make
+    that data the better.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: With that in mind, we also have [FineWeb](https://huggingface.co/spaces/HuggingFaceFW/blogpost-fineweb-v1)
+    and [FineWeb Edu](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu).
+    FineWeb is 15 trillion tokens long and has detailed documentation on how its authors
+    assembled it. FineWeb Edu is a distillation of FineWeb into only examples of high
+    educational value – while an inherently subjective determination, the authors
+    still point out that FineWeb Edu outperforms its peers. We will be using FineWeb
+    EDU which uses an Open Data Commons License.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Adding in Shards
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Even though FineWeb Edu is smaller than FineWeb, the version we’re using is
+    still enormous – 10 billion tokens. Naturally, we cannot simply load that many
+    tokens into memory like we could with Shakespeare.txt. Instead, we’re going to
+    load the tokens in via shards.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: A shard is a piece of a data corpus. We often hear them discussed in database
+    terms, but the term applies here as we load in the tokens. For the above, we are
+    making changes to the `next_batch` so that the tokens we load in are coming from
+    the correct shard. Other than that, our logic about the position within that shard
+    stays the same.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Loading in Tokens
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: Finally, we create a `load_tokens` function that will actually follow the same
+    method we did for Shakespeare.txt, only we are telling `numpy` to load in the
+    tokens as integer 32 so that `torch.compile()` can optimize.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The big picture here is that we are capping the amount of memory that is needed
+    to load in a shard. If we load in all at once, we would run out of memory, so
+    instead we are loading in pieces at a time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We have to make sure we have our dataset before we start our training run, so
+    we will run `python fineweb.py` to pull in all of the data. This took a good bit
+    of time for me, but your speed may vary depending on your connection speed.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Validation Loop
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Like with all machine learning, we want a way to figure out how close the model’s
+    performance is getting to optimal. While loss is an important measurement, without
+    testing the model on data it has never seen before, we cannot know if we’re overfitting.
+  prefs: []
+  type: TYPE_NORMAL
+- en: To avoid this issue, the below code will test the model on data it has not seen
+    before and calculate its loss.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: Here we are running 20 steps of validation and taking the average across those.
+    Remember we are using a different dataset than the one for training, so we are
+    doing 20 to avoid having one bad batch give us a terrible validation value.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The end result here is that we should have a sense through training of how well
+    the model is generalizing.
+  prefs: []
+  type: TYPE_NORMAL
+- en: HellaSwag Evaluation
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Another way that we determine performance is by running on a particular test
+    dataset. HellaSwag is one such dataset that used to be used for benchmarking.
+    Recently, State-of-the-Art models are getting ~95% on the dataset, making it hard
+    to really differentiate quality based off the dataset alone. Nevertheless, in
+    the time of GPT-2 this was a difficult one to crack, so we’ll use it here to gauge
+    performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Evaluating off HellaSwag is not as simple as calculating the entropy loss though.
+    HellaSwag asks the LLM to complete a sentence by choosing one of 4 different possibilities
+    (think multiple choice). Our model cannot really do that, so instead we have to
+    get creative with how the model "chooses" an option.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE11]'
+  prefs: []
+  type: TYPE_PRE
+- en: In the above code, we have the model pull in each possible answer and then get
+    the logits from each one. Whichever answer has the highest probabilities from
+    the logits, that’s the one the model "picked" and we can then evaluate its performance.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This code works by taking advantage of the batching nature of our model’s training
+    loop. We grab from each example the tokens, a mask letting us know where new tokens
+    should be generated from, and a label so we know the right answer for each example.
+    We get the logits from each of the options and then use these to get a probability
+    for each option. Our function `get_most_likely_row` will output which row is the
+    "chosen" one for the model, and we can then compare this with the label to evaluate
+    if the model chose correctly.
+  prefs: []
+  type: TYPE_NORMAL
+- en: We only do this every 250 steps arbitrarily. Obviously evaluating at every step
+    is going to be expensive and only doing it at the end won’t let you see how your
+    model is progressing through the training. Thus, picking a good cadence to run
+    this against is hard to do.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Torchrun
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'And that is it! We are now ready to train! To make use of our data parallelization
+    work, we will make use of the `torchrun` cli tool:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '`torchrun --standalone --nproc_per_node=8 train_gpt2.py`'
+  prefs: []
+  type: TYPE_NORMAL
+- en: To explain this command, `standalone` signals that we are going to run the training
+    process on one node. This make sense as we are only using 1 CPU rather than a
+    cluster. If this was using a cluster, we would need to provide an external process
+    to coordinate the training. `nproc_per_node` tells the system that we have 8 processes
+    to run per node, corresponding with the 8 GPUs we have attached, this means our
+    LOCAL_RANK will run from 0 to 7 along with our RANK running at the same range.
+    If we had a cluster, then these numbers would not have the same range.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Estimation of Training Time
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: I trained the model on 8 x A100s with 40GB of memory each. Because I had less
+    memory to work with, I had to reduce my batch size from the 64 used in the video
+    to the 16 that would fit on my GPUs.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by Author - Screen Capture of NVIDIA Memory Usage during training](../Images/cad75c00d7e4af5f9382c6158e3c587d.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by Author – Screen Capture of NVIDIA Memory Usage during training
+  prefs: []
+  type: TYPE_NORMAL
+- en: As you can see from the image above, a batch size of 16 did not fully use the
+    GPU’s memory, however, 32 was just enough to get the CUDA `OutOfMemoryError` ,
+    so I had no choice but to underuse my GPUs here. For future optimizations, this
+    is a key area for improvement.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Going at a rate of roughly half a second per step, my model was finished training
+    in about two and a half hours.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Results
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: After running, we can compare the loss and HellaSwag evaluations with the 124
+    million parameter OpenAI models.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Looking at our loss, we see a nice curve showing loss gradually decrease over
+    time – with our curve going below the OpenAI GPT-2 loss at around step 6500\.
+    Obviously OpenAI had high quality hardware and good optimizations at the time,
+    the key difference here is likely that we had better data at our hands. This is
+    an excellent way to showcase how much quality data makes a difference
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by Author - Loss over Steps with our Training vs OpenAI''s](../Images/64804252ff7e60bf89548ac11ed21930.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by Author – Loss over Steps with our Training vs OpenAI’s
+  prefs: []
+  type: TYPE_NORMAL
+- en: Next, for the HellaSwag eval, we see that our model did better than GPT-2, but
+    not better than GPT-3\. Remember that HellaSwag is a multiple choice test, so
+    the expected result is 0.25\. Our result of around 0.31 is good, but certainly
+    not near the 0.95 performance we see from modern SoTA models. To improve our model’s
+    performance at HellaSwag, we could start off by adding more tokens to our corpus
+    – GPT-3 was trained on 300 billion tokens, or roughly 30x more data than ours!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Image by Author - HellaSwag Eval over Training Steps vs OpenAI](../Images/a52062da819dbc58434df3da16e365ed.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image by Author – HellaSwag Eval over Training Steps vs OpenAI
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Closing
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Thank you for making it to the end of this series with me! Obviously there is
+    a tremendous amount of information here, a lot of which is likely to change as
+    the field progresses and finds better ways of doing things. Nevertheless, this
+    should serve as an excellent starting point for those looking to build models
+    on their own and understand how this powerful technology works. If you’d like
+    to see the fully completed code, see Karpathy’s [github repo here](https://github.com/karpathy/build-nanogpt/blob/master/train_gpt2.py).
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you have any further questions or comments, please let me know!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[1] Karpathy, A., ["Let’s reproduce GPT-2 (124M)"](https://youtu.be/l8pRSuU81PU?feature=shared)
+    (2024), YouTube'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[2] Graetz, F., ["Why AdamW matters"](https://towardsdatascience.com/why-adamw-matters-736223f31b5d)
+    (2018), Towards Data Science'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[3] Brown, T., et al., ["Language Models are Few-Shot Learners"](https://arxiv.org/pdf/2005.14165)
+    (2020), arXiv'
+  prefs: []
+  type: TYPE_NORMAL

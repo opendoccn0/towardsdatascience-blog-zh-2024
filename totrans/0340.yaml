@@ -1,0 +1,641 @@
+- en: 'Diffusion Loss: Every Step Explained'
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/diffusion-loss-every-step-explained-8c19c5e1349b](https://towardsdatascience.com/diffusion-loss-every-step-explained-8c19c5e1349b)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Generated using DALLE-3 (by Author)](../Images/154e1c97bfd0df47dbbaefab11a17680.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Generated using DALLE-3 (by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: As we are in the midst of exciting times of image generation with diffusion
+    models, in this post, I will focus on the mathematics and the hidden intuition
+    behind the stable diffusion model.
+  prefs: []
+  type: TYPE_NORMAL
+- en: This post aims to decipher how the loss function boils down to a rather simple
+    squared difference term between the true and the predicted noise in an image as
+    shown in the Denoising Diffusion Probabilistic Model paper¹.
+  prefs: []
+  type: TYPE_NORMAL
+- en: If you want to recollect the concept and steps behind Evidence Lower Bound (ELBO)
+    in the context of the variational Bayesian method, please check previous detailed
+    posts on [Latent Variable Models](https://towardsdatascience.com/latent-variables-expectation-maximization-algorithm-fb15c4e0f32c)
+    and [Probabilistic PCA](https://towardsdatascience.com/probabilistic-view-of-principal-component-analysis-9c1bbb3f167).
+  prefs: []
+  type: TYPE_NORMAL
+- en: Without any delay, let’s begin!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Notations & Definitions:'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Let’s start with a few of the notations we will use several times.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '_x*0*: This would denote an image at time-step 0, i.e. the original image,
+    at the start of the process. Sometimes it also refers to the image recovered in
+    the final step of the denoising process.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '_x*T*: This would be the image at the final time step. At this point, the image
+    is simply an isotropic Gaussian noise.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Forward Process:* It is a multi-step process, and in each step, an input image
+    is corrupted with a low-level Gaussian noise. The noisy versions obtained at each
+    time step _x_1, x_2, …., x*T* are obtained via a Markovian process.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*q*(_x*t* | *x*{t_−1}) ≡ Forward process; Given an image at time step *t*−1,
+    returns the current image'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Markov Chain (MC):* Refers to a stochastic process (‘memory less’) describing
+    transitions between different states and where the probability of transitioning
+    to any particular state is dependent solely on the current state and time elapsed.
+    A probabilistic definition is given below:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 1: Definition of Markov Chain: The current state only depends only on
+    the last state.](../Images/80a5bb1171a517f6dbed416e2b2cee58.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 1: Definition of Markov Chain: The current state only depends only on the
+    last state.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: For any positive integer *n* and possible states _x**0, _x__1, _x**2,… of the
+    random variables _X**1, _X__2, _X**3,… the Markov property states that the probability
+    of the current state at step *n* (_x*n*) depends solely on the state before at
+    *n-1*.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '***Forward Process & MC:***'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'Formally, given a data distribution _x_0∼*q*(_x_0), the forward Markov process
+    generates a sequence of random variables _x_1,_x_2,…,*xT* with a transition kernel
+    *q*(_x*t* | *x*{t_−1}). Using the chain rule of probability and the Markov property
+    we can write:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 2: Forward process in diffusion as an MC process where we progressively
+    add Gaussian Noise](../Images/787bd754c5074ff614012b315a485538.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 2: Forward process in diffusion as an MC process where we progressively
+    add Gaussian Noise'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*Here, β* is some numbers between 0 and 1 i.e. *β*∈(0,1). In the DDPM paper
+    (ref. 1) the noise schedule was linear. This was shown to be okay for images with
+    high resolution but in the ref. 3, the authors proposed an improved learning schedule³
+    which also works for sub-optimal resolutions like 32×32\. *In general, β1 < β2
+    < β3 < … < βT and as we move through each time step, the new Gaussian will have
+    a mean close to 0*. Thus *q*(_x*T* | _x__0) ≈ _𝒩(*0,I*)*. T***L;DR: Forward process
+    slowly injects noise into data until all structures are lost.**_'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Given the definition of a single step of the forward process, we can repeat
+    the process 100 times to reach the image at the 100th time step. But what if instead
+    of repeated application of noise, we could sample data points for any given time
+    step using only one step? i.e if *q*(_x*t* | *x*{t_−1}) is known, can we find
+    an expression for *q*(_x*t* | _x*0*)? Then starting from the original image i.e.
+    _x*0*, we can sample the noisy image at a given time step *t* (_x*t*).
+  prefs: []
+  type: TYPE_NORMAL
+- en: This is possible via the Reparametrization trick.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '***Reparametrization Trick:*** The main idea stems from the fact that all normal
+    distributions are just scaled and translated versions of 𝒩(*0, I).* Given a normal
+    random variable X, from a distribution of arbitrary μ __ & *σ,* we can write:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Reparametrization Trick](../Images/533f2b1007f3f4d18f0fb6568d4ebc9b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Reparametrization Trick
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The proof of this trick is very simple and you can check my notebook if you
+    are interested, later. Using the reparametrization trick in Eq. 2, we can now
+    think of an image at time step t:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 3: Applying the reparametrization trick in Eq. 2 for a single-step forward
+    process;](../Images/c2ef778557478b6f3e87988d808e3c09.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 3: Applying the reparametrization trick in Eq. 2 for a single-step forward
+    process;'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'If we know _x*t* (say an image at time t), can we estimate how the image was
+    at timestep _t-1_and *t-2* and so on? Let’s get started:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 4: Steps to generalize Eq. 3 where we want to write xt in terms of x{t-2}](../Images/5cb334c402088ca759114efc6f088d12.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 4: Steps to generalize Eq. 3 where we want to write x*t in terms of x*{t-2}'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In Eq. 4, first, we rewrote Eq.3 by changing *t* to *t*-1 (second line). Then
+    replace _x__{*t*-1} in the first line with this new definition. Can we simplify
+    this expression a bit? Yes! For that, we need to apply two properties of Normal
+    distribution to reach the third line; These properties are:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Two simple properties of Normal distribution that were used in Eq. 4 (from
+    2nd to 3rd line);](../Images/f6b2ecb8f665c3cbd88b3cff782e94fc.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Two simple properties of Normal distribution that were used in Eq. 4 (from 2nd
+    to 3rd line);
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Applying these two properties on the final line of Eq. 4, we can rewrite:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 5: Simplifying the final line of Eq. 4 with the above properties of the
+    normal distribution;](../Images/2a0c2bbf159a27ceda7653f7e9cdb9c1.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 5: Simplifying the final line of Eq. 4 with the above properties of the
+    normal distribution;'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Can we progressively go down the time step in Eq. 5 where one can write _x*t*
+    (noisy image at time step t)in terms of _x*0* (i.e. the original image)? The answer
+    is yes; Below is how we do this;
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 6: Turning Eq. 5 into a more generalizable form and eventually writing
+    the forward process in a single step](../Images/651f9372e17120d46e14076838611c30.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 6: Turning Eq. 5 into a more generalizable form and eventually writing
+    the forward process in a single step'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'What we have achieved here through simple math is a little bit of special expression:
+    From Eq. 3, where the sampling process at time step *t* required knowledge of
+    the data at *t-1*, to here in Eq. 6, we can sample data points for any given step
+    using only 1 step and the initial input image. So now the forward process has
+    been simplified greatly and any noisy image at time step *t* is directly related
+    to the original image via the noise scheduler α.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Regarding VAE, we can also think of the forward process as the data encoding
+    step; The difference from VAE though is that in Diffusion it is a ‘fixed’ process
+    and no neural network is involved; In terms of data spaces, we think of the forward
+    process as pushing a data point from the original data distribution towards an
+    isotropic Gaussian noise and the reverse process tries to achieve the opposite;
+    Let’s go in a bit more detail for the reverse process;
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Reverse Process:'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: After the forward process has finished, we have a latent x**T which is an isotropic
+    Gaussian. If we know the exact reverse distribution q(x**{t-1}|x_t), we can start
+    sampling from the isotropic Gaussian noise x_*T ∼ 𝒩(0, I), then we can reverse
+    the process (denoise) ;*
+  prefs: []
+  type: TYPE_NORMAL
+- en: _But q(x__{t-1}|x_t) is complicated to estimate and we can check this with the
+    Bayes theorem;
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 7: The reverse process is complicated to calculate because we don''t
+    know the ratio q(x_{t-1})/q(x_t);](../Images/5adbbdb0db4b45b4a4607ecbb2ab45e7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 7: The reverse process is complicated to calculate because we don’t know
+    the ratio q(x_{t-1})/q(x_t);'
+  prefs: []
+  type: TYPE_NORMAL
+- en: As we already know the forward process *q*(_x*t*|*x*{t_−1}), to calculate the
+    reverse step we need to know the ratio *q*(*x*{t_−1})/*q*(_x*t*); Since this is
+    difficult, we approximate *q*(*x*{t_−1} | _x*t*) with a neural net. *Whenever
+    we think about approximating one distribution with another your mind should already
+    head towards KL divergence and possibly variational lower bound (evidence lower
+    bound/ELBO).*
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The reverse process is defined as an *MC with **LEARNED** Gaussian transitions*
+    and a single step for the reverse process then could be written as:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 8: One step in the reverse process: Learned (μ, Σ is unknown initially)
+    Normal distribution.](../Images/1d30da75757a3ed5756113489f5fb622.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 8: One step in the reverse process: Learned (μ, Σ is unknown initially)
+    Normal distribution.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Here, *μ*, and Σ i.e. the mean and the variance (covariance matrix for multi-variate
+    normal) are parametrized and learned (neural-net comes here). The authors in the
+    DDPM paper assumed that the covariance matrix is fixed to a certain variance schedule
+    as below:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 9: The Σ in the Learned MC (Eq. 7) Normal is fixed to the noise scheduling
+    parameter.](../Images/a328553da355b4ad0c007ab72c593bd9.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 9: The Σ in the Learned MC (Eq. 7) Normal is fixed to the noise scheduling
+    parameter.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Both the variance schedules in the equation above gave similar results. So
+    what we are left with is to train the parametrized mean (*μ*) and this is done
+    in the Diffusion model; The complete reverse process can also be defined as a
+    joint distribution of the isotropic Gaussian Noise *𝒩(0, I)* ≡ p_(x*T)* (which
+    is the starting point of the reverse process) and the product of single-step reverse
+    processes through 1 to T __ as below:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 10: Reverse process through timestep 0 to T as a joint distribution](../Images/e59e50b760b97c4292f090697aa701f5.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 10: Reverse process through timestep 0 to T as a joint distribution'
+  prefs: []
+  type: TYPE_NORMAL
+- en: _x_1,…*xT* are latents of the same dimensionality as the data i.e. [before](https://colab.research.google.com/corgiredirector?site=https%3A%2F%2Fmedium.com%2Ftowards-data-science%2Flatent-variables-expectation-maximization-algorithm-fb15c4e0f32c)
+    and after applying noise the image size remains the same. Here again, we can compare
+    the Diffusion model to a VAE, where the forward process can be compared to the
+    encoding and the reverse process can be compared with the decoding. But in Diffusion,
+    by definition the forward process is fixed, so we need to train only 1 network;
+    whereas in VAE we need to train both the encoder and decoder jointly. This also
+    aligns at this stage very well with the derivation of the loss function and that’s
+    also similar to VAE; Latent Variable Models (LVMs) which we have discussed before
+    in the context of the Gaussian Mixture Model, usually go hand in hand with the
+    Evidence Lower Bound (ELBO).
+  prefs: []
+  type: TYPE_NORMAL
+- en: What we would like to minimize would be −log _p*θ* (_x__0); _p*θ* is the parametrized
+    distribution and _x*0* is the image at time step 0.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Diffusion as a Latent Variable Model & ELBO:'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: Minimizing −log _p*θ* (_x__0) is not an easy-to-compute quantity and the reason
+    for that is _x__0 would depend on all other time-steps _x_1,_x_2,…*xT*, very specifically
+    we need to perform an *intractable integration*
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![An image at time step 0 (original image) obtained via the reverse process
+    depends on all other time steps.](../Images/787a9ecd0c0d9a939b812e357c5a469b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: An image at time step 0 (original image) obtained via the reverse process depends
+    on all other time steps.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To obtain _p*θ* (_x__0) we need to marginalize over all other time steps, i.e.
+    all possible ways to arrive at the denoised image. This is simply not possible
+    (there could be infinite ways); Here we can use Evidence Lower Bound to obtain
+    a lower bound on the log-likelihood. Since I have discussed ELBO in the context
+    of [LVMs](https://medium.com/towards-data-science/latent-variables-expectation-maximization-algorithm-fb15c4e0f32c)
+    and [Probabilistic PCA](https://medium.com/towards-data-science/probabilistic-view-of-principal-component-analysis-9c1bbb3f167),
+    let’s use the definition here: In the process of computing likelihood (log *p(x)*),
+    if we need to compute the posterior *p(z|x)* where *z* is a latent variable which
+    is difficult to compute and can be approximated via another simple parametrized
+    distribution q(z|x) then:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 11: Definition of Evidence lower bound where q(z|x) is a flexible approximate
+    variational distribution.](../Images/dd0bae86d9abd9db4ae554c941f38e14.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 11: Definition of Evidence lower bound where q(z|x) is a flexible approximate
+    variational distribution.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'It’s also possible to rewrite the above expression with little mathematical
+    manipulation (check my notebook, linked in the reference) using KL Divergence
+    as below:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 12: Writing Eq. 9 including the KL divergence term.](../Images/f1cc9efcda6a91540e0e1ad9cb8bd0cb.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 12: Writing Eq. 9 including the KL divergence term.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We will use this expression (Eq. 12) for deriving the loss function; In the
+    diffusion model _x_0 (image at timestep 0) will represent the true data and _x_1,…*xT*
+    are the latent variables i.e. *x*{_1:*T};* Let’s use this in Eq. 10:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 13: Use the images at different timesteps x_1 through x_T as latent variables
+    in Eq. 10.](../Images/7e0e98f542dc8c9fbf4f2c7bdfd0eda8.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 13: Use the images at different timesteps x_1 through x_T as latent variables
+    in Eq. 10.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In the equation above, I am writing *q(x*{1:T}|x*0)* as just *q* as a short
+    notation. Also, I have used the definition of [KL divergence](https://en.wikipedia.org/wiki/Kullback%E2%80%93Leibler_divergence)
+    in the second step. Since the above expression for ELBO contains the log of the
+    ratio of two distributions we know from before (Eq. 2 and Eq. 9), we will just
+    use them here:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 14: Using the definition from Eq. 2 and Eq. 9 in Eq. 12.](../Images/9e3ab556f27f33ff61f19d109515df20.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 14: Using the definition from Eq. 2 and Eq. 9 in Eq. 12.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: What happened here (Eq. 14) is that we have used the definition of the forward
+    and reverse process and separated 3 different terms; The reason we have separated
+    the term for *t*=1 and grouped all terms from *t≥* 2 will be clear soon.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'If we look at the summation term, the numerator refers to the reverse process,
+    but the denominator is still the forward process; To turn it into a reverse process,
+    we can use Bayes’ Theorem (Eq. 7) here with a twist; The terms on the right in
+    Eq. 7 have high variance because it’s very difficult to know what actually was
+    the original image since the reverse process starts from an isotropic Gaussian
+    Noise. So, the authors conditioned these distributions also with the original
+    image (_x*0*):'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 15: Bayes'' theorem modified from Eq. 7](../Images/ababb681ae2556a41f0df14130ba1acc.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 15: Bayes’ theorem modified from Eq. 7'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We can use this now in Eq. 14 as a replacement for the denominator in the summation
+    term:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 16: Using Eq. 15 in Eq. 14 and simplify](../Images/b25a9d51a68bb3e62cd02f3c1753377b.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 16: Using Eq. 15 in Eq. 14 and simplify'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Particularly we focus on the second summation term (ratio of forward processes)
+    within the expectation value and this will lead to a simplification; To see this
+    let’s just consider the summation up to *T*=*5*:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 17: Simplifying one of the summation terms in Eq. 16.](../Images/dae7455f649d8555817c1c0e78b5c517.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 17: Simplifying one of the summation terms in Eq. 16.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'That’s great, what it tells us is that this term will eventually boil down
+    to log *q*(_x__1 | _x**0)/*q*(_x*T* | _x**0); Using this we can go back to Eq.
+    16 once again:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 18: Used the logic from Eq. 17 back to Eq. 16.](../Images/c2e85ae759da6d8a735565e2d22cd6dc.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 18: Used the logic from Eq. 17 back to Eq. 16.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'At this stage, we can further simplify the expression using the basics of logarithm
+    product and sum rules:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 19: Modifying Eq. 18 using logarithm sum and product rules;](../Images/37d622c68770c55db2dfc600516dcd82.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 19: Modifying Eq. 18 using logarithm sum and product rules;'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s look at the *first term*; it compares *p*(_x*T*) and *q*(_x*T*|_x*0*);
+    by definition, the forward process is pre-defined and the final _x*T* is a pure
+    Gaussian; So this term is essentially parameter less; and we can completely ignore
+    this. Also, this term would be close to zero because *q*(_x*T*|_x*0*) ≈ 𝒩(0, I)=p_(_x_*T)*.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The *second term* where we compare the true reverse process, i.e. *q*(*x*{t_−1}|_x*t*,
+    _x__0) (conditioned on _x__0) and the parametrized one _p*θ*(*x*{t_−1}|_x*t*)
+    has a caveat. First of all, we do this at every time step. Secondly, on [Lilian’s
+    blog](https://www.google.com/url?q=https%3A%2F%2Flilianweng.github.io%2Fposts%2F2021-07-11-diffusion-models%2F)²
+    it’s shown extensively *that q(x*{t−1}|x_t, x*0) is tractable when it is conditioned
+    on the original datapoint and it is a Gaussian.* So we do have a definition for
+    *q(x*{t−1}|x_t, x*0)* in terms of Normal distribution, and it is as below:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 20: The conditional reverse process is Gaussian & we can derive the mean
+    and variance.](../Images/3e198632d722caeebe7fce2e4c2da919.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 20: The conditional reverse process is Gaussian & we can derive the mean
+    and variance.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: So in the second term, the denominator is Gaussian and the numerator by definition
+    (Eq. 8) is a Gaussian, so we are comparing two Gaussian distributions.
+  prefs: []
+  type: TYPE_NORMAL
+- en: Let’s look at the *β*~ term, it only depends on the learning rate schedule and
+    not on the input images. So our focus now falls on the *μ*~.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We would like our network to predict *μθ*(_x*t*, *t*) from Eq. 8 to be as close
+    as *μ*~. Let’s simplify the *μ*~ term a bit more to get rid of the dependency
+    on the original image _x_0\. For that, we get started by replacing *x0* with *xt*
+    from Eq. 6:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 21: Eq. 6 rewritten in terms of x0](../Images/6573e4b8e00ba19a5cd6c3cbbdadb708.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 21: Eq. 6 rewritten in terms of x0'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Once we use this *x0* back in Eq. 20 to calculate *μ*~, we will get:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 22: Writing μ~ in terms of x_t](../Images/26966a6b02569fcb46ffa0d8ef760315.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 22: Writing *μ*~ in terms of x_t'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The steps to reach here will require some careful consideration and below are
+    the detailed steps (I recommend you try it out by yourself and then check the
+    notebook)
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Reaching Eq. 22 may not be so trivial if we just replace x0 with xt in Eq.
+    20](../Images/054e3e88b5fa5297e05fc6b337bb9321.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Reaching Eq. 22 may not be so trivial if we just replace x0 with xt in Eq. 20
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The expression in Eq. 22 is really cool! As our network is trying to predict
+    *μθ*(_x*t*, *t*) from Eq. 8 to be as close as *μ*~, *the μ~ is about subtracting
+    the noise (random scaled) from the image at the current step (Eq. 22)!! Wow!!!*
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We have already discussed that the authors fixed the covariance for the parametrized
+    Normal distribution (_p*θ*(*x*{t_−1} | _x*t*)) to be *β*~. If we write the normal
+    distributions in exponential form and take the logarithm of the ratio of these
+    two distributions (this is also the definition of KL divergence) as in Eq. 19,
+    then we would get a mean squared error like term and for a particular time step
+    *t*, we can write as below:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 23: Simplifying further from the Eq. 19](../Images/f016938317929bbf46b88de47426dae7.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 23: Simplifying further from the Eq. 19'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'This term in literature is called a *denoising matching term*. We learn the
+    desired denoising transition step as an approximation to the tractable, ground-truth
+    denoising transition step. Here *C* is a constant term, independent of the parameters
+    *θ*. Once again: ***Our network is trying to predict the posterior mean of the
+    forward process.*** To quote directly from the paper¹: _**"**_So, we see that
+    the most straightforward parameterization of *µθ* is a model that predicts *µ˜*,
+    the forward process posterior mean.***"** This is extremely important**.***'
+  prefs: []
+  type: TYPE_NORMAL
+- en: We can further simplify Eq. 23 to reach an even more meaningful conclusion;
+    Since the posterior mean of the forward process is of the form given in Eq. 22,
+    and _x*t* is available during training, we focus only on the noise term *ϵ*. First,
+    we parametrize *μθ* in the form of *μ~*
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 24: Parametrizing the mean in a similar format as in Eq. 22.](../Images/78c3eb1313418807812fbd109959be49.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 24: Parametrizing the mean in a similar format as in Eq. 22.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'If we use these expressions of μθ and μ~ from Eq. 24 and Eq. 22 in Eq. 23,
+    we get:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 25: Simplifying Eq. 23 using Eq. 22 and Eq. 24.](../Images/8a83043b43cbbd55537fda2b944f98f6.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 25: Simplifying Eq. 23 using Eq. 22 and Eq. 24.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '***Here everything boils down to finding the squared difference between predicted
+    noise at time t and actual noise.***'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'To quote from the paper¹:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: To summarize, we can train the reverse process mean function approximator µθ
+    to predict µ˜, or by modifying its parameterization, we can train it to predict
+    ϵ. (There is also the possibility of predicting x0, but we found this to lead
+    to worse sample quality early in our experiments.)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: The authors also found that the training gets better if we completely neglect
+    the weight term.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 26: Neglecting the weight term in Eq. 25 for further simplification.](../Images/476d7dbedf56110f5327f25707a5bd3c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 26: Neglecting the weight term in Eq. 25 for further simplification.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Since we have this definition of parametrized *μθ* in Eq. 24*,* we can use
+    this in the Eq. 8 to get:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 27: Use the definition of μθ in the single step of a reverse process.](../Images/302fab9e1e3edc065fee5cedc2fdb300.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 27: Use the definition of *μθ in the single step of a reverse process.*'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We can now use the definition of the reparametrization trick (see above) to
+    write how sampling *x*{t-1}_ from the Normal distribution in Eq. 27 would look
+    like:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 28: sampling a denoised image at time step t-1 from Eq. 27;](../Images/280dd86cffa8cb1129635ee29c49bd28.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 28: sampling a denoised image at time step t-1 from Eq. 27;'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'We are still left with another term for the ELBO and that is the final term
+    in Eq. 19 log _pθ(x_0 | x*1);* What about this one? *The authors eventually ignored
+    this term* but let’s build intuition about the equation that was presented in
+    the paper (i.e. Eq. 29 below). The authors scale the images (pixel values between
+    [0, 1]) to [-1, 1] to make it consistent from the very early step of the reverse
+    process *p*(_x*T*), where the sampling starts from a uniform Gaussian with zero
+    mean and unit variance. The authors then define:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Eq. 29: Focusing on the last term of Eq. 19](../Images/a65d1240a09900563479da74f45d5f09.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: 'Eq. 29: Focusing on the last term of Eq. 19'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Here, *D* is the data dimensionality (given an image, *D* is the total number
+    of pixels in that image). The *δ*+, *δ*− indicates that we integrate around the
+    range of the original pixel value (xᶦ_0). If the μᶦ_θ is close to the mean value
+    of the pixel then the integration result would be large (assuming that prediction
+    is good for all other pixels).
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s see a code block below: We know at the start *β* is very low (0.0001)
+    and say within an image (x0) the pixel value is 87/255 and we add noise in the
+    first step and the pixel value is now 89/255, our denoising network try to undo
+    the process and predicts the pixel value to be μ*{x1, 1} = 88/255 if it’s good
+    or μ*{x1, 1} = 93/255 if it is bad. So first we think about a normal distribution
+    with mean μ_{x1, 1} at the predicted value and our integration limits would be
+    ±1 around the true pixel value i.e. 87/255, i.e. : [87/255 − 1/255, 87/255 + 1/255]
+    (take a look at the definition of *δ*+, *δ*− in the equation above).'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'When the prediction is good we know that PMF will be high and when the prediction
+    is far from truth, we know that PMF will be low. So this term contributes only
+    when the network prediction is good for all the pixels (as it is a product term).
+    Let’s write the code and plot the results:'
+  prefs: []
+  type: TYPE_NORMAL

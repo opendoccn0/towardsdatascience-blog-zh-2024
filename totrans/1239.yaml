@@ -1,0 +1,351 @@
+- en: Using Generative AI To Curate Date Recommendations
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/using-generative-ai-to-curate-date-recommendations-cf12e3e26422](https://towardsdatascience.com/using-generative-ai-to-curate-date-recommendations-cf12e3e26422)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Image from Unsplash by Hitesh Dewasi](../Images/d2c96535335ec40e3ee99b289476e745.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Image from [Unsplash](https://unsplash.com/photos/white-ceramic-plate-on-brown-wooden-table-5JwBbnyZzfc)
+    by [Hitesh Dewasi](https://unsplash.com/@iamhiteshdewasi)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'The true power of Generative AI is realized when it helps people simplify or
+    automate day to day activities and tasks. Some examples of these tasks include:
+    email/message summarization, resume builders, and more. Specifically, this past
+    week I was trying to plan an interesting date night for my girlfriend and I realized
+    there was no set tool that could give an end to end date idea depending on both
+    of our interests.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Sure I could use Google and stitch together a bunch of different places, but
+    this took time and a lot of research (I also always end up on Reddit lol). Alternatively,
+    I tried using something like ChatGPT directly, but realized a lot of the suggestions
+    included places that were more outdated and didn’t really contain the latest and
+    greatest suggestions due to the model being trained at an earlier time.
+  prefs: []
+  type: TYPE_NORMAL
+- en: In one of my [previous articles](https://towardsdatascience.com/generate-music-recommendations-utilizing-langchain-agents-d0e531de95df),
+    we discussed how we could generate music recommendations using [LangChain Agents](https://python.langchain.com/docs/modules/agents/)
+    in conjunction with the [Spotify API](https://developer.spotify.com/documentation/web-api).
+    Today we’ll take not just a different API, but a slightly different approach than
+    the Agent driven solution we followed in the music recommendation solution to
+    curate date night ideas.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For this article, we’ll utilize the [Google Places API](https://developers.google.com/maps/documentation/places/web-service/overview)
+    along with [Amazon Bedrock Claude](https://aws.amazon.com/bedrock/claude/) to
+    power a date night recommendation app. We’ll use [Streamlit](https://streamlit.io/)
+    as a UI and allow for users to enter specific interests they have to help curate
+    the experience. Now that we understand the general problem, let’s get directly
+    into our solution and building it out!
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**NOTE**: This article assumes a basic understanding of Python, AWS, LLMs,
+    and LangChain. A great starter article for LangChain can be found [[here](https://aws.plainenglish.io/hosting-large-language-models-with-amazon-bedrock-95ebdc2b9c00)](https://towardsdatascience.com/getting-started-with-langchain-a-beginners-guide-to-building-llm-powered-applications-95fc8898732c).
+    If you are new to Amazon Bedrock, please refer to my starter article here.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**DISCLAIMER**: I am a Machine Learning Architect at AWS and my opinions are
+    my own.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: Table of Contents
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: Solution Overview
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Solution a. Google Places API Setup b. LangChain & Bedrock Setup c. UI Setup
+    & Demo
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: Additional Resources & Conclusion
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+- en: 1\. Solution Overview
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'To provide our LLM with real-time data access, we will be utilizing the Google
+    Places API. With the Places API, we can pass in keywords that enable for relevant
+    locations of that topic to be returned. We will use the API on the client-side
+    and directly pass in the retrieved data as part of the prompt itself. Why do we
+    not use Agents in this case? There’s a few reasons:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: LangChain Agents are a powerful way of enabling LLMs to have real-time data
+    access, but in this case we really only have one function for our LLM which is
+    to return recommendations for the relevant topic we are querying for. While we
+    can still use Agents in this use-case, there’s a truly deeper value when there’s
+    multiple functions/purposes the Agent must reason between to determine the right
+    course of action. In this case the sole functionality we have with the Places
+    API is retrieving top locations.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Bedrock Claude 2.1 which we use in this case, has a large Context Window of
+    200K tokens. For this use-case, we can directly fit in a lot of the data retrieved
+    from the API into the prompt itself, which makes the solution much simpler rather
+    than having to implement a custom [LangChain Tool](https://python.langchain.com/docs/modules/agents/tools/)
+    and define an Agent.
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'Now that we’ve discussed our reasoning for going this approach, we can understand
+    what our solution will look like at a high level:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![High-Level Architecture (By Author)](../Images/9eaa013d28c3f31b65510ee863c2dbb2.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: High-Level Architecture (By Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'Let’s get a quick understanding of the above stack that we will be using to
+    implement this solution:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**[Google Places API](https://developers.google.com/maps/documentation/places/web-service)**:
+    Google offers a set of different APIs to interact with its Maps related services.
+    We specifically explore the Google Places API, and utilize it to generate nearby
+    locations for the activities/topics that our end user is requesting. Note that
+    you have to create a [Google Cloud account](https://cloud.google.com/?utm_source=google&utm_medium=cpc&utm_campaign=na-US-all-en-dr-bkws-all-all-trial-e-dr-1707554&utm_content=text-ad-none-any-DEV_c-CRE_665665924735-ADGP_Hybrid+%7C+BKWS+-+MIX+%7C+Txt-Google+Cloud-Google+Cloud+General-KWID_43700077212109121-aud-2232802565252:kwd-101618172537&utm_term=KW_google%20cloud%20project-ST_google+cloud+project&gad_source=1&gclid=CjwKCAjw7-SvBhB6EiwAwYdCARBsMyeROz2_MkrjVFXiq0lc81BgVesgbxCOpgV5KI5mE5R68bXCyhoCnBwQAvD_BwE&gclsrc=aw.ds)
+    and a Google Places API (via a Google Cloud Project), setup instructions can be
+    found [here](https://developers.google.com/maps/documentation/places/web-service/cloud-setup).'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[LangChain](https://www.langchain.com/)**: LangChain is a popular Python
+    framework that helps simplify Generative AI applications by providing ready made
+    modules that help with Prompt Engineering, RAG implementation, and LLM workflow
+    orchestration. In this specific use-case we use LangChain to structure our Prompt
+    to generate a better LLM response.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[Prompt Templates](https://python.langchain.com/docs/modules/model_io/prompts/)**:
+    LangChain offers Prompt Templates that essentially allow you to offer a certain
+    structured input to your LLM. With Prompt Templates you can define different variables
+    that will get injected into your Prompt. In this case we take the different user
+    inputs, along with the locations returned by the Google Places API and inject
+    them into our Prompt Template that we have defined.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[Bedrock Claude](https://aws.plainenglish.io/hosting-large-language-models-with-amazon-bedrock-95ebdc2b9c00)**:
+    We will utilize Claude via Amazon Bedrock as the LLM that is the brains behind
+    this operation.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**[Streamlit](https://streamlit.io/)**: Streamlit is an open-source Python
+    library that makes it easy to build quick web applications. This is especially
+    handy for non-Javascript masters such as myself and allows you to define pretty
+    neat UIs with minimal Python code. In this case we will use it as our interface
+    for users to share specific interests and will then display the LLM output.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 2\. Solution
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: a. Google Places API Setup
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'To get started, we will define a few helper functions that interface with the
+    Google Places API. As stated earlier, please create a Google Cloud Account and
+    Project to acquire the Places API keys. To work with the Places API we can utilize
+    the [Google Maps Python](https://github.com/googlemaps/google-maps-services-python)
+    Library and instantiate our client:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE0]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'To work with the Places API for our use-case we need a few parameters:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '**Location**: This is where the user is located, for this example we just allow
+    the user to pick between New York and San Francisco for the sake of the demo.
+    In a real-world use-case adjust this to allow for any address.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Radius**: The distance from the location the user has defined, we cap this
+    to anywhere between one to ten miles for the demo.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: '**Place/Keyword**: This is the activity or place that the user is interested
+    in, this can be something like "Thai Food" or "Comedy Clubs". These are the types
+    of locations, that the Places API will look for. We define a few existing places
+    that the user can choose from in the UI.'
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: 'We first define a function that takes these parameters and returns the top
+    locations and their addresses as well as their ratings:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE1]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'For the sake of our demo, we allow for users to enter a food that they like
+    along with a secondary activity that they want for their date. We define another
+    helper function that will curate recommendations for both options that the user
+    has selected:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE2]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now that we have defined our methods to interact with the Google Places API,
+    let’s see how we can fit that retrieved data into our LangChain Prompt.
+  prefs: []
+  type: TYPE_NORMAL
+- en: b. LangChain & Bedrock Setup
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'We first setup our Prompt Template utilizing the following LangChain import:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE3]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'For the Prompt Template, there’s a few main parameters that we want entered
+    that we already defined in our Google Places helper functions:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: User location
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Cuisine preference
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Top cuisine recommendations
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Secondary activities (Note we limit this to a few options for the demo)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: Top recommendations for chosen secondary activity
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+- en: We take the Places API results and structure it into the following Prompt Template
+    which captures all the above results.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE4]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We then define the input variables we discussed above that will be injected:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE5]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'To process this input prompt we setup Bedrock Claude and specify the Model
+    ID and type of payload that will be coming. This LLM will be the brains of our
+    operation and utilize the structured information we’ve provided via the Prompt
+    Template. We’ll simplify this invocation on the UI by defining another helper
+    method to invoke the Claude model:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE6]'
+  prefs: []
+  type: TYPE_PRE
+- en: Now that our backend has been configured we can build the Streamlit UI and see
+    how our model does.
+  prefs: []
+  type: TYPE_NORMAL
+- en: c. UI Setup & Demo
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+- en: 'For the UI, we install Streamlit and import our utility functions:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE7]'
+  prefs: []
+  type: TYPE_PRE
+- en: 'We then create a sidebar which has toggles to select the different user inputs
+    that we have discussed:'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE8]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Sidebar (Screenshot by Author)](../Images/20fa205b07b7afd66b8bc71f11f08908.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Sidebar (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: We then configure the "Submit" button to trigger the Google Places recommendations
+    which we will then inject into the LangChain Prompt Template we have defined.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE9]'
+  prefs: []
+  type: TYPE_PRE
+- en: We then take this prompt and pass it into the Bedrock Claude model for inference
+    and display a sample output in the UI.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '[PRE10]'
+  prefs: []
+  type: TYPE_PRE
+- en: '![Sample Recommendation (Screenshot by Author)](../Images/bd3a009ec1e075e207137e74a7219efe.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Sample Recommendation (Screenshot by Author)
+  prefs: []
+  type: TYPE_NORMAL
+- en: Pretty neat! Note that you can adjust the code to include for more locations
+    or further customization if you have even more ideas of further user inputs that
+    could tailor the experience further.
+  prefs: []
+  type: TYPE_NORMAL
+- en: 3\. Additional Resources & Conclusion
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: '[**GenAI-Samples/Date-Idea-Generator at master · RamVegiraju/GenAI-Samples**](https://github.com/RamVegiraju/GenAI-Samples/tree/master/Date-Idea-Generator)'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: The code for the sample can be found at the link above. With a pretty minimal
+    setup we are able to solve a challenging day to day problem (not a bad one), that
+    many of us face. Note that you can extend this example further as always, be it
+    customizing the user inputs further or using something such as Agents to do something
+    such as even booking a reservation for you. The possibilities are infinite with
+    Generative AI and in coming articles, we’ll continue to look at some of the practical
+    real-world applications we can build with these types of tools.
+  prefs: []
+  type: TYPE_NORMAL
+- en: As always thank you for reading and feel free to leave any feedback.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '* * *'
+  prefs: []
+  type: TYPE_NORMAL
+- en: '*If you enjoyed this article feel free to connect with me on [LinkedIn](https://www.linkedin.com/in/ram-vegiraju-81272b162/)
+    and subscribe to my Medium [Newsletter](https://ram-vegiraju.medium.com/subscribe).*'
+  prefs: []
+  type: TYPE_NORMAL

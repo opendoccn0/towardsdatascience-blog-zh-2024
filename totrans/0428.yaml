@@ -1,0 +1,148 @@
+- en: Forecasting in the Age of Foundation Models
+  prefs:
+  - PREF_H1
+  type: TYPE_NORMAL
+- en: 原文：[https://towardsdatascience.com/forecasting-in-the-age-of-foundation-models-8cd4eea0079d](https://towardsdatascience.com/forecasting-in-the-age-of-foundation-models-8cd4eea0079d)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '![Cliffs near Ribadesella. Photo by Enric Domas on Unsplash](../Images/5e77346960d302c863fe9cb81c943d7f.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Cliffs near Ribadesella. Photo by [Enric Domas](https://unsplash.com/@henrymd?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
+    on [Unsplash](https://unsplash.com/photos/body-of-water-near-mountain-during-daytime-FNJfLCMO3Bk?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'On Hugging Face, there are 20 models tagged "time series" at the time of writing.
+    While certainly not a lot (the "text-generation-inference" tag yields 125,950
+    results), time series forecasting with foundation models is an interesting enough
+    niche for big companies like Amazon, IBM and Salesforce to have developed their
+    own models: Chronos, TinyTimeMixer and Moirai, respectively. At the time of writing,
+    one of the most popular on Hugging Face by number of likes is [Lag-Llama](https://huggingface.co/time-series-foundation-models/Lag-Llama),
+    a univariate probabilistic model. Developed by Kashif Rasul, Arjun Ashok and co-authors
+    [1], Lag-Llama was open sourced in February 2024\. The authors of the model claim
+    "strong zero-shot generalization capabilities" on a variety of datasets across
+    different domains. Once fine-tuned for specific tasks, they also claim it to be
+    the best general-purpose model of its kind. Big words!'
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'In this blog, I showcase my experience fine-tuning Lag-Llama, and test its
+    capabilities against a more classical machine learning approach. In particular,
+    I benchmark it against an XGBoost model designed to handle univariate time series
+    data. Gradient boosting algorithms such as XGBoost are widely considered the epitome
+    of "classical" machine learning (as opposed to deep-learning), and have been shown
+    to perform extremely well with tabular data [2]. Therefore, it seems fitting to
+    use XGBoost to test if Lag-Llama lives up to its promises. Will the foundation
+    model do better? Spoiler alert: it is not that simple.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: By the way, I will not go into the details of the model architecture, but the
+    [paper](https://time-series-foundation-models.github.io/lag-llama.pdf) is worth
+    a read, as is this nice [walk-through](https://towardsdatascience.com/lag-llama-open-source-foundation-model-for-time-series-forecasting-9afdfaf2bd7c)
+    by Marco Peixeiro.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The data
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: The data that I use for this exercise is a 4-year-long series of hourly wave
+    heights off the coast of Ribadesella, a town in the Spanish region of Asturias.
+    The series is available at the Spanish ports authority [data portal](https://www.puertos.es/es-es/oceanografia/Paginas/portus.aspx).
+    The measurements were taken at a station located in the coordinates (43.5, -5.083),
+    from 18/06/2020 00:00 to 18/06/2024 23:00 [3]. I have decided to aggregate the
+    series to a daily level, taking the max over the 24 observations in each day.
+    The reason is that the concepts that we go through in this post are better illustrated
+    from a slightly less granular point of view. Otherwise, the results become very
+    volatile very quickly. Therefore, our target variable is the maximum height of
+    the waves recorded in a day, measured in meters.
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Distribution of target data. Image by author](../Images/f74e3907305a70e1cc23eca8fcde22e4.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Distribution of target data. Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: 'There are several reasons why I chose this series: the first one is that the
+    Lag-Llama model was trained on *some* weather-related data, although not a lot,
+    relatively. I would expect the model to find this type of data slightly challenging,
+    but still manageable. The second one is that, while meteorological forecasts are
+    typically produced using numerical weather models, statistical models can still
+    complement these forecasts, specially for long-range predictions. At the very
+    least, in the era of climate change, I think statistical models can tell us what
+    we would typically expect, and how far off it is from what is actually happening.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: The dataset is pretty standard and does not require much preprocessing other
+    than imputing a few missing values. The plot below shows what it looks like after
+    we split it into train, validation and test sets. The last two sets have a length
+    of 5 months. To know more about how we preprocess the data, have a look at this
+    [notebook](https://github.com/AlvaroCorrales/wave-height-prediction/blob/main/Process%20data.ipynb).
+  prefs: []
+  type: TYPE_NORMAL
+- en: '![Maximum daily wave heights in Ribadesella. Image by author](../Images/ad6a5ef0d392c35062f30f352c47976c.png)'
+  prefs: []
+  type: TYPE_IMG
+- en: Maximum daily wave heights in Ribadesella. Image by author
+  prefs: []
+  type: TYPE_NORMAL
+- en: The test
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: 'We are going to benchmark Lag-Llama against XGBoost on two univariate forecasting
+    tasks: point forecasting and probabilistic forecasting. The two tasks complement
+    each other: point forecasting gives us a specific, single-number prediction, whereas
+    probabilistic forecasting gives us a confidence region around it. One could say
+    that Lag-Llama was only trained for the latter, so we should focus on that one.
+    While that is true, I believe that humans find it easier to understand a single
+    number than a confidence interval, so I think the point forecast is still useful,
+    even if just for illustrative purposes.'
+  prefs: []
+  type: TYPE_NORMAL
+- en: There are many factors that we need to consider when producing a forecast. Some
+    of the most important include the forecast horizon, the last observation(s) that
+    we feed the model, or how often we update the model (if at all). Different combinations
+    of factors yield their own types of forecast with their own interpretations. In
+    our case, we are going to do a recursive multi-step forecast without updating
+    the model, with a step size of 7 days. This means that we are going to use one
+    single model to produce batches of 7 forecasts at a time. After producing one
+    batch, the model sees 7 more data points, corresponding to the dates that it just
+    predicted, and it produces 7 more forecasts. The model, however, is not retrained
+    as new data is available. In terms of our dataset, this means that we will produce
+    a forecast of maximum wave heights for each day of the next week.
+  prefs: []
+  type: TYPE_NORMAL
+- en: For point forecasting, we are going to use the [Mean Absolute Error (MAE)](https://en.wikipedia.org/wiki/Mean_absolute_error)
+    as performance metric. In the case of probabilistic forecasting, we will aim for
+    empirical coverage or [coverage probability](https://en.wikipedia.org/wiki/Coverage_probability)
+    of 80%.
+  prefs: []
+  type: TYPE_NORMAL
+- en: The scene is set. Let’s get our hands dirty with the experiments!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Defining the XGBoost model
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+- en: While originally not designed for time series forecasting, gradient boosting
+    algorithms in general, and XGBoost in particular, can be great predictors. We
+    just need to feed the algorithm the data in the right format. For instance, if
+    we want to use three lags of our target series, we can simply create three columns
+    (say, in a pandas dataframe) with the lagged values and voilà! An XGBoost forecaster.
+    However, this process can quickly become onerous, especially if we intend to use
+    many lags. Luckily for us, the library [Skforecast](https://skforecast.org/0.12.1/)
+    [4] can do this. In fact, Skforecast is the one-stop shop for developing and testing
+    all sorts of forecasters. I honestly can’t recommend it enough!
+  prefs: []
+  type: TYPE_NORMAL
+- en: Creating a forecaster with Skforecast is pretty straightforward. We just need
+    to create a `ForecasterAutoreg` object with an XGBoost regressor, which we can
+    then fine-tune. On top of the XGBoost hyperparamters that we would typically optimise
+    for, we also need to search for the best number of lags to include in our model.
+    To do that, Skforecast provides a Bayesian optimisation method that runs Optuna
+    on the background, `bayesian_search_forecaster`.
+  prefs: []
+  type: TYPE_NORMAL
