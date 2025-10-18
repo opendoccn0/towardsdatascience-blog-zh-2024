@@ -1,92 +1,113 @@
 - en: 'Here Comes Mamba: The Selective State Space Model'
+  id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
 - en: 原文：[https://towardsdatascience.com/here-comes-mamba-the-selective-state-space-model-435e5d17a451](https://towardsdatascience.com/here-comes-mamba-the-selective-state-space-model-435e5d17a451)
+  id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: '![Image by Sascha Kirch.](../Images/603853a334e124f61fa10eadcb54415c.png)'
+  id: totrans-2
   prefs: []
   type: TYPE_IMG
 - en: Image by [Sascha Kirch](https://medium.com/@SaschaKirch).
+  id: totrans-3
   prefs: []
   type: TYPE_NORMAL
 - en: This is part 3 of my new multi-part series [🐍 Towards Mamba State Space Models
     for Images, Videos and Time Series](https://medium.com/@SaschaKirch/list/mamba-state-space-models-for-images-videos-and-timeseries-861ae0ad08fb).
+  id: totrans-4
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: Mamba, the model to be said to replace the mighty Transformer, has come a long
     way from the initial idea of using state space models (SSMs) in deep learning.
+  id: totrans-5
   prefs: []
   type: TYPE_NORMAL
 - en: Mamba adds selectivity to state space models which results in Transformer-like
     performance while maintaining the sub-quadratic work complexity of SSMs. Their
     efficient selective scan is 40x faster than a standard implementation and can
     achieve 5x more throughput as a Transformer.
+  id: totrans-6
   prefs: []
   type: TYPE_NORMAL
 - en: Join me on this deep dive on Mamba where we will discover how selectivity solves
     the limitations of previous SSMs, how Mamba overcomes new obstacles that come
     with those changes and how we can incorporate Mamba into a modern deep learning
     architecture.
+  id: totrans-7
   prefs: []
   type: TYPE_NORMAL
 - en: '[**Mamba State Space Models for Images, Videos and Time Series**](https://medium.com/@SaschaKirch/list/861ae0ad08fb)'
+  id: totrans-8
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: '* * *'
+  id: totrans-9
   prefs: []
   type: TYPE_NORMAL
 - en: Outline
+  id: totrans-10
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
 - en: '[Where We Left Off in Part 2](#fc5d)'
+  id: totrans-11
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
 - en: '[Introducing Selectivity to SSMs](#0233) 2.1 [The Big Picture](#76ae) 2.2 [What
     is Selectivity?](#3f89) 2.3 [How Selectivity Affects Tensor Dimensions](#7ca1)
     2.4 [What’s The Intuition Behind All Those Matrices?](#77eb)'
+  id: totrans-12
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
 - en: '[Let’s Talk About Matrix A, Again!](#a616) 3.1 [Diagonal State Space Models](#41c7)
     3.2 [Mamba’s Matrix A](#16cc)'
+  id: totrans-13
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
 - en: '[Fast Training Without Convolutional Representation](#cb62) 4.1 [Parallel Associative
     Scan](#b1a8) 4.2 [Kernel Fusion](#b23d) 4.3 [Recomputation of Gradients](#2928)
     4.4 [How Fast Is It?](#34eb)'
+  id: totrans-14
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
 - en: '[Mamba as a General-Purpose Model](#f98e) 5.1 [The Mamba Block](#fac5) 5.2
     [Where Are the Learnable Parameters?](#1296) 5.3 [How Do We Initialize the Model?](#6dd9)'
+  id: totrans-15
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
 - en: '[Wrapping Up Mamba](#6d47) 6.1 [Summary](#da74) 6.2 [Continue Reading Part
     4](#decf)'
+  id: totrans-16
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
 - en: '[Further Readings & Resources](#a7f9)'
+  id: totrans-17
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
 - en: '* * *'
+  id: totrans-18
   prefs: []
   type: TYPE_NORMAL
 - en: 1\. Where We Left Off in Part 2
+  id: totrans-19
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
 - en: '[**Structured State Space Models Visually Explained**](https://towardsdatascience.com/structured-state-space-models-visually-explained-86cfe2757386)'
+  id: totrans-20
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
@@ -94,32 +115,39 @@
     matrix *A* to have a certain structure, the convolution kernel could be computed
     very efficiently making S4 30x faster using 400x less memory compared to previous
     SSMs, hence making it a feasible alternative to Transformers.
+  id: totrans-21
   prefs: []
   type: TYPE_NORMAL
 - en: 'We said that our structured state space models can be efficiently trained and
     efficiently inferred due to the duality of the recurrent and convolutional representations
     of LTI-Systems. ❗ **The issue though: An LTI-System treats all its inputs equally
     and therefore cannot make data dependent decisions.**'
+  id: totrans-22
   prefs: []
   type: TYPE_NORMAL
 - en: '* * *'
+  id: totrans-23
   prefs: []
   type: TYPE_NORMAL
 - en: 2\. Introducing Selectivity to SSMs
+  id: totrans-24
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
 - en: Mamba addresses this problem by introducing a data dependent selection mechanism,
     but as we will see this comes at a cost. Later more about that. Let’s start with
     some intuition.
+  id: totrans-25
   prefs: []
   type: TYPE_NORMAL
 - en: 2.1 The Big Picture
+  id: totrans-26
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
 - en: A fundamental problem of sequence modelling is to decide to which extent the
     context (meaning previous inputs) is compressed into the state of the model.
+  id: totrans-27
   prefs: []
   type: TYPE_NORMAL
 - en: Remember that the **RNN** achieves fast inference due to its highly compressed
@@ -127,27 +155,33 @@
     the other hand, explicitly does not compress the context at all. Each token can
     attend to each other token at any time, allowing very effective modelling of long-range
     dependencies at the cost of quadratic work complexity *O(L²)*.
+  id: totrans-28
   prefs: []
   type: TYPE_NORMAL
 - en: The **Structured SSM** approximates the context using the HiPPO matrix resulting
     in some compression, while it can be trained more efficiently as the RNN because
     of its convolutional representation.
+  id: totrans-29
   prefs: []
   type: TYPE_NORMAL
 - en: '![Figure 1: Efficiency vs. performance of the RNN, SSM, Transformer and the
     Mamba model. Image by Sascha Kirch.](../Images/e84afe186c8149f1b8ca3391f2758430.png)'
+  id: totrans-30
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 1: Efficiency vs. performance of the RNN, SSM, Transformer and the Mamba
     model. Image by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-31
   prefs: []
   type: TYPE_NORMAL
 - en: 'What we want is something in between, or let’s better say the best of both
     worlds. A performant and efficient model. And spoiler alert: Mamba might be a
     promising candidate.'
+  id: totrans-32
   prefs: []
   type: TYPE_NORMAL
 - en: 2.2 What is Selectivity?
+  id: totrans-33
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
@@ -156,29 +190,36 @@
     to selectively compress just the relevant data to end up with a highly performant
     and efficient model. Efficient in this context means not only inference speed
     but also relates to other resources like memory and data needed to train the model.
+  id: totrans-34
   prefs: []
   type: TYPE_NORMAL
 - en: 'Let’s look at this simply example of predicting my name:'
+  id: totrans-35
   prefs: []
   type: TYPE_NORMAL
 - en: '![Figure 2: Selectively put focus on a subset of inputs. Image by Sascha Kirch.](../Images/c08d0095e41269ed7f028a1b605be550.png)'
+  id: totrans-36
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 2: Selectively put focus on a subset of inputs. Image by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-37
   prefs: []
   type: TYPE_NORMAL
 - en: Up until now all matrices *A*, *B* and *C* have been independent of the input
     data. They did not change for different time steps of the signal, hence we said
     we have a linear and time-invariant (LTI) system where the recurrent and convolutional
     representation were equal.
+  id: totrans-38
   prefs: []
   type: TYPE_NORMAL
 - en: '![Figure 3: Different representations of state space models. Image by Sascha
     Kirch.](../Images/a53c754245ab58a78dedc42136154b99.png)'
+  id: totrans-39
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 3: Different representations of state space models. Image by [Sascha
     Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-40
   prefs: []
   type: TYPE_NORMAL
 - en: Mamba changes this by making matrices *B* and *C* as well as the discretization
@@ -186,117 +227,142 @@
     different set of parameters! Recall that matrix *A* is a structured matrix derived
     from the HiPPO matrix and approximates how the state evolves over time based on
     the history of previous states. Mamba keeps it that way.
+  id: totrans-41
   prefs: []
   type: TYPE_NORMAL
 - en: 2.3 How Selectivity Affects Tensor Dimensions
+  id: totrans-42
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
 - en: Making the SSM selective introduces new dimension into the matrices. Explicitly,
     we now need to consider each token from a sequence of length *L* parallelized
     to a batch size *B*.
+  id: totrans-43
   prefs: []
   type: TYPE_NORMAL
 - en: '![Figure 4: Tensor shapes of all matrices involved in the selective state space
     model. Image by Sascha Kirch.](../Images/9c2e8b57af58c229a3d255e694b867d3.png)'
+  id: totrans-44
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 4: Tensor shapes of all matrices involved in the selective state space
     model. Image by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-45
   prefs: []
   type: TYPE_NORMAL
 - en: 'There are a few things to note here:'
+  id: totrans-46
   prefs: []
   type: TYPE_NORMAL
 - en: Matrix *A* is of shape *DxN*, and does not change for individual tokens. It
     is hence still time-invariant. We’ll talk more about Matrix *A* in [chapter 3](#a616).
+  id: totrans-47
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
 - en: Matrix *A* does perform a selection via the discretization step Δ, that is now
     dependent on the input. Hence the discretized matrix is of shape *BxLxDxN.*
+  id: totrans-48
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
 - en: Inside the SSM, matrices *B* and *C* are still vectors that are applied on input
     tokens or result in output tokens respectively, it’s just that they are now stacked
     to build a tensor.
+  id: totrans-49
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
 - en: The discretized matrices are significantly larger than the non-discretized ones.
     More on that in [chapter 4](#cb62).
+  id: totrans-50
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
 - en: These are the shapes of the matrices used in the SSM’s equations, not the parameters
     that are learned! Those hide somewhere else. We will search for them in [chapter
     5](#f98e).
+  id: totrans-51
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
 - en: '**❓ But, what does all this even mean? What is the intuition behind all those
     matrices and why are only some selective?**'
+  id: totrans-52
   prefs: []
   type: TYPE_NORMAL
 - en: 2.4 What’s The Intuition Behind All Those Matrices?
+  id: totrans-53
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
 - en: '**Matrix A:** The state-to-state matrix decides what from the previous state
     propagates into the next state.'
+  id: totrans-54
   prefs: []
   type: TYPE_NORMAL
 - en: '**Matrix B:** the input-to-state matrix transforms any incoming token. It must
     be selective to filter out irrelevant data or to focus on important data to allow
     only relevant data to enter into the new state. It resembles some sort of gating
     mechanism.'
+  id: totrans-55
   prefs: []
   type: TYPE_NORMAL
 - en: '**Matrix C:** The state-to-output matrix transforms the state to an output
     token. It must be selective to decide which information from the state is required
     to materialize the output. Hence, like matrix *B*, matrix *C* has also some connections
     to a gating mechanism.'
+  id: totrans-56
   prefs: []
   type: TYPE_NORMAL
 - en: '**Matrix Δ:** The discretization parameter is often referred to as the step-size
     of converting the continuous input signal into a discrete sequence. While in a
     classical SSM, this might be intuitive, in a deep learning setup it is not, especially
     when working with already discretized data or other modalities like text tokens.'
+  id: totrans-57
   prefs: []
   type: TYPE_NORMAL
 - en: 'So, let’s look at the extreme cases: if *Δ→∞* the system focuses more (or longer)
     on the input, hence in the state equation the state update is dominated by the
     contribution of the input and less by the previous state. If *Δ→0*, the opposite
     happens.'
+  id: totrans-58
   prefs: []
   type: TYPE_NORMAL
 - en: That means that Δ can be seen as some sort of weighting between the importance
     of new samples compared to the previous state.
+  id: totrans-59
   prefs: []
   type: TYPE_NORMAL
 - en: '[**Get an email whenever Sascha Kirch publishes 🚀** _Get an email whenever
     Sascha Kirch publishes 🚀 Looking to learn more about deep learning or simply stay
     up to dat_e…medium.com](https://medium.com/@SaschaKirch/subscribe)'
+  id: totrans-60
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: '* * *'
+  id: totrans-61
   prefs: []
   type: TYPE_NORMAL
 - en: 3\. Let’s Talk About Matrix A, Again!
+  id: totrans-62
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
 - en: Again, we must talk about the state matrix *A*. Have you noticed something when
     looking at the dimension of matrix *A*?
+  id: totrans-63
   prefs: []
   type: TYPE_NORMAL
 - en: We were always talking about matrix *A* being a square matrix of *NxN*, but
     in Mamba its of shape *DxN*. What is happening?
+  id: totrans-64
   prefs: []
   type: TYPE_NORMAL
 - en: 3.1 Diagonal State Space Models
+  id: totrans-65
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
@@ -308,28 +374,34 @@
     we said having a diagonal matrix *A* for the calculation of the convolution kernel
     *K* would actually be the ideal case, since it reduces the number of computations
     drastically!
+  id: totrans-66
   prefs: []
   type: TYPE_NORMAL
 - en: '![Figure 5: Truly diagonal state matrix A as proposed by the DSS paper. Image
     by Sascha Kirch.](../Images/e82341ad7bd9c5a7430e9a7593ceec0d.png)'
+  id: totrans-67
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 5: Truly diagonal state matrix A as proposed by the DSS paper. Image
     by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-68
   prefs: []
   type: TYPE_NORMAL
 - en: In a [follow-up paper of S4’s authors](https://arxiv.org/abs/2206.11893), they
     provided a thorough analysis of the effects on why this works and further suggests
     multiple new initialization schemes for the true diagonal case resulting in the
     S4D model.
+  id: totrans-69
   prefs: []
   type: TYPE_NORMAL
 - en: Long story short, Mamba uses the S4D-Real initialization, mentioned in a side
     note of the S4D paper, because it has the same spectrum as the original S4-LegS
     HiPPO Matrix. We will further talk about initialization in [chapter 5](#f98e).
+  id: totrans-70
   prefs: []
   type: TYPE_NORMAL
 - en: 3.2 Mamba’s Matrix A
+  id: totrans-71
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
@@ -338,81 +410,108 @@
     that if we have a diagonal matrix of *NxN*, we only need to store *N* values,
     meaning we can store it as a vector. The *DxN* matrix of Mamba is really just
     *D* times such a vector representing the diagonal matrix!
+  id: totrans-72
   prefs: []
   type: TYPE_NORMAL
 - en: '![Figure 6: Creating the diagonal matrices of the SSM from Matrix A. Image
     by Sascha Kirch.](../Images/fb98bb99d8db60d76feaa74729ddd3a5.png)'
+  id: totrans-73
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 6: Creating the diagonal matrices of the SSM from Matrix A. Image by
     [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-74
   prefs: []
   type: TYPE_NORMAL
+  zh: 图6：从矩阵A创建SSM的对角矩阵。图片由[Sascha Kirch](https://medium.com/@SaschaKirch)提供。
 - en: 'This allows us to observe another interesting fact about Mamba and previous
     state space models: Each channel in *D* is processed independently which can be
     interpreted as each channel gets its own SSM! This fact becomes important in [part
     6](https://medium.com/towards-data-science/towards-mamba-state-space-models-for-images-videos-and-time-series-1e0bfdb5933a#efef)
     and [part 7](https://medium.com/towards-data-science/towards-mamba-state-space-models-for-images-videos-and-time-series-1e0bfdb5933a#1708)
     when we look into the MambaMixer and Mamba-2 respectively.'
+  id: totrans-75
   prefs: []
   type: TYPE_NORMAL
+  zh: 这使我们能够观察到关于Mamba和先前状态空间模型的一个有趣的事实：*D*中的每个通道都是独立处理的，这可以解释为每个通道都得到了自己的SSM！这个事实在[第6部分](https://medium.com/towards-data-science/towards-mamba-state-space-models-for-images-videos-and-time-series-1e0bfdb5933a#efef)和[第7部分](https://medium.com/towards-data-science/towards-mamba-state-space-models-for-images-videos-and-time-series-1e0bfdb5933a#1708)中变得很重要，当我们分别查看MambaMixer和Mamba-2时。
 - en: '* * *'
+  id: totrans-76
   prefs: []
   type: TYPE_NORMAL
+  zh: '* * *'
 - en: 4\. Fast Training without Convolutional Representation
+  id: totrans-77
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 4. 快速训练而不使用卷积表示
 - en: 'Having different parameters for different timesteps implies that our model
     is now time-variant. Hence the convolution representation is not valid anymore
     and we loose the benefit of fast training. A big portion of the Mamba paper is
     about how to overcome this problem. They introduce three strategies resulting
     in their ***selective scan algorithm***: (1) parallel associative scan, (2) kernel
     fusion and (3) recomputation of gradients.'
+  id: totrans-78
   prefs: []
   type: TYPE_NORMAL
+  zh: 对于不同的时间步长有不同的参数意味着我们的模型现在是时变的。因此，卷积表示不再有效，我们失去了快速训练的好处。Mamba论文的大部分内容都是关于如何克服这个问题。他们引入了三种策略，导致了他们的***选择性扫描算法***：（1）并行关联扫描，（2）核融合和（3）梯度的重新计算。
 - en: 'Note: These ideas are not completely new. The [S5 layer (Simplified State Space
     Layer for Sequence Modelling)](https://arxiv.org/abs/2208.04933) applied the parallel
     scan and [H3 (Hungry Hungry Hippos)](https://arxiv.org/abs/2212.14052) already
     worked with kernel fusion to speed up the training.'
+  id: totrans-79
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 注意：这些想法并不完全新颖。[S5层（用于序列建模的简化状态空间层）](https://arxiv.org/abs/2208.04933)应用了并行扫描，[H3（贪婪的贪婪河马）](https://arxiv.org/abs/2212.14052)已经使用核融合来加速训练。
 - en: 4.1 Parallel Associative Scan
+  id: totrans-80
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 4.1 并行关联扫描
 - en: Recall that the structured state space model is a time invariant system (LTI)
     since the matrices involved in updating the state (*A* and *B*) are identical
     for each new input. That allowed either using a recurrent representation or a
     convolution representation. In Mamba this changes since the discretized matrices
     *A* and *B* are now dependent on the input.
+  id: totrans-81
   prefs: []
   type: TYPE_NORMAL
+  zh: 回想一下，结构化状态空间模型是一个时不变系统（LTI），因为涉及更新状态的矩阵（*A*和*B*）对于每个新的输入都是相同的。这允许使用循环表示或卷积表示。在Mamba中，由于离散化的矩阵*A*和*B*现在依赖于输入，所以这种情况发生了变化。
 - en: 'That implies that we cannot use the convolution representation to speed up
     the training and we are left with the recurrent representation, this time with
     different matrices for each new input and update of the state:'
+  id: totrans-82
   prefs: []
   type: TYPE_NORMAL
+  zh: 这意味着我们不能使用卷积表示来加速训练，我们只剩下循环表示，这次为每个新的输入和状态更新使用不同的矩阵：
 - en: '![Figure 7: Recurrent representation of a selective state space model. Image
     by Sascha Kirch.](../Images/7ba9096449a10bf733657e931c8986ad.png)'
+  id: totrans-83
   prefs: []
   type: TYPE_IMG
+  zh: '![图7：选择性状态空间模型的循环表示。图片由Sascha Kirch提供。](../Images/7ba9096449a10bf733657e931c8986ad.png)'
 - en: 'Figure 7: Recurrent representation of a selective state space model. Image
     by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-84
   prefs: []
   type: TYPE_NORMAL
+  zh: 图7：选择性状态空间模型的循环表示。图片由[Sascha Kirch](https://medium.com/@SaschaKirch)提供。
 - en: The recurrent execution has a work complexity of *O(L)*, meaning doubling the
     length *L* of the input sequence requires twice as much work to compute the final
     output. The one big issue with recurrency is that during training we don’t want
     to calculate all the states sequentially, because we have access to the labels
     of all inputs beforehand. During inference, especially for an autoregressive sampling
     task (e.g. next word prediction) this would be totally fine though.
+  id: totrans-85
   prefs: []
   type: TYPE_NORMAL
+  zh: 循环执行的工作复杂度为*O(L)*，这意味着输入序列长度*L*加倍需要两倍的工作量来计算最终输出。循环的一个大问题是，在训练过程中我们不希望按顺序计算所有状态，因为我们事先可以访问所有输入的标签。在推理过程中，特别是对于自回归采样任务（例如，下一个单词预测）这将是完全可行的。
 - en: ❓ **The question is, how can we speed up the sequential update of the state,
     where each state strongly depends on the previous one? It’s not like that we could
     run it in parallel, right?**
+  id: totrans-86
   prefs: []
   type: TYPE_NORMAL
 - en: This particular type of recurrency, where each new state is the sum of the previous
@@ -420,23 +519,29 @@
     and engineering, that even before we had parallel computers, in 1986 and 1990,
     techniques to parallelize a scan have been already been published. It wasn’t until
     2005 that these algorithms would be tested on a real GPU.
+  id: totrans-87
   prefs: []
   type: TYPE_NORMAL
 - en: '![Figure 8: Parallel scan algorithm. Image by Sascha Kirch.](../Images/08f555c44bbd22aa5a5eb7e77fdb8e26.png)'
+  id: totrans-88
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 8: Parallel scan algorithm. Image by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-89
   prefs: []
   type: TYPE_NORMAL
 - en: The parallel scan has a work complexity of *O(log L)*, which is smaller than
     *O(L)*. The longer the input sequence *L*, the higher the speed-up compared to
     the recurrent execution.
+  id: totrans-90
   prefs: []
   type: TYPE_NORMAL
 - en: Recall that a vanilla transformer has a work complexity of *O(L²)*.
+  id: totrans-91
   prefs: []
   type: TYPE_NORMAL
 - en: 4.2 Kernel fusion
+  id: totrans-92
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
@@ -444,6 +549,7 @@
     the farther away from the processing unit, the larger the memory and the more
     time it takes to read the data (mainly due to properties of the PCB and other
     electronic components that do not allow higher frequencies).
+  id: totrans-93
   prefs: []
   type: TYPE_NORMAL
 - en: What usually happens in a GPU is that variables are read from the larger but
@@ -452,38 +558,47 @@
     steps, this process of reading, processing and writing is repeated until the entire
     calculation is done. If a calculation requires less time for the actual calculation
     as for reading and writing, it is called memory bounded aka. I/O bounded.
+  id: totrans-94
   prefs: []
   type: TYPE_NORMAL
 - en: '![Figure 9: GPU utilization vs. memory I/O. Image by Sascha Kirch.](../Images/d402c9ffd8beb6ba7422829eb3e4f331.png)'
+  id: totrans-95
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 9: GPU utilization vs. memory I/O. Image by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-96
   prefs: []
   type: TYPE_NORMAL
 - en: I/O bound operations use their computing hardware quite inefficiently since
     they spend most of the time waiting for data in an idle state. Basically, you
     want to avoid reading large amounts of data too frequently.
+  id: totrans-97
   prefs: []
   type: TYPE_NORMAL
 - en: '**❓ But what can we do? Or better said: what did the authors of Mamba do?**'
+  id: totrans-98
   prefs: []
   type: TYPE_NORMAL
 - en: Instead of storing the discretized matrices *A* and *B*, only the continuous-time
     matrices are stored in global memory. Matrices *A*, *B*, *C* and *Δ* are read
     from the HBM into the SRAM and then the discretization is performed in SRAM.
+  id: totrans-99
   prefs: []
   type: TYPE_NORMAL
 - en: 'Here an example on how many values need to be read when either reading the
     continuous-time matrices or when reading the discretized matrices considering
     the shapes of the matrices as depicted earlier:'
+  id: totrans-100
   prefs: []
   type: TYPE_NORMAL
 - en: '![Figure 10: Number of values needed to be read for discretized matrices vs.
     continuous matrices. Image by Sascha Kirch.](../Images/7b768467d042a8d3c7e8e9adc1810151.png)'
+  id: totrans-101
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 10: Number of values needed to be read for discretized matrices vs.
     continuous matrices. Image by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-102
   prefs: []
   type: TYPE_NORMAL
 - en: Further, kernel fusion is applied to reduce the number of reads and writes from
@@ -493,41 +608,50 @@
     data and write back the final output *y* of shape *BxLxD*. The large states of
     shape *BxLxDxN* are not materialized to avoid memory requirements and reading
     large amount of data.
+  id: totrans-103
   prefs: []
   type: TYPE_NORMAL
 - en: '![Figure 11: Impact of kernel fusion on the GPU utilization. Image by Sascha
     Kirch.](../Images/50416f376007c564d592637308e1e26a.png)'
+  id: totrans-104
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 11: Impact of kernel fusion on the GPU utilization. Image by [Sascha
     Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-105
   prefs: []
   type: TYPE_NORMAL
 - en: 'Having heard about kernel fusion and the different memories involved allows
     us to finally have a look on the iconic illustration from the Mamba paper showing
     the interaction of the different matrices to calculate the new states and the
     outputs:'
+  id: totrans-106
   prefs: []
   type: TYPE_NORMAL
 - en: '![Figure 12: Selective State Space Model with Hardware-aware State Expansion.
     Image by A. Gu et.al., annotated by Sascha Kirch.](../Images/d06feba2e29b899180342e14690be74e.png)'
+  id: totrans-107
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 12: Selective State Space Model with Hardware-aware State Expansion.
     Image by [A. Gu et.al.](https://arxiv.org/abs/2312.00752), annotated by [Sascha
     Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-108
   prefs: []
   type: TYPE_NORMAL
 - en: Green indicates that those values are stored in the HBM while orange indicates
     that they are kept in the SRAM. Later in [chapter 5](#f98e) we will adapt this
     image to show what really happens and to find the trained parameters.
+  id: totrans-109
   prefs: []
   type: TYPE_NORMAL
 - en: '[**Paper Walkthroughs by Sascha Kirch**](https://medium.com/@SaschaKirch/list/89c7847da8e2)'
+  id: totrans-110
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: 4.3 Recomputation of Gradients
+  id: totrans-111
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
@@ -535,34 +659,42 @@
     a reduction of I/O operations and the fact that the hidden states are not saved
     in the HBM. However, to calculate the gradients and to back propagate the loss
     for the weight update, one needs those intermediate states.
+  id: totrans-112
   prefs: []
   type: TYPE_NORMAL
 - en: Since the kernel fusion is so effective, recomputing the intermediate states
     on demand as they are needed during back propagation is much more efficient than
     writing and reading the large intermediate states of shape *BxLxDxN* from the
     HBM.
+  id: totrans-113
   prefs: []
   type: TYPE_NORMAL
 - en: 4.4 How Fast Is It?
+  id: totrans-114
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
 - en: 'Having spent so much effort on making SSMs faster, one question remains: how
     fast is it compared to the most efficient attention implementation we know: [FlashAttention-2](https://arxiv.org/abs/2307.08691).'
+  id: totrans-115
   prefs: []
   type: TYPE_NORMAL
 - en: '![Figure 13: Efficiency Benchmarks of Mamba. Image by A. Gu et.al., annotated
     by Sascha Kirch.](../Images/34355ed01f120ad1557ad3f017744039.png)'
+  id: totrans-116
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 13: Efficiency Benchmarks of Mamba. Image by [A. Gu et.al.](https://arxiv.org/abs/2312.00752),
     annotated by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-117
   prefs: []
   type: TYPE_NORMAL
 - en: '* * *'
+  id: totrans-118
   prefs: []
   type: TYPE_NORMAL
 - en: 5\. Mamba as a General-Purpose Model
+  id: totrans-119
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
@@ -572,33 +704,40 @@
     for us is to do is to wrap it into a block and stack multiple blocks on top of
     each other to build a deep learning model; the same way as we would stack the
     multi-headed Transformer block in a Transformer-Decoder.
+  id: totrans-120
   prefs: []
   type: TYPE_NORMAL
 - en: 5.1 The Mamba Block
+  id: totrans-121
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
 - en: 'Let’s see what a model for an autoregressive next word prediction using Mamba
     could look like:'
+  id: totrans-122
   prefs: []
   type: TYPE_NORMAL
 - en: Note that the names of dimensions and names for the modules are the same as
     in the [official code implementation of the Mamba Block](https://github.com/state-spaces/mamba/blob/a07ff1b9ad2a4ac8b04eddf5eaaee5004f15aaf1/mamba_ssm/modules/mamba_simple.py#L31)
     to better understand how it can be configured and what is happening.
+  id: totrans-123
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: '![Figure 14: Detailed block diagram of the Mamba-Block. In this example: L=4,
     d_model=3, expand=2, d_inner=6\. Image by Sascha Kirch.](../Images/1e3718aa1ec4b312991492013dec19f8.png)'
+  id: totrans-124
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 14: Detailed block diagram of the Mamba-Block. In this example: L=4,
     d_model=3, expand=2, d_inner=6\. Image by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-125
   prefs: []
   type: TYPE_NORMAL
 - en: The **input projection** simply projects each of the *L* tokens into a `d_model`-dimensional
     space. The **head** does the prediction using one or more output tokens from the
     stack of **Mamba Blocks**.
+  id: totrans-126
   prefs: []
   type: TYPE_NORMAL
 - en: Inside the **Mamba Block**, we first add the `residuals` from the previous layer
@@ -608,6 +747,7 @@
     the code `expand` defaults to 2\. This output of `in_proj` is then split into
     2 different paths, both of which are now of dimension `[1, d_inner]` and both
     containing a SiLU non-linearity.
+  id: totrans-127
   prefs: []
   type: TYPE_NORMAL
 - en: The **Selective SSM block** is our state space model with the known state equations
@@ -615,14 +755,17 @@
     D* from Figure 4 corresponds to `d_inner`. After the Selective SSM block, the
     two paths are combined, projected back from `d_inner` to `d_model` to form the
     final output.
+  id: totrans-128
   prefs: []
   type: TYPE_NORMAL
 - en: Note that both linear projections are broadcasted over the *L* tokens, meaning
     they use the same parameters for each of the tokens!
+  id: totrans-129
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: 5.2 Where Are the Learnable Parameters?
+  id: totrans-130
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
@@ -630,32 +773,39 @@
     are located (i.e. input projection `in_proj`, output projection `out_proj` and
     the 1D convolution `conv1d`) it is still a mystery where the learned parameters
     hide inside the selective SSM Block.
+  id: totrans-131
   prefs: []
   type: TYPE_NORMAL
 - en: 'I think we can best observe what’s going on if we adapt Figure 12, to show
     what really happens inside the selective SSM (single token and no batch axis):'
+  id: totrans-132
   prefs: []
   type: TYPE_NORMAL
 - en: '![Figure 15: Selective State Space Model with Hardware-aware State Expansion
     including the discretized matrices and the learnable linear projections. Image
     by Sascha Kirch.](../Images/4f5bfd6f3e83390eb0e899edc8f4504a.png)'
+  id: totrans-133
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 15: Selective State Space Model with Hardware-aware State Expansion
     including the discretized matrices and the learnable linear projections. Image
     by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-134
   prefs: []
   type: TYPE_NORMAL
 - en: 'Again, a lot is going on this figure, so let’s start with two observations:'
+  id: totrans-135
   prefs: []
   type: TYPE_NORMAL
 - en: Matrix *A* has no subscript *t* indicating it does not feature time-dependent
     selectivity, but the discretized Matrix *A* does.
+  id: totrans-136
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
 - en: Matrices *A* and *B* are stored in the GPU’s HBM, while the discretized matrices
     are only materialized inside the GPU SRAM as explained in section 4.2.
+  id: totrans-137
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
@@ -665,22 +815,27 @@
     The output of `x_proj` is further projected from `dt_rank` to `d_inner` to form
     the final discretization matrix *Δ.* It is only Matrix *A* we optimize directly
     (In reality we keep track of *log(A)* for numerical stability during training).
+  id: totrans-138
   prefs: []
   type: TYPE_NORMAL
 - en: To conclude, inside the Selective SSM, we do not train the matrices used in
     the state equations, but we train the weights of linear projections that result
     in those matrices. It is only Matrix *A* we are optimizing directly.
+  id: totrans-139
   prefs: []
   type: TYPE_NORMAL
 - en: And with that, there is only one question left to answer…
+  id: totrans-140
   prefs: []
   type: TYPE_NORMAL
 - en: 5.3 How Do We Initialize the Model?
+  id: totrans-141
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
 - en: Not an easy question to be answered, since not only reading the papers is complicated
     due to the complicated matter of the subject, but also the code is quite convoluted.
+  id: totrans-142
   prefs: []
   type: TYPE_NORMAL
 - en: 'The first thing to notice: There is the initialization of a stand-alone Mamba
@@ -688,48 +843,59 @@
     of the deep learning model that stacks multiple blocks together i.e. by using
     the `[_init_weights()](https://github.com/state-spaces/mamba/blob/62db608da60f6fc790b8ed9f4b3225e95ca15fde/mamba_ssm/models/mixer_seq_simple.py#L85-L115)`
     function.'
+  id: totrans-143
   prefs: []
   type: TYPE_NORMAL
 - en: Let’s fist look at the Mamba Block itself.
+  id: totrans-144
   prefs: []
   type: TYPE_NORMAL
 - en: 'All modules are initialized with pytorch’s default initializer of the respective
     type of module (e.g. uniform for Conv1D and Linear) with two exceptions: Matrix
     *A* and `dt_proj`, the linear projection used to construct *Δ.*'
+  id: totrans-145
   prefs: []
   type: TYPE_NORMAL
 - en: 'Matrix *A* is relatively straight forward to initialize using the S4D-Real
     initialization mentioned earlier:'
+  id: totrans-146
   prefs: []
   type: TYPE_NORMAL
 - en: '![Figure 16: S4D-Real initialization of state matrix A. Image by Sascha Kirch.](../Images/34923c021188ba17b1304aef32f92923.png)'
+  id: totrans-147
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 16: S4D-Real initialization of state matrix A. Image by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-148
   prefs: []
   type: TYPE_NORMAL
 - en: 'The timescale on the other hand is a bit more complicated. I recommend you
     to check out the ["How to Train your Hippo" paper](https://arxiv.org/abs/2206.12037)
     for more details. The short version is:'
+  id: totrans-149
   prefs: []
   type: TYPE_NORMAL
 - en: 'The bias of `dt_proj` shall be initialized by log-uniformly sampling in a range
     of (*Δmin=0.001, Δmax= 0.1*). A very important side note in that paper that is
     easy to oversee: You can increase the performance if you set *1/Δmin* to be approximately
     in the range of the sequence length. So 0.001 would be approximately 10³ samples.'
+  id: totrans-150
   prefs: []
   type: TYPE_NORMAL
 - en: 'For example, look at this plot from the paper on a benchmark dataset with a
     sequence length of *L=16,384*:'
+  id: totrans-151
   prefs: []
   type: TYPE_NORMAL
 - en: '![Figure 17: Impact of choice of timescales on validation accuracy on Path-X
     benchmark. Image by A. Gu et.al., annotated by Sascha Kirch.](../Images/d8561590fbbf984b1042c29e7f202b67.png)'
+  id: totrans-152
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 17: Impact of choice of timescales on validation accuracy on Path-X
     benchmark. Image by [A. Gu et.al.](https://arxiv.org/pdf/2206.12037), annotated
     by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-153
   prefs: []
   type: TYPE_NORMAL
 - en: 'Finally, and without going too much into detail, here is the`[_init_weights()](https://github.com/state-spaces/mamba/blob/62db608da60f6fc790b8ed9f4b3225e95ca15fde/mamba_ssm/models/mixer_seq_simple.py#L85-L115)`
@@ -737,53 +903,64 @@
     when they are used inside the [MixerModel](https://github.com/state-spaces/mamba/blob/62db608da60f6fc790b8ed9f4b3225e95ca15fde/mamba_ssm/models/mixer_seq_simple.py#L118)
     and the [MambaLMHeadModel](https://github.com/state-spaces/mamba/blob/62db608da60f6fc790b8ed9f4b3225e95ca15fde/mamba_ssm/models/mixer_seq_simple.py#L215)
     the authors provided:'
+  id: totrans-154
   prefs: []
   type: TYPE_NORMAL
 - en: This function is actually called in both those classes meaning they overwrite
     the overwritten weights from the initial initialization *😵* But jokes aside, if
     working under time pressure and finding the most performant solution there is
     not always enough time to write clean code. Yet another trade-off…
+  id: totrans-155
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: '![Figure 18: Annotating the _init_weights() function from the Mamba repository
     that is used to overwrite model weights after they have been initialized. Code
     taken from here, annotated by Sascha Kirch.](../Images/acc714ed58573c11827f9aefcbf69c4a.png)'
+  id: totrans-156
   prefs: []
   type: TYPE_IMG
 - en: 'Figure 18: Annotating the _init_weights() function from the Mamba repository
     that is used to overwrite model weights after they have been initialized. Code
     taken from [here](https://github.com/state-spaces/mamba/blob/62db608da60f6fc790b8ed9f4b3225e95ca15fde/mamba_ssm/models/mixer_seq_simple.py#L85-L115),
     annotated by [Sascha Kirch](https://medium.com/@SaschaKirch).'
+  id: totrans-157
   prefs: []
   type: TYPE_NORMAL
 - en: '* * *'
+  id: totrans-158
   prefs: []
   type: TYPE_NORMAL
 - en: 6\. Wrapping up Mamba
+  id: totrans-159
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
 - en: 6.1 Summary
+  id: totrans-160
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
 - en: With Mamba we now end up with a sequence model as powerful as the Transformer
     and as efficient as an RNN.
+  id: totrans-161
   prefs: []
   type: TYPE_NORMAL
 - en: We saw that while we lost the duality of the recurrent and the convolutional
     representation by adding selectivity, we were able speed up the model again by
     implementing the selective scan algorithm.
+  id: totrans-162
   prefs: []
   type: TYPE_NORMAL
 - en: The transformer is a general-purpose architecture, applied to all data modalities
     you can think of. So far, when talking about Mamba, we were only talking about
     sequence-like data such as text tokens or analog signals. **❓ But, can we apply
     Mamba to non-sequence data? Let’s say images?**
+  id: totrans-163
   prefs: []
   type: TYPE_NORMAL
 - en: Thank You!
+  id: totrans-164
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
@@ -792,14 +969,17 @@
     articles. It is you who motivates me to continue writing, dive deep into complex
     topics, and become a better engineer/researcher by writing about them. You are
     awesome!'
+  id: totrans-165
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: 6.2 Continue Reading Part 4
+  id: totrans-166
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
 - en: '[**Vision Mamba: Like a Vision Transformer but Better**](https://towardsdatascience.com/vision-mamba-like-a-vision-transformer-but-better-3b2660c35848)'
+  id: totrans-167
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
@@ -807,101 +987,129 @@
     data types such as images. We’ll revisit certain design choices of the Vision
     Transformer (e.g. patch size, image resolution and position encodings) and see
     if they are still valid when using Mamba instead of attention.
+  id: totrans-168
   prefs: []
   type: TYPE_NORMAL
 - en: Vision Mamba ends up being 2.8x faster than [DeiT](https://arxiv.org/abs/2012.12877)
     and saves 86,8% GPU Memory, and we will see how this is possible. So stay tuned!
+  id: totrans-169
   prefs: []
   type: TYPE_NORMAL
 - en: '* * *'
+  id: totrans-170
   prefs: []
   type: TYPE_NORMAL
 - en: 7\. Further Readings & Resources
+  id: totrans-171
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
 - en: '[**Mamba State Space Models for Images, Videos and Time Series**](https://medium.com/@SaschaKirch/list/861ae0ad08fb)'
+  id: totrans-172
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: ''
+  id: totrans-173
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: '[**Paper Walkthroughs by Sascha Kirch**](https://medium.com/@SaschaKirch/list/89c7847da8e2)'
+  id: totrans-174
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: Blog Posts
+  id: totrans-175
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
 - en: '[Part 1]: [Towards Mamba State Space Models for Images, Videos and Time Series](https://towardsdatascience.com/towards-mamba-state-space-models-for-images-videos-and-time-series-1e0bfdb5933a?sk=8aaecd0fc979e1e95ac2a8e62946064b)'
+  id: totrans-176
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
 - en: '[Part 2]: [Structured State Space Models Visually Explained](https://towardsdatascience.com/structured-state-space-models-visually-explained-86cfe2757386?sk=479768bd75ecf8d410f902b7ad8c0836)'
+  id: totrans-177
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
 - en: '[A Visual Guide to Mamba and State Space Models](https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-mamba-and-state)'
+  id: totrans-178
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
 - en: 'Papers:'
+  id: totrans-179
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
 - en: '[Mamba: Linear-Time Sequence Modeling with Selective State Spaces](https://arxiv.org/abs/2312.00752)
     by A. Gu et.al., 1 Dec. 2023'
+  id: totrans-180
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
 - en: '[H3: Hungry Hungry Hippos: Towards Language Modeling with State Space Models](https://arxiv.org/abs/2212.14052)
     by D. Fu et.al., 28 Dec. 2022'
+  id: totrans-181
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
 - en: '[How to Train Your HiPPO: State Space Models with Generalized Orthogonal Basis
     Projections](https://arxiv.org/abs/2206.12037) by A. Gu et.al., 24 Jun. 2022'
+  id: totrans-182
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
 - en: '[S4: Efficiently Modeling Long Sequences with Structured State Spaces](https://arxiv.org/abs/2111.00396)
     by A. Gu et.al., 31 Oct. 2021'
+  id: totrans-183
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
 - en: '[S5: Simplified State Space Layers for Sequence Modeling](https://arxiv.org/abs/2208.04933)
     by J. Smith et. al., 9 Aug. 2022'
+  id: totrans-184
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
 - en: '[HiPPO: Recurrent Memory with Optimal Polynomial Projections](https://arxiv.org/abs/2008.07669)
     by A. Gu et.al., 17 Aug. 2020'
+  id: totrans-185
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
 - en: '[DSS: Diagonal State Spaces are as Effective as Structured State Spaces](https://arxiv.org/abs/2203.14343)
     by A. Gupta et. al., 27 Mar. 2022'
+  id: totrans-186
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '[DSS: 对角状态空间与结构状态空间一样有效](https://arxiv.org/abs/2203.14343) 由 A. Gupta 等人撰写，2022年3月27日'
 - en: '[S4D: On the Parameterization and Initialization of Diagonal State Space Models](https://arxiv.org/abs/2206.11893)
     by A. Gu et. al., 23 Jun. 2022'
+  id: totrans-187
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '[S4D: 对角状态空间模型的参数化和初始化](https://arxiv.org/abs/2206.11893) 由 A. Gu 等人撰写，2022年6月23日'
 - en: '[S4ND: Modeling Images and Videos as Multidimensional Signals Using State Spaces](https://arxiv.org/abs/2210.06583)
     by E. Nguyen et. al., 12 Oct. 2020'
+  id: totrans-188
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '[S4ND: 使用状态空间将图像和视频建模为多维信号](https://arxiv.org/abs/2210.06583) 由 E. Nguyen 等人撰写，2020年10月12日'
 - en: Code
+  id: totrans-189
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: Code
 - en: '[Mamba GitHub Repository](https://github.com/state-spaces/mamba)'
+  id: totrans-190
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '[Mamba GitHub 仓库](https://github.com/state-spaces/mamba)'
