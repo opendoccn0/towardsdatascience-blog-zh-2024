@@ -1,385 +1,532 @@
 - en: Building RAGs Without A Retrieval Model Is a Terrible Mistake
+  id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
 - en: 原文：[https://towardsdatascience.com/multi-rep-colbert-retrieval-models-for-rags-fe05381b8819](https://towardsdatascience.com/multi-rep-colbert-retrieval-models-for-rags-fe05381b8819)
+  id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: I build RAG apps; it’s fun!
+  id: totrans-2
   prefs: []
   type: TYPE_NORMAL
 - en: But the apps I build don’t do well in production. They’re promising prototypes,
     but they never go live!
+  id: totrans-3
   prefs: []
   type: TYPE_NORMAL
 - en: The culprit is almost always the retrieval. Come on, this is the heart of RAGs.
     What are we supposed to build without this?
+  id: totrans-4
   prefs: []
   type: TYPE_NORMAL
 - en: This is until I **index documents** for faster or better retrieval.
+  id: totrans-5
   prefs: []
   type: TYPE_NORMAL
 - en: Indexing helps us engineer solutions that retrieve data faster. It significantly
     reduces latency, improving the overall app experience. We use indexing in almost
     every app we build. It has nothing to do with LLMs or RAGs.
+  id: totrans-6
   prefs: []
   type: TYPE_NORMAL
 - en: Almost all the databases ship with indexing support. For instance, [Postgres](https://www.freecodecamp.org/news/postgresql-indexing-strategies/)
     can do *B-Tree, GiST, SP-GiST, BRIN, GIN, and Hash* types of indexing. That’s
     a list long enough to go to a separate future post.
+  id: totrans-7
   prefs: []
   type: TYPE_NORMAL
 - en: In this post, I’ll discuss the popular indexing strategies I frequently use
     for better document retrieval. These techniques are, however, specific to RAG
     apps. You’ll see why in a moment.
+  id: totrans-8
   prefs: []
   type: TYPE_NORMAL
 - en: My two go-to indexing techniques are **multi-representation and ColBERT**. These
     aren’t the only methods we have. And it’s an evolving sub-field in RAGs.
+  id: totrans-9
   prefs: []
   type: TYPE_NORMAL
 - en: If there are many, why do I prefer these two over any other? There are two main
     reasons.
+  id: totrans-10
   prefs: []
   type: TYPE_NORMAL
 - en: They are both easy to understand and implement
+  id: totrans-11
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: ''
+  id: totrans-12
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: But they also do well in most instances
+  id: totrans-13
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: You’ll also see that indexing improves speed and helps retrieve more relevant
     documents, especially ColBERT, compared to a system without indexing.
+  id: totrans-14
   prefs: []
   type: TYPE_NORMAL
 - en: Real quick—before moving on, you should know **how to chunk large documents**
     into smaller pieces for embedding and retrieval. Whenever I say document, I mean
     these chunks. As always, we have more than one method for chunking documents.
     Your job as an engineer is to pick the best for your case.
+  id: totrans-15
   prefs: []
   type: TYPE_NORMAL
 - en: I’ve discussed these in my previous posts. Take a moment to check [position-based
     churning vs. semantic chunking](https://towardsdatascience.com/semantic-chunking-for-rag-35b7675ffafd)
     and [agentic chunking](https://towardsdatascience.com/agentic-chunking-for-rags-091beccd94b1).
     I even tried [clustering as a cheap and fast alternative for agentic chunking](https://towardsdatascience.com/improving-rag-chunking-with-clustering-03c1cf41f1cd).
+  id: totrans-16
   prefs: []
   type: TYPE_NORMAL
 - en: '* * *'
+  id: totrans-17
   prefs: []
   type: TYPE_NORMAL
 - en: 'Multi-representation: Faster and reasonably accurate'
+  id: totrans-18
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
 - en: The name speaks for itself. ryte?
+  id: totrans-19
   prefs: []
   type: TYPE_NORMAL
 - en: We store two versions of our documents – One for indexing. But the other is
     the actual document that we retrieve.
+  id: totrans-20
   prefs: []
   type: TYPE_NORMAL
 - en: Simple!
+  id: totrans-21
   prefs: []
   type: TYPE_NORMAL
 - en: Once we chunk our documents, we create a version optimized for retrieval. This
     would usually be a summary of the original chunk, which should contain all the
     vital information.
+  id: totrans-22
   prefs: []
   type: TYPE_NORMAL
 - en: We store the **optimized version in a vector store** and the **original chunk
     in a document store**. We bind them both with the **same key** to trace which
     optimized version is for which document.
+  id: totrans-23
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们将**优化版本存储在向量存储中**，将**原始文档块存储在文档存储中**。我们用**相同的键**将它们绑定在一起，以追踪哪个优化版本对应哪个文档。
 - en: Now, we retrieve as usual. We ask the vector store to fetch the documents closer
     to our text input in the vector space. But as we retrieve, we use the key we set
     before to fetch the original document instead of the optimized version.
+  id: totrans-24
   prefs: []
   type: TYPE_NORMAL
+  zh: 现在，我们像往常一样检索。我们要求向量存储从向量空间中检索到与我们的文本输入更接近的文档。但在检索过程中，我们使用之前设置的键来检索原始文档而不是优化版本。
 - en: Here’s a code walkthrough.
+  id: totrans-25
   prefs: []
   type: TYPE_NORMAL
+  zh: 下面是一个代码示例。
 - en: '[PRE0]'
+  id: totrans-26
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE0]'
 - en: If we ignore the library loading part, five key steps are involved. Let’s look
     at them in detail.
+  id: totrans-27
   prefs: []
   type: TYPE_NORMAL
+  zh: 如果我们忽略库加载部分，涉及五个关键步骤。让我们详细看看它们。
 - en: '![Multi-representation - Image by the author](../Images/b85c5dbbab54c9c783fa56ae83ebae8b.png)'
+  id: totrans-28
   prefs: []
   type: TYPE_IMG
+  zh: '![多表示 - 图像由作者提供](../Images/b85c5dbbab54c9c783fa56ae83ebae8b.png)'
 - en: Multi-representation – Image by the author
+  id: totrans-29
   prefs: []
   type: TYPE_NORMAL
+  zh: 多表示——图像由作者提供
 - en: Firstly, we load our sources. Then we chunk them.
+  id: totrans-30
   prefs: []
   type: TYPE_NORMAL
+  zh: 首先，我们加载我们的来源。然后我们分割它们。
 - en: I’ve used recursive character splitting here, but I do not like position-based
     chunking. I use it here for simplicity’s sake.
+  id: totrans-31
   prefs: []
   type: TYPE_NORMAL
+  zh: 我在这里使用了递归字符分割，但我不喜欢基于位置的文档块分割。我之所以在这里使用它，是为了简化。
 - en: Then, we create an LLM chain to summarize our original chunks. The summaries
     we create should have all the essential details. This is the crucial part of multi-representation
     indexing. Although I’ve given a short prompt, you should spend most of your time
     here.
+  id: totrans-32
   prefs: []
   type: TYPE_NORMAL
+  zh: 然后，我们创建一个LLM链来总结我们的原始文档块。我们创建的摘要应该包含所有必要细节。这是多表示索引的关键部分。尽管我给出了简短的提示，但你应该在这里花大部分时间。
 - en: Better prompts make better summaries. But they also get you the best documents
     retrieved.
+  id: totrans-33
   prefs: []
   type: TYPE_NORMAL
+  zh: 更好的提示会产生更好的摘要。但它们也会让你检索到最佳文档。
 - en: Note that we use the batch function to convert all the chunks into summaries
     in one go. This comes in handy for large datasets.
+  id: totrans-34
   prefs: []
   type: TYPE_NORMAL
+  zh: 注意，我们使用批量函数一次性将所有文档块转换为摘要。这对于大型数据集来说非常有用。
 - en: In steps 4 and 5, we create a MultiVectorRetriever. Essentially, this is the
     multi-representation indexing process. You create a retriever aware of your vector
     store and the document store and how the optimized vector versions relate to the
     documents in the document store. That’s the document key.
+  id: totrans-35
   prefs: []
   type: TYPE_NORMAL
+  zh: 在步骤4和5中，我们创建了一个MultiVectorRetriever。本质上，这是一个多表示索引过程。你创建一个了解你的向量存储和文档存储以及优化后的向量版本如何与文档存储中的文档相关联的检索器。这就是文档键。
 - en: Now, we’re ready to run queries and retrieve documents. Here’s the output we
     get.
+  id: totrans-36
   prefs: []
   type: TYPE_NORMAL
+  zh: 现在，我们已经准备好运行查询并检索文档。以下是我们的输出。
 - en: '[PRE1]'
+  id: totrans-37
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE1]'
 - en: '[PRE2]'
+  id: totrans-38
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE2]'
 - en: '[PRE3]'
+  id: totrans-39
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE3]'
 - en: This is the original chunk from the website. However, we only have the optimized
     version in the vector store for retrieval.
+  id: totrans-40
   prefs: []
   type: TYPE_NORMAL
+  zh: 这是网站上的原始文档块。然而，我们只在向量存储中有用于检索的优化版本。
 - en: How does it get more relevant documents?
+  id: totrans-41
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 它是如何获取更多相关文档的？
 - en: You might ask, "Okay, this may improve performance, but how does it help retrieve
     more relevant documents?"
+  id: totrans-42
   prefs: []
   type: TYPE_NORMAL
+  zh: 你可能会问，“好吧，这可能提高了性能，但它如何帮助我们检索到更多相关文档？”
 - en: Here’s how.
+  id: totrans-43
   prefs: []
   type: TYPE_NORMAL
+  zh: 下面是如何做到这一点。
 - en: A large chunk of text mainly contains noise. That’s less relevant information
     to the main point. The cosine similarity, or any other distance-based similarity
     search, goes wrong with this noise.
+  id: totrans-44
   prefs: []
   type: TYPE_NORMAL
+  zh: 大部分文本主要包含噪声。这些与主要观点的相关性较低。余弦相似度或其他基于距离的相似度搜索在这种噪声中会出错。
 - en: By only including the necessary details in the chunk, we reduce the noise to
     a greater extent. Now, similarity searches only have to worry about ‘similarity,’
     not the noise.
+  id: totrans-45
   prefs: []
   type: TYPE_NORMAL
+  zh: 通过仅在文档块中包含必要的细节，我们大大减少了噪声。现在，相似度搜索只需要担心“相似度”，而不是噪声。
 - en: 'ColBERT: When accuracy matters more than speed'
+  id: totrans-46
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: ColBERT：当准确性比速度更重要
 - en: The idea behind ColBERT is complex—at least to my immature mind—but not too
     complicated to grasp.
+  id: totrans-47
   prefs: []
   type: TYPE_NORMAL
+  zh: ColBERT背后的想法很复杂——至少对我来说是这样——但并不复杂，难以理解。
 - en: But here’s the need for a different approach.
+  id: totrans-48
   prefs: []
   type: TYPE_NORMAL
+  zh: 但这里需要不同的方法。
 - en: The chunk and the query are embedded into vector forms in regular retrieval.
     Then, a similarity search is performed to find the nearest neighbors.
+  id: totrans-49
   prefs: []
   type: TYPE_NORMAL
+  zh: 在常规检索中，文档块和查询被嵌入到向量形式。然后，执行相似度搜索以找到最近的邻居。
 - en: This approach is straightforward – but has an issue.
+  id: totrans-50
   prefs: []
   type: TYPE_NORMAL
+  zh: 这种方法很简单——但有一个问题。
 - en: Documents are often comparatively larger. Queries are not. The comparison is
     not apple-to-apple.
+  id: totrans-51
   prefs: []
   type: TYPE_NORMAL
+  zh: 文档通常相对较大。查询则不然。这种比较并不是苹果对苹果。
 - en: ColBERT handles it in a slightly different way. Here’s a diagram that illustrates
     it.
+  id: totrans-52
   prefs: []
   type: TYPE_NORMAL
+  zh: ColBERT以稍微不同的方式处理它。下面是一个说明它的图表。
 - en: '![ColBERT indexing for RAG - Image by the Author](../Images/d5de53aa734cb78378c6205bd608a392.png)'
+  id: totrans-53
   prefs: []
   type: TYPE_IMG
 - en: ColBERT indexing for RAG – Image by the Author
+  id: totrans-54
   prefs: []
   type: TYPE_NORMAL
 - en: We take chunks one by one and tokenize them. We do the same for our search query.
+  id: totrans-55
   prefs: []
   type: TYPE_NORMAL
 - en: Then, we compute the similarities between every token in the search query and
     the tokens in the chunk. We then take the maximum and keep a note of it.
+  id: totrans-56
   prefs: []
   type: TYPE_NORMAL
 - en: We do this process for every token in our search query. Now, you’ve got an array
     of maximum similarity scores. Each number in this represents a token in the chunk.
     You take the sum of this array. Now you’ve got a single score for a chunk.
+  id: totrans-57
   prefs: []
   type: TYPE_NORMAL
 - en: Okay, we need to do this for all the chunks in the vector store. Now, we’ve
     got an array of similarity values. This time, each number in the array represents
     a document.
+  id: totrans-58
   prefs: []
   type: TYPE_NORMAL
 - en: Lastly, you can compare the values you’ve computed for all the chunks to find
     the most similar chunks.
+  id: totrans-59
   prefs: []
   type: TYPE_NORMAL
 - en: That’s a lot of work.
+  id: totrans-60
   prefs: []
   type: TYPE_NORMAL
 - en: I know what you’re thinking.
+  id: totrans-61
   prefs: []
   type: TYPE_NORMAL
 - en: If it’s complex, why would you still pick it as your first choice?
+  id: totrans-62
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: The credit goes to a library called "[RAGatouille](https://python.langchain.com/v0.2/docs/integrations/retrievers/ragatouille/)"
     (Not [Ratatouille](https://python.langchain.com/v0.2/docs/integrations/retrievers/ragatouille/)
     🐀 .), making ColBERT implementation effortless.
+  id: totrans-63
   prefs: []
   type: TYPE_NORMAL
 - en: Here’s how.
+  id: totrans-64
   prefs: []
   type: TYPE_NORMAL
 - en: Let’s first install RAGatouille using Pypi.
+  id: totrans-65
   prefs: []
   type: TYPE_NORMAL
 - en: '[PRE4]'
+  id: totrans-66
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE4]'
 - en: If you do it on your local computer, you’ll need to download many files and
     wait a long time. You’re lucky if you do it on a Colab notebook or a cloud resource.
+  id: totrans-67
   prefs: []
   type: TYPE_NORMAL
 - en: We have to import the pre-trained model for ColBERT. The following lines would
     do.
+  id: totrans-68
   prefs: []
   type: TYPE_NORMAL
 - en: '[PRE5]'
+  id: totrans-69
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE5]'
 - en: '![Image by the Author](../Images/07cf15a8a6c9b186476295381b9a6385.png)'
+  id: totrans-70
   prefs: []
   type: TYPE_IMG
 - en: Image by the Author
+  id: totrans-71
   prefs: []
   type: TYPE_NORMAL
 - en: We’re now ready to index and retrieve using the ColBERT model. But let’s fetch
     and prepare our text for this. We’ll use the same [Django security documentation](https://docs.djangoproject.com/en/5.1/topics/security/)
     for this purpose.
+  id: totrans-72
   prefs: []
   type: TYPE_NORMAL
 - en: '[PRE6]'
+  id: totrans-73
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE6]'
 - en: '![Image by the Author](../Images/0843bba92e5b75dbe3016faed7e2a391.png)'
+  id: totrans-74
   prefs: []
   type: TYPE_IMG
 - en: Image by the Author
+  id: totrans-75
   prefs: []
   type: TYPE_NORMAL
 - en: Here’s the magical part. Indexing with RAGatouille is just a single line. Retrieval
     is another.
+  id: totrans-76
   prefs: []
   type: TYPE_NORMAL
 - en: '[PRE7]'
+  id: totrans-77
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE7]'
 - en: This step is going to take a lot of time. ColBERT isn’t good at speed. We will
     come to that later.
+  id: totrans-78
   prefs: []
   type: TYPE_NORMAL
 - en: The point here is that it’s now simple to implement. It is simpler than the
     other methods.
+  id: totrans-79
   prefs: []
   type: TYPE_NORMAL
 - en: And here’s how the retrieval step goes.
+  id: totrans-80
   prefs: []
   type: TYPE_NORMAL
 - en: '[PRE8]'
+  id: totrans-81
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE8]'
 - en: '![Image by the Author](../Images/635720219378cae2d1a93bdae574042a.png)'
+  id: totrans-82
   prefs: []
   type: TYPE_IMG
 - en: Image by the Author
+  id: totrans-83
   prefs: []
   type: TYPE_NORMAL
 - en: The first time you run a query against your documents, it will take a lot of
     time. This is because RAGatouille fetches and indexes the document simultaneously.
+  id: totrans-84
   prefs: []
   type: TYPE_NORMAL
 - en: Don’t be alarmed!
+  id: totrans-85
   prefs: []
   type: TYPE_NORMAL
 - en: Your subsequent queries will take little time, and you will get more accurate
     document chunks with reasonably low latency.
+  id: totrans-86
   prefs: []
   type: TYPE_NORMAL
 - en: The big caveat of ColBERT
+  id: totrans-87
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
 - en: I love ColBERT just as much as I hate it.
+  id: totrans-88
   prefs: []
   type: TYPE_NORMAL
 - en: Even though ColBERT is excellent at retrieving relevant information, it has
     a high computing cost and indexing time.
+  id: totrans-89
   prefs: []
   type: TYPE_NORMAL
 - en: If you’ve followed this post, you’d have already noticed it takes a lot of time
     to index even a tiny web page. Imagine if you’re indexing all the documents an
     organization that has lived for a couple of decades has produced.
+  id: totrans-90
   prefs: []
   type: TYPE_NORMAL
+  zh: 如果你已经阅读了这篇帖子，你可能会已经注意到，即使是索引一个非常小的网页也需要花费很多时间。想象一下，如果你要索引一个存在了几十年的组织的所有文档。
 - en: You’ll need a giant computer, or your vacations will be canceled.
+  id: totrans-91
   prefs: []
   type: TYPE_NORMAL
+  zh: 你可能需要一个巨大的计算机，否则你的假期就会被取消。
 - en: I haven’t used ColBERT for any of the projects because of this, but it’s still
     in all my prototypes.
+  id: totrans-92
   prefs: []
   type: TYPE_NORMAL
+  zh: 由于这个原因，我没有在任何项目中使用ColBERT，但它仍然存在于我的所有原型中。
 - en: Final thoughts
+  id: totrans-93
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 最后的想法
 - en: You can build an RAG app overnight, and the following day, you can put it live.
+  id: totrans-94
   prefs: []
   type: TYPE_NORMAL
+  zh: 你可以在一夜之间构建一个RAG应用，第二天就可以上线。
 - en: Yet, without making critical decisions, the app won’t survive in production
     for various reasons. Often, the complaints are latency and inaccuracy.
+  id: totrans-95
   prefs: []
   type: TYPE_NORMAL
+  zh: 然而，如果没有做出关键决策，应用在生产中可能由于各种原因而无法生存。通常，投诉是延迟和不准确。
 - en: This is almost always the retrieval or communication with the LLMs phases for
     RAG apps.
+  id: totrans-96
   prefs: []
   type: TYPE_NORMAL
+  zh: 这几乎是RAG应用检索或与LLMs通信的阶段。
 - en: In this post, I’ve shared some fantastic techniques I learned that helped me
     reduce retrieval-related issues.
+  id: totrans-97
   prefs: []
   type: TYPE_NORMAL
+  zh: 在这篇帖子中，我分享了一些我学到的非常棒的技术，这些技术帮助我减少了检索相关的问题。
 - en: I hope it helps you too.
+  id: totrans-98
   prefs: []
   type: TYPE_NORMAL
+  zh: 我希望它也能帮到你。
 - en: '* * *'
+  id: totrans-99
   prefs: []
   type: TYPE_NORMAL
+  zh: '* * *'
 - en: '*Thanks for reading, friend! Besides **[Medium](https://thuwarakesh.medium.com/)***,
     *I’m on **[LinkedIn](https://www.linkedin.com/in/thuwarakesh/)** and **[X,](https://twitter.com/Thuwarakesh)**
     too!*'
+  id: totrans-100
   prefs: []
   type: TYPE_NORMAL
+  zh: '*感谢阅读，朋友！除了**[Medium](https://thuwarakesh.medium.com/)**，*我还在**[LinkedIn](https://www.linkedin.com/in/thuwarakesh/)**和**[X,](https://twitter.com/Thuwarakesh)**上！*'
