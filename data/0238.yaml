@@ -1,447 +1,935 @@
-- en: Adapted Prediction Intervals by Means of Conformal Predictions and a Custom
-    Non-Conformity Score
+- en: Clustered Standard Errors in AB Tests
   id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
-  zh: 通过保形预测和自定义非保形评分方法调整的预测区间
-- en: 原文：[https://towardsdatascience.com/use-case-adapted-prediction-intervals-by-means-of-conformal-predictions-and-a-custom-non-conformity-b4fb28d2a4f7?source=collection_archive---------3-----------------------#2024-01-24](https://towardsdatascience.com/use-case-adapted-prediction-intervals-by-means-of-conformal-predictions-and-a-custom-non-conformity-b4fb28d2a4f7?source=collection_archive---------3-----------------------#2024-01-24)
+  zh: A/B测试中的聚类标准误差
+- en: 原文：[https://towardsdatascience.com/clustered-standard-errors-in-ab-tests-a993f29b9225](https://towardsdatascience.com/clustered-standard-errors-in-ab-tests-a993f29b9225)
   id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
-  zh: 原文：[https://towardsdatascience.com/use-case-adapted-prediction-intervals-by-means-of-conformal-predictions-and-a-custom-non-conformity-b4fb28d2a4f7?source=collection_archive---------3-----------------------#2024-01-24](https://towardsdatascience.com/use-case-adapted-prediction-intervals-by-means-of-conformal-predictions-and-a-custom-non-conformity-b4fb28d2a4f7?source=collection_archive---------3-----------------------#2024-01-24)
-- en: How confident should I be in a machine learning model’s prediction for a new
-    data point? Could I get a range of likely values?
+  zh: 原文：[https://towardsdatascience.com/clustered-standard-errors-in-ab-tests-a993f29b9225](https://towardsdatascience.com/clustered-standard-errors-in-ab-tests-a993f29b9225)
+- en: '[CAUSAL DATA SCIENCE](https://towardsdatascience.com/tagged/causal-data-science)'
   id: totrans-2
   prefs:
-  - PREF_H2
+  - PREF_H3
   type: TYPE_NORMAL
-  zh: 我应该对机器学习模型在新数据点上的预测有多大的信心？我能否得到一个可能值的范围？
-- en: '[](https://medium.com/@arnaud.gc.capitaine?source=post_page---byline--b4fb28d2a4f7--------------------------------)[![Arnaud
-    Capitaine](../Images/3d2ef4ffd67289732c79b59c37771b70.png)](https://medium.com/@arnaud.gc.capitaine?source=post_page---byline--b4fb28d2a4f7--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--b4fb28d2a4f7--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--b4fb28d2a4f7--------------------------------)
-    [Arnaud Capitaine](https://medium.com/@arnaud.gc.capitaine?source=post_page---byline--b4fb28d2a4f7--------------------------------)'
+  zh: '[因果数据科学](https://towardsdatascience.com/tagged/causal-data-science)'
+- en: '![Cover, image by Author](../Images/ecdd02e44db91b61ffbacdf468bfce25.png)'
   id: totrans-3
   prefs: []
-  type: TYPE_NORMAL
-  zh: '[](https://medium.com/@arnaud.gc.capitaine?source=post_page---byline--b4fb28d2a4f7--------------------------------)[![Arnaud
-    Capitaine](../Images/3d2ef4ffd67289732c79b59c37771b70.png)](https://medium.com/@arnaud.gc.capitaine?source=post_page---byline--b4fb28d2a4f7--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--b4fb28d2a4f7--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--b4fb28d2a4f7--------------------------------)
-    [Arnaud Capitaine](https://medium.com/@arnaud.gc.capitaine?source=post_page---byline--b4fb28d2a4f7--------------------------------)'
-- en: ·Published in [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--b4fb28d2a4f7--------------------------------)
-    ·9 min read·Jan 24, 2024
+  type: TYPE_IMG
+  zh: '![封面，图片由作者提供](../Images/ecdd02e44db91b61ffbacdf468bfce25.png)'
+- en: Cover, image by Author
   id: totrans-4
   prefs: []
   type: TYPE_NORMAL
-  zh: ·发表于[Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--b4fb28d2a4f7--------------------------------)
-    ·9分钟阅读·2024年1月24日
-- en: --
+  zh: 封面，图片由作者提供
+- en: A/B tests are the golden standard of causal inference because they allow us
+    to make valid causal statements under minimal assumptions, thanks to **randomization**.
+    In fact, by randomly assigning a **treatment** (a drug, ad, product, …), we are
+    able to compare the **outcome** of interest (a disease, firm revenue, customer
+    satisfaction, …) across **subjects** (patients, users, customers, …) and attribute
+    the average difference in outcomes to the causal effect of the treatment.
   id: totrans-5
   prefs: []
   type: TYPE_NORMAL
-  zh: --
-- en: '![](../Images/4a98c53a6c2c214aed040c14db0e4ced.png)'
+  zh: A/B测试是因果推断的金标准，因为它们允许我们在最小假设下做出有效的因果陈述，这要归功于**随机化**。事实上，通过随机分配**处理**（药物、广告、产品等），我们能够比较**结果**（疾病、公司收入、客户满意度等）在不同**主体**（患者、用户、客户等）之间的差异，并将结果平均差异归因于处理的因果效应。
+- en: Sometimes it happens that the **unit of treatment assignment differs from the
+    unit of observation**. In other words, we do not take the decision on whether
+    to treat every single observation independently, but rather in groups. For example,
+    we might decide to treat all customers in a certain region while observing outcomes
+    at the customer level, or treat all articles of a certain brand, while observing
+    outcomes at the article level. Usually this happens because of practical constraints.
+    In the first example, the so-called *geo-experiments*, it happens because we are
+    unable to track users because of cookie deprecations.
   id: totrans-6
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/4a98c53a6c2c214aed040c14db0e4ced.png)'
-- en: Image by author
+  type: TYPE_NORMAL
+  zh: 有时会出现**处理分配的单位与观察的单位不同**的情况。换句话说，我们不是独立地对每个观察值是否进行处理做出决定，而是以组为单位。例如，我们可能会决定对某个地区的所有客户进行处理，同时在客户层面观察结果，或者对某个品牌的所有商品进行处理，同时在商品层面观察结果。通常这种情况是由于实际限制造成的。在第一个例子中，所谓的*地理实验*，这种情况发生是因为我们无法追踪用户，因为cookie的弃用。
+- en: 'When this happens, treatment effects are **not independent** across observations
+    anymore. In fact, if a customer in a region is treated, also other customers in
+    the same region will be treated. If an article of a brand is not treated, also
+    other articles of the same brand will not be treated. When doing inference, we
+    have to take this dependence into account: standard errors, confidence intervals,
+    and p-values should be adjusted. In this article, we will explore how to do that
+    using **cluster-robust standard errors**.'
   id: totrans-7
   prefs: []
   type: TYPE_NORMAL
-  zh: 作者提供的图像
-- en: When working on a supervised task, machine learning models can be used to predict
-    the outcome for new samples. However, it is likely that **the prediction from
-    a new data point is incorrect**. This is particularly true for a regression task
-    where the outcome may take an infinite number of values.
+  zh: 当这种情况发生时，处理效应在观察之间就不再是独立的了。实际上，如果一个地区的客户接受了处理，那么同一地区的其他客户也会接受处理。如果一个品牌的商品没有接受处理，那么同一品牌的其他商品也不会接受处理。在进行推断时，我们必须考虑这种依赖性：标准误差、置信区间和p值应该进行调整。在这篇文章中，我们将探讨如何使用**聚类稳健标准误差**来实现这一点。
+- en: '* * *'
   id: totrans-8
   prefs: []
   type: TYPE_NORMAL
-  zh: 在进行监督任务时，可以使用机器学习模型来预测新样本的结果。然而，新数据点的**预测可能是错误的**。特别是在回归任务中，结果可能取无限多个值时，这一点尤为真实。
-- en: In order to get a more insightful prediction, we may be interested in (or even
-    need) a prediction interval instead of a single point. **Well informed decisions
-    should be made by taking into account uncertainty.** For instance, as a property
-    investor, I would not offer the same amount if the prediction interval is [100000–10000
-    ; 100000+10000] as if it is [100000–1000 ; 100000+1000] (even though the single
-    point predictions are the same, i.e. 100000). I may trust the single prediction
-    for the second interval but I would probably take a deep dive into the first case
-    because the interval is quite wide, so is the profitability, and the final price
-    may significantly differs from the single point prediction.
+  zh: '* * *'
+- en: Customers, Orders, and Standard Errors
   id: totrans-9
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 客户、订单和标准误差
+- en: 'Imagine you were an online platform and you were interested in increasing sales.
+    You just had a great idea: showing a **carousel of related articles** at checkout
+    to incentivize customers to add other articles to their basket. In order to understand
+    whether the carousel increases sales, you decide to AB test it. In principle,
+    you could just decide for every order whether to display the carousel or not,
+    at random. However, this would give customers an inconsistent experience, potentially
+    harming the business. Therefore, you decide to randomize the treatment assignment,
+    the carousel, at the customer level. To treated customers, you show the carousel
+    on every order, and to control customers you never show the carousel.'
+  id: totrans-10
   prefs: []
   type: TYPE_NORMAL
-  zh: 为了得到更有洞察力的预测，我们可能更希望（甚至需要）一个预测区间，而不是单一的预测点。**做出充分信息的决策应考虑不确定性**。例如，作为一名房地产投资者，如果预测区间是[100000–10000
-    ; 100000+10000]，我不会给出与预测区间为[100000–1000 ; 100000+1000]时相同的报价（尽管单点预测是相同的，即100000）。我可能会对第二个区间的单点预测比较信任，但对于第一个区间，我可能会深入研究，因为这个区间相当宽，利润空间也很大，最终价格可能与单点预测有显著差异。
-- en: Prediction interval vs confidence interval
-  id: totrans-10
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 预测区间与置信区间
-- en: Before continuing, I first would like to clarify the difference between these
-    two definitions. It was not obvious for me when I started to learn conformal prediction.
-    Since I may not be the only one being confused, this is why I would like to give
-    additional explanation.
+  zh: 假设你是一个在线平台，并且你想要增加销售额。你刚刚有一个很好的想法：在结账时展示**相关文章的轮播图**来激励客户将其他文章添加到购物篮中。为了了解轮播图是否增加了销售额，你决定对其进行A/B测试。原则上，你可以为每个订单随机决定是否显示轮播图。然而，这会给客户带来不一致的体验，可能损害业务。因此，你决定在客户层面随机分配处理，即轮播图。对于接受处理的客户，你在每个订单上显示轮播图，而对于控制组客户，你永远不会显示轮播图。
+- en: I import the data-generating process (DGP) from [src.dgp_collection](https://github.com/matteocourthoud/Blog-Posts/blob/main/notebooks/src/dgp_collection.py)
+    and the plotting theme from [src.theme](https://github.com/matteocourthoud/Blog-Posts/blob/main/notebooks/src/theme.py).
   id: totrans-11
   prefs: []
   type: TYPE_NORMAL
-  zh: 在继续之前，我首先想澄清这两个定义之间的区别。当我开始学习保形预测时，这对我来说并不显而易见。由于我可能不是唯一一个感到困惑的人，所以我希望能提供一些额外的解释。
-- en: A (1-α) **confidence interval** [[1](https://en.wikipedia.org/wiki/Confidence_interval)]
-    is an interval based on 2 statistics, ŝ_{lb} and ŝ_{ub}, which has a probability
-    greater than (1-α) to contain the actual parameter that we try to estimate. Here
-    θ is a parameter (not a random variable).
-  id: totrans-12
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: A (1-α) **置信区间** [[1](https://en.wikipedia.org/wiki/Confidence_interval)] 是基于两个统计量，ŝ_{lb}
-    和 ŝ_{ub}，的区间，具有大于(1-α)的概率包含我们试图估计的实际参数。这里的 θ 是一个参数（不是一个随机变量）。
-- en: ℙ([ŝ_{lb} ; ŝ_{ub}] ∋ θ) ≥ 1-α
-  id: totrans-13
-  prefs:
-  - PREF_BQ
-  type: TYPE_NORMAL
-  zh: ℙ([ŝ_{lb} ; ŝ_{ub}] ∋ θ) ≥ 1-α
-- en: 'A (1-α) **prediction interval** [[2](https://en.wikipedia.org/wiki/Prediction_interval)]
-    is an interval based on 2 statistics, ŝ_{lb} and ŝ_{ub}, which has the following
-    property: the target random variable has a probability greater than (1-α) of being
-    inside this prediction interval. Here Y is a random variable (not a parameter).'
-  id: totrans-14
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: A (1-α) **预测区间** [[2](https://en.wikipedia.org/wiki/Prediction_interval)] 是基于两个统计量，ŝ_{lb}
-    和 ŝ_{ub}，的区间，具有以下性质：目标随机变量有大于(1-α)的概率位于这个预测区间内。这里的 Y 是一个随机变量（不是一个参数）。
-- en: ℙ(Y∈[ŝ_{lb} ; ŝ_{ub}]) ≥ (1-α)
-  id: totrans-15
-  prefs:
-  - PREF_BQ
-  type: TYPE_NORMAL
-  zh: ℙ(Y∈[ŝ_{lb} ; ŝ_{ub}]) ≥ (1-α)
-- en: Let’s consider an example to illustrate the difference. Let’s consider a n-sample
-    of parent distribution N(μ, σ²). ŝ is the unbiased estimator of σ. <Xn> is the
-    mean of the n-sample. I noted q the 1-α/2 quantile of the Student distribution
-    of n-1 degree of freedom (to limit the length of the formula).
-  id: totrans-16
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 让我们考虑一个例子来说明它们的区别。假设有来自母分布 N(μ, σ²) 的一个 n 样本。ŝ 是 σ 的无偏估计量。<Xn> 是 n 样本的均值。我记
-    q 为 Student 分布（自由度为 n-1）的 1-α/2 分位数（为了简化公式）。
-- en: 'The symmetric **confidence interval** for μ is:'
-  id: totrans-17
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: μ 的对称 **置信区间** 为：
-- en: '[<Xn>-q*ŝ/√(n) ; <Xn>+q*ŝ/√(n)]'
-  id: totrans-18
-  prefs:
-  - PREF_BQ
-  type: TYPE_NORMAL
-  zh: '[<Xn>-q*ŝ/√(n) ; <Xn>+q*ŝ/√(n)]'
-- en: 'The symmetric **prediction interval** for X(n+1), a (n+1)th random variable
-    from the same distribution N(μ, σ²), is:'
-  id: totrans-19
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 对于来自同一分布 N(μ, σ²) 的 (n+1)th 随机变量 X(n+1)，其对称的 **预测区间** 为：
-- en: '[<Xn>-q*ŝ*√(1+1/n)) ; <Xn>+q*ŝ*√(1+1/n)]'
-  id: totrans-20
-  prefs:
-  - PREF_BQ
-  type: TYPE_NORMAL
-  zh: '[<Xn>-q*ŝ*√(1+1/n)) ; <Xn>+q*ŝ*√(1+1/n)]'
-- en: 'Now that we have clarified these definitions, let’s come back to our goal:
-    design insightful prediction intervals to make well informed decisions. There
-    are many ways to design prediction intervals [[2](https://en.wikipedia.org/wiki/Prediction_interval)]
-    [[3](https://medium.com/@heinrichpeters/prediction-intervals-in-machine-learning-a2faa36b320c)].
-    We are going to focus on conformal predictions [[4](https://en.wikipedia.org/wiki/Conformal_prediction)].'
-  id: totrans-21
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 现在我们已经澄清了这些定义，让我们回到我们的目标：设计有见地的预测区间，以做出充分知情的决策。设计预测区间的方法有很多种 [[2](https://en.wikipedia.org/wiki/Prediction_interval)]
-    [[3](https://medium.com/@heinrichpeters/prediction-intervals-in-machine-learning-a2faa36b320c)]。我们将重点关注符合预测
-    [[4](https://en.wikipedia.org/wiki/Conformal_prediction)]。
-- en: Conformal predictions
-  id: totrans-22
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 符合预测
-- en: Conformal prediction has been introduced to generate prediction intervals with
-    weak theoretical guarantees. It only requires that the points are exchangeable,
-    which is weaker than i.i.d. assumption (independent and identically distributed
-    random variables). There is no assumption on the data distribution nor on the
-    model. By splitting the data between a training and a calibration set, it is possible
-    to get a trained model and some non-conformity scores that we could use to build
-    a prediction interval on a new data point (with theoretical coverage guarantee
-    provided that the exchangeability assumption is true).
-  id: totrans-23
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 符合预测被引入用来生成具有较弱理论保证的预测区间。它只要求点是可交换的，这比 i.i.d. 假设（独立同分布的随机变量）要弱。对数据分布和模型没有假设。通过将数据分为训练集和校准集，可以得到一个训练好的模型和一些非一致性分数，我们可以用它们来构建新的数据点的预测区间（在可交换性假设成立的前提下，提供理论上的覆盖保证）。
-- en: Let’s now consider an example. I would like to get some prediction intervals
-    for house prices. I have considered the house_price dataset from OpenML [[5](https://www.openml.org/search?type=data&sort=runs&id=42165&status=active)].
-    I have used the library MAPIE [[6](https://github.com/scikit-learn-contrib/MAPIE)]
-    that implements conformal predictions. I have trained a model (I did not spend
-    some time optimizing it since it is not the purpose of the post). I have displayed
-    below the prediction points and intervals for the test set as well as the actual
-    price.
-  id: totrans-24
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 现在让我们考虑一个例子。我想要获得一些关于房价的预测区间。我考虑了来自 OpenML 的房价数据集 [[5](https://www.openml.org/search?type=data&sort=runs&id=42165&status=active)]。我使用了实现符合预测的
-    MAPIE 库 [[6](https://github.com/scikit-learn-contrib/MAPIE)]。我训练了一个模型（我没有花时间优化它，因为这不是本文的目的）。我展示了测试集的预测点和区间以及实际价格。
-- en: 'There are 3 subplots:'
-  id: totrans-25
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 有 3 个子图：
-- en: '- The 1st one displays the single point predictions (blue points) as well as
-    the predictions intervals (vertical blue lines) against the true value (on abscissa).
-    The red diagonal is the identity line. If a vertical line crosses the red line,
-    the prediction interval does contain the actual value, otherwise it does not.'
-  id: totrans-26
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 第一个图展示了单点预测（蓝色点）以及预测区间（垂直蓝线）与真实值（横坐标上的值）之间的关系。红色对角线是身份线。如果一条垂直线穿过红线，预测区间就包含了实际值，否则则不包含。
-- en: '- The 2nd one displays the prediction interval widths.'
-  id: totrans-27
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 第二个图展示了预测区间的宽度。
-- en: '- The 3rd one displays the global and local coverages. The coverage is the
-    ratio between the number of samples falling inside the prediction intervals divided
-    by the total number of samples. The global coverage is the ratio over all the
-    points of the test set. The local coverages are the ratios over subsets of points
-    of the test set. The buckets are created by means of quantiles of the actual prices.'
-  id: totrans-28
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 第三个图展示了全局和局部覆盖率。覆盖率是指落在预测区间内的样本数量与总样本数的比值。全局覆盖率是指测试集所有点的比值。局部覆盖率是指测试集的子集上的比值。这些桶是通过实际价格的分位数创建的。
-- en: '![](../Images/a40e31c43df8e167081d1baea69df2e1.png)'
-  id: totrans-29
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/a40e31c43df8e167081d1baea69df2e1.png)'
-- en: Image by author
-  id: totrans-30
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 图片来自作者
-- en: We can see that prediction width is almost the same for all the predictions.
-    The coverage is 94%, close to the chosen value 95%. However, even though the global
-    coverage is (close to) the desired one, if we look at (what I call) the local
-    coverages (coverage for a subset of data points with almost the same price) we
-    can see that **coverage is bad for expensive houses** (expensive regarding my
-    dataset). Conversely, it is good for cheap ones (cheap regarding my dataset).
-    However, **the insights for cheap houses are really poor**. For instance, the
-    prediction interval may be [0 ; 180000] for a cheap house, which is not really
-    helpful to make a decision.
-  id: totrans-31
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 我们可以看到，所有预测的预测宽度几乎相同。覆盖率为94%，接近所选的95%。然而，即使全局覆盖率接近理想值，如果我们看一下（我称之为）局部覆盖率（即对于价格几乎相同的数据点的子集的覆盖率），我们会发现**对于昂贵的房屋，覆盖率很差**（根据我的数据集，昂贵的房屋）。相反，对于便宜的房屋，覆盖率较好（根据我的数据集，便宜的房屋）。然而，**对于便宜的房屋，洞察力非常有限**。例如，对于一套便宜的房屋，预测区间可能是[0
-    ; 180000]，这对做决策帮助不大。
-- en: Instinctively, I would like to get prediction intervals which width is proportional
-    to the prediction value so that the prediction widths scale to the predictions.
-    This is why I have looked at other non conformity scores, more adapted to my use
-    case.
-  id: totrans-32
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 本能上，我希望预测区间的宽度与预测值成正比，以便预测宽度能与预测结果匹配。这就是为什么我查看了其他更适合我的用例的非一致性分数。
-- en: Conformal predictions with custom non conformity score
-  id: totrans-33
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 自定义非一致性分数的符合预测
-- en: Even though I am not a real estate expert, I have some expectations regarding
-    the prediction intervals. As said previously, I would like them to be, kind of,
-    proportional to the predicted value. I would like a small prediction interval
-    when the price is low and I expect a bigger one when the price is high.
-  id: totrans-34
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 尽管我不是房地产专家，但对于预测区间，我有一些预期。正如前面所说，我希望它们在某种程度上与预测值成正比。我希望当价格较低时，预测区间较小，而当价格较高时，预测区间较大。
-- en: Consequently, for this use case I am going to implement two non conformity scores
-    that respect the conditions that a non conformity score must fulfill [[7](https://proceedings.mlr.press/v204/cordier23a/cordier23a.pdf)]
-    (3.1 and Appendix C.). I have created two classes from the interface *ConformityScore*
-    which requires to implement at least two methods *get_signed_conformity_scores*
-    and *get_estimation_distribution*. *get_signed_conformity_scores* computes the
-    non conformity scores from the predictions and the observed values. *get_estimation_distribution*
-    computes the estimated distribution that is then used to get the prediction interval
-    (after providing a chosen coverage). I decided to name my first non conformity
-    score *PoissonConformityScore* because it is intuitively linked to the Poisson
-    regression. When considering a Poisson regression, (Y-μ)/√μ has 0 mean and a variance
-    of 1\. Similarly, for the *TweedieConformityScore* class, when considering a Tweedie
-    regression, (Y-μ)/(μ^(p/2)) has 0 mean and a variance of σ² (which is assumed
-    to be the same for all observations). In both classes, *sym=False* because the
-    non conformity scores are not expected to be symmetrical. Besides, *consistency_check=False*
-    because I know that the two methods are consistent and fulfill the necessary requirements.
-  id: totrans-35
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 因此，对于这个用例，我将实现两个不符合度得分，这两个得分符合不符合度得分必须满足的条件[[7](https://proceedings.mlr.press/v204/cordier23a/cordier23a.pdf)]（3.1节和附录C）。我从接口*ConformityScore*创建了两个类，该接口要求至少实现两个方法：*get_signed_conformity_scores*和*get_estimation_distribution*。*get_signed_conformity_scores*根据预测值和观察值计算不符合度得分。*get_estimation_distribution*计算估计的分布，然后用于获得预测区间（在提供所选覆盖率后）。我决定将我的第一个不符合度得分命名为*PoissonConformityScore*，因为它与泊松回归直观相关。当考虑泊松回归时，(Y-μ)/√μ具有0均值和方差为1。同样，对于*TweedieConformityScore*类，当考虑Tweedie回归时，(Y-μ)/(μ^(p/2))具有0均值和方差为σ²（假设对所有观察值都是相同的）。在这两个类中，*sym=False*，因为不符合度得分不预期是对称的。此外，*consistency_check=False*，因为我知道这两个方法是一致的，并且满足必要的要求。
+  zh: 我从[src.dgp_collection](https://github.com/matteocourthoud/Blog-Posts/blob/main/notebooks/src/dgp_collection.py)导入数据生成过程（DGP），并从[src.theme](https://github.com/matteocourthoud/Blog-Posts/blob/main/notebooks/src/theme.py)导入绘图主题。
 - en: '[PRE0]'
-  id: totrans-36
+  id: totrans-12
   prefs: []
   type: TYPE_PRE
   zh: '[PRE0]'
 - en: '[PRE1]'
-  id: totrans-37
+  id: totrans-13
   prefs: []
   type: TYPE_PRE
   zh: '[PRE1]'
-- en: I have then taken the same example as previously. In addition to the default
-    non conformity scores, that I named *AbsoluteConformityScore* in my plot, I have
-    also considered these two additional non conformity scores.
+- en: We generate simulated data for `3000` orders, from `100` customers. For each
+    order, we observe the `order_id` which is also the dataset index, the `customer_id`
+    of the customer who placed the order, whether the `carousel` was displayed at
+    checkout – the treatment – and the order `revenue` – the outcome of interest.
+  id: totrans-14
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们为`3000`笔订单生成了模拟数据，来自`100`个客户。对于每笔订单，我们观察到`order_id`（也是数据集索引），下单客户的`customer_id`，结账时是否显示了`carousel`（处理），以及订单`revenue`（我们感兴趣的成果）。
+- en: '[PRE2]'
+  id: totrans-15
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE2]'
+- en: '![Data snapshot, image by Author](../Images/b38f8a60919afe466fc16ba44c7179d8.png)'
+  id: totrans-16
+  prefs: []
+  type: TYPE_IMG
+  zh: '![数据快照，作者提供](../Images/b38f8a60919afe466fc16ba44c7179d8.png)'
+- en: Data snapshot, image by Author
+  id: totrans-17
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 数据快照，作者提供
+- en: ​​Since the treatment was randomized, we can estimate the **average treatment
+    effect** by comparing the average revenue of treated orders against the average
+    revenue of control (not treated) orders. Randomization ensures that treated and
+    untreated orders are comparable on average, except for the treatment itself, and
+    therefore we can attribute any observable difference to the causal effect of the
+    treatment. We can estimate the difference-in-means using linear regression, by
+    regressing `revenue` on the `carousel` dummy variable. The reported OLS coefficient
+    is the estimated average treatment effect.
+  id: totrans-18
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 由于处理是随机化的，我们可以通过比较处理订单的平均收入与控制（未处理）订单的平均收入来估计**平均处理效果**。随机化确保了处理订单和未处理订单在平均上是可以比较的，除了处理本身之外，因此我们可以将任何可观察到的差异归因于处理的因果效应。我们可以通过回归`revenue`到`carousel`虚拟变量来估计均值差异。报告的OLS系数是估计的平均处理效果。
+- en: '[PRE3]'
+  id: totrans-19
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE3]'
+- en: '![Linear regression summary table, image by Author](../Images/e79e84ef1bd135f3a0cd12ee297bdccd.png)'
+  id: totrans-20
+  prefs: []
+  type: TYPE_IMG
+  zh: '![线性回归摘要表，作者提供](../Images/e79e84ef1bd135f3a0cd12ee297bdccd.png)'
+- en: Linear regression summary table, image by Author
+  id: totrans-21
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 线性回归摘要表，作者提供
+- en: It seems that including the `carousel` decreased `revenue` by `-1.63€` per order.
+    The treatment effect seems to be statistically significant at the *1%* level since
+    the reported p-value is `0.005`. However, this is **not a standard AB test**,
+    since we didn’t randomize each single order, but rather customers. Two orders
+    placed by the same customer couldn’t go to different treatment groups. Because
+    of this, our treatment effects across observations are correlated, while we computed
+    our standard errors assuming that they are independent.
+  id: totrans-22
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 看起来包含`carousel`使得每笔订单的`revenue`减少了`-1.63€`。治疗效果似乎在*1%*的统计水平上具有显著性，因为报告的p值为`0.005`。然而，这**不是一个标准的AB测试**，因为我们没有对每笔订单进行随机化，而是对客户进行了随机化。同一个客户下的两笔订单不能分配到不同的处理组。因此，我们的治疗效果在观察之间是相关的，而我们在计算标准误差时假设它们是独立的。
+- en: Are the reported **standard errors correct**? How can we "check" it and what
+    can we do about it?
+  id: totrans-23
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 报告的**标准误差是否正确**？我们如何“检查”它，我们能做些什么？
+- en: '* * *'
+  id: totrans-24
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '* * *'
+- en: Standard Errors
+  id: totrans-25
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 标准误差
+- en: Which standard errors are "correct"?
+  id: totrans-26
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 哪些标准误差是“正确的”？
+- en: The answer to this question depends on what we consider **random** and what
+    we consider **fixed**. In the frequentist sense, standard errors measure uncertainty
+    across "states of the world" or "parallel universes" that would have happened
+    if we had seen a different realization of the random part of the data-generating
+    process.
+  id: totrans-27
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这个问题的答案取决于我们认为什么是**随机**的，什么又是**固定**的。在频率主义意义上，标准误差衡量的是“世界状态”或“平行宇宙”的不确定性，这些状态或宇宙是在我们看到了数据生成过程的随机部分的不同实现时可能发生的。
+- en: 'In this particular case, there is one variable that is uncontroversially random:
+    the treatment **assignment**, in fact, we randomized it ourselves. Not only that,
+    we also know *how* it is random: each customer had a 50% chance of seeing the
+    `carousel` and a 50% chance of not seeing it.'
+  id: totrans-28
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在这个特定的情况下，有一个变量是无可争议的随机变量：处理**分配**，实际上是我们自己随机化的。不仅如此，我们还知道它是如何随机的：每个客户有50%的机会看到`carousel`，有50%的机会看不到它。
+- en: Therefore, we would like our estimated standard errors to measure the variation
+    in estimated treatment effects across alternative treatment assignments. This
+    is normally an **abstract** concept since we cannot re-run the exact same experiment.
+    However, we can in our case, since we are in a simulated environment.
+  id: totrans-29
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 因此，我们希望我们的估计标准误差能够衡量在不同治疗方案分配下估计的治疗效果的变异。这通常是一个**抽象**的概念，因为我们无法重新运行完全相同的实验。然而，在我们的案例中，我们可以做到这一点，因为我们处于一个模拟环境中。
+- en: The `DGP` class has a `evaluate_f_redrawing_assignment` function that allows
+    us to evaluate a function of the data *f(X)* by re-sampling the data drawing different
+    treatment assignments. The function we want to evaluate is our linear regression
+    for treatment effect estimation.
+  id: totrans-30
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '`DGP`类有一个`evaluate_f_redrawing_assignment`函数，它允许我们通过重新采样数据并绘制不同的治疗方案来评估数据函数*f(X)*。我们想要评估的函数是我们用于治疗效应估计的线性回归。'
+- en: '[PRE4]'
+  id: totrans-31
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE4]'
+- en: We repeat the treatment effect estimation over *1000* different random assignments.
+  id: totrans-32
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们重复进行*1000*次不同的随机分配的治疗效应估计。
+- en: '[PRE5]'
+  id: totrans-33
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE5]'
+- en: In the figure below, we plot the **distribution** of the estimated OLS coefficients
+    and standard errors. In the plot of the estimated standard errors (on the right),
+    we also report a vertical line with the standard deviation of the estimated coefficients
+    across simulations (on the left).
+  id: totrans-34
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在下面的图中，我们绘制了估计的OLS系数和标准误差的**分布**。在估计标准误差的图中（在右侧），我们还报告了模拟中估计系数标准差的一条垂直线（在左侧）。
+- en: '[PRE6]'
+  id: totrans-35
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE6]'
+- en: '[PRE7]'
+  id: totrans-36
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE7]'
+- en: '![Distribution of regression coefficients and standard errors across simulations,
+    image by Author](../Images/29eaaecd6de595abea2b63ac3526bd0b.png)'
+  id: totrans-37
+  prefs: []
+  type: TYPE_IMG
+  zh: '![模拟中回归系数和标准误差的分布，图片由作者提供](../Images/29eaaecd6de595abea2b63ac3526bd0b.png)'
+- en: Distribution of regression coefficients and standard errors across simulations,
+    image by Author
   id: totrans-38
   prefs: []
   type: TYPE_NORMAL
-  zh: 然后，我使用了与之前相同的例子。除了默认的不符合度得分（我在图中将其命名为*AbsoluteConformityScore*）外，我还考虑了这两个额外的不符合度得分。
-- en: '![](../Images/e4221fa85633ecfec2a22305d8c4bb59.png)'
+  zh: 模拟中回归系数和标准误差的分布，图片由作者提供
+- en: '​The average coefficient is very close to zero. Indeed, the true treatment
+    effect is zero. However, the standard deviation of the estimated coefficients
+    is *2.536*, fairly different from the estimated standard deviation of *0.576*
+    we got from the linear regression table. This standard deviation would have implied
+    a *p-value* of around *0.5*, extremely far from any statistical significance threshold.
+    On the right panel, we see that this is not by chance: standard OLS consistently
+    **underestimates** the variability of the coefficient by around 5 times.'
   id: totrans-39
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/e4221fa85633ecfec2a22305d8c4bb59.png)'
-- en: Image by author
+  type: TYPE_NORMAL
+  zh: 平均系数非常接近零。事实上，真正的治疗效果为零。然而，估计系数的标准差为*2.536*，与从线性回归表中得到的估计标准差*0.576*相当不同。这个标准差将意味着一个大约为*0.5*的*p值*，与任何统计显著性阈值相差甚远。在右侧面板中，我们看到这并非偶然：标准OLS始终**低估**了系数的变异性，大约低估了5倍。
+- en: 'Could have we **detected** this issue in reality, without the possibility or
+    re-randomizing the treatment assignment? Yes, by **bootstrapping** standard errors.
+    If you never heard of bootstrapping, I wrote an article about it, and an interesting
+    technique to make bootstrapping faster: the Bayesian bootstrap.'
   id: totrans-40
   prefs: []
   type: TYPE_NORMAL
-  zh: 图片来源：作者
-- en: As we can see, the global coverages are all close to the chosen one, 95%. I
-    think the small variations are due to luck during the random split between the
-    training set and test one. However, the prediction interval widths differ significantly
-    from an approach to another, as well as the local coverages. Once again, I am
-    not a real estate expert, but I think the prediction intervals are more realistic
-    for the last non conformity score (3rd column in the figure). For the new two
-    non conformity scores, the prediction intervals are quite narrow (with a good
-    coverage, even if slightly below 95%) for cheap houses and they are quite wide
-    for expensive houses. This is necessary to (almost) reach the chosen coverage
-    (95%). **Our new prediction intervals from the *TweedieConformityScore* non conformity
-    socre have good local coverages over the entire range of prices and are more insightful
-    since prediction intervals are not unnecessarily wide.**
+  zh: 我们是否能够在现实中**检测**到这个问题，而没有重新随机分配治疗的可能性？是的，通过**自助法**计算标准误差。如果你从未听说过自助法，我写了一篇文章关于它，以及一种使自助法更快的技术：贝叶斯自助法。
+- en: '[**The Bayesian Bootstrap**](https://towardsdatascience.com/the-bayesian-bootstrap-6ca4a1d45148)'
   id: totrans-41
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+  zh: '[**贝叶斯自助法**](https://towardsdatascience.com/the-bayesian-bootstrap-6ca4a1d45148)'
+- en: Bootstrapping essentially consists of drawing **samples** of the data **with
+    replacement**, and re-computing the target statistics across bootstrapped samples.
+    We can then estimate its standard deviation by simply computing the standard deviation
+    of the statistics across samples.
+  id: totrans-42
   prefs: []
   type: TYPE_NORMAL
-  zh: 如我们所见，全球覆盖率都接近所选的95%。我认为这些小的变化是由于在训练集和测试集之间的随机拆分造成的。然而，预测区间的宽度在不同方法之间存在显著差异，局部覆盖率也是如此。再一次，我不是房地产专家，但我认为对于最后一个不符合度得分（图中的第三列），预测区间更为现实。对于新的两个不符合度得分，预测区间对于廉价房屋来说相当狭窄（尽管略低于95%但覆盖率良好），而对于昂贵房屋则相当宽。这是为了（几乎）达到所选的覆盖率（95%）。**我们来自*TweedieConformityScore*不符合度得分的新预测区间在整个价格范围内具有良好的局部覆盖率，并且更具洞察力，因为预测区间不会不必要地宽泛。**
-- en: Conclusion
-  id: totrans-42
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 结论
-- en: Prediction intervals may be useful to make well informed decisions. Conformal
-    prediction is a tool, among others, to build predictions intervals with theoretical
-    coverage guarantee and only a weak assumption (data exchangeability). When considering
-    the commonly used non conformity score, even though the global coverage is the
-    desired one, local coverages may significantly differ from the chosen one, depending
-    on the use case. This is why I finally considered other non conformity scores,
-    adapted to the considered use case. I showed how to implement it in the conformal
-    prediction library MAPIE and the benefits of doing so. An appropriate non conformity
-    score helps to get more insightful prediction intervals (with good local coverages
-    over the range of target values).
+  zh: 自助法基本上包括**有放回地**抽取数据**样本**，并在自助样本中重新计算目标统计量。然后我们可以通过简单地计算样本间统计量的标准差来估计其标准差。
+- en: 'In this case, it’s important to sample the data **consistently** with the data
+    generating process: by customer and not by order.'
   id: totrans-43
   prefs: []
   type: TYPE_NORMAL
-  zh: 预测区间可能有助于做出更明智的决策。共形预测是一个工具，它可以通过理论覆盖保证和仅有的弱假设（数据可交换性）来构建预测区间。在考虑常用的非一致性得分时，尽管全球覆盖是所需的，但局部覆盖可能会因使用场景的不同而与所选覆盖差异显著。这就是为什么我最终考虑了适应所考虑使用场景的其他非一致性得分。我展示了如何在共形预测库MAPIE中实现这一点，并说明了这样做的好处。一个合适的非一致性得分有助于获得更有洞察力的预测区间（在目标值范围内具有良好的局部覆盖）。
-- en: References
+  zh: 在这种情况下，重要的是要**一致**地根据数据生成过程来采样数据：按客户而不是按订单。
+- en: '[PRE8]'
   id: totrans-44
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 参考文献
-- en: '[](https://en.wikipedia.org/wiki/Confidence_interval?source=post_page-----b4fb28d2a4f7--------------------------------)
-    [## Confidence interval - Wikipedia'
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE8]'
+- en: In the figure below, we plot the distribution of estimated coefficients and
+    standard errors. The standard errors are still wrong, but the distribution of
+    bootstrap estimates has a standard deviation of *2.465*, very close to the simulated
+    value of *2.536*.
   id: totrans-45
   prefs: []
   type: TYPE_NORMAL
-  zh: '[置信区间 - 维基百科](https://en.wikipedia.org/wiki/Confidence_interval?source=post_page-----b4fb28d2a4f7--------------------------------)'
-- en: In frequentist statistics, a confidence interval ( CI) is a range of estimates
-    for an unknown parameter. A confidence…
+  zh: 在下面的图中，我们绘制了估计系数和标准误差的分布。标准误差仍然不正确，但自助估计的分布的标准差为*2.465*，非常接近模拟值*2.536*。
+- en: '[PRE9]'
   id: totrans-46
-  prefs:
-  - PREF_H3
-  type: TYPE_NORMAL
-  zh: 在频率主义统计学中，置信区间（CI）是一个未知参数的估计范围。置信区间……
-- en: en.wikipedia.org](https://en.wikipedia.org/wiki/Confidence_interval?source=post_page-----b4fb28d2a4f7--------------------------------)
-    [](https://en.wikipedia.org/wiki/Prediction_interval?source=post_page-----b4fb28d2a4f7--------------------------------)
-    [## Prediction interval - Wikipedia
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE9]'
+- en: '![Distribution of regression coefficients and standard errors across bootstraps,
+    image by Author](../Images/8c40f89dd228fca9c8ee07c9c7333fa2.png)'
   id: totrans-47
   prefs: []
-  type: TYPE_NORMAL
-  zh: '[预测区间 - 维基百科](https://en.wikipedia.org/wiki/Prediction_interval?source=post_page-----b4fb28d2a4f7--------------------------------)'
-- en: In statistical inference, specifically predictive inference, a prediction interval
-    is an estimate of an interval in…
+  type: TYPE_IMG
+  zh: '![自助中回归系数和标准误差的分布，图片由作者提供](../Images/8c40f89dd228fca9c8ee07c9c7333fa2.png)'
+- en: Distribution of regression coefficients and standard errors across bootstraps,
+    image by Author
   id: totrans-48
-  prefs:
-  - PREF_H3
+  prefs: []
   type: TYPE_NORMAL
-  zh: 在统计推断中，特别是在预测推断中，预测区间是一个估计的区间……
-- en: en.wikipedia.org](https://en.wikipedia.org/wiki/Prediction_interval?source=post_page-----b4fb28d2a4f7--------------------------------)
-    [](https://medium.com/@heinrichpeters/prediction-intervals-in-machine-learning-a2faa36b320c?source=post_page-----b4fb28d2a4f7--------------------------------)
-    [## Prediction Intervals in Machine Learning
+  zh: 模拟过程中回归系数和标准误差的分布，图片由作者提供
+- en: Note that to use bootstrapping to detect the issue in the linear regression
+    standard errors, one would have needed to be *aware* that the assignment was at
+    the customer level. Bootstrapping the data at the order level would have still
+    underestimated the standard errors.
   id: totrans-49
   prefs: []
   type: TYPE_NORMAL
-  zh: '[机器学习中的预测区间](https://medium.com/@heinrichpeters/prediction-intervals-in-machine-learning-a2faa36b320c?source=post_page-----b4fb28d2a4f7--------------------------------)'
-- en: Machine learning models are powerful tools — but how can we quantify the uncertainty
-    that is associated with their…
+  zh: 注意，为了使用自助法检测线性回归标准误差中的问题，需要意识到分配是在客户级别进行的。在订单级别进行数据自助法仍然会低估标准误差。
+- en: '* * *'
   id: totrans-50
-  prefs:
-  - PREF_H3
-  type: TYPE_NORMAL
-  zh: 机器学习模型是强大的工具——但我们如何量化与其相关的不确定性呢……
-- en: medium.com](https://medium.com/@heinrichpeters/prediction-intervals-in-machine-learning-a2faa36b320c?source=post_page-----b4fb28d2a4f7--------------------------------)
-    [](https://en.wikipedia.org/wiki/Conformal_prediction?source=post_page-----b4fb28d2a4f7--------------------------------)
-    [## Conformal prediction - Wikipedia
-  id: totrans-51
   prefs: []
   type: TYPE_NORMAL
-  zh: '[共形预测 - 维基百科](https://en.wikipedia.org/wiki/Conformal_prediction?source=post_page-----b4fb28d2a4f7--------------------------------)'
-- en: Conformal prediction (CP) is a machine learning framework for uncertainty quantification
-    that can produce prediction…
-  id: totrans-52
+  zh: '* * *'
+- en: Clustered Standard Errors
+  id: totrans-51
   prefs:
-  - PREF_H3
+  - PREF_H2
   type: TYPE_NORMAL
-  zh: 共形预测（CP）是一个用于不确定性量化的机器学习框架，可以生成预测区间……
-- en: en.wikipedia.org](https://en.wikipedia.org/wiki/Conformal_prediction?source=post_page-----b4fb28d2a4f7--------------------------------)  [##
-    OpenML
+  zh: 聚类标准误差
+- en: What’s the problem with the standard errors reported in the linear regression
+    table?
+  id: totrans-52
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 线性回归表中报告的标准误差有什么问题？
+- en: The problem is that the usual formula to compute standard errors in linear regression
+    (more on the math later) assumes that observations are independent and identically
+    distributed, i.i.d.. However, in our case, the **independence** assumption is
+    **not satisfied**. Why?
   id: totrans-53
   prefs: []
   type: TYPE_NORMAL
-  zh: '[共形预测 - 维基百科](https://en.wikipedia.org/wiki/Conformal_prediction?source=post_page-----b4fb28d2a4f7--------------------------------)'
-- en: OpenML is an open platform for sharing datasets, algorithms, and experiments
-    - to learn how to learn better, together.
+  zh: 问题在于，计算线性回归中标准误差的常用公式（稍后详述数学原理）假设观测值是独立同分布的，即i.i.d.。然而，在我们的案例中，**独立性**假设**不成立**。为什么？
+- en: In our example, the unit of treatment assignment, a `customer` is different
+    from the unit of observation, an `order`. This is a problem because, under different
+    treatment assignments, all orders of a certain customer are either treated or
+    not. They move in blocks and it cannot happen that two orders of the same customer
+    are split across control and treatment groups. The consequence of orders "moving
+    in blocks" is that there is more variability in our estimates than we might have
+    if orders were moving independently. Intuitively, there is less *balance* between
+    the two groups, on average. As a consequence, standard errors computed assuming
+    independence typically **underestimate** the actual variability of the estimator.
   id: totrans-54
-  prefs:
-  - PREF_H3
+  prefs: []
   type: TYPE_NORMAL
-  zh: OpenML是一个开放平台，用于共享数据集、算法和实验——共同学习如何更好地学习。
-- en: 'www.openml.org](https://www.openml.org/search?type=data&sort=runs&id=42165&status=active&source=post_page-----b4fb28d2a4f7--------------------------------)
-    [](https://github.com/scikit-learn-contrib/MAPIE?source=post_page-----b4fb28d2a4f7--------------------------------)
-    [## GitHub - scikit-learn-contrib/MAPIE: A scikit-learn-compatible module for
-    estimating prediction…'
+  zh: 在我们的例子中，处理分配的单位，即一个`客户`，与观测的单位不同，即一个`订单`。这是一个问题，因为在不同的处理分配下，某个客户的全部订单要么被处理，要么不被处理。它们以块的形式移动，不可能出现同一客户的两个订单被分割在控制组和处理组之间。订单“以块移动”的后果是，我们的估计值比如果订单独立移动时可能存在的更多变异性。直观上，两组之间的**平衡**平均来说更少。因此，假设独立性计算出的标准误差通常**低估**了估计量的实际变异性。
+- en: Is there a solution? Yes!
   id: totrans-55
   prefs: []
   type: TYPE_NORMAL
-  zh: '[www.openml.org](https://www.openml.org/search?type=data&sort=runs&id=42165&status=active&source=post_page-----b4fb28d2a4f7--------------------------------)
-    [](https://github.com/scikit-learn-contrib/MAPIE?source=post_page-----b4fb28d2a4f7--------------------------------)
-    [## GitHub - scikit-learn-contrib/MAPIE: 一个与 scikit-learn 兼容的预测区间估计模块…'
-- en: 'A scikit-learn-compatible module for estimating prediction intervals. - GitHub
-    - scikit-learn-contrib/MAPIE: A…'
+  zh: 有解决方案吗？是的！
+- en: The solution is to use the so-called [cluster-robust standard errors](https://en.wikipedia.org/wiki/Clustered_standard_errors)
+    that allow observations to be correlated within a cluster of observations, a `customer`
+    in our case. Cluster-robust standard errors are usually very simple to implement
+    and available in all statistical packages. With `statsmodels` we have to specify
+    that the covariance type is `cluster` and that the groups are by `customer`.
   id: totrans-56
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 解决方案是使用所谓的[聚类稳健标准误差](https://en.wikipedia.org/wiki/Clustered_standard_errors)，它允许观测值在观测值的聚类内相关，在我们的案例中是一个`客户`。聚类稳健标准误差通常很容易实现，并且在所有统计软件包中都有提供。在使用`statsmodels`时，我们必须指定协方差类型为`cluster`，并且组别是按`客户`划分的。
+- en: '[PRE10]'
+  id: totrans-57
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE10]'
+- en: '![Regression table summary with cluster-adjusted standard errors, image by
+    Author](../Images/712e486bb0da5310e36f66a0207c3b55.png)'
+  id: totrans-58
+  prefs: []
+  type: TYPE_IMG
+  zh: '![带有聚类调整标准误差的回归表摘要，图片由作者提供](../Images/712e486bb0da5310e36f66a0207c3b55.png)'
+- en: Regression table summary with cluster-adjusted standard errors, image by Author
+  id: totrans-59
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 带有聚类调整标准误差的回归表摘要，图片由作者提供
+- en: The estimated cluster-robust standard error is equal to `2.471`, extremely close
+    to the simulated standard error of `2.536`. Note that the estimated coefficient
+    has not changed (`-1.6292` as before).
+  id: totrans-60
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 估计的聚类稳健标准误差等于 `2.471`，与模拟的标准误差 `2.536` 非常接近。请注意，估计的系数没有变化（之前为 `-1.6292`）。
+- en: How do cluster-robust standard errors work? We dig deeper into the math in the
+    next section.
+  id: totrans-61
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 聚类稳健标准误差是如何工作的？我们将在下一节深入探讨数学原理。
+- en: Some Math
+  id: totrans-62
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 一些数学
+- en: The general formula of the variance of the OLS estimator is
+  id: totrans-63
+  prefs: []
+  type: TYPE_NORMAL
+  zh: OLS估计量方差的通用公式是
+- en: '![Variance of the OLS estimator, image by Author](../Images/b571a84b597aea3043eb1811fe51259c.png)'
+  id: totrans-64
+  prefs: []
+  type: TYPE_IMG
+  zh: '![OLS估计量方差，图片由作者提供](../Images/b571a84b597aea3043eb1811fe51259c.png)'
+- en: Variance of the OLS estimator, image by Author
+  id: totrans-65
+  prefs: []
+  type: TYPE_NORMAL
+  zh: OLS估计量的方差，图片由作者提供
+- en: where *X* are the regression covariates, and *ε* are the residuals. The **key
+    component** of this formula is the central matrix *n × n* matrix *Ω = ε ε’*, where
+    *n* is the number of observations. It is key because it is the only object that
+    we need to estimate in order to compute the variance of the OLS estimator.
+  id: totrans-66
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 其中 *X* 是回归协变量，*ε* 是残差。该公式的**关键组成部分**是中心矩阵 *n × n* 矩阵 *Ω = ε ε’*，其中 *n* 是观测值的数量。这是关键，因为它是我们为了计算OLS估计量方差而需要估计的唯一对象。
+- en: At first, it could be very tempting to just estimate *Ω* using the regression
+    residuals *e = y – ŷ*, where *y* is the vector of outcomes, and *ŷ* is the regression
+    predictions. However, the problem is that by construction the product of *X* and
+    *e* is zero, and therefore the estimated variance would be zero.
+  id: totrans-67
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 起初，可能非常诱人只是使用回归残差*e = y – ŷ*来估计*Ω*，其中*y*是结果向量，*ŷ*是回归预测。然而，问题在于，根据构造，*X*和*e*的乘积为零，因此估计的方差将为零。
+- en: '[PRE11]'
+  id: totrans-68
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE11]'
+- en: '[PRE12]'
+  id: totrans-69
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE12]'
+- en: 'The most simplifying assumption is called **[homoscedasticity](https://en.wikipedia.org/wiki/Homoscedasticity_and_heteroscedasticity)**:
+    regression residuals are independent of each other and they all have the same
+    variance. In practice, homoscedasticity implies that the *Ω* matrix is diagonal
+    with the same number in each cell, σ².'
+  id: totrans-70
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 最简化的假设被称为**[齐次性](https://en.wikipedia.org/wiki/Homoscedasticity_and_heteroscedasticity)**：回归残差彼此独立，并且它们都具有相同的方差。在实践中，齐次性意味着*Ω*矩阵是对角线矩阵，每个单元格中的数字相同，σ²。
+- en: '![Omega matrix under homoscedasticity, image by Author](../Images/f9ea8c7b08fef1bcc69eec0a6cd86d52.png)'
+  id: totrans-71
+  prefs: []
+  type: TYPE_IMG
+  zh: '![齐次性下的Omega矩阵，图片由作者提供](../Images/f9ea8c7b08fef1bcc69eec0a6cd86d52.png)'
+- en: Omega matrix under homoscedasticity, image by Author
+  id: totrans-72
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 齐次性下的Omega矩阵，图片由作者提供
+- en: where *Iₙ* is the [identity matrix](https://en.wikipedia.org/wiki/Identity_matrix)
+    of dimension *n*.
+  id: totrans-73
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 其中*Iₙ*是维度为*n*的[单位矩阵](https://en.wikipedia.org/wiki/Identity_matrix)。
+- en: Under homoscedasticity, the OLS variance simplifies to
+  id: totrans-74
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在齐次性下，OLS方差简化为
+- en: '![OLS coefficient variance under homoscedasticity, image by Author](../Images/cdb6fd7685513a292fe4c8e1bc9f610e.png)'
+  id: totrans-75
+  prefs: []
+  type: TYPE_IMG
+  zh: '![齐次性下OLS系数方差，图片由作者提供](../Images/cdb6fd7685513a292fe4c8e1bc9f610e.png)'
+- en: OLS coefficient variance under homoscedasticity, image by Author
+  id: totrans-76
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 齐次性下的OLS系数方差，图片由作者提供
+- en: and it’s estimated by plugging in the variance of the residuals
+  id: totrans-77
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 并且通过插入残差的方差来估计
+- en: '[PRE13]'
+  id: totrans-78
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE13]'
+- en: '[PRE14]'
+  id: totrans-79
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE14]'
+- en: So the estimated variance of the OLS estimator is given by
+  id: totrans-80
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 因此，OLS估计量的估计方差由以下公式给出
+- en: '![Estimated variance of the OLS coefficients under homoscedasticity, image
+    by Author](../Images/25ea2570f4d3566c6a51cc62c445d981.png)'
+  id: totrans-81
+  prefs: []
+  type: TYPE_IMG
+  zh: '![OLS系数在齐次性下的估计方差，图片由作者提供](../Images/25ea2570f4d3566c6a51cc62c445d981.png)'
+- en: Estimated variance of the OLS coefficients under homoscedasticity, image by
+    Author
+  id: totrans-82
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 齐次性下OLS系数的估计方差，图片由作者提供
+- en: '[PRE15]'
+  id: totrans-83
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE15]'
+- en: '[PRE16]'
+  id: totrans-84
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE16]'
+- en: The estimated standard error is just the squared root of the bottom-right value.
+  id: totrans-85
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 估计的标准误差仅仅是右下角值的平方根。
+- en: '[PRE17]'
+  id: totrans-86
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE17]'
+- en: '[PRE18]'
+  id: totrans-87
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE18]'
+- en: The computed standard error is indeed the same that was reported before in the
+    linear regression table, `0.576`.
+  id: totrans-88
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 计算出的标准误差确实与之前线性回归表中报告的相同，`0.576`。
+- en: Homoscedasticity is a very restrictive assumption, and is usually relaxed, allowing
+    different residual variances across observations. This assumption is called **heteroscedasticity**.
+  id: totrans-89
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 齐次性是一个非常严格的假设，通常会被放宽，允许观测值之间有不同的残差方差。这个假设被称为**异方差性**。
+- en: '![Omega matrix under heteroscedasticity, image by Author](../Images/ae5431ac5b44ba093abccdebac4f9f35.png)'
+  id: totrans-90
+  prefs: []
+  type: TYPE_IMG
+  zh: '![异方差性下的Omega矩阵，图片由作者提供](../Images/ae5431ac5b44ba093abccdebac4f9f35.png)'
+- en: Omega matrix under heteroscedasticity, image by Author
+  id: totrans-91
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 异方差性下的Omega矩阵，图片由作者提供
+- en: Under heteroscedasticity, the formula of the variance of the OLS estimator does
+    not simplify anymore.
+  id: totrans-92
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在异方差性下，OLS估计量的方差公式不再简化。
+- en: '[PRE19]'
+  id: totrans-93
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE19]'
+- en: '[PRE20]'
+  id: totrans-94
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE20]'
+- en: 'In our case, the estimated standard error under heteroskedasticity is virtually
+    the same: `0.576`.'
+  id: totrans-95
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在我们的例子中，异方差性下的估计标准误差几乎相同：`0.576`。
+- en: In certain scenarios, even the heteroscedasticity assumption can be **too restrictive**,
+    when observations are correlated and regression residuals are not independent.
+    In that case, we might want to allow certain off-diagonal elements of the *Ω*
+    matrix to be different from zero. But which ones?
+  id: totrans-96
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在某些情况下，即使是异方差性的假设也可能**过于严格**，当观测值相关且回归残差不独立时。在这种情况下，我们可能希望允许*Ω*矩阵的某些非对角元素与零不同。但哪一些呢？
+- en: In many settings, including our example, it is reasonable to assume that observations
+    are correlated within certain clusters, but with the same within-cluster variance.
+    For example, if clusters are observation pairs, the *Ω* matrix takes the following
+    form.
+  id: totrans-97
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在许多情况下，包括我们的例子，假设观测值在某个集群内相关，但具有相同的集群内方差是合理的。例如，如果集群是观测值对，*Ω*矩阵具有以下形式。
+- en: '![Omega matrix under cluster correlation, image by Author](../Images/2847dffd1620b1ccaa3a0fcaf61fff03.png)'
+  id: totrans-98
+  prefs: []
+  type: TYPE_IMG
+  zh: '![集群相关下的Omega矩阵，图片由作者提供](../Images/2847dffd1620b1ccaa3a0fcaf61fff03.png)'
+- en: Omega matrix under cluster correlation, image by Author
+  id: totrans-99
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 集群相关下的Omega矩阵，图片由作者提供
+- en: We can now compute the estimated standard errors under intra-cluster correlation.
+  id: totrans-100
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们现在可以计算在簇内相关性的情况下估计的标准误差。
+- en: '[PRE21]'
+  id: totrans-101
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE21]'
+- en: '[PRE22]'
+  id: totrans-102
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE22]'
+- en: We get indeed the same number reported in the linear regression table. But what’s
+    the **intuition** behind this formula?
+  id: totrans-103
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们确实得到了线性回归表中报告的相同数字。但这个公式的**直观理解是什么**？
+- en: Intuition
+  id: totrans-104
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 直观理解
+- en: 'To get an intuition for the estimated standard errors, imagine that we had
+    a simple regression model with a single covariate: a constant. In that case, the
+    estimated cluster-robust variance of the OLS estimator is just the sum of all
+    the cross-products of residuals within each cluster.'
+  id: totrans-105
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 为了对估计的标准误差有一个直观的理解，想象一下我们有一个简单的回归模型，只有一个协变量：一个常数。在这种情况下，OLS估计量的簇稳健方差就是每个簇内残差交叉乘积的总和。
+- en: '![Variance of the OLS estimator with no controls, image by Author](../Images/14faf263a7ee31d7b36a65069e969285.png)'
+  id: totrans-106
+  prefs: []
+  type: TYPE_IMG
+  zh: '![无控制项的OLS估计量方差，图片由作者提供](../Images/14faf263a7ee31d7b36a65069e969285.png)'
+- en: Variance of the OLS estimator with no controls, image by Author
+  id: totrans-107
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 无控制项的OLS估计量方差，图片由作者提供
+- en: where *g* indexes clusters and *ng* is the number of observations within cluster
+    *g*. If observations are **independent**, the expected value of the product of
+    the residuals of different observations is zero 𝔼[ε*ᵢεⱼ*]=*0* and the estimated
+    variance will be close to the sum of the squared residuals.
+  id: totrans-108
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 其中 *g* 指代簇，*ng* 是簇 *g* 内的观测数。如果观测值**独立**，不同观测值残差乘积的期望值为零 𝔼[ε*ᵢεⱼ*]=*0*，估计的方差将接近残差平方和的总和。
+- en: '![Variance of the OLS estimator with no controls and no intra-cluster correlation,
+    image by Author](../Images/10c8930242812cadddc34b352d9ccf2c.png)'
+  id: totrans-109
+  prefs: []
+  type: TYPE_IMG
+  zh: '![无控制项和没有簇内相关性的OLS估计量方差，图片由作者提供](../Images/10c8930242812cadddc34b352d9ccf2c.png)'
+- en: Variance of the OLS estimator with no controls and no intra-cluster correlation,
+    image by Author
+  id: totrans-110
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 无控制项和没有簇内相关性的OLS估计量方差，图片由作者提供
+- en: At the other extreme instead, if observations are **extremely correlated**,
+    the residuals in the same cluster will be very similar, and the estimated variance
+    will be close to the sum of all the cross-products, for each cluster.
+  id: totrans-111
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在另一个极端情况下，如果观测值**高度相关**，同一簇中的残差将非常相似，估计的方差将接近每个簇所有交叉乘积的总和。
+- en: '![Variance of the OLS estimator with no controls and maximal intra-cluster
+    correlation, image by Author](../Images/a64fa8c28d31cb1e34ef3fcec19778e8.png)'
+  id: totrans-112
+  prefs: []
+  type: TYPE_IMG
+  zh: '![无控制项和最大簇内相关性的OLS估计量方差，图片由作者提供](../Images/a64fa8c28d31cb1e34ef3fcec19778e8.png)'
+- en: Variance of the OLS estimator with no controls and maximal intra-cluster correlation,
+    image by Author
+  id: totrans-113
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 无控制项和最大簇内相关性的OLS估计量方差，图片由作者提供
+- en: Note that this is exactly the estimated variance you would have obtained by
+    running the analysis at the cluster level, in our case aggregating the orders
+    at the customer level.
+  id: totrans-114
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 注意，这正是你在簇级别运行分析时获得的估计方差，在我们的例子中，是在客户级别汇总订单。
+- en: This means that, in practice, if your unit of assignment is different from the
+    unit of observations, your **effective sample size** will be somewhere between
+    your actual sample size, and the number of clusters (customers in our example).
+    In other words, you have fewer observations than the rows in your data. Whether
+    you are closer to one extreme or the other depends on the degree of *between-cluster*
+    correlation relative to the *within-cluster* correlation of the residuals.
+  id: totrans-115
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这意味着在实践中，如果你的分配单位与观测单位不同，你的**有效样本量**将介于实际样本量和簇数（在我们的例子中是客户数）之间。换句话说，你的观测数少于数据中的行数。你更接近哪个极端取决于残差的**簇间**相关性相对于**簇内**相关性的程度。
+- en: We can now **verify** this intuition using our data-generating process. Let’s
+    first scale down the *within-cluster* variance of the residuals to zero.
+  id: totrans-116
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们现在可以使用我们的数据生成过程来**验证**这个直观理解。首先，我们将残差的**簇内**方差缩放到零。
+- en: '[PRE23]'
+  id: totrans-117
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE23]'
+- en: Now unadjusted and clustered standard errors should be the same and they are
+    indeed fairly close.
+  id: totrans-118
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 现在未调整的和聚类标准误差应该是相同的，并且它们确实相当接近。
+- en: '[PRE24]'
+  id: totrans-119
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE24]'
+- en: '![Regression table summary with unadjusted standard errors, image by Author](../Images/9a45f48cca28577973e8f549220db4f6.png)'
+  id: totrans-120
+  prefs: []
+  type: TYPE_IMG
+  zh: '![回归表总结，包含未调整的标准误差，图片由作者提供](../Images/9a45f48cca28577973e8f549220db4f6.png)'
+- en: Regression table summary with unadjusted standard errors, image by Author
+  id: totrans-121
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 回归表总结，包含未调整的标准误差，图片由作者提供
+- en: '[PRE25]'
+  id: totrans-122
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE25]'
+- en: '![Regression table summary with cluster-adjusted standard errors, image by
+    Author](../Images/38f2788939abab8b4ece60ad14537cb6.png)'
+  id: totrans-123
+  prefs: []
+  type: TYPE_IMG
+  zh: '![回归表总结，包含聚类调整后的标准误差，图片由作者提供](../Images/38f2788939abab8b4ece60ad14537cb6.png)'
+- en: Regression table summary with cluster-adjusted standard errors, image by Author
+  id: totrans-124
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 回归表总结，包含聚类调整的标准误差，图片由作者提供
+- en: Now let’s scale the cross-cluster variance to zero.
+  id: totrans-125
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 现在让我们将跨聚类的方差缩放到零。
+- en: '[PRE26]'
+  id: totrans-126
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE26]'
+- en: In this case, all the variance is at the cluster level, hence the difference
+    between standard and clustered standard errors will be even more stark.
+  id: totrans-127
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在这种情况下，所有方差都在聚类层面，因此标准误差和聚类标准误差之间的差异将更加明显。
+- en: '[PRE27]'
+  id: totrans-128
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE27]'
+- en: '![Regression table summary with unadjusted standard errors, image by Author](../Images/45d76104a4b95c57fe4adba62e2e25f0.png)'
+  id: totrans-129
+  prefs: []
+  type: TYPE_IMG
+  zh: '![回归表总结，包含未调整的标准误差，图片由作者提供](../Images/45d76104a4b95c57fe4adba62e2e25f0.png)'
+- en: Regression table summary with unadjusted standard errors, image by Author
+  id: totrans-130
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 回归表总结，包含未调整的标准误差，图片由作者提供
+- en: '[PRE28]'
+  id: totrans-131
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE28]'
+- en: '![Regression table summary with cluster-adjusted standard errors, image by
+    Author](../Images/dd750b9666ea815ed634c051c8d5bb2f.png)'
+  id: totrans-132
+  prefs: []
+  type: TYPE_IMG
+  zh: '![回归表总结，包含聚类调整的标准误差，图片由作者提供](../Images/dd750b9666ea815ed634c051c8d5bb2f.png)'
+- en: Regression table summary with cluster-adjusted standard errors, image by Author
+  id: totrans-133
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 回归表总结，包含聚类调整的标准误差，图片由作者提供
+- en: '* * *'
+  id: totrans-134
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '* * *'
+- en: Conclusion
+  id: totrans-135
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 结论
+- en: 'In this article, we have seen the importance of **cluster-robust standard errors**
+    and when they are relevant in randomized experiments. If you assign treatment
+    at a higher level than your unit of observation, this generates correlation across
+    the treatment effects of your observations, and computing standard errors using
+    the usual formula that assumes independence can severely underestimate the true
+    variance of the estimator. We explore two solutions: cluster-robust standard errors
+    and bootstrapped standard errors at the unit of assignment.'
+  id: totrans-136
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在这篇文章中，我们看到了**聚类稳健标准误差**的重要性以及它们在随机实验中的相关性。如果你在比你的观察单位更高的层面上分配处理，这将在你的观察的处理效应之间产生相关性，使用假设独立性的常规公式计算标准误差可能会严重低估估计量的真实方差。我们探讨了两种解决方案：聚类稳健标准误差和分配单位的自助标准误差。
+- en: A third conservative solution is to **aggregate the data** at the unit of observation.
+    This would give conservative estimates of the standard errors, in the presence
+    of additional non-linear covariates. We would also need to use regression weights
+    if we have a different number of observations per cluster.
+  id: totrans-137
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 第三种保守的解决方案是在观察单位上**聚合数据**。这将在存在额外的非线性协变量时给出保守的标准误差估计。如果我们每个聚类有不同的观察数量，我们还需要使用回归权重。
+- en: An important advantage of cluster-robust standard errors is that they are larger
+    than the usual standard errors only if there is indeed dependence across observations.
+    As we have seen in the last section, if observations are only mildly correlated
+    across clusters, the cluster-robust standard errors will be extremely similar.
+  id: totrans-138
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 聚类稳健标准误差的一个重要优点是，只有当观察之间存在实际依赖性时，它们才比通常的标准误差大。正如我们在上一节中看到的，如果观察在聚类之间只有轻微的相关性，聚类稳健标准误差将非常相似。
+- en: References
+  id: totrans-139
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
-  zh: '一个与 scikit-learn 兼容的预测区间估计模块。 - GitHub - scikit-learn-contrib/MAPIE: A…'
-- en: github.com](https://github.com/scikit-learn-contrib/MAPIE?source=post_page-----b4fb28d2a4f7--------------------------------)
-  id: totrans-57
+  zh: 参考文献
+- en: A. Abadie, S. Athey, G. W. Imbens, J. M. Wooldridge (2023), [When Should You
+    Adjust Standard Errors for Clustering?](https://academic.oup.com/qje/article/138/1/1/6750017).
+  id: totrans-140
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: A. Abadie, S. Athey, G. W. Imbens, J. M. Wooldridge (2023), [何时应该调整聚类标准误差?](https://academic.oup.com/qje/article/138/1/1/6750017).
+- en: Related Articles
+  id: totrans-141
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 相关文章
+- en: '[The Bayesian Bootstrap](https://towardsdatascience.com/6ca4a1d45148)'
+  id: totrans-142
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '[贝叶斯自助法](https://towardsdatascience.com/6ca4a1d45148)'
+- en: Code
+  id: totrans-143
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 代码
+- en: 'You can find the original Jupyter Notebook here:'
+  id: totrans-144
   prefs: []
   type: TYPE_NORMAL
-  zh: '[github.com](https://github.com/scikit-learn-contrib/MAPIE?source=post_page-----b4fb28d2a4f7--------------------------------)'
+  zh: 你可以在以下链接找到原始的Jupyter Notebook：
+- en: '[**Blog-Posts/notebooks/clustering.ipynb at main · matteocourthoud/Blog-Posts**](https://github.com/matteocourthoud/Blog-Posts/blob/main/notebooks/clustering.ipynb)'
+  id: totrans-145
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+  zh: '[**Blog-Posts/notebooks/clustering.ipynb at main · matteocourthoud/Blog-Posts**](https://github.com/matteocourthoud/Blog-Posts/blob/main/notebooks/clustering.ipynb)'
+- en: '* * *'
+  id: totrans-146
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '* * *'
+- en: Thank you for reading!
+  id: totrans-147
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 感谢阅读！
+- en: '*I really appreciate it!* 🤗 *If you liked the post and want to see more, consider
+    f**[ollowing me.](https://medium.com/@matteo.courthoud)** I post once a week on
+    topics related to causal inference and data analysis. I try to keep my posts simple
+    but precise, always providing code, examples, and simulations.*'
+  id: totrans-148
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '*我真的很感激！* 🤗 *如果你喜欢这篇文章，并想看到更多，请考虑**关注我**。[跟随我](https://medium.com/@matteo.courthoud)。我每周发布一次与因果推断和数据分析相关的话题。我尽量让我的文章简单但精确，总是提供代码、示例和模拟。'
+- en: '*Also, a small **disclaimer**: I write to learn, so mistakes are the norm,
+    even though I try my best. Please, when you spot them, let me know. I also appreciate
+    suggestions on new topics!*'
+  id: totrans-149
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '*此外，一个小小的**免责声明**：我写文章是为了学习，所以错误是常态，尽管我尽力了。请，当你发现它们时，告诉我。我也很欣赏对新主题的建议！*'

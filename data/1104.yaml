@@ -1,609 +1,482 @@
-- en: HELP! We’ve Been HECS’d
+- en: 'The Key to Smarter Models: Tracking Feature Histories'
   id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
-  zh: 救命！我们被HECS绑住了
-- en: 原文：[https://towardsdatascience.com/simulating-student-loan-maturity-in-australia-27366297c814?source=collection_archive---------11-----------------------#2024-05-01](https://towardsdatascience.com/simulating-student-loan-maturity-in-australia-27366297c814?source=collection_archive---------11-----------------------#2024-05-01)
+  zh: 更聪明的模型的关键：跟踪特征历史
+- en: 原文：[https://towardsdatascience.com/the-key-to-smarter-models-tracking-feature-histories-a9e3baadd52a](https://towardsdatascience.com/the-key-to-smarter-models-tracking-feature-histories-a9e3baadd52a)
   id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
-  zh: 原文：[https://towardsdatascience.com/simulating-student-loan-maturity-in-australia-27366297c814?source=collection_archive---------11-----------------------#2024-05-01](https://towardsdatascience.com/simulating-student-loan-maturity-in-australia-27366297c814?source=collection_archive---------11-----------------------#2024-05-01)
-- en: '*A statistical simulation of the Universities Accord recommendations*'
+  zh: 原文：[https://towardsdatascience.com/the-key-to-smarter-models-tracking-feature-histories-a9e3baadd52a](https://towardsdatascience.com/the-key-to-smarter-models-tracking-feature-histories-a9e3baadd52a)
+- en: I recently made a career shift slightly away from data science to a more engineering-heavy
+    role. My team is building a high-quality data warehouse to feed the organization’s
+    BI and ML needs. I took this position because I saw it as an opportunity to use
+    the insight I’ve gained from my data science roles to influence the design and
+    development of a data warehouse with a forward-looking focus.
   id: totrans-2
-  prefs:
-  - PREF_H2
+  prefs: []
   type: TYPE_NORMAL
-  zh: '*《大学协议》建议的统计模拟*'
-- en: '[](https://mmgillin.medium.com/?source=post_page---byline--27366297c814--------------------------------)[![Murray
-    Gillin](../Images/40619967eb8911fa1d651503143b940c.png)](https://mmgillin.medium.com/?source=post_page---byline--27366297c814--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--27366297c814--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--27366297c814--------------------------------)
-    [Murray Gillin](https://mmgillin.medium.com/?source=post_page---byline--27366297c814--------------------------------)'
+  zh: 我最近将职业方向稍微转向了数据科学之外，转向了一个更侧重于工程的角色。我的团队正在构建一个高质量的数据仓库，以满足组织的BI和ML需求。我接受这个职位是因为我认为这是一个利用我从数据科学角色中获得洞察力来影响具有前瞻性数据仓库设计和开发的机会。
+- en: In nearly every data science role I’ve worked in over the past 6 years, I noticed
+    a common theme – the data infrastructure wasn’t designed with data science in
+    mind. Many tables in the data warehouse/lakehouse, usually facts and dimensions,
+    lacked critical fields or structure required to build performant machine learning
+    models. The most prevalent limitation I noticed was that most tables only tracked
+    the current state of an observation rather than the history.
   id: totrans-3
   prefs: []
   type: TYPE_NORMAL
-  zh: '[](https://mmgillin.medium.com/?source=post_page---byline--27366297c814--------------------------------)[![Murray
-    Gillin](../Images/40619967eb8911fa1d651503143b940c.png)](https://mmgillin.medium.com/?source=post_page---byline--27366297c814--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--27366297c814--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--27366297c814--------------------------------)
-    [Murray Gillin](https://mmgillin.medium.com/?source=post_page---byline--27366297c814--------------------------------)'
-- en: ·Published in [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--27366297c814--------------------------------)
-    ·15 min read·May 1, 2024
+  zh: 在过去6年中，我在几乎每一个数据科学角色中都注意到了一个共同的主题——数据基础设施并不是为了数据科学而设计的。数据仓库/湖仓中的许多表格，通常是事实和维度，缺乏构建高性能机器学习模型所需的临界字段或结构。我注意到最普遍的限制是，大多数表格只跟踪观察的当前状态，而不是历史状态。
+- en: This article explores this common problem and demonstrates how to address it
+    through a data modeling technique called Slowly Changing Dimensions. By the end,
+    you’ll understand the impact of storing historical data on your model’s performance,
+    and you’ll have strategies to help you implement this for your use cases.
   id: totrans-4
   prefs: []
   type: TYPE_NORMAL
-  zh: ·发表于[Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--27366297c814--------------------------------)
-    ·阅读时间15分钟·2024年5月1日
-- en: --
+  zh: 本文探讨了这个问题，并展示了如何通过一种称为“缓慢变化维度”的数据建模技术来解决它。到结束时，你将了解存储历史数据对模型性能的影响，并且你将拥有帮助你在用例中实施此技术的策略。
+- en: A Common Curse for Data Scientists
   id: totrans-5
-  prefs: []
-  type: TYPE_NORMAL
-  zh: --
-- en: Introduction
-  id: totrans-6
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
-  zh: 引言
-- en: In Australia, students can afford tertiary education through a government loan
-    known as the Higher Education Loan Program (HELP). To ensure the value of the
-    loan is not devalued, they are indexed annually based on the Consumer Price Index.
-    Candidates begin to repay the loan when their post-tax income exceeds ~$51k and
-    has a stepped repayment rate that reaches a maximum of 10% when earning above
-    ~$151k. The most recent indexation rate was a record 7.1% and hadn’t been that
-    high since the 1990s, causing a lot of people to become more aware of the creeping
-    nature of how these student debts are maintained.
-  id: totrans-7
+  zh: 数据科学家常见的诅咒
+- en: 'If you’ve worked as a data scientist or machine learning engineer for long
+    enough, you’ve likely encountered the following modeling problem. For each instance
+    in your data, you want to model the probability of some event occurring over time:'
+  id: totrans-6
   prefs: []
   type: TYPE_NORMAL
-  zh: 在澳大利亚，学生可以通过政府贷款——高等教育贷款计划（HELP）来支付高等教育费用。为了确保贷款的价值不被贬值，这些贷款每年会根据消费者价格指数进行调整。候选人只有在税后收入超过大约$51k时才开始偿还贷款，并且有一个分级偿还率，当收入超过大约$151k时，最高偿还比例为10%。最近的贷款调整率创下7.1%的历史新高，这是自1990年代以来最高的，这使得许多人更加关注学生债务是如何逐步增加的。
-- en: '![](../Images/002d159b8885704b5f56cf10eb5e886c.png)'
-  id: totrans-8
+  zh: 如果你作为数据科学家或机器学习工程师工作的时间足够长，你很可能遇到过以下建模问题。对于你的数据中的每个实例，你想要建模随时间发生某些事件的可能性：
+- en: '![Modeling the probability of an event occuring at each time step. Image by
+    Author.](../Images/a1be1aeb254fe3864c43c297756a318a.png)'
+  id: totrans-7
   prefs: []
   type: TYPE_IMG
-  zh: '![](../Images/002d159b8885704b5f56cf10eb5e886c.png)'
-- en: Photo by [Edwin Andrade](https://unsplash.com/@theunsteady5?utm_source=medium&utm_medium=referral)
-    on [Unsplash](https://unsplash.com/?utm_source=medium&utm_medium=referral)
+  zh: '![在每个时间步建模事件发生的概率。图片由作者提供。](../Images/a1be1aeb254fe3864c43c297756a318a.png)'
+- en: Modeling the probability of an event occuring at each time step. Image by Author.
+  id: totrans-8
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在每个时间步建模事件发生的概率。图片由作者提供。
+- en: This modeling paradigm, often referred to as panel modeling, comes up everywhere.
+    Any modeling problem where **the features interact with time** can and often ****
+    should be modeled this wa**y. **Common example**s** include customer churn prediction,
+    loan default prediction, disease progression monitoring, fraud detection, equipment
+    failure prediction, and many more.
   id: totrans-9
   prefs: []
   type: TYPE_NORMAL
-  zh: 摄影：由[Edwin Andrade](https://unsplash.com/@theunsteady5?utm_source=medium&utm_medium=referral)拍摄，发布于[Unsplash](https://unsplash.com/?utm_source=medium&utm_medium=referral)
-- en: I’m one of these people, completing a Bachelor with Honours when leaving school,
-    and then later retraining with a Master's program during COVID. For most of my
-    20s I wasn’t earning enough to make the compulsory contributions threshold, so
-    in time the debt crept up. The addition of a Master's degree (~40k) then pushed
-    the debt to a new level. Whilst now I’m taking steps to remove the debt and recover
-    the non-productive deductions that are being made, you can imagine this is a burden
-    on many graduates.
+  zh: 这种建模范式，通常被称为面板建模，无处不在。任何**特征与时间交互**的建模问题都可以，并且通常应该以这种方式建模。**常见例子**包括客户流失预测、贷款违约预测、疾病进展监测、欺诈检测、设备故障预测等等。
+- en: 'More formally, you can describe this problem with the following notation:'
   id: totrans-10
   prefs: []
   type: TYPE_NORMAL
-  zh: 我就是其中之一，离开学校时完成了荣誉学士学位，后来又在COVID期间通过硕士课程重新培训。在我的20多岁时，我的收入不足以达到强制性缴费的门槛，所以债务逐渐累积。获得硕士学位（约4万）后，债务水平进一步提高。虽然现在我正在采取措施清除债务并恢复那些非生产性扣除的部分，但可以想象，这对于许多毕业生来说是一个负担。
-- en: The [Universities Accord Review](https://www.education.gov.au/australian-universities-accord/resources/final-report)
-    has made the following proposed changes to how the debts are repaid (Recommendation
-    16).
+  zh: 更正式地，你可以用以下符号描述这个问题：
+- en: '![Notation for a panel machine learning model. Image by Author.](../Images/88fe92588e03c870bcfa4255c32bbef2.png)'
   id: totrans-11
   prefs: []
-  type: TYPE_NORMAL
-  zh: '[《大学协议审查》](https://www.education.gov.au/australian-universities-accord/resources/final-report)提出了关于债务偿还的以下建议性变更（建议16）。'
-- en: That to reduce the long-term financial costs of studying for students, the Australian
-    Government make student contributions fairer and better reflective of lifetime
-    benefits that students will gain from studying and reduce the burden of HELP loans
-    by introducing fairer and simpler indexation and repayment arrangements.
+  type: TYPE_IMG
+  zh: '![面板机器学习模型的符号。图片由作者提供。](../Images/88fe92588e03c870bcfa4255c32bbef2.png)'
+- en: Notation for a panel machine learning model. Image by Author.
   id: totrans-12
-  prefs:
-  - PREF_BQ
+  prefs: []
   type: TYPE_NORMAL
-  zh: 为了减少学生学习的长期财务成本，澳大利亚政府应使学生贡献更加公平，并更好地反映学生通过学习获得的终生收益，同时通过引入更公平、更简便的指数调整和还款安排，减少HELP贷款的负担。
-- en: ''
+  zh: 面板机器学习模型的符号。图片由作者提供。
+- en: 'Take loan default prediction as an example. The generic goal is to predict
+    the probability that an individual will default on a loan (**Y**) for each time
+    period (**t**) since their loan originated using time-varying borrower features
+    (**X**). For a given borrower, your model’s predictions might look something like
+    this:'
   id: totrans-13
-  prefs:
-  - PREF_BQ
+  prefs: []
   type: TYPE_NORMAL
-- en: 'This should involve:'
+  zh: 以贷款违约预测为例。通用的目标是预测个人自贷款产生以来在每个时间段（t）违约的可能性（Y），使用随时间变化的借款人特征（X）。对于一个特定的借款人，你的模型预测可能看起来像这样：
+- en: '![Predicted loan default probability for a borrower over time. Image by Author.](../Images/745ef2250daf345845b9f274828dc630.png)'
   id: totrans-14
-  prefs:
-  - PREF_BQ
-  type: TYPE_NORMAL
-  zh: 这应包括：
-- en: ''
+  prefs: []
+  type: TYPE_IMG
+  zh: '![借款人随时间预测的贷款违约概率。图片由作者提供。](../Images/745ef2250daf345845b9f274828dc630.png)'
+- en: Predicted loan default probability for a borrower over time. Image by Author.
   id: totrans-15
-  prefs:
-  - PREF_BQ
+  prefs: []
   type: TYPE_NORMAL
-- en: A. reducing student contributions to address the most significant impacts of
-    the Job-ready Graduates (JRG) package starting with students in humanities, other
-    society and culture, communications and human movement, and moving toward a student
-    contribution system based on projected potential lifetime earnings
+  zh: 随时间推移预测的借款人贷款违约概率。图片由作者提供。
+- en: In this plot, t = 0 is the loan origination week, and t = 100 is when the loan
+    reaches maturity. For this example, the model predicts the borrower’s default
+    probability to decrease as the loan approaches completion, but this won’t always
+    be the case depending on the individual’s credit profile and other relevant features.
   id: totrans-16
-  prefs:
-  - PREF_BQ
+  prefs: []
   type: TYPE_NORMAL
-  zh: A. 减少学生的贡献，以应对“就业准备毕业生”（JRG）计划的最重大影响，首先从人文学科、其他社会与文化、传播与人类运动学专业的学生开始，逐步过渡到基于预测的潜在终生收入的学生贡献系统。
-- en: ''
+  zh: 在这个图中，t = 0 是贷款发放周，t = 100 是贷款到期时。对于这个例子，模型预测借款人的违约概率随着贷款接近完成而降低，但这并不总是如此，这取决于个人的信用状况和其他相关特征。
+- en: 'To create features for this model, you’ll likely rely on several fact and dimension
+    tables in your data warehouse. For instance, many of your features might come
+    from a `dim_borrower` dimension table that records borrower attributes. In many
+    organizations that adopt machine learning initiatives later in their lifetime,
+    the `dim_borrower` table looks like this:'
   id: totrans-17
-  prefs:
-  - PREF_BQ
+  prefs: []
   type: TYPE_NORMAL
-- en: B. reducing the financial burden of repayment on low-income earners and limiting
-    disincentives to work additional hours by moving to a system of HELP repayment
-    based on marginal rates
+  zh: 为了为这个模型创建特征，你可能会依赖你数据仓库中的几个事实和维度表。例如，你的许多特征可能来自记录借款人属性的 `dim_borrower` 维度表。在许多在其生命周期后期采用机器学习项目的组织中，`dim_borrower`
+    表看起来像这样：
+- en: '![A typical borrower dimension table. Image by Author.](../Images/6bc34f8653b7e07fbe4f8f8b0a8872cb.png)'
   id: totrans-18
-  prefs:
-  - PREF_BQ
-  type: TYPE_NORMAL
-  zh: B. 通过实施基于边际税率的HELP还款系统，减少低收入者的还款负担，并限制增加额外工作小时的反激励。
-- en: ''
+  prefs: []
+  type: TYPE_IMG
+  zh: '![一个典型的借款人维度表。图片由作者提供。](../Images/6bc34f8653b7e07fbe4f8f8b0a8872cb.png)'
+- en: A typical borrower dimension table. Image by Author.
   id: totrans-19
-  prefs:
-  - PREF_BQ
+  prefs: []
   type: TYPE_NORMAL
-- en: C. reducing repayment times by changing the timing of indexation for HELP loans
-    so that amounts withheld for compulsory repayment can be accounted for before
-    indexation is applied
+  zh: 一个典型的借款人维度表。图片由作者提供。
+- en: Each row in `dim_borrower` records attributes of an individual borrower uniquely
+    identified by a `borrower_key`. For instance, borrower 153443 currently has a
+    FICO score of 567, an income of $55,123, and a DTI ratio of 0.25\. The `created_datetime_utc`
+    is the time when the record was created, and `updated_datetime_utc` is the last
+    time the record was updated.
   id: totrans-20
-  prefs:
-  - PREF_BQ
+  prefs: []
   type: TYPE_NORMAL
-  zh: C. 通过改变HELP贷款的指数调整时间，减少还款时间，使得用于强制还款的金额在应用指数调整前能得到计算。
-- en: ''
+  zh: '`dim_borrower` 表中的每一行都记录了一个个体借款人的属性，该个体借款人通过 `borrower_key` 唯一标识。例如，借款人153443目前有一个567的FICO评分，收入为55,123美元，以及0.25的DTI比率。`created_datetime_utc`
+    是记录创建的时间，而 `updated_datetime_utc` 是记录最后更新时间。'
+- en: The problem with these kinds of dimension tables is that they don’t keep track
+    of history. In the above example, you have no idea what borrower 153443’s FICO,
+    income, and DTI ratio were when the record was created on `2024–04–19`. You also
+    don’t know how many times the record has been updated or which features have been
+    updated. All you know is the borrower’s current features, the time their record
+    was created, and the time of the most recent update.
   id: totrans-21
-  prefs:
-  - PREF_BQ
+  prefs: []
   type: TYPE_NORMAL
-- en: D. ensuring that growth in HELP loans does not outpace growth in wages by setting
-    the HELP indexation rate to the lower of the Consumer Price Index (CPI) and the
-    Wage Price Index (WPI)
+  zh: 这些类型的维度表的问题在于它们不记录历史信息。在上面的例子中，你不知道在 `2024–04–19` 记录创建时，借款人153443的FICO、收入和DTI比率是多少。你也不知道记录被更新了多少次或哪些特征被更新了。你所知道的就是借款人的当前特征、记录创建的时间以及最近一次更新的时间。
+- en: 'If you construct a panel training set with borrower 153443’s data, it’d look
+    something like this:'
   id: totrans-22
-  prefs:
-  - PREF_BQ
+  prefs: []
   type: TYPE_NORMAL
-  zh: D. 确保HELP贷款的增长不会超过工资增长，通过将HELP的指数调整率设定为消费者价格指数（CPI）和工资价格指数（WPI）中的较低者。
-- en: ''
+  zh: 如果你使用借款人153443的数据构建一个面板训练集，它可能看起来像这样：
+- en: '![An example panel training set with one borrower''s data derived from a dimension
+    table that doesn''t keep track of history. Image by Author.](../Images/bd1ac8c1ce729cc087420c9ff34bda27.png)'
   id: totrans-23
-  prefs:
-  - PREF_BQ
-  type: TYPE_NORMAL
-- en: E. reviewing bank lending practices to ensure banks recognise that HELP loans
-    are not like other types of loans and are not treated in a way that unduly limits
-    peoples’ borrowing capacity for home loans.
+  prefs: []
+  type: TYPE_IMG
+  zh: '![一个示例面板训练集，包含一个借款人从未记录历史信息的维度表中导出的数据。图片由作者提供。](../Images/bd1ac8c1ce729cc087420c9ff34bda27.png)'
+- en: An example panel training set with one borrower’s data derived from a dimension
+    table that doesn’t keep track of history. Image by Author.
   id: totrans-24
-  prefs:
-  - PREF_BQ
+  prefs: []
   type: TYPE_NORMAL
-  zh: E. 审查银行贷款实践，确保银行认识到HELP贷款不同于其他类型的贷款，且不会以不当方式限制人们的住房贷款借款能力。
-- en: Let’s unpack these recommendations, specifically those relating to the indexation
-    and repayment of the student loan, and frame these as questions of statistics.
+  zh: 一个示例面板训练集，包含一个借款人从未记录历史信息的维度表中导出的数据。图片由作者提供。
+- en: 'The issue with this training data is that it’s probably incorrect until `weeks_to_completion`
+    = 0 when you have the most recent record of the borrower’s features. In reality,
+    the history of the borrower’s data probably looks more like this:'
   id: totrans-25
   prefs: []
   type: TYPE_NORMAL
-  zh: 让我们详细分析这些建议，特别是与学生贷款的指数调整和还款相关的部分，并将其框架化为统计问题。
-- en: Point B indicates that the current repayment rates create possible disincentives
-    for low-income earners. This whilst a compassionate view, neglects the long-term
-    impact of a protracted debt position. The debt compounds each year, independently
-    of an individual's capacity to pay. We’ll examine the impact of repayment rates
-    on clearance year and review how other countries index or apply interest to student
-    loans.
+  zh: 这组训练数据的问题在于，直到 `weeks_to_completion` = 0，即你拥有借款人特征的最新记录时，它可能是不正确的。实际上，借款人数据的历程可能看起来更像是这样：
+- en: '![What the panel training set for a borrower should look like. Image by Author.](../Images/20a9a5d4aaee66ae6184444a1bd337f6.png)'
   id: totrans-26
   prefs: []
-  type: TYPE_NORMAL
-  zh: B点表明当前的还款率可能会对低收入者产生反激励作用。尽管这是一种同情的观点，但忽视了长期拖欠债务的影响。债务每年都会复利增长，与个人的还款能力无关。我们将分析还款率对清偿年限的影响，并审查其他国家如何对学生贷款进行指数调整或加收利息。
-- en: Point C is an interesting case, and at face value seems fair, like any other
-    debt as deductions are made from post-tax salaries they should be credited against
-    principle before the later indexation point. We can run simulations to this effect
-    and calculate the change in the distribution of debt clearance years across students.
+  type: TYPE_IMG
+  zh: '![借款人面板训练集应该是什么样的。图片由作者提供。](../Images/20a9a5d4aaee66ae6184444a1bd337f6.png)'
+- en: What the panel training set for a borrower should look like. Image by Author.
   id: totrans-27
   prefs: []
   type: TYPE_NORMAL
-  zh: C点是一个有趣的案例，乍看之下似乎公平，就像任何其他债务一样，扣款是从税后收入中进行的，应该在后续的指数调整前计入本金。我们可以进行相关模拟，并计算债务清偿年限在学生中的分布变化。
-- en: Current and Proposed Effect of Indexation and Repayments
+  zh: 借款人面板训练集应该是什么样的。图片由作者提供。
+- en: This data tells a different story than the original training data that applied
+    the borrower’s most recent features to their history. You can see that the borrower’s
+    FICO score dropped significantly from week 20 to week 11, and their DTI ratio
+    increased from 0.018 (almost no debt) to 0.25\. These changes indicate that the
+    borrower acquired more external debt over these weeks, and their credit profile
+    worsened. A model trained on this dataset will be far superior to one trained
+    on the dataset that doesn’t keep a historical record of the borrower’s features.
   id: totrans-28
   prefs: []
   type: TYPE_NORMAL
-  zh: 当前和提议的指数调整及还款影响
-- en: Point D is a curious attempt to try and limit debt growth to the lower of CPI
-    or WPI. This we can do a simple statistical exercise to measure over the last
-    20 years how often the CPI is lower than the WPI.
+  zh: 这组数据讲述了一个与将借款人最近的特征应用于其历史记录的原训练数据不同的故事。你可以看到，借款人的 FICO 分数从第 20 周到第 11 周显著下降，他们的
+    DTI 比率从 0.018（几乎没有债务）上升到 0.25。这些变化表明，借款人在这些周内积累了更多的外部债务，他们的信用状况恶化。在这个数据集上训练的模型将远远优于在未保留借款人特征历史记录的数据集上训练的模型。
+- en: Now that you understand the problem with tables that don’t track history, you’ll
+    explore one of the best and most popular ways to address it – slowly changing
+    dimensions.
   id: totrans-29
   prefs: []
   type: TYPE_NORMAL
-  zh: D点是一个有趣的尝试，旨在通过将HELP贷款的指数调整率设定为CPI或WPI中较低的一个，来限制债务增长。我们可以进行一个简单的统计练习，测量过去20年中，CPI低于WPI的次数。
-- en: 'To answer these questions we will attempt to answer the following:'
+  zh: 现在你已经了解了不跟踪历史记录的表格的问题，你将探索解决此问题的最佳和最受欢迎的方法之一——缓慢变化维度。
+- en: 'The Solution: Slowly Changing Dimensions'
   id: totrans-30
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 为了回答这些问题，我们将尝试解答以下问题：
-- en: Will students benefit from moving between CPI and WPI to minimise the indexation
-    rate?
-  id: totrans-31
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 学生是否会受益于在CPI和WPI之间转换，以最小化指数调整率？
-- en: Simulate the trajectory of student loans under three scenarios, current state,
-    proposed future, noted above, as well as applying a 10% rate of repayment across
-    all income levels above the current minimum threshold. This exercise will then
-    allow us to assess if there is a difference in the distribution of clearance years
-    between scenarios.
-  id: totrans-32
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 在三种情景下模拟学生贷款的轨迹：当前状态、上面提到的提议未来状态，以及对所有收入水平超过当前最低门槛的情况应用10%的偿还率。这个练习将帮助我们评估不同情景下清偿年限分布是否存在差异。
-- en: Will students benefit from applying the smallest of CPI and WPI?
-  id: totrans-33
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
-  zh: 学生们是否会从应用CPI和WPI中的最小值中受益？
-- en: This is one of the key recommendations designed to reduce indexation's impact
-    on students. It is logically flawed as salary growth and level are independent
-    of the debt level. However, let us take it at face value and evaluate if there
-    is any reasonable difference where doing so will slow the growth of debt vs CPI
-    alone. Figures have been sourced and reviewed for [WPI](https://www.abs.gov.au/statistics/economy/price-indexes-and-inflation/wage-price-index-australia/latest-release)
-    and [CPI](https://www.abs.gov.au/statistics/economy/price-indexes-and-inflation/consumer-price-index-australia/latest-release),
-    both made available under CC BY 4.0 thanks to the Australian Bureau of Statistics.
+  zh: 解决方案：缓慢变化维度
+- en: One of the best and most popular ways to track the history of a dimension is
+    through a data modeling paradigm called **slowly changing dimensions (SCD)**.
+    An SCD is what it sounds like – a relatively stable dimension that changes (slowly)
+    over time. There are four types of SCDs, but the most common is SCD type II.
+  id: totrans-31
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 跟踪维度历史的最优秀和最受欢迎的方法之一是通过一种称为**缓慢变化维度（SCD）**的数据建模范式。SCD 正如其名，是一个相对稳定的维度，随着时间的推移（缓慢）发生变化。有四种类型的
+    SCD，但最常见的是 SCD 类型 II。
+- en: 'The loan borrower dimension is a perfect SCD candidate. Under the SCD paradigm,
+    the standard dimension table like this one:'
+  id: totrans-32
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 贷款借款人维度是一个完美的 SCD 候选者。在 SCD 范式下，像这样的标准维度表：
+- en: '![A typical borrower dimension table. Image by Author.](../Images/6bc34f8653b7e07fbe4f8f8b0a8872cb.png)'
+  id: totrans-33
+  prefs: []
+  type: TYPE_IMG
+  zh: '![典型的借款人维度表。图片由作者提供](../Images/6bc34f8653b7e07fbe4f8f8b0a8872cb.png)'
+- en: A typical borrower dimension table. Image by Author.
   id: totrans-34
   prefs: []
   type: TYPE_NORMAL
-  zh: 这是旨在减少指数化对学生影响的关键建议之一。它在逻辑上是有缺陷的，因为薪资增长和水平与债务水平是独立的。然而，让我们暂时接受这一点，并评估是否存在合理的差异，这种差异将使债务增长放缓，相比单纯使用CPI。相关数据已经来源并审查了[WPI](https://www.abs.gov.au/statistics/economy/price-indexes-and-inflation/wage-price-index-australia/latest-release)和[CPI](https://www.abs.gov.au/statistics/economy/price-indexes-and-inflation/consumer-price-index-australia/latest-release)，感谢澳大利亚统计局，数据均在CC
-    BY 4.0许可下发布。
-- en: '[PRE0]'
+  zh: 典型的借款人维度表。图片由作者提供。
+- en: 'Becomes this:'
   id: totrans-35
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE0]'
-- en: '![](../Images/5e1da6e7c66a3f4c58efcd3a0ac3e68e.png)'
+  type: TYPE_NORMAL
+  zh: 变成这样：
+- en: '![An SCD Type II borrower dimension table. Image by Author.](../Images/a85133374e1a716fc4f825dfc434e4bc.png)'
   id: totrans-36
   prefs: []
   type: TYPE_IMG
-  zh: '![](../Images/5e1da6e7c66a3f4c58efcd3a0ac3e68e.png)'
-- en: Comparison of Annual CPI and WPI by Quarter (Image by Author)
+  zh: '![SCD 类型 II 借款人维度表。图片由作者提供](../Images/a85133374e1a716fc4f825dfc434e4bc.png)'
+- en: An SCD Type II borrower dimension table. Image by Author.
   id: totrans-37
   prefs: []
   type: TYPE_NORMAL
-  zh: 按季度比较年度CPI和WPI（图片来源：作者）
-- en: We can see that the variance of CPI is greater than the WPI, but over time,
-    is there a real difference between the two underlying distributions about the
-    mean?
+  zh: SCD 类型 II 借款人维度表。图片由作者提供。
+- en: In this borrower SCD, each row represents a borrower’s attributes during a time
+    interval defined by `start_datetime_utc` and `end_datetime_utc`. For example,
+    from roughly 2024–04–27 to 2024–06–09, borrower 153443 had a FICO score of 567,
+    an income of $55,123, and a DTI Ratio of 0.25\. The current state of each borrower
+    is recorded where `is_current` = 1 or equivalently when `end_datetime_utc` is
+    null. Hence, `borrower_key` is unique only when `is_current` = 1.
   id: totrans-38
   prefs: []
   type: TYPE_NORMAL
-  zh: 我们可以看到，CPI的方差大于WPI，但随着时间推移，关于均值，两个基础分布之间是否存在实际差异？
-- en: We fit a Bayesian model to 10 years of historical data, take draws from the
-    expected values of the posterior distributions then perform a difference in means
-    assessment, using Bayesian methods.
+  zh: 在这个借款人 SCD 中，每一行代表借款人在由 `start_datetime_utc` 和 `end_datetime_utc` 定义的某个时间间隔内的属性。例如，从大约
+    2024-04-27 到 2024-06-09，借款人 153443 的 FICO 分数为 567，收入为 55,123 美元，DTI 比率为 0.25。每个借款人的当前状态记录在
+    `is_current` = 1 或等价于 `end_datetime_utc` 为 null 的情况下。因此，只有当 `is_current` = 1 时，`borrower_key`
+    才是唯一的。
+- en: Think about the impact of using SCD data for your machine learning models. If
+    all the tables you use to create the dataset for your machine learning model are
+    SCDs or facts, you can train the best possible model with an accurate view of
+    how changes in feature values over time affect your target.
   id: totrans-39
   prefs: []
   type: TYPE_NORMAL
-  zh: 我们为10年的历史数据拟合了一个贝叶斯模型，从后验分布的期望值中抽取样本，然后使用贝叶斯方法执行均值差异评估。
-- en: '[PRE1]'
+  zh: 考虑使用 SCD 数据对您的机器学习模型的影响。如果您用于创建机器学习模型数据集的所有表都是 SCD 或事实表，您可以使用准确反映特征值随时间变化如何影响目标的最优模型进行训练。
+- en: 'You can easily transform SCDs to create the panel view your model needs. Think
+    back to the borrower 153443 example from the previous section:'
   id: totrans-40
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE1]'
-- en: '![](../Images/f15bf250c308238cf796ba2f78fa54b1.png)'
+  type: TYPE_NORMAL
+  zh: 你可以轻松地将 SCD 转换为创建模型所需的面板视图。回想一下前一部分中的借款人 153443 的例子：
+- en: '![An example panel training set with one borrower''s data derived from an SCD
+    table. Image by Author.](../Images/20a9a5d4aaee66ae6184444a1bd337f6.png)'
   id: totrans-41
   prefs: []
   type: TYPE_IMG
-  zh: '![](../Images/f15bf250c308238cf796ba2f78fa54b1.png)'
-- en: Difference in Posterior Mean Distribution of CPI and WPI (Image by Author)
+  zh: '![一个示例面板训练集，其中包含一个借款人的数据，这些数据来自 SCD 表。图片由作者提供](../Images/20a9a5d4aaee66ae6184444a1bd337f6.png)'
+- en: An example panel training set with one borrower’s data derived from an SCD table.
+    Image by Author.
   id: totrans-42
   prefs: []
   type: TYPE_NORMAL
-  zh: CPI和WPI的后验均值分布差异（图片来源：作者）
-- en: Based on posterior distributions for WPI and CPI, the mean CPI is greater than
-    the mean WPI by an average of 0.3bps. 80% of the posterior distribution of differences
-    is greater than 0, and within a ROPE of 10%, we can consider this difference to
-    be negligible. Shifting between WPI and CPI will at best minimize the impact of
-    inflation, but in the long term won’t materially assist students overcome these
-    debts.
+  zh: 一个示例面板训练集，其中包含一个借款人的数据，这些数据来自 SCD 表。图片由作者提供。
+- en: 'From the perspective of the training data, the `dti_ratio` feature over time
+    looks like this:'
   id: totrans-43
   prefs: []
   type: TYPE_NORMAL
-  zh: 基于WPI和CPI的后验分布，CPI的均值比WPI的均值大0.3个基点。80%的后验分布差异大于0，并且在10%的ROPE范围内，我们可以认为这个差异是微不足道的。在WPI和CPI之间的切换在最好情况下会最小化通货膨胀的影响，但从长远来看，不会实质性地帮助学生克服这些债务。
-- en: Simulating Indexation and Repayment Scenarios of Students
+  zh: 从训练数据的角度来看，`dti_ratio` 特征随时间的变化看起来是这样的：
+- en: '![DTI ratio vs weeks since loan origination for a non-SCD training set and
+    an SCD training set. Image by Author.](../Images/d24aed8dd779e3fcf3a5348e08d91294.png)'
   id: totrans-44
-  prefs:
-  - PREF_H2
-  type: TYPE_NORMAL
-  zh: 模拟学生的指数化和偿还情景
-- en: Let us continue to assess the other elements of the recommendation, largely,
-    indexation timing and compulsory repayments rates.
+  prefs: []
+  type: TYPE_IMG
+  zh: '![DTI 比率与贷款原始日期以来周数的关系图，对于非 SCD 训练集和 SCD 训练集。图片由作者提供](../Images/d24aed8dd779e3fcf3a5348e08d91294.png)'
+- en: DTI ratio vs weeks since loan origination for a non-SCD training set and an
+    SCD training set. Image by Author.
   id: totrans-45
   prefs: []
   type: TYPE_NORMAL
-  zh: 让我们继续评估建议中的其他元素，主要是指数化时机和强制偿还率。
-- en: '**Outline of Key Simulated Assumptions**'
+  zh: DTI比率与贷款原始日期以来周数对比图，图片由作者提供。
+- en: A model trained on the standard dimension data can’t see how the DTI ratio changes
+    over time and can’t accurately model how changes in the DTI ratio affect the probability
+    of loan default. Conversely, the model trained on SCD data has complete visibility
+    into the history of the borrower’s DTI ratio and can incorporate this into its
+    predictions.
   id: totrans-46
   prefs: []
   type: TYPE_NORMAL
-  zh: '**关键模拟假设概述**'
-- en: To simulate student outcomes we need reasonable prior knowledge of the key variables.
+  zh: 基于标准维度数据训练的模型无法看到DTI比率随时间的变化，也无法准确模拟DTI比率的变化如何影响贷款违约的概率。相反，基于SCD数据训练的模型可以完全了解借款人DTI比率的整个历史，并将其纳入其预测中。
+- en: 'In production, if you compare the predictions between the two models for the
+    same borrower, you may get drastically different results:'
   id: totrans-47
   prefs: []
   type: TYPE_NORMAL
-  zh: 要模拟学生的结果，我们需要对关键变量有合理的先验知识。
-- en: To simulate graduate salaries we’ve taken a fairly broad view of using the median
-    graduate salary of $68,000 and applying a lognormal distribution featured below.
-    This way we capture most of the graduate salaries around this point, but allow
-    for much higher starting salaries that can be available in some sectors. Similarly,
-    for debt, we’ve taken the current average student debt and applied a reasonably
-    right-skewed distribution to capture the broad range of debts.
+  zh: 在生产环境中，如果你比较同一借款人的两个模型的预测结果，你可能会得到截然不同的结果：
+- en: '![Model predictions for the same borrower using a model trained on non-SCD
+    data (blue) and a model trained on SCD data (orange). Image by Author.](../Images/add2499c9652ea9cb90692dac1fc0817.png)'
   id: totrans-48
   prefs: []
-  type: TYPE_NORMAL
-  zh: 为了模拟毕业生薪资，我们采用了相当宽泛的视角，使用68,000美元的毕业生中位数薪资，并应用了下面展示的对数正态分布。这样我们可以捕捉到大多数毕业生薪资集中在这一点附近，同时也考虑到某些行业可能提供的更高起薪。类似地，对于债务，我们使用了当前的平均学生债务，并应用了一个相对偏右的分布，以捕捉债务的广泛范围。
-- en: For the indexation rate, we’ve simply taken the mean quarterly annual CPI figure
-    across 10 years and assume this follows a normal distribution, as above. Similarly,
-    we’ve taken a conservative, and positive view on salary growth by assuming an
-    average annual increase of 3% following a log-normal distribution that enables
-    graduates to climb faster because of promotions or new job opportunities.
+  type: TYPE_IMG
+  zh: '![使用非SCD数据（蓝色）和SCD数据（橙色）训练的模型对同一借款人的预测。图片由作者提供。](../Images/add2499c9652ea9cb90692dac1fc0817.png)'
+- en: Model predictions for the same borrower using a model trained on non-SCD data
+    (blue) and a model trained on SCD data (orange). Image by Author.
   id: totrans-49
   prefs: []
   type: TYPE_NORMAL
-  zh: 对于指数化率，我们简单地取了过去10年每季度的年度CPI平均值，并假设它遵循正态分布，如上所示。类似地，我们对薪水增长采取了保守且积极的看法，假设年均增长3%，并遵循对数正态分布，使得毕业生因晋升或新工作机会能够更快地提升。
-- en: '![](../Images/c3ba75a80bdbe1cd8f06dade64a5a423.png)'
+  zh: 使用非SCD数据（蓝色）和SCD数据（橙色）训练的模型对同一借款人的预测。图片由作者提供。
+- en: At inference time, the model trained on standard dimension data only knows the
+    borrower’s current feature values. In the case of borrower 153443, this model
+    can only see that the loan balance is decreasing or staying the same over time.
+    Because of this, the predicted probability of default will steadily decrease over
+    time unless the borrower’s features move into an extreme range indicative of a
+    default in the training data.
   id: totrans-50
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/c3ba75a80bdbe1cd8f06dade64a5a423.png)'
-- en: Simulated Variable Distributions (Image by Author)
+  type: TYPE_NORMAL
+  zh: 在推理时间，仅使用标准维度数据训练的模型只知道借款人的当前特征值。在借款人153443的情况下，这个模型只能看到贷款余额随时间减少或保持不变。因此，违约预测概率会随着时间的推移稳步下降，除非借款人的特征值移动到训练数据中表示违约的极端范围。
+- en: On the other hand, the model trained on SCD data sees the borrower’s FICO score
+    dropping and their DTI ratio rising. As a result, the predicted probability of
+    default increases over time as the borrower becomes more risky.
   id: totrans-51
   prefs: []
   type: TYPE_NORMAL
-  zh: 模拟变量分布（图片来自作者）
-- en: Assumptions of Simulated Variables (Image by Author)
+  zh: 另一方面，基于SCD数据训练的模型看到借款人的FICO评分下降，他们的DTI比率上升。因此，随着借款人风险的增加，违约预测概率会随着时间的推移而增加。
+- en: You can probably imagine many more situations where SCDs, or generally tables
+    that track full history, would be useful. To conclude this article, you’ll get
+    a few tips on what you can do to start using SCDs in your organization.
   id: totrans-52
   prefs: []
   type: TYPE_NORMAL
-  zh: 模拟变量假设（图片来自作者）
-- en: '[PRE2]'
+  zh: 你可能可以想象出更多使用SCD或通常跟踪完整历史的表的情况。为了总结这篇文章，你将获得一些关于如何在组织中开始使用SCD的建议。
+- en: Call to Action
   id: totrans-53
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE2]'
-- en: The above code snap sets up the simulation of 50,000 students over 20 years.
-    We use our custom function calculate_salary and purrr::accumulate to iteratively
-    calculate the salary increase given the sampled growth distribution, and then
-    their post-tax income. What is also a point to note, each candidate draws from
-    their growth distribution, but indexation applies across all students at the same
-    rate per year.
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 行动呼吁
+- en: Depending on your role, you can advocate for SCDs or other history tracking
+    tables to improve the quality of machine learning models in your organization.
   id: totrans-54
   prefs: []
   type: TYPE_NORMAL
-  zh: 上面的代码片段设置了模拟50,000名学生在20年内的情况。我们使用自定义函数`calculate_salary`和`purrr::accumulate`来迭代计算给定样本增长分布下的薪资增长，然后计算他们的税后收入。还需要注意的一点是，每个候选人从自己的增长分布中抽取数据，但指数化在所有学生中按相同的年增长率应用。
-- en: '[PRE3]'
+  zh: 根据你的角色，你可以倡导使用SCD或其他历史跟踪表来提高你组织中机器学习模型的质量。
+- en: '**Data Engineers**'
   id: totrans-55
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE3]'
-- en: '![](../Images/f040ea314ad83bf7a68f56d15461d36d.png)'
+  type: TYPE_NORMAL
+  zh: '**数据工程师**'
+- en: If you’re a data engineer, you likely get at least some say in the design of
+    your data warehouse/lakehouse. If you’re unsure whether a table should track history,
+    by default, it probably should. While implementing SCDs requires more complicated
+    ETLs, it’s often well worth the work for the value it brings.
   id: totrans-56
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/f040ea314ad83bf7a68f56d15461d36d.png)'
-- en: Sample Dataframe (Image by Author)
+  type: TYPE_NORMAL
+  zh: 如果你是一名数据工程师，你很可能在数据仓库/数据湖的设计中至少有一些发言权。如果你不确定一个表是否应该跟踪历史，默认情况下，它可能应该这样做。虽然实施SCD需要更复杂的ETL，但它带来的价值通常值得付出这些努力。
+- en: The most common pushback you’ll get is the increased storage costs, but storage
+    is cheap in most modern data platforms thanks to columnar storage formats.
   id: totrans-57
   prefs: []
   type: TYPE_NORMAL
-  zh: 示例数据框（图片来自作者）
-- en: We then combine the three scenarios into a single view for later analysis. Below
-    we visualise the first 9 students in our dataset.
+  zh: 你最可能遇到的反对意见是增加的存储成本，但大多数现代数据平台由于列式存储格式，存储成本都很低。
+- en: '**Data Scientists/ML Engineers**'
   id: totrans-58
   prefs: []
   type: TYPE_NORMAL
-  zh: 我们将这三种情景合并为一个单一视图，供后续分析使用。下面我们可视化了数据集中前9名学生的情况。
-- en: '[PRE4]'
+  zh: '**数据科学家/机器学习工程师**'
+- en: As a data scientist/ML engineer, you might have less say in data warehouse/lakehouse
+    design, especially if machine learning models aren’t the primary consumers of
+    your organization’s data. Do the best you can to advocate for tables that track
+    history.
   id: totrans-59
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE4]'
-- en: '![](../Images/f33d6dac55f00d5d70ef3b43e6deb025.png)'
+  type: TYPE_NORMAL
+  zh: 作为数据科学家/机器学习工程师，你可能在数据仓库/数据湖设计中发言权较少，特别是如果机器学习模型不是你组织数据的主要消费者。尽你所能倡导使用跟踪历史的表。
+- en: If you can’t influence the upstream tables you consume, start tracking history
+    in your feature stores or the datasets that feed your models. It might take a
+    while before you can leverage the historical data you collect, but the sooner
+    you can start the better.
   id: totrans-60
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/f33d6dac55f00d5d70ef3b43e6deb025.png)'
-- en: Let’s unpack, we’ve simulated three scenarios noted above. The reason we’ve
-    simulated a 10% repayment rate, is because this is what New Zealand do for student
-    debt, starting from ~ NZD 25,000\. Some might say this is quite punitive, however,
-    NZ does not charge interest or apply indexation unless graduates leave the country
-    to work. I thought this would be a reasonable scenario to scope out. The above
-    visualization shows the debt trajectory for each scenario for the first 9 students
-    in our dataset — we’ve simulated 50,000 students in total.
+  type: TYPE_NORMAL
+  zh: 如果你无法影响你消费的上游表，那么开始在你特征存储或为你的模型提供数据的数据集中跟踪历史。在你能够利用收集到的历史数据之前可能需要一段时间，但尽早开始总是更好的。
+- en: '**Product Managers**'
   id: totrans-61
   prefs: []
   type: TYPE_NORMAL
-  zh: 让我们来解析一下，我们已经模拟了上述三种情景。我们模拟了10%的还款率，这是新西兰对学生债务的做法，从大约新西兰元25,000开始。有些人可能会认为这相当苛刻，然而，新西兰不会收取利息，也不会应用指数化，除非毕业生离开该国工作。我认为这是一个合理的情景，值得进行分析。上面的可视化展示了数据集中前9名学生在每种情景下的债务轨迹——我们总共模拟了50,000名学生。
-- en: Index 4 is a great example of how salary and debt indexation are conditionally
-    independent. For the first 14 years in the current state, no repayments were made
-    against the debt. Secondly, it wasn’t until year 15 that the graduate had a post-tax
-    salary that was above the ~51,000 threshold for compulsory payments, but the debt
-    grew nearly 22,000 in that period, and within the 20-year horizon doesn’t clear
-    the debt.
+  zh: '**产品经理**'
+- en: Perhaps the best way to influence the creation of history-tracking tables is
+    by making them a product requirement. Machine learning models are only as good
+    as the data their training data, and models that use historyless data can never
+    reach their full potential. To build the highest quality machine learning product,
+    you need the highest quality data, and datasets that track history are fundamental
+    for high-quality models.
   id: totrans-62
   prefs: []
   type: TYPE_NORMAL
-  zh: 索引4是薪水和债务指数化如何条件独立的一个很好的例子。在当前状态下的前14年，债务没有得到任何偿还。其次，直到第15年，毕业生的税后薪水才超过了大约51,000的强制付款阈值，但在此期间债务增加了近22,000，并且在20年的时间范围内依然无法清偿债务。
-- en: The low progressive rates mean that this student may never pay off this debt
-    as the indexation will continue to outpace the current rate of repayment each
-    year. Which is the better outcome, a graduate that pays off their student debt
-    or has this burden for the rest of their professional lives, scraping increments
-    from their salary at values less than the effect of indexation?
+  zh: 影响创建历史跟踪表的最佳方式可能是将其作为产品需求。机器学习模型的好坏取决于其训练数据，而使用无历史数据的模型永远无法达到其全部潜力。为了构建最高质量的机器学习产品，你需要最高质量的数据，而跟踪历史的数据集对于高质量模型是基本要求。
+- en: Final Thoughts
   id: totrans-63
-  prefs: []
+  prefs:
+  - PREF_H2
   type: TYPE_NORMAL
-  zh: 低的递增率意味着该学生可能永远无法偿还这笔债务，因为指数化将继续超过当前的还款速度。哪种结果更好：一个毕业生能够还清学生贷款，还是在职业生涯的余生中背负着这个负担，从他们的薪水中扣除低于指数化影响的增量？
-- en: I think this highlights a key missing point of the review, what problem/s are
-    we solving for? In my opinion, the HELP system must enable graduates to pay off
-    their debt as soon as reasonably possible.
+  zh: 最后的想法
+- en: Tracking feature histories is a must-have for building smarter machine learning
+    models. By incorporating historical data into your datasets, you capture context
+    and temporal dynamics, improving prediction accuracy and model robustness.
   id: totrans-64
   prefs: []
   type: TYPE_NORMAL
-  zh: 我认为这突出了回顾中一个关键的遗漏点，我们在解决什么问题？在我看来，HELP系统必须使毕业生尽快偿还债务。
-- en: Modelling Years to Debt Clearance
+  zh: 跟踪特征历史是构建更智能机器学习模型的必备条件。通过将历史数据纳入你的数据集，你捕捉到了上下文和时序动态，提高了预测准确性和模型的鲁棒性。
+- en: Adopting historical data tracking does come with challenges, such as increased
+    storage needs and more complex ETL processes. However, the payoff in model performance
+    and insights far outweighs these costs. For data engineers, data scientists, and
+    product managers, embracing history tracking as a foundational principle can elevate
+    your organization’s data infrastructure and machine learning capabilities.
   id: totrans-65
-  prefs:
-  - PREF_H2
+  prefs: []
   type: TYPE_NORMAL
-  zh: 债务清偿年数建模
-- en: Now that we have a dataset with simulations for all students, we can assess
-    the distribution in years to debt clearance across each scenario.
+  zh: 采用历史数据跟踪确实会带来挑战，例如增加存储需求和更复杂的ETL流程。然而，在模型性能和洞察力方面的回报远远超过了这些成本。对于数据工程师、数据科学家和产品经理来说，将历史跟踪作为一项基本原则可以提升你们组织的数据基础设施和机器学习能力。
+- en: Start small if needed – advocate for changes in key tables, build historical
+    tracking into feature stores, or incorporate SCDs into new data pipelines. The
+    value of historical data grows over time, and the sooner you begin, the better
+    your models will be positioned to deliver actionable, context-aware predictions.
   id: totrans-66
   prefs: []
   type: TYPE_NORMAL
-  zh: 现在我们已经有了包含所有学生模拟数据的数据集，可以评估各个情景下债务清偿所需的年份分布。
-- en: '[PRE5]'
+  zh: 如果需要，从小处着手——倡导在关键表中进行变更，将历史跟踪构建到特征存储中，或将SCD纳入新的数据管道。历史数据的价值随着时间的推移而增长，你开始得越早，你的模型就越能定位到提供可操作、上下文感知的预测。
+- en: By focusing on feature histories, you’re not just building better models – you’re
+    laying the groundwork for a more insightful and future-ready data ecosystem.
   id: totrans-67
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE5]'
-- en: '![](../Images/0c8592b0118d8d9343c931bdfdc1063a.png)'
+  type: TYPE_NORMAL
+  zh: 通过关注特征历史，你不仅是在构建更好的模型，你还在为更深入洞察和未来准备的数据生态系统打下基础。
+- en: '*Become a Member: [https://harrisonfhoffman.medium.com/membership](https://harrisonfhoffman.medium.com/membership)*'
   id: totrans-68
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/0c8592b0118d8d9343c931bdfdc1063a.png)'
-- en: Distribution of Years to Debt Clearance by Scenario (Image by Author)
+  type: TYPE_NORMAL
+  zh: '*成为会员：[https://harrisonfhoffman.medium.com/membership](https://harrisonfhoffman.medium.com/membership)*'
+- en: References
   id: totrans-69
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 按场景划分的债务清偿年限分布（图源：作者）
-- en: What is becoming quite clear is that there is little difference between changing
-    the indexation point, however setting a higher repayment rate, greater than the
-    indexation rates by far, enables students to pay their debt off much sooner. Let’s
-    complete a Bayesian ANOVA to get a sense of the differences in posterior mean
-    years. Given we are dealing with count data, in the below we fit three models,
-    varying the likelihood and number of parameters.
-  id: totrans-70
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 目前越来越清楚的是，改变指数化点之间几乎没有差异，然而设置一个比指数化率高得多的偿还率，可以使学生更早偿还债务。让我们完成一个贝叶斯方差分析（ANOVA），以了解后验均值年限的差异。鉴于我们处理的是计数数据，以下我们拟合了三种模型，改变了似然性和参数数量。
-- en: '[PRE6]'
-  id: totrans-71
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE6]'
-- en: '![](../Images/86a2428512f9e06a51186858c23be7c2.png)'
-  id: totrans-72
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/86a2428512f9e06a51186858c23be7c2.png)'
-- en: Output from LOO Comparison (Image by Author)
-  id: totrans-73
-  prefs: []
-  type: TYPE_NORMAL
-  zh: LOO 比较结果（图源：作者）
-- en: From the three models we’ve created — the negative binomial model without pooling
-    shows better out-of-sample predictive power. For the sake of our ANOVA, we’ll
-    use this model. For reference, scenario A is Indexation Pre, Progressive, B is
-    Indexation Post, Progressive and C is Indexation Pre, Flat Rate.
-  id: totrans-74
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 从我们创建的三个模型来看——没有合并的负二项模型显示出更好的外部样本预测能力。为了进行我们的方差分析（ANOVA），我们将使用这个模型。作为参考，情境
-    A 是预先指数化的渐进式，B 是事后指数化的渐进式，C 是预先指数化的固定税率。
-- en: '[PRE7]'
-  id: totrans-75
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE7]'
-- en: '![](../Images/6f895fcc97a31857163cc0b6eaca8db3.png)'
-  id: totrans-76
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/6f895fcc97a31857163cc0b6eaca8db3.png)'
-- en: The above tells us two things — that changing the timing of indexation has a
-    negligible impact on the maturity of HELP debts. Secondly, having a 10% flat rate
-    of repayment will on average decrease the time to pay off the debt by an average
-    of 4 years.
-  id: totrans-77
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 上述结果告诉我们两件事——首先，改变指数化的时间对 HELP 债务的到期时间几乎没有影响。其次，设置 10% 的固定偿还率将在平均上减少偿还债务的时间约
-    4 年。
-- en: It also goes, that the shorter the time of the debt, the lower the impact of
-    effective compounding has on the debt value, and means graduates will regain the
-    portion of their salaries otherwise directed to payments, giving them an effective
-    post-tax pay increase.
-  id: totrans-78
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 它还表明，债务的时间越短，复利对债务价值的影响就越小，这意味着毕业生将能够重新获得本应支付的薪水部分，从而实现有效的税后收入增长。
-- en: Concluding Remarks
-  id: totrans-79
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
-  zh: 结语
-- en: This analysis has quantitatively evaluated the recommendations put forth by
-    the Universities Accord Review in a wholly transparent and repeatable manner.
-  id: totrans-80
-  prefs: []
+  zh: 参考文献
+- en: _Slowly Changing Dimensions – [https://en.wikipedia.org/wiki/Slowly_changing_dimension](https://en.wikipedia.org/wiki/Slowly_changing_dimension)_
+  id: totrans-70
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 这项分析已经以完全透明和可重复的方式定量评估了大学协议审查中提出的建议。
-- en: Our analysis has sought to provide what we must consider a best-case situation
-    of alternative approaches to the status quo. Our simulations are optimistic, but
-    not unrealistic views on debt and salary growth over 20 years.
-  id: totrans-81
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 我们的分析旨在提供一种替代现状的最佳情况。我们的模拟结果是乐观的，但并非不切实际，考虑了债务和薪资在 20 年间的增长。
-- en: Firstly, we assessed whether or not swapping between CPI and WPI would be worthwhile
-    in the long term. Based on our modelling, we expect in the long term to be a negligible
-    difference shifting between the two indices for the calculation of indexation,
-    amounting to a mean difference of 0.3bps in favour of CPI.
-  id: totrans-82
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 首先，我们评估了长期来看，是否在 CPI 和 WPI 之间交换有意义。根据我们的建模，长期来看，在两种指数之间进行切换对计算指数化的影响几乎可以忽略不计，CPI
-    更具优势，平均差距为 0.3 个基点。
-- en: Secondly, we simulated debt and salary trajectories for 50,000 graduates over
-    20 years given the three scenarios above, moving the indexation point, and increasing
-    the repayment rate. We then used this data to assess any difference in mean years
-    to debt clearance and noted that **changing the indexation point will have not
-    a tangible effect**, and **increasing the repayment rate to a flat 10% represents
-    a viable option to enable graduates to pay off their debt faster**. We can express
-    these statements concerning our DAG, by increasing repayments we observed a faster
-    decrease in debt levels. Also, the impact of indexation is independent of salary,
-    and as such any attempt to mitigate its impact based on income levels ignores
-    the relationship below.
-  id: totrans-83
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 其次，我们根据上述三种情景，模拟了50,000名毕业生在20年内的债务和工资轨迹，调整了指数化点并增加了偿还率。然后我们使用这些数据评估了清偿债务的平均年数差异，并注意到**改变指数化点不会产生实质性效果**，而**将偿还率增加到统一的10%是一个可行的选项，可以让毕业生更快地偿还债务**。我们可以通过我们的DAG来表达这些陈述，通过增加偿还，我们观察到债务水平下降得更快。此外，指数化的影响与工资无关，因此，任何基于收入水平减轻其影响的尝试都忽略了以下关系。
-- en: '![](../Images/0e2a5516d1a49eef31455b26bc75c034.png)'
-  id: totrans-84
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/0e2a5516d1a49eef31455b26bc75c034.png)'
-- en: Causal Diagram for HELP Debt Maintenence (Image by Author)
-  id: totrans-85
-  prefs: []
-  type: TYPE_NORMAL
-  zh: HELP债务维护的因果图（作者提供的图片）
-- en: It becomes a case of more sacrifice up front, but over time avoid the compounding
-    effect that indexation has on principal debt levels. This scenario replicates
-    what occurs in NZ to an extent, a flat, broad rate that applies at an even lower
-    minimum threshold.
-  id: totrans-86
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 这变成了一个前期更多牺牲的案例，但随着时间的推移，避免了指数化对本金债务水平的复利效应。这一情形在一定程度上复制了新西兰的做法，采用一个平坦的、适用于更低最低门槛的广泛税率。
-- en: It is incumbent on the authors of the Universities Accord Review, to discuss
-    the implications of their recommendations. The report makes implied causal statements
-    without validation or appropriate simulations. You cannot in one sentence seek
-    to alleviate the financial pressures of expensive tertiary education, and then
-    not offer costed solutions to how students can either through compulsory and voluntary
-    payments to clear debts in a more timely fashion.
-  id: totrans-87
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 大学协议审查的作者有责任讨论其建议的影响。报告在没有验证或适当模拟的情况下做出了隐含的因果陈述。你不能在一句话中寻求缓解高等教育的财务压力，然后又不提供清晰的成本解决方案，帮助学生通过强制性和自愿性付款更及时地清偿债务。
-- en: The Federal Government to their credit have said HELP debts are under review,
-    but given the recommendations in the report, and based on the simulations we’ve
-    conducted, doubt that any of these will have a material benefit in improving graduate
-    financial outcomes.
-  id: totrans-88
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 联邦政府值得肯定地表示，HELP债务正在审查中，但根据报告中的建议，并根据我们所做的模拟，我怀疑这些措施是否能对改善毕业生的财务状况产生实质性效果。
+  zh: '_缓慢变化维度 – [https://en.wikipedia.org/wiki/Slowly_changing_dimension](https://en.wikipedia.org/wiki/Slowly_changing_dimension)_ '

@@ -1,656 +1,942 @@
-- en: Setting A Dockerized Python Environment — The Hard Way
+- en: 'Exploring the Right Fit: Choosing Primary Keys for Your Database'
   id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
-  zh: 设置一个Docker化的Python环境——硬方法
-- en: 原文：[https://towardsdatascience.com/setting-a-dockerized-python-environment-the-hard-way-e62531bca7a0?source=collection_archive---------2-----------------------#2024-02-13](https://towardsdatascience.com/setting-a-dockerized-python-environment-the-hard-way-e62531bca7a0?source=collection_archive---------2-----------------------#2024-02-13)
+  zh: 探索合适的匹配：为您的数据库选择主键
+- en: 原文：[https://towardsdatascience.com/exploring-the-right-fit-choosing-primary-keys-for-your-database-64f5754f1515](https://towardsdatascience.com/exploring-the-right-fit-choosing-primary-keys-for-your-database-64f5754f1515)
   id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
-  zh: 原文：[https://towardsdatascience.com/setting-a-dockerized-python-environment-the-hard-way-e62531bca7a0?source=collection_archive---------2-----------------------#2024-02-13](https://towardsdatascience.com/setting-a-dockerized-python-environment-the-hard-way-e62531bca7a0?source=collection_archive---------2-----------------------#2024-02-13)
-- en: '[](https://medium.com/@rami.krispin?source=post_page---byline--e62531bca7a0--------------------------------)[![Rami
-    Krispin](../Images/8af28c282d42a2a27c28aa8af4c8d482.png)](https://medium.com/@rami.krispin?source=post_page---byline--e62531bca7a0--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--e62531bca7a0--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--e62531bca7a0--------------------------------)
-    [Rami Krispin](https://medium.com/@rami.krispin?source=post_page---byline--e62531bca7a0--------------------------------)'
+  zh: '[原文链接](https://towardsdatascience.com/exploring-the-right-fit-choosing-primary-keys-for-your-database-64f5754f1515)'
+- en: Recently, I had the opportunity to design and integrate a simple chat system.
+    While sketching the architecture, I spent considerable time contemplating the
+    choices for primary keys. This topic seems to resurface repeatedly, and upon reading
+    other articles, I realised that it goes deeper than I had previously assumed.
+    Although I am not entirely new to data design and its various pitfalls, I had
+    never fully appreciated the profound impact of primary key selection on system
+    performance and scalability. In this article, I want to share my thoughts on the
+    choices I made and the reasoning behind them.
   id: totrans-2
   prefs: []
   type: TYPE_NORMAL
-  zh: '[](https://medium.com/@rami.krispin?source=post_page---byline--e62531bca7a0--------------------------------)[![Rami
-    Krispin](../Images/8af28c282d42a2a27c28aa8af4c8d482.png)](https://medium.com/@rami.krispin?source=post_page---byline--e62531bca7a0--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--e62531bca7a0--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--e62531bca7a0--------------------------------)
-    [Rami Krispin](https://medium.com/@rami.krispin?source=post_page---byline--e62531bca7a0--------------------------------)'
-- en: ·Published in [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--e62531bca7a0--------------------------------)
-    ·9 min read·Feb 13, 2024
+  zh: 最近，我有机会设计和集成一个简单的聊天系统。在绘制架构草图时，我花了很多时间思考主键的选择。这个话题似乎反复出现，在阅读其他文章后，我意识到它比我之前假设的更深入。尽管我对数据设计和其各种陷阱并不完全陌生，但我从未完全意识到主键选择对系统性能和可扩展性的深远影响。在这篇文章中，我想分享我的想法以及背后的推理。
+- en: It’s important to note that I am working with Postgres. While I believe most
+    of this article can be applied to other databases, I will occasionally ignore
+    this crucial detail and discuss the arguments at a higher level. However, keep
+    in mind that some arguments may not be applicable outside of Postgres.
   id: totrans-3
   prefs: []
   type: TYPE_NORMAL
-  zh: ·发表于[Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--e62531bca7a0--------------------------------)
-    ·阅读时长9分钟·2024年2月13日
-- en: --
+  zh: 需要注意的是，我正在使用Postgres。虽然我相信这篇文章的大部分内容可以应用于其他数据库，但我有时会忽略这个关键细节，并在更高层次上讨论论点。然而，请记住，某些论点可能不适用于Postgres之外。
+- en: My work focused on integrating a new feature into an existing mature system,
+    which means there is already a significant amount of context for the participating
+    entities. The following figure and assumptions provide a simplified snapshot of
+    the mental model I used during the design process. By sharing my thought process
+    and the considerations that went into selecting primary keys, I hope to outline
+    to the ongoing discussion surrounding this aspect of database design.
   id: totrans-4
   prefs: []
   type: TYPE_NORMAL
-  zh: --
-- en: This post will review different methods to run a dockerized Python environment
-    from the command line (CLI). Am I recommending you run your Python environment
-    from the CLI? **Absolutely not!**
+  zh: 我的工作重点是整合一个新功能到现有的成熟系统中，这意味着参与实体的背景信息已经相当丰富。以下图和假设提供了一个设计过程中使用的简化思维模型快照。通过分享我的思考过程和在选择主键时考虑的因素，我希望概述围绕数据库设计这一方面的持续讨论。
+- en: '![Boxes and arrows with meaning (Image by the author)](../Images/d3bfc3dff7eab5f67c6186cbd655c993.png)'
   id: totrans-5
   prefs: []
-  type: TYPE_NORMAL
-  zh: 本文将回顾从命令行（CLI）运行Docker化Python环境的不同方法。我是否推荐你从CLI运行Python环境？**绝对不！**
-- en: There are better ways to set up a Python development environment, such as using
-    [VScode and the Dev Containers extension](https://github.com/RamiKrispin/vscode-python).
-    We will use the “hard way” to set up a Python environment from the CLI for learning
-    purposes. We will review different approaches to launching a container with the
-    run command and see how to customize a built-in image using the Dockerfile.
+  type: TYPE_IMG
+  zh: '![带有意义的方框和箭头（图片由作者提供）](../Images/d3bfc3dff7eab5f67c6186cbd655c993.png)'
+- en: Boxes and arrows with meaning (Image by the author)
   id: totrans-6
   prefs: []
   type: TYPE_NORMAL
-  zh: 还有更好的方式来设置Python开发环境，比如使用[VScode和Dev Containers扩展](https://github.com/RamiKrispin/vscode-python)。但为了学习目的，我们将使用“硬方法”通过CLI来设置Python环境。我们将回顾使用run命令启动容器的不同方法，并了解如何通过Dockerfile定制内置镜像。
-- en: '![](../Images/acbfde2cb642aa103b6f28af32df61d0.png)'
+  zh: 带有意义的方框和箭头（图片由作者提供）
+- en: 'Several key factors influence the choice of primary keys:'
   id: totrans-7
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/acbfde2cb642aa103b6f28af32df61d0.png)'
-- en: A Pixal Python Snake (created by the author with Midjourney)
-  id: totrans-8
-  prefs: []
   type: TYPE_NORMAL
-  zh: 一只由作者使用Midjourney创建的Pixal Python Snake
-- en: Prerequisites
+  zh: 几个关键因素影响主键的选择：
+- en: 'High volume of events: The system is expected to handle a high volume of events
+    with unpredictable bursts.'
+  id: totrans-8
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: 事件量高：系统预计将处理大量事件，且事件爆发不可预测。
+- en: 'Event ordering: Consumers expect to receive events in a specific order.'
   id: totrans-9
   prefs:
-  - PREF_H1
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 前提条件
-- en: 'To follow along with this tutorial, you will need the following:'
+  zh: 事件排序：消费者期望按特定顺序接收事件。
+- en: 'Room-based retrieval: Most consumers will attempt to retrieve events for one
+    or more specific rooms.'
   id: totrans-10
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 要跟随本教程进行操作，您需要以下内容：
-- en: Docker Desktop (or equivalent) if you are using a macOS or Windows OS machine,
-    or Docker installed if you are using a Linux OS
+  zh: 基于房间的检索：大多数消费者将尝试检索一个或多个特定房间的活动。
+- en: 'Partial data retrieval: Consumers will often retrieve data partially, depending
+    on time.'
   id: totrans-11
   prefs:
-  - PREF_UL
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 如果您使用的是macOS或Windows操作系统的机器，则需要安装Docker Desktop（或等效工具）；如果您使用的是Linux操作系统，则需要安装Docker。
-- en: Docker Hub account to pull the image from.
+  zh: 部分数据检索：消费者通常会根据时间部分检索数据。
+- en: 'Distributed system: The system operates in a distributed environment, where
+    complete events are constructed outside of the database.'
   id: totrans-12
   prefs:
-  - PREF_UL
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 您需要一个Docker Hub账户来拉取镜像。
-- en: Throughout this tutorial, we will use the official Python image — `python:3.1o`.
+  zh: 分布式系统：该系统在分布式环境中运行，完整事件是在数据库外部构建的。
+- en: 'Access frequency: Older events will be accessed less frequently compared to
+    newer events.'
   id: totrans-13
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 在整个教程中，我们将使用官方的Python镜像——`python:3.10`。
-- en: Getting Started
-  id: totrans-14
   prefs:
-  - PREF_H1
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 入门
-- en: 'Let’s get started by pulling the official Python 3.10 image from Docker Hub.
-    First, let’s log in to Docker Hub by using the `docker login`command:'
+  zh: 访问频率：与较新的事件相比，旧事件将被访问得较少。
+- en: 'Based on these factors, I draw the following assumptions:'
+  id: totrans-14
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 基于这些因素，我得出以下假设：
+- en: 'Table partitioning: The tables will be partitioned (vertically or horizontally)
+    depending on the infrastructure constraints.'
   id: totrans-15
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 我们首先从Docker Hub拉取官方的Python 3.10镜像。首先，使用`docker login`命令登录到Docker Hub：
-- en: '[PRE0]'
+  zh: 表分区：表将根据基础设施限制进行分区（垂直或水平）。
+- en: 'Table clustering: The tables might be clustered based on read/write metrics
+    to optimise performance.'
   id: totrans-16
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE0]'
-- en: 'Next, we will use the `docker pull` command from the terminal:'
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: 表聚类：表可能会根据读写指标进行聚类以优化性能。
+- en: 'Time-sortable primary key: The primary key must be sortable by time to facilitate
+    efficient querying and ordering of events.'
   id: totrans-17
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 接下来，我们将使用终端中的`docker pull`命令：
-- en: '[PRE1]'
+  zh: 可按时间排序的主键：主键必须能够按时间排序，以方便高效地查询和排序事件。
+- en: 'External primary key generation: The primary key won’t be (solely) generated
+    at the database level, as events are constructed in a distributed system.'
   id: totrans-18
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE1]'
-- en: 'If this is the first time you pull the image, you should expect the following
-    output:'
-  id: totrans-19
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 如果这是您第一次拉取镜像，您应该期待以下输出：
-- en: '[PRE2]'
+  zh: 外部主键生成：主键不会（仅）在数据库级别生成，因为事件是在分布式系统中构建的。
+- en: 'Indexing performance: The indexing performance should be acceptable even during
+    high bursts, and minimising storage overhead would be preferable.'
+  id: totrans-19
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: 索引性能：即使在高峰期间，索引性能也应可接受，并且最小化存储开销会更受欢迎。
+- en: 'Retrospective on Primary Key Data Types: Formalising Criteria'
   id: totrans-20
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE2]'
-- en: 'You can review the image details with the use of the `docker images` command:'
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 对主键数据类型的回顾：正式化标准
+- en: After gathering my thoughts and information about typical primary key data types
+    for the above design, I looked back at the problem and tried to formalise the
+    criteria I inherently considered. This retrospective aims to clarify what I was
+    looking for in primary keys. Note that I am specifically focusing on sufficient
+    criteria rather than necessary ones like uniqueness and irreducibility, which
+    I assume to be implied.
   id: totrans-21
   prefs: []
   type: TYPE_NORMAL
-  zh: 您可以使用`docker images`命令查看镜像详细信息：
-- en: '[PRE3]'
+  zh: 在收集关于上述设计中典型主键数据类型的想法和信息后，我回顾了问题，并试图正式化我内在考虑的标准。这次回顾旨在阐明我在主键中寻找的是什么。请注意，我特别关注的是充分的条件，而不是必要条件，如唯一性和不可约性，我认为这些是隐含的。
+- en: Simplicity
   id: totrans-22
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE3]'
-- en: 'Before running the container, let’s review the image metadata with the `docker
-    inspect` command:'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 简单性
+- en: The complexity of the primary key should be manageable and take the audience
+    into account. While complexity can be hidden, it’s important to ensure that the
+    primary key remains understandable and usable for database administrators and
+    developers. A subset of this characteristic is the appearance of primary keys
+    which is relevant in specific cases. For instance, considering the case of an
+    URL shortener, a 128-bit UUID may span multiple rows and be difficult to copy-paste
+    due to dashes, while a simple integer does not have this problem.
   id: totrans-23
   prefs: []
   type: TYPE_NORMAL
-  zh: 在运行容器之前，让我们使用`docker inspect`命令来查看镜像元数据：
-- en: '[PRE4]'
+  zh: 主键的复杂性应该是可管理的，并考虑到受众。虽然复杂性可以隐藏，但确保主键对数据库管理员和开发者来说仍然可理解和可用是很重要的。这一特性的一个子集是主键的呈现，这在特定情况下是相关的。例如，考虑URL缩短器的案例，一个128位的UUID可能跨越多行，由于破折号而难以复制粘贴，而一个简单的整数则没有这个问题。
+- en: Predictability
   id: totrans-24
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE4]'
-- en: 'This will return the below **JSON** output:'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 可预测性
+- en: Predictability is derived from a security and business metrics standpoint. A
+    predictable primary key can expose sensitive information or business metrics,
+    which may be undesirable. This is often times brought up with auto incrementing
+    integers, when exposed, its not only easy to guess the next key, but at the same
+    time they expose information about how many keys came prior.
   id: totrans-25
   prefs: []
   type: TYPE_NORMAL
-  zh: 这将返回以下**JSON**输出：
-- en: '[PRE5]'
+  zh: 可预测性是从安全和业务指标的角度得出的。可预测的主键可能会暴露敏感信息或业务指标，这可能是不可取的。这通常与自增整数相关，当暴露时，不仅容易猜测下一个键，同时它们还暴露了之前有多少键的信息。
+- en: Scalability
   id: totrans-26
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE5]'
-- en: 'The `ispect` command provides a lot of useful information about the image,
-    such as the layers information, the image size, the hardware architecture, etc.
-    As we want to run the image, the most interesting detail is the [CMD](https://docs.docker.com/engine/reference/builder/#cmd)
-    setting. The `CMD`command in the Dockerfile defines what command to execute during
-    the container launch time. We can parse from the above output the `CMD` information
-    with the [jq](https://jqlang.github.io/jq/) package:'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 可扩展性
+- en: A scalable primary key should not require a coordinator, as this can become
+    a bottleneck. The primary key should support horizontal scaling efficiently. The
+    broader aspect of scalability is often discussed with means of synchronicity of
+    key generation, meaning that clients basically have to queue to get the next key,
+    which in a highly competing distributed setup can be a problem for scaling.
   id: totrans-27
   prefs: []
   type: TYPE_NORMAL
-  zh: '`ispect` 命令提供了有关镜像的很多有用信息，例如层信息、镜像大小、硬件架构等。因为我们想运行该镜像，最有趣的细节是 [CMD](https://docs.docker.com/engine/reference/builder/#cmd)
-    设置。Dockerfile 中的 `CMD` 命令定义了容器启动时要执行的命令。我们可以通过上面的输出解析 `CMD` 信息，使用 [jq](https://jqlang.github.io/jq/)
-    包：'
-- en: '[PRE6]'
+  zh: 可扩展的主键不应需要协调器，因为这可能成为瓶颈。主键应高效地支持水平扩展。可扩展性的更广泛方面通常与键生成的同步性相关，这意味着客户端基本上必须排队以获取下一个键，在一个高度竞争的分布式环境中，这可能成为扩展的问题。
+- en: Size
   id: totrans-28
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE6]'
-- en: 'As you can see, the image is set to execute the `python3` command during the
-    container run time. Let’s now launch the container using the `run` command:'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 大小
+- en: The size of the primary key influences performance and the efficiency of secondary
+    indexes. Smaller keys generally perform better and consume less storage. I want
+    to emphasise that storage has some nuances besides the primary key takes up a
+    specific number of bytes, since secondary indexes will use the primary key, some
+    rippling effects to general performance of the system will occur. Generally its
+    true that the less size the better, but not always when for example considering
+    collisions and randomness.
   id: totrans-29
   prefs: []
   type: TYPE_NORMAL
-  zh: 如你所见，镜像被设置为在容器运行时执行 `python3` 命令。现在，让我们使用 `run` 命令启动容器：
-- en: '[PRE7]'
+  zh: 主键的大小会影响性能和二级索引的效率。通常情况下，较小的键性能更佳且占用更少的存储空间。我想强调的是，除了主键占用特定数量的字节外，存储还有一些细微之处，因为二级索引将使用主键，这将对系统的整体性能产生一些连锁反应。一般来说，越小越好，但并非总是如此，例如在考虑碰撞和随机性时。
+- en: Index Performance
   id: totrans-30
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE7]'
-- en: 'And… nothing happens. The reason for that, in short, is that we need to give
-    Docker access to the terminal. We will use the interactive and TTY arguments to
-    run the image in an interactive mode:'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 索引性能
+- en: Sequential ordering of primary keys can enhance index performance. However,
+    this depends on the generation method. For instance, generating keys in a non-sequential
+    order (e.g. creating 2 before 1) can degrade the performance of B-Trees. UUIDs,
+    in particular, can perform poorly with large datasets due to their random nature.
   id: totrans-31
   prefs: []
   type: TYPE_NORMAL
-  zh: 然后……没有任何反应。简而言之，原因是我们需要给 Docker 终端访问权限。我们将使用交互模式和 TTY 参数来运行镜像：
-- en: '[PRE8]'
+  zh: 主键的顺序排列可以增强索引性能。然而，这取决于生成方法。例如，以非顺序方式生成键（例如，先创建2而不是1）可能会降低B树的性能。特别是UUID，由于其随机性，在大数据集中可能会表现不佳。
+- en: Collisions
   id: totrans-32
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE8]'
-- en: 'This will attach the terminal to the container and open Python inside the container:'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 碰撞
+- en: The frequency and impact of collisions are critical. In high-frequency systems,
+    even a low collision probability can be disastrous. For example, in a high-frequency
+    payment system, a collision rate of 1 in 10⁹⁹ could still result in multiple collisions
+    per day, which is unacceptable.
   id: totrans-33
   prefs: []
   type: TYPE_NORMAL
-  zh: 这将把终端连接到容器并在容器内打开 Python：
-- en: '![](../Images/b066a01e44128424e719f9428d280fc9.png)'
+  zh: 碰撞的频率和影响至关重要。在高频系统中，即使碰撞概率很低也可能造成灾难。例如，在一个高频支付系统中，1 in 10⁹⁹ 的碰撞率每天仍可能导致多次碰撞，这是不可接受的。
+- en: Adoption
   id: totrans-34
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/b066a01e44128424e719f9428d280fc9.png)'
-- en: Running the Python image in interactive mode (screenshot by the author)
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 采用
+- en: The database should natively support the chosen primary key data type. I want
+    to avoid storing keys in an inefficient format (e.g. as strings) and ensure that
+    the database and client libraries can handle validation and ordering correctly.
+    Additionally, it’s beneficial to use well-supported and battle-tested client libraries.
   id: totrans-35
   prefs: []
   type: TYPE_NORMAL
-  zh: 在交互模式下运行 Python 镜像（截图由作者提供）
-- en: 'While we were able to launch Python inside a container, it is not as useful:'
+  zh: 数据库应该原生支持所选主键数据类型。我想避免以低效的格式（例如作为字符串）存储键，并确保数据库和客户端库可以正确处理验证和排序。此外，使用广泛支持且经过实战检验的客户端库是有益的。
+- en: With these criteria in mind, I can now move forward to discuss different types
+    of primary keys, evaluating candidates.
   id: totrans-36
   prefs: []
   type: TYPE_NORMAL
-  zh: 尽管我们能够在容器内启动 Python，但这样做并不太实用：
-- en: We cannot create, edit, and run scripts inside the Python interpreter
+  zh: 在考虑到这些标准后，我现在可以继续讨论不同类型的主键，并评估候选者。
+- en: 'Natural Identifiers: The Intuitive Primary Key ?'
   id: totrans-37
   prefs:
-  - PREF_UL
+  - PREF_H3
   type: TYPE_NORMAL
-  zh: 我们无法在 Python 解释器内创建、编辑和运行脚本
-- en: By default, the Python image comes with a limited number of libraries. In this
-    mode, you cannot add additional ones
+  zh: 自然标识符：直观的主键吗？
+- en: When I first started with data design, I learned that natural primary keys are
+    advantageous because they satisfy many requirements without introducing the ambiguity
+    of artificial keys. However, in my experience, they rarely occur in a useful manner.
+    In this specific case, using a timestamp with sufficient accuracy as a primary
+    key seemed attractive initially. However, from a semantic perspective, the timestamp
+    alone does not uniquely identify an event, even when considering collisions and
+    sufficient accuracy. What I mean by this is that even if we had used a sufficiently
+    high-resolution timestamp according to the requirements, a unique event would
+    always have been a combination of user and time. The assumption here is that a
+    user cannot cause multiple events simultaneously. This is a plausible assumption,
+    and the consequences of an unlikely collision are negligible. On the other hand,
+    the likelihood of two events occurring at the "exact" same time from different
+    users is much higher. Without delving into mathematical estimates, which can be
+    just a numbers game without plausible assumptions, the timestamp alone seems unsuitable
+    as a primary key. Before completely discarding the timestamp and moving to a composite
+    key, it’s important to note that using a timestamp alone has other difficulties
+    as well. For example, when letting the database generate the key, a transaction
+    can generate the same timestamp for every row in the transaction if the default
+    value is set to `now()`. Considering these factors, it becomes clear that relying
+    solely on a timestamp as a primary key may not be the best approach. Instead,
+    exploring composite keys or alternative strategies that incorporate additional
+    unique identifiers, such as user information, could provide a more robust and
+    semantically meaningful solution for uniquely identifying events in the system.
   id: totrans-38
-  prefs:
-  - PREF_UL
+  prefs: []
   type: TYPE_NORMAL
-  zh: 默认情况下，Python 镜像仅包含有限的库。在这种模式下，你无法添加额外的库
-- en: Last but not least, the container is ephemeral. Once you stop it, all the work
-    is lost
+  zh: 当我开始学习数据设计时，我了解到自然主键具有优势，因为它们在不需要引入人工键的歧义的情况下满足了众多要求。然而，根据我的经验，它们很少以有用的方式出现。在这个特定案例中，使用足够精确的时间戳作为主键最初看起来很有吸引力。然而，从语义角度来看，仅凭时间戳本身并不能唯一标识一个事件，即使考虑到碰撞和足够的精度。我的意思是，即使我们根据要求使用了足够高分辨率的时戳，一个独特的事件也始终是用户和时间的组合。这里的假设是用户不能同时引发多个事件。这是一个合理的假设，且不常见碰撞的后果是可以忽略的。另一方面，来自不同用户在“确切”同一时间发生两个事件的可能性要高得多。在不深入数学估计的情况下，这些估计可能只是基于合理假设的数字游戏，仅凭时间戳本身似乎不适合作为主键。在完全放弃时间戳并转向复合键之前，重要的是要注意，仅使用时间戳也有其他困难。例如，当让数据库生成键时，如果默认值设置为`now()`，则事务可以为事务中的每一行生成相同的时戳。考虑到这些因素，很明显，仅依赖时间戳作为主键可能不是最佳方法。相反，探索复合键或包含其他唯一标识符的替代策略，例如用户信息，可以为系统内唯一标识事件提供更稳健和语义上有意义的解决方案。
+- en: The next logical step seems to be combining columns to create a unique primary
+    key, which is generally referred to as a composite key. While this approach maintains
+    the simplicity of a natural key in terms of semantics, it introduces a significant
+    amount of complexity when working with the key. I have never had a pleasant experience
+    working with composite keys, even when completely disregarding the performance
+    implications, so I rarely use them at all. Nevertheless, I don’t want to dismiss
+    the option simply based on personal preference.
   id: totrans-39
-  prefs:
-  - PREF_UL
+  prefs: []
   type: TYPE_NORMAL
-  zh: 最后但同样重要的是，容器是短暂的。一旦你停止它，所有的工作都会丢失
-- en: 'For example, if we will try to load pandas, we will get the following error:'
+  zh: 下一个逻辑步骤似乎是合并列以创建一个独特的首要键，这通常被称为组合键。虽然这种方法在语义上保持了自然键的简单性，但在处理键时引入了大量的复杂性。我从未有过愉快的与组合键一起工作的经历，即使完全不考虑性能影响，我也很少使用它们。然而，我不想仅仅基于个人偏好就否定这个选项。
+- en: In my case, a possible composite key could be a combination of user, room, and
+    timestamp, under the assumptions that a user can only be in one room at a time
+    and, as mentioned earlier, a single user cannot produce multiple events simultaneously.
+    However, even simple tasks become complicated when working with the resulting
+    data. A prime example are foreign key relationships, where the referencing table
+    has to include all columns of the composite key. Additionally, maintaining composite
+    keys can be time-consuming since adding new columns may require altering the primary
+    key, which is not directly possible. I believe it’s already evident why I personally
+    do not favour composite keys.
   id: totrans-40
   prefs: []
   type: TYPE_NORMAL
-  zh: 例如，如果我们尝试加载 pandas，我们将遇到以下错误：
-- en: '![](../Images/574f93ea2b2baadd9a6e412773b40e20.png)'
+  zh: 在我的情况下，一个可能的组合键可能是用户、房间和时间的组合，假设一个用户一次只能在一个房间里，正如之前提到的，单个用户不能同时产生多个事件。然而，即使简单的任务在与生成的数据一起工作时也会变得复杂。一个主要例子是外键关系，其中引用表必须包含组合键的所有列。此外，维护组合键可能会很耗时，因为添加新列可能需要修改主键，而这不是直接可能的。我相信，我已经明显地表明了为什么我个人不喜欢组合键。
+- en: Lastly, let’s consider what could be called a hybrid surrogate key, which is
+    a mix of natural and artificial keys. This involves adding a column outside of
+    the relevant domain but constructing the artificial key using components of the
+    natural columns. While I have encountered such keys, I believe they combine the
+    worst of both worlds. Query semantics get lost, and the disadvantages of both
+    natural and surrogate keys are inherited. The only immediate advantage is the
+    potential for size reduction, which is not mandatory and depends on how the key
+    is constructed and stored. I have to admit that I don’t have extensive experience
+    with such keys, so there might be advantages I am not aware of.
   id: totrans-41
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/574f93ea2b2baadd9a6e412773b40e20.png)'
-- en: Trying to load the Pandas library (screenshot by the author)
-  id: totrans-42
-  prefs: []
   type: TYPE_NORMAL
-  zh: 尝试加载 Pandas 库（截图由作者提供）
-- en: 'In the following sections, we will address those issues by creating a Dockerfile
-    and customizing the base image functionality. This includes adding the following
-    features:'
+  zh: 最后，让我们考虑一下可以称为混合代理键的东西，这是一种自然键和人工键的混合。这涉及到在相关域之外添加一个列，但使用自然列的组件来构建人工键。虽然我遇到过这样的键，但我认为它们结合了两个世界的最坏之处。查询语义丢失，自然键和代理键的缺点都被继承。唯一的直接优势是可能的大小减少，这并不是强制性的，并且取决于键是如何构建和存储的。我必须承认，我在这方面没有丰富的经验，所以可能存在我不知道的优点。
+- en: The Case for Auto-Increments
+  id: totrans-42
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 自增的优势
+- en: A well known source for artificial primary keys are auto-incrementing integers.
+    In my career this was the most prominent I came across when working with relational
+    data, however in recent years my work shifted a lot more towards distributed architectures,
+    such that other types are increasingly employed.
   id: totrans-43
   prefs: []
   type: TYPE_NORMAL
-  zh: 在接下来的部分中，我们将通过创建 Dockerfile 和自定义基础镜像功能来解决这些问题。这包括添加以下功能：
-- en: Set a virtual environment and install packages with a requirements file. For
-    simplicity,
+  zh: 人工首要键的一个知名来源是自增整数。在我的职业生涯中，这是我与关系数据一起工作时遇到的最突出的一种，然而近年来我的工作更多地转向了分布式架构，因此其他类型越来越多地被采用。
+- en: In Postgres I tend to use a `BIGSERIAL` to implement auto-incrementing keys
+    but there are other techniques using sequences as well. There are obvious reasons
+    to choose an integer, regarding my criteria above, integers are very simple both
+    to implement and easy to understand. Adoption is as good as it can get, as there
+    is no database without a concept for natural numbers, not that I’m aware of at
+    least. Furthermore, they are sortable and broadly speaking there is not much work
+    to do in generating an integer nor comparing two integers. In terms of size there
+    is the unspoken rule to only ever use 64 Bit `BIGINT` since the overhead of dealing
+    with overflows and following migrations when using a 32 Bit integer is not worth
+    it. For illustration, let’s assume my system receives 256 events per second. That
+    means, we run out of keys in under one year when using 32 Bit, but with 64 Bits,
+    we run out of keys in 585 billion years. Collision here is rather not applicable
+    as a criterium since by design serials are usually generated at the database.
+    This implies, they have to be orchestrated to ensure monotonicity. As an interesting
+    side note, it’s not guaranteed that serials increase in the smallest step of one
+    at a time, there might be e.g. rollback transactions which introduce gaps.
   id: totrans-44
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 设置虚拟环境并使用 requirements 文件安装包。为了简化，
-- en: Install a `vim` editor to edit files
-  id: totrans-45
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 安装一个 `vim` 编辑器以编辑文件
-- en: Change the `CMD` command to open a shell terminal upon launch (as opposed to
-    the Python interpreter). This will enable us to create new scripts, edit, and
-    execute from the terminal
-  id: totrans-46
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 更改 `CMD` 命令以在启动时打开一个 shell 终端（而不是 Python 解释器）。这将使我们能够从终端创建新脚本、编辑并执行它们
-- en: Customize the Base Image
-  id: totrans-47
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 自定义基础镜像
-- en: 'To customize the Python environment and make the above changes, we will create
-    a Dockerfile with the following functionality:'
-  id: totrans-48
   prefs: []
   type: TYPE_NORMAL
-  zh: 为了自定义 Python 环境并进行上述更改，我们将创建一个包含以下功能的 Dockerfile：
-- en: Import the Python image — `python:3.10`
+  zh: 在Postgres中，我倾向于使用`BIGSERIAL`来实现自增键，但也有一些其他技术使用序列。选择整数作为我的标准之一有明显的理由，因为整数既易于实现又易于理解。采用率相当高，因为据我所知，没有哪个数据库没有自然数的概念。此外，它们可以排序，总的来说，生成整数和比较两个整数的工作量不大。在大小方面，有一个不言而喻的规则，那就是永远只使用64位的`BIGINT`，因为处理32位整数的溢出和迁移的开销不值得。为了说明这一点，让我们假设我的系统每秒接收256个事件。这意味着，使用32位时，我们不到一年就会用完键，但使用64位，我们会在5850亿年后才用完键。在这里，碰撞作为一个标准并不适用，因为按照设计，序列通常是在数据库中生成的。这意味着，它们必须被协调以确保单调性。作为一个有趣的旁注，序列不一定每次以最小的步长增加一个，例如，可能会有回滚事务引入间隔。
+- en: A popular argument against serials is a semi-technical or at least can be seen
+    as two arguments. The more technical aspect is the security argument which is
+    about predictability of identifiers. When someone can guess identifiers based
+    on what data is visible, even on an abstract imaginary system, it’s clear that
+    the more people know the better they can exploit the system. However, when your
+    strongest defence is obscurity your probably screwed anyways. While I think this
+    is a valid argument and surely pentesters love to have these identifiers, defence
+    could be mitigated to other areas than data design.
+  id: totrans-45
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 反对序列的一个流行论点是半技术性的，或者至少可以看作是两个论点。更技术性的方面是安全性论点，这是关于标识符的可预测性。当有人可以根据可见的数据猜测标识符，即使在抽象的想象系统中，很明显，知道的人越多，就越能利用系统。然而，当你的最强防御是隐蔽性时，你可能无论如何都会陷入困境。虽然我认为这是一个有效的论点，并且当然渗透测试人员喜欢这些标识符，但防御可以减轻到其他领域，而不是数据设计。
+- en: The other argument derived from this is a business perspective and goes hand
+    in hand with the leakage of implicit information. When your identifiers increase
+    with your data you naturally expose characteristics of your dataset when handing
+    out rows. For example, when I get back comment 950 from a blog API, I might conclude
+    that this comment received at least 949 comments before that. This is obviously
+    undesirable in certain businesses, especially with high competition. However,
+    there are techniques to obfuscate these numbers such that clients cannot conclude
+    anything from the identifiers they can see. While to this day I’m still waiting
+    for an use case where such a strategy would be a good-fit, they are worth mentioning.
+    One clever technique is the use of *Knuth’s multiplicative integer hash* which
+    maps your integer keys onto random integers in a reversible way, such that no
+    domain information is retained and exposed.
+  id: totrans-46
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 从这个论点中衍生出的另一个论点是商业视角，并且与隐含信息的泄露密切相关。当你的标识符随着你的数据增加时，你自然会暴露你的数据集的特征，当你分发行时。例如，当我从博客API获取评论950时，我可能会得出结论，这个评论在之前至少收到了949条评论。这在某些业务中显然是不希望的，尤其是在竞争激烈的情况下。然而，有一些技术可以混淆这些数字，使得客户无法从他们看到的标识符中得出任何结论。虽然到目前为止，我还在等待一个这样的策略能够很好地适用的情况，但它们是值得提到的。一个巧妙的技术是使用*Knuth的乘法整数哈希*，它以可逆的方式将你的整数键映射到随机的整数，这样就不会保留和暴露任何域信息。
+- en: My main concern for the chat design was one characteristic of scalability and
+    some other requirements. Firstly, we run into a problem with distributed systems
+    where the necessity for the primary key is one central orchestrator. We rely on
+    incrementing a number to achieve uniqueness, which is a stateful operation. In
+    order to increment you have to know your predecessor and it’s hard to increment
+    concurrently for multiple competing parties. Therefore, the identifier generation
+    is either centrally at the database or involves some other complex orchestration.
+    This is especially a problem when the system demands that multiple different parts
+    should be able to construct a valid row without blocking each other.
+  id: totrans-47
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我对聊天设计的主要担忧是可扩展性的一些特性以及一些其他要求。首先，我们在分布式系统中遇到了问题，因为主键的必要性需要一个中央协调者。我们依赖于增加一个数字来实现唯一性，这是一个有状态的操作。为了增加，你必须知道你的前驱，并且对于多个竞争方来说，并发增加是很困难的。因此，标识符生成要么在数据库中心进行，要么涉及一些其他复杂的协调。当系统要求多个不同的部分能够构建一个有效的行而不相互阻塞时，这是一个特别的问题。
+- en: The Case for Random Identifiers
+  id: totrans-48
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 随机标识符的案例
+- en: While I like to argue about random identifiers, it’s easier to follow along
+    when I directly refer to the most prominent example, which is arguably the Universal
+    Unique Identifier (UUID) or Global Unique Identifier (GUID) as defined by RFC
+    9562\. When I refer to UUIDs im referring to version four for this section, since
+    it’s the version that is solely about the concept of randomness. Other versions
+    of the standard employ other concepts, for example another variant that is often
+    ridiculed is version one. It includes the MAC-Address of the generating host to
+    guarantee collision free identifiers, which elevates the argument of exposed information
+    on another level.
   id: totrans-49
-  prefs:
-  - PREF_UL
+  prefs: []
   type: TYPE_NORMAL
-  zh: 导入 Python 镜像 — `python:3.10`
-- en: Set a virtual environment
+  zh: 虽然我喜欢争论随机标识符，但当我直接引用最突出的例子时，比如RFC 9562定义的通用唯一标识符（UUID）或全局唯一标识符（GUID），更容易理解。当我提到UUID时，我指的是本节中的第四版，因为它是唯一关于随机概念版本。标准的其他版本采用其他概念，例如经常被嘲笑的另一个变体是第一版。它包括生成主机的MAC地址以确保无碰撞的标识符，这使暴露信息的问题又上升了一个层次。
+- en: Typically UUIDs are represented with hexadecimal numbers in a layout with braces
+    or hyphens, where the first number in the third group is fixed and denotes the
+    version number. Postgres output function uses the depicted layout with dashes,
+    however technically UUIDs are just 128 bit labels.
   id: totrans-50
-  prefs:
-  - PREF_UL
+  prefs: []
   type: TYPE_NORMAL
-  zh: 设置虚拟环境
-- en: Install required libraries
+  zh: 通常，UUID以十六进制数字表示，布局为花括号或连字符，其中第三组中的第一个数字是固定的，表示版本号。Postgres输出函数使用图示的带连字符的布局，然而从技术上讲，UUID只是128位的标签。
+- en: '![UUIDv4 (Image by the author)](../Images/e402e6a390003b6b42a43c743c19a450.png)'
   id: totrans-51
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 安装所需的库
-- en: Install vim editor
+  prefs: []
+  type: TYPE_IMG
+  zh: '![UUIDv4（图片由作者提供）](../Images/e402e6a390003b6b42a43c743c19a450.png)'
+- en: UUIDv4 (Image by the author)
   id: totrans-52
-  prefs:
-  - PREF_UL
+  prefs: []
   type: TYPE_NORMAL
-  zh: 安装 vim 编辑器
-- en: Expose a bash terminal
+  zh: UUIDv4（图片由作者提供）
+- en: In my concrete case, t[here](https://planetscale.com/blog/why-we-chose-nanoids-for-planetscales-api)
+    are a couple of benefits when using UUIDs. First of all, it’s a popular and long-existing
+    standard, thus it’s widely adopted and well known. RFC 9562 includes a list of
+    16 similar alternatives which were taken into account when preparing the specification.
+    Most of these identifiers are concerned with a particular problem, like trying
+    to reduce storage size while keeping reasonable collision probability, semantic
+    ordering, or better randomness. To not exceed the size of this article, I want
+    to provide a short introduction to some alternatives in order to shed some light
+    on what I mean by "improving on something". Starting with Cuid and Nanoid, which
+    are popular alternatives in the realm of web development. On the one hand, Cuid
+    has higher entropy when generating identifiers, thus reducing the probability
+    of collisions. Nanoid, on the other hand, is focused on formatting and random
+    generation by using a different layout and character alphabet. This reduces the
+    chance of collisions and, due to its simple format without special characters,
+    makes the identifier better for certain use cases. Nanoid’s layout is designed
+    to work well when included in URLs, and its alphabet can be customised per use
+    case. This flexibility allows for optimising the generated identifiers to meet
+    specific requirements, such as ensuring URL compatibility, improving human readability,
+    or making it easier to copy and paste the identifier by omitting characters like
+    dashes. There is an interesting article that discusses why the layout of unique
+    identifiers matters and how it can be tailored to specific use cases, which you
+    can read here.
   id: totrans-53
-  prefs:
-  - PREF_UL
+  prefs: []
   type: TYPE_NORMAL
-  zh: 暴露一个 bash 终端
-- en: Setting a Python Virtual Environment
+  zh: 在我的具体案例中，使用 UUIDs 有几个好处。[这里](https://planetscale.com/blog/why-we-chose-nanoids-for-planetscales-api)有几个好处。首先，它是一个流行且长期存在的标准，因此被广泛采用且广为人知。RFC
+    9562 包含了一组16个类似的替代方案，这些方案在准备规范时被考虑在内。大多数这些标识符都关注特定问题，比如在保持合理的碰撞概率的同时尝试减少存储空间，语义排序，或更好的随机性。为了不超过这篇文章的篇幅，我想简要介绍一些替代方案，以便阐明我所说的“改进某物”的含义。从
+    Cuid 和 Nanoid 开始，它们是网络开发领域中的流行替代方案。一方面，Cuid 在生成标识符时具有更高的熵，从而降低了碰撞的概率。另一方面，Nanoid
+    专注于通过不同的布局和字符集进行格式化和随机生成。这减少了碰撞的机会，由于其简单的格式且没有特殊字符，使得标识符在某些用例中表现更好。Nanoid 的布局设计得很好，可以包含在
+    URL 中，并且其字符集可以根据用例进行定制。这种灵活性允许优化生成的标识符以满足特定要求，例如确保 URL 兼容性、提高人类可读性，或者通过省略像破折号这样的字符，使标识符更容易复制和粘贴。有一篇有趣的文章讨论了为什么唯一标识符的布局很重要，以及它是如何针对特定用例进行定制的，你可以在这里阅读这篇文章。
+- en: Generally speaking, the biggest benefit of random identifiers is that they can
+    be generated anywhere and do not require coordination. As a direct consequence,
+    UUIDs take up more space. To achieve sufficient entropy, more space is required
+    compared to simply counting up sequentially. However, for most use cases, this
+    is a largely theoretical argument. When I examined my micro benchmarks, I concluded
+    that unless I’m designing a massive-scale, billion-dollar data-grave, I can safely
+    use UUIDs without significant performance concerns.
   id: totrans-54
-  prefs:
-  - PREF_H2
+  prefs: []
   type: TYPE_NORMAL
-  zh: 设置 Python 虚拟环境
-- en: 'To set up a Python virtual environment, we will use the following two helper
-    files:'
+  zh: 通常来说，随机标识符最大的好处是它们可以在任何地方生成，且不需要协调。作为直接后果，UUIDs 占用的空间更多。为了达到足够的熵，与简单地按顺序计数相比，需要更多的空间。然而，对于大多数用例来说，这主要是一个理论上的争论。当我检查我的微基准测试时，我得出结论，除非我正在设计一个大规模、价值数十亿美元的数据墓穴，否则我可以安全地使用
+    UUIDs 而不会引起重大的性能问题。
+- en: The main argument against using purely random identifiers in databases is related
+    to how databases organize data and the locality of random values. The primary
+    key is the determining factor in how the database "treats" the corresponding data.
+    Some databases, such as MySQL (InnoDB), store data in order based on the primary
+    key. In Postgres, the equivalent is a clustered index. When working with data
+    stored in order, inserting random values inevitably causes problems at larger
+    scale. Storing values randomly leads to fragmentation, constant reorganisation
+    of pages, and significant I/O overhead. This is because the database engine needs
+    to constantly rearrange the data to maintain the order dictated by the primary
+    key. As a result, the database has to perform more disk seeks and read/write operations,
+    which can significantly impact performance, especially as the dataset grows larger.
   id: totrans-55
   prefs: []
   type: TYPE_NORMAL
-  zh: 为了设置一个 Python 虚拟环境，我们将使用以下两个辅助文件：
-- en: '`requirements.txt`'
+  zh: 反对在数据库中使用纯随机标识符的主要论点与数据库如何组织数据以及随机值的局部性有关。主键是数据库“处理”相应数据的决定因素。一些数据库，如MySQL（InnoDB），根据主键的顺序存储数据。在Postgres中，等效的是聚集索引。当处理按顺序存储的数据时，随机插入在较大规模上不可避免地会导致问题。随机存储值会导致碎片化、页面持续重组和显著的I/O开销。这是因为数据库引擎需要不断重新排列数据以维持由主键指定的顺序。因此，数据库不得不执行更多的磁盘查找和读写操作，这可能会显著影响性能，尤其是在数据集变得更大时。
+- en: Even when data is not stored in order, random insertion is not optimal for indexing.
+    The B-Tree data structure, commonly used for managing indexes, is a graph structure
+    that relies on constant rebalancing to maintain its beneficial characteristics.
+    To avoid frequent rebalancing of the tree, monotonic inserts are preferred. These
+    kinds of inserts do not cause frequent rebalancing of B-Trees because they maintain
+    the natural order of the tree structure. When inserting keys in a monotonically
+    increasing or decreasing order, the new keys are always added to the rightmost
+    or leftmost leaf node of the B-Tree, respectively. This is because the new key
+    is always greater than (or less than) the existing keys in the tree. As a result,
+    the B-Tree’s structure remains mostly unchanged, and the tree only needs to be
+    rebalanced when a leaf node becomes full and needs to be split. This process of
+    rebalancing and splitting nodes is relatively infrequent and only affects a small
+    portion of the tree. On the other hand, random inserts cause the tree to be rebalanced
+    on nearly every insert. Each insertion may require traversing the tree to find
+    the appropriate position for the new key, and if a node becomes full, it needs
+    to be split and the keys redistributed. This process of rebalancing and splitting
+    nodes leads to decreased performance. While it’s not mandatory to use a B-Tree
+    index for primary keys, it’s often the default choice for a reason. B-Tree indexes
+    offer beneficial characteristics, such as efficient range queries and the ability
+    to enforce unique constraints, which are important for primary keys and should
+    not be traded off lightly.
   id: totrans-56
   prefs: []
   type: TYPE_NORMAL
-  zh: '`requirements.txt`'
-- en: '[PRE9]'
+  zh: 即使数据不是有序存储的，随机插入对于索引来说也不是最佳选择。B-Tree数据结构，常用于管理索引，是一种依赖于恒定平衡以维持其有益特性的图结构。为了避免频繁地重新平衡树，单调插入更受欢迎。这类插入不会导致B-Tree频繁重新平衡，因为它们保持了树结构的自然顺序。当以单调递增或递减的顺序插入键时，新键总是分别添加到B-Tree的最右侧或最左侧的叶节点。这是因为新键总是大于（或小于）树中现有的键。因此，B-Tree的结构基本保持不变，只有在叶节点满且需要分裂时才需要重新平衡。这种重新平衡和分裂节点的过程相对较少发生，并且只影响树的一小部分。另一方面，随机插入几乎在每次插入时都会导致树重新平衡。每次插入可能需要遍历树以找到新键的适当位置，如果节点满了，则需要分裂并重新分配键。这种重新平衡和分裂节点的过程会导致性能下降。虽然对于主键来说使用B-Tree索引不是强制性的，但通常是因为它是一个默认的选择。B-Tree索引提供了有益的特性，例如高效的范围查询和强制唯一约束的能力，这对于主键非常重要，不应轻易放弃。
+- en: In summary, it’s worth noting that random keys, such as UUIDs, can have performance
+    implications in databases. However, before diving into the details of these implications,
+    it’s essential to evaluate whether the system can handle potential performance
+    issues and if performance, specifically insert performance, will be a concern
+    at all. In my concrete case, the scale of the system does not justify a more sophisticated
+    analysis. I simply benchmarked and tested how far I could push the performance
+    using UUIDs in a lab environment and concluded that the performance would be sufficient
+    for the intended use cases. In addition, in my scenario, the system extends beyond
+    web, collisions are allowed to happen and Postgres already has built-in support
+    for UUIDs.
   id: totrans-57
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE9]'
-- en: This file defines the list of Python libraries to install in the virtual environment.
-    For example, in this case, we will install the Pandas library, version 2.0.3\.
-    Generally, I also install the wheels library, which handles C dependencies.
-  id: totrans-58
-  prefs: []
   type: TYPE_NORMAL
-  zh: 该文件定义了要在虚拟环境中安装的 Python 库列表。例如，在这种情况下，我们将安装 Pandas 库，版本为 2.0.3。通常，我还会安装 wheels
-    库，它处理 C 语言依赖。
-- en: The next helper file is the below bash script, which sets the virtual environment
-    and installs the required libraries from the `requirements.txt` file.
+  zh: 总结来说，值得注意的是，随机键，如UUID，在数据库中可能会有性能影响。然而，在深入探讨这些影响的细节之前，评估系统是否能够处理潜在的性能问题是至关重要的，以及性能，特别是插入性能，是否会成为问题。在我的具体案例中，系统的规模并不需要更复杂的分析。我只是在实验室环境中对使用UUID的性能进行了基准测试和测试，并得出结论，性能对于预期的用例来说是足够的。此外，在我的场景中，系统扩展到网络之外，允许发生冲突，Postgres已经内置了对UUID的支持。
+- en: Moving Beyond Random Values
+  id: totrans-58
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 超越随机值
+- en: Randomness implies, that order, sorting and comparing values cannot be guaranteed
+    in a semantic way. Sure you can sort an UUID lexicographically when considering
+    the text representation, but not by any characteristic like time or space. Thus
+    without secondary indexes the primary key is not very flexible when considering
+    query requirements. These limitations are well known and summarised in RFC 9562\.
+    This makes the RFC a good resource to get an idea about the evolution of these
+    identifiers. The given problems and some other UUID specific aspects lead to the
+    specification of a newer version solving some of the prior problems. Specifications
+    like the Universally Unique Lexicographically Sortable Identifier (ULID) were
+    considered in the development of RFC 9562\. Version seven of UUID serves as a
+    good example of an identifier that combines both order and randomness, making
+    it suitable for use cases where both properties are desired.
   id: totrans-59
   prefs: []
   type: TYPE_NORMAL
-  zh: 下一个辅助文件是下面的 bash 脚本，它设置虚拟环境并从 `requirements.txt` 文件中安装所需的库。
-- en: '`set_python_env.sh`'
+  zh: 随机性意味着，在语义上无法保证顺序、排序和比较值。当然，当考虑文本表示时，你可以按字典顺序对UUID进行排序，但无法根据时间或空间等任何特征进行排序。因此，在没有二级索引的情况下，主键在考虑查询需求时并不十分灵活。这些限制是众所周知的，并在RFC
+    9562中进行了总结。这使得RFC成为了解这些标识符演变的好资源。所提出的问题以及一些其他UUID特定方面导致了对一个新版本的规范，该版本解决了先前的一些问题。在RFC
+    9562的开发过程中考虑了如通用唯一字典序可排序标识符（ULID）之类的规范。UUID的第七版作为一个结合了顺序和随机性的标识符的好例子，使其适用于需要这两种属性的用例。
+- en: Before diving into identifier variants I want to point out that I often use
+    the terms order or sorting in this article very broadly. However, when looking
+    at the details, this problem domain has a more precise notion of ordering, termed
+    *k-sorting*. A sequence is considered k-sorted when each element is at most k
+    positions away from its correctly sorted position. In other words, if an element
+    in a k-sorted sequence were to be sorted, it would need to move no more than k
+    positions to the left or right to reach its final sorted location. This means
+    that when I state an identifier is sortable or has an order, it’s often only "roughly
+    sortable". The concept of k-sorting is particularly relevant when considering
+    identifiers that include a timestamp component. Due to the potential for clock
+    drift and limited precision, the order of the identifiers may not be perfect.
+    However, they will still be roughly sorted, with each element being close to its
+    correct position in the sequence. This is sufficient for many use cases where
+    strict ordering is not required, but having a general sense of order is beneficial.
   id: totrans-60
   prefs: []
   type: TYPE_NORMAL
-  zh: '`set_python_env.sh`'
-- en: '[PRE10]'
+  zh: 在深入探讨标识符变体之前，我想指出，我在本文中非常广泛地使用了“顺序”或“排序”这两个术语。然而，当查看细节时，这个问题域有一个更精确的排序概念，称为*k-排序*。当一个序列中的每个元素最多偏离其正确排序位置k个位置时，该序列被认为是k-排序的。换句话说，如果一个k-排序序列中的元素被排序，它最多需要移动k个位置到左边或右边才能到达其最终的排序位置。这意味着当我提到一个标识符是可排序的或具有顺序时，它通常只是“大致可排序的”。k-排序的概念在考虑包含时间戳组件的标识符时尤其相关。由于时钟漂移和精度有限的可能性，标识符的顺序可能并不完美。然而，它们仍然大致排序，每个元素都接近其在序列中的正确位置。这对于许多不需要严格排序但需要一般顺序感的用例来说已经足够了。
+- en: 'This section presents a straightforward concept: the identifier should remain
+    distributed while addressing the issues associated with randomness. A simple initial
+    approach is to make the identifier sortable and monotonic for inserts by prepending
+    a "distributed" deterministic value, such as the creation timestamp. This prefix
+    makes the identifier sortable and quasi-monotonic. Ignoring the layout details,
+    UUID version seven, as illustrated below, is a popular variant of this concept.'
   id: totrans-61
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE10]'
-- en: '**Note:** We use a variable (marked as `$1`) to define the environment name,
-    which will be assigned to the `PYTHON_ENV` variable. Using variables during the
-    build is a good practice, as it enables us to modify some of the image characteristics
-    without modifying the code. We will assign the variable via the Dockerfile.'
+  type: TYPE_NORMAL
+  zh: 本节提出一个简单直观的概念：标识符应保持分布式，同时解决与随机性相关的问题。一个简单的初始方法是通过在标识符前添加一个“分布式”的确定性值（例如创建时间戳）来使标识符可排序且单调递增。这个前缀使标识符可排序且准单调。忽略布局细节，如图所示，UUID版本七是一个流行的此类概念变体。
+- en: '![UUIDv7 (Image by the author)](../Images/b6cfbff8a948009a4ec8b02173af0ba3.png)'
   id: totrans-62
   prefs: []
-  type: TYPE_NORMAL
-  zh: '**注意：** 我们使用一个变量（标记为`$1`）来定义环境名称，该名称将被赋值给`PYTHON_ENV`变量。在构建过程中使用变量是一种良好的做法，因为它使我们能够在不修改代码的情况下修改镜像的某些特性。我们将在Dockerfile中为变量赋值。'
-- en: 'Let’s explain the following concatenate code from the above bash script that
-    sets the virtual environment:'
+  type: TYPE_IMG
+  zh: '![UUIDv7（作者图片）](../Images/b6cfbff8a948009a4ec8b02173af0ba3.png)'
+- en: UUIDv7 (Image by the author)
   id: totrans-63
   prefs: []
   type: TYPE_NORMAL
-  zh: 让我们解释一下来自上述bash脚本的以下拼接代码，它设置了虚拟环境：
-- en: '[PRE11]'
+  zh: UUIDv7（作者图片）
+- en: Interestingly, the specification describes some parameters to tune which are
+    worth to discuss. While the first 48 bits are an Unix Epoch Timestamp, the remaining
+    74 bits are filled with random values. However the specification suggests different
+    methods regarding the use case. Either monotonicity is more important or randomness.
+    Does the use case demand more entropy, use more space for randomness or stronger
+    algorithmic guarantees. Does the use case demand stronger monotonicity, use a
+    randomly seeded counter. Taking into account the previously discussed drawbacks,
+    the tradeoffs repeat. More randomness means less performance, while increasingly
+    accurate monotonicity increases performance but introduces predictability. This
+    seems the central point of discussion when looking at identifiers like Cuid2,
+    where on their [github](https://github.com/paralleldrive/cuid2) repository the
+    argument against monotonicity is emphasised. Another close relative is ULID which
+    partly inspired version seven of UUID. When comparing ULID and UUID, it appears
+    that while both have the same concept of introducing a time based component, UUID
+    aims to be more rigid in specification. ULID has some open issues regarding the
+    distributed generation function and gaps in the specification. So generally speaking
+    I think its advisable to use UUID over other ULID implementations.
   id: totrans-64
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE11]'
-- en: 'The above three lines of code include three concatenate expressions:'
+  type: TYPE_NORMAL
+  zh: 有趣的是，规范描述了一些值得讨论的调整参数。虽然前48位是Unix纪元时间戳，但剩余的74位填充了随机值。然而，规范建议针对不同用例采用不同的方法。要么单调性更重要，要么随机性更重要。用例是否需要更多的熵，使用更多的随机空间，或者更强的算法保证？用例是否需要更强的单调性，使用随机种子计数器。考虑到之前讨论的缺点，权衡再次出现。更多的随机性意味着更低的性能，而越来越精确的单调性提高了性能，但引入了可预测性。这似乎是讨论像Cuid2这样的标识符时的中心点，在其[github](https://github.com/paralleldrive/cuid2)存储库中，强调了对单调性的反对。另一个密切相关的相对者是ULID，它部分启发了UUID的第七版。在比较ULID和UUID时，似乎两者都引入了基于时间的组件的概念，但UUID旨在在规范上更加严格。ULID在分布式生成函数和规范中的空白方面有一些开放问题。所以总的来说，我认为使用UUID比其他ULID实现更可取。
+- en: 'Building upon the concept of compositional identifiers, we can explore the
+    designs that prioritise distributed concurrent generation across multiple hosts.
+    These variants include a machine identifier instead of, or in combination with,
+    a timestamp component. UUIDs, for instance, offer variants that incorporate a
+    machine identifier, either in place of or alongside a timestamp component. This
+    approach is exemplified by Snowflake identifiers. They are more compact than UUIDs,
+    have a different structure and are composed of three main parts:'
   id: totrans-65
   prefs: []
   type: TYPE_NORMAL
-  zh: 上述三行代码包括三个拼接表达式：
-- en: First, the `python3 -m venv /opt/$PYTHON_ENV` set a virtual environment with
-    the `venv` command
+  zh: 在组合标识符的概念基础上，我们可以探索优先考虑在多个主机上分布式并发生成的设计。这些变体包括机器标识符，而不是时间戳组件，或者与时间戳组件结合使用。例如，UUID提供了包含机器标识符的变体，可以是时间戳组件的替代品，也可以与时间戳组件一起使用。这种做法以Snowflake标识符为例。它们比UUID更紧凑，结构不同，由三个主要部分组成：
+- en: '![Snowflake ID (Image by the author)](../Images/97e934bf0d91f66d318c788048aff185.png)'
   id: totrans-66
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 第一，使用`python3 -m venv /opt/$PYTHON_ENV`命令设置一个虚拟环境。
-- en: Second, add the virtual environment path to the `PATH` variable
+  prefs: []
+  type: TYPE_IMG
+  zh: '![Snowflake ID（作者图片）](../Images/97e934bf0d91f66d318c788048aff185.png)'
+- en: Snowflake ID (Image by the author)
   id: totrans-67
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 第二，向`PATH`变量中添加虚拟环境路径。
-- en: Third, add to the `.bashrc` file the activate command of the environment. This
-    will ensure that whenever we launch the terminal, it will activate this virtual
-    environment by default (otherwise, you will have to do it manually upon the launch
-    of the environment)
-  id: totrans-68
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 第三，向`.bashrc`文件中添加环境激活命令。这将确保每次启动终端时，默认激活这个虚拟环境（否则，你需要在启动环境时手动激活）。
-- en: Once the environment is set, we use the `source` command to activate the environment,
-    and the `pip3` command to install the libraries inside the environment.
-  id: totrans-69
   prefs: []
   type: TYPE_NORMAL
-  zh: 环境设置完成后，我们使用`source`命令激活环境，并使用`pip3`命令在环境中安装库。
-- en: Creating a Dockerfile
+  zh: Snowflake ID（作者图片）
+- en: 'Timestamp (41 bits): Represents the milliseconds since a custom epoch (e.g.
+    November 4th, 2010). This provides a time-based component that ensures the IDs
+    are roughly sortable, but is potentially more compact depending on the epoch chosen.'
+  id: totrans-68
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: 时间戳（41位）：表示自自定义纪元（例如2010年11月4日）以来的毫秒数。这提供了一个基于时间的组件，确保ID大致可排序，但根据选择的纪元，可能更加紧凑。
+- en: 'Worker (10 bits): Represents the unique identifier of the worker (or machine)
+    that generated the identifier. This allows multiple machines to generate identifiers
+    in parallel without collisions.'
+  id: totrans-69
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: 工作者（10位）：表示生成标识符的工作者（或机器）的唯一标识符。这允许多台机器并行生成标识符而不会发生冲突。
+- en: 'Sequence number (12 bits): Represents a sequence number that increments for
+    every identifier generated within the same millisecond by the same worker. This
+    ensures that multiple identifiers generated by the same worker within the same
+    millisecond are unique.'
   id: totrans-70
   prefs:
-  - PREF_H2
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 创建Dockerfile
-- en: After we review the helper files, let's see how they are incorporated inside
-    the below Dockerfile.
+  zh: 序列号（12位）：表示每个标识符生成的序列号，该标识符由同一工作者在相同毫秒内生成。这确保了同一工作者在相同毫秒内生成的多个标识符是唯一的。
+- en: 'This structure differs from UUIDs in several ways. First, Snowflake identifiers
+    do not include a purely random component. Instead, they combine a timestamp, a
+    worker identifier, and a sequence number to generate unique identifiers that are
+    sortable and can be generated in a distributed manner. Second, they are more compact,
+    using only 64 bits compared to the 128 bits used by UUIDs. The combination of
+    timestamp, worker identifier, and sequence number in Snowflake provides several
+    advantages:'
   id: totrans-71
   prefs: []
   type: TYPE_NORMAL
-  zh: 在审查了辅助文件后，让我们看看它们如何在下面的Dockerfile中被引用。
-- en: '`Dockerfile`'
+  zh: 这种结构与UUID在几个方面有所不同。首先，Snowflake标识符不包含纯随机组件。相反，它们结合时间戳、工作者标识符和序列号来生成可排序且可分布式生成的唯一标识符。其次，它们更紧凑，仅使用64位，而UUID使用128位。Snowflake中的时间戳、工作者标识符和序列号的组合提供了几个优点：
+- en: 'Monotonic sequence: The timestamp component ensures that IDs are roughly sortable,
+    as they are generated in a monotonically increasing order.'
   id: totrans-72
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: '`Dockerfile`'
-- en: '[PRE12]'
+  zh: 单调序列：时间戳组件确保ID可以大致排序，因为它们是按单调递增顺序生成的。
+- en: 'Semantic order: The timestamp also provides a semantic meaning to the order
+    of the identifier, as they represent the creation time of the entity.'
   id: totrans-73
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE12]'
-- en: As you can see, we are using the same image — `python:3.10`as our base image.
-  id: totrans-74
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 如你所见，我们使用相同的镜像——`python:3.10`作为我们的基础镜像。
-- en: Next, we set an argument named `PYTHON_ENV` with the `ARG` command to define
-    the virtual environment name. We set`my_env` as the default value, which can be
-    modified during the build time using the `arg` argument. We use the `PYTHON_ENV`
-    argument to set an environment variable as well.
+  zh: 语义顺序：时间戳还提供了对标识符顺序的语义意义，因为它们代表了实体的创建时间。
+- en: 'Distributed guarantees: The worker component allows multiple machines to generate
+    identifiers in parallel without collisions.'
+  id: totrans-74
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: 分布式保证：工作者组件允许多台机器并行生成标识符而不会发生冲突。
+- en: This compact and structured form is particularly useful in large-scale distributed
+    systems, such as Twitter or Discord, where they have been adopted. In this context,
+    it’s often important to consider the implications of time precision and clock
+    drift of machines. Perfect synchronisation and unlimited precision *may* not be
+    available to the *average* system. However, for most people, including myself,
+    this is a theoretical consideration, as we are not working on extremely large-scale
+    software systems at the time of writing.
   id: totrans-75
   prefs: []
   type: TYPE_NORMAL
-  zh: 接下来，我们使用`ARG`命令设置一个名为`PYTHON_ENV`的参数，用于定义虚拟环境名称。我们将`my_env`设置为默认值，并且可以在构建时使用`arg`参数进行修改。我们还使用`PYTHON_ENV`参数来设置一个环境变量。
-- en: Before setting the virtual environment, we will create inside the image a new
-    library under the root folder named `requirements` and use the `COPY` command
-    to copy the above helper files — `requirements.txt` and `set_my_python.sh` to
-    the `requirements` folder.
+  zh: 这种紧凑且结构化的形式在大型分布式系统中特别有用，例如Twitter或Discord，它们已经采用了这种形式。在这种情况下，通常需要考虑机器的时间精度和时钟漂移的影响。完美的同步和无限精度*可能*不是*平均*系统可用的。然而，对于大多数人，包括我自己，这只是一个理论上的考虑，因为我们当时没有在编写极大规模的软件系统。
+- en: Before ending this section, I want to provide some inspiration on how prior
+    identifiers can be extended without a specific database-related problem in mind.
+    A well-known identifier format, which many readers may be familiar with, is the
+    one used by Stripe. Consider this example taken directly from their documentation
+    of a customer object, where the identifier includes a topic-specific prefix.
   id: totrans-76
   prefs: []
   type: TYPE_NORMAL
-  zh: 在设置虚拟环境之前，我们将在镜像的根目录下创建一个名为`requirements`的新文件夹，并使用`COPY`命令将上述辅助文件——`requirements.txt`和`set_my_python.sh`复制到`requirements`文件夹中。
-- en: Next, we call the bash script — `set_my_python.sh` , which sets the virtual
-    environment and installs the required libraries. As mentioned above, we use the
-    `PYTHON_ENV` variable as an argument with the `set_my_python.sh` file to set the
-    virtual environment name dynamically.
+  zh: 在结束本节之前，我想提供一些关于如何在不考虑特定数据库相关问题的前提下扩展先前标识符的灵感。一个广为人知的标识符格式，许多读者可能熟悉，就是Stripe使用的格式。考虑以下直接从他们客户对象文档中摘取的例子，其中标识符包含一个特定主题的前缀。
+- en: '![Stripe Customer ID (Image by the author)](../Images/10414cd45573ece9a920e5bca73a13ac.png)'
   id: totrans-77
   prefs: []
-  type: TYPE_NORMAL
-  zh: 接下来，我们调用bash脚本`set_my_python.sh`，该脚本设置虚拟环境并安装所需的库。如上所述，我们使用`PYTHON_ENV`变量作为参数，配合`set_my_python.sh`文件动态设置虚拟环境名称。
-- en: We use the `apt` command to install **vim** — a CLI editor. This will enable
-    us to edit code on via the container CLI.
+  type: TYPE_IMG
+  zh: '![Stripe客户ID（作者提供图片）](../Images/10414cd45573ece9a920e5bca73a13ac.png)'
+- en: Stripe Customer ID (Image by the author)
   id: totrans-78
   prefs: []
   type: TYPE_NORMAL
-  zh: 我们使用`apt`命令安装**vim**——一个CLI编辑器。这样我们就可以通过容器CLI编辑代码了。
-- en: 'Last but not least, use the `CMD` command to launch a shell terminal using
-    bash:'
+  zh: Stripe客户ID（作者提供图片）
+- en: The central concern of this design from what I know is the clarity or transparency
+    of the identifier. A customer identifier can be immediately associated with the
+    customer entity without any deeper knowledge of the domain. However this concept
+    can maintain compatibility with UUID, or whatever identifier it’s based on, when
+    the prefix is not incorporated into the database layer. A good example of a generalisation
+    of this concept is [typeid](https://github.com/jetify-com/typeid).
   id: totrans-79
   prefs: []
   type: TYPE_NORMAL
-  zh: 最后但同样重要的是，使用`CMD`命令启动一个bash终端：
-- en: '[PRE13]'
+  zh: 从我所知的情况来看，这个设计的核心关注点是标识符的清晰度或透明度。客户标识符可以立即与客户实体关联，而无需深入了解领域。然而，当前缀未纳入数据库层时，这个概念可以与UUID或其基于的任何标识符保持兼容。这个概念的一般化例子是[typeid](https://github.com/jetify-com/typeid)。
+- en: A Useful Trick Along the Way
   id: totrans-80
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE13]'
-- en: 'At this point, we have the below files in the local folder:'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 途中一个有用的技巧
+- en: As a final reflection on identifier design, I want to briefly explore some considerations
+    unique to my initially proposed chat system. While deciding to use a variant of
+    UUID was relatively straightforward, I encountered a challenge when enabling optimistic
+    updates. To provide a seamless user experience where messages appear instantly
+    without waiting for server confirmation, generating identifiers on the client
+    side becomes necessary. However, this approach introduces potential complexities
+    and safety concerns.
   id: totrans-81
   prefs: []
   type: TYPE_NORMAL
-  zh: 此时，我们在本地文件夹中有以下文件：
-- en: '[PRE14]'
+  zh: 作为对标识符设计的最终反思，我想简要探讨一些与我最初提出的聊天系统独特的考虑因素。虽然决定使用UUID的变体相对简单，但在启用乐观更新时，我遇到了挑战。为了提供一个无缝的用户体验，消息可以立即显示而无需等待服务器确认，客户端生成标识符成为必要。然而，这种方法引入了潜在的复杂性和安全担忧。
+- en: To address this issue, I devised a mechanism where the server generates a separate
+    primary key while still allowing the client to use UUIDs for optimistic updates.
+    When a user sends a new message, the client generates a UUID and optimistically
+    displays the message in the chat interface. The client sends the UUID along with
+    the message data to the server. The server then creates the message record using
+    the client-provided UUID and generates a separate primary key for the message,
+    storing both the UUID and the primary key in the database record.
   id: totrans-82
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE14]'
-- en: 'Let’s now go ahead and build the image with the `docker build` command:'
+  type: TYPE_NORMAL
+  zh: 为了解决这个问题，我设计了一种机制，其中服务器在允许客户端使用UUID进行乐观更新的同时生成一个单独的主键。当用户发送新消息时，客户端生成一个UUID并在聊天界面上乐观地显示消息。客户端将UUID与消息数据一起发送到服务器。然后，服务器使用客户端提供的UUID创建消息记录，并为消息生成一个单独的主键，同时在数据库记录中存储UUID和主键。
+- en: Upon successful creation of the message record, the server sends the generated
+    primary key back to the client as part of the response. The client stores the
+    primary key alongside the UUID for future reference. For subsequent actions related
+    to the message, such as edits or deletions, the client can send either the UUID
+    or the primary key to the server. The server uses the primary key to quickly locate
+    the message record in the database and verifies that the provided primary key
+    matches the stored UUID. If there is a match, the server proceeds with the requested
+    action. If there is no match, the server rejects the request, indicating a potential
+    data inconsistency or tampering attempt.
   id: totrans-83
   prefs: []
   type: TYPE_NORMAL
-  zh: 现在让我们继续使用`docker build`命令构建镜像：
-- en: '[PRE15]'
+  zh: 在成功创建消息记录后，服务器将生成的主键作为响应的一部分发送回客户端。客户端将主键与UUID一起存储，以备将来参考。对于与消息相关的后续操作，例如编辑或删除，客户端可以向服务器发送UUID或主键。服务器使用主键快速定位数据库中的消息记录，并验证提供的主键是否与存储的UUID匹配。如果匹配，服务器将执行请求的操作。如果不匹配，服务器将拒绝请求，表明可能存在数据不一致或篡改尝试。
+- en: To enable fast lookups based on the UUID, I implemented a hash index on the
+    server that maps UUIDs to their corresponding primary keys. This hash index allows
+    for efficient O(1) lookups, enabling the server to quickly retrieve the primary
+    key associated with a given UUID. By keeping the hash index in memory, the server
+    can perform these lookups without accessing the disk, minimising latency. However,
+    I acknowledge that the hash index introduces an additional overhead during message
+    insertion. The server needs to generate the primary key and store it alongside
+    the UUID, which may slightly increase the latency of insert operations. Nevertheless,
+    I consider this trade-off acceptable given the benefits of data integrity and
+    efficient lookups.
   id: totrans-84
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE15]'
-- en: 'Let’s run again the docker images command to review the current images:'
+  type: TYPE_NORMAL
+  zh: 为了基于UUID实现快速查找，我在服务器上实现了一个哈希索引，将UUID映射到它们对应的唯一键。这个哈希索引允许进行高效的O(1)查找，使服务器能够快速检索与给定UUID关联的主键。通过将哈希索引保留在内存中，服务器可以在不访问磁盘的情况下执行这些查找，从而最小化延迟。然而，我承认哈希索引在消息插入期间引入了额外的开销。服务器需要生成主键并将其与UUID一起存储，这可能会略微增加插入操作的延迟。尽管如此，鉴于数据完整性和高效查找的好处，我认为这种权衡是可以接受的。
+- en: This approach aims to leverage the advantages of using UUIDs on the client for
+    optimistic updates while ensuring data integrity and efficient lookups on the
+    server side. The server generates a separate primary key, maintains a hash index
+    for fast UUID-to-primary key lookups, and validates the UUID-primary key pair
+    on subsequent requests. Although there is an insert performance footprint, I believe
+    the overall benefits of this approach outweigh the drawbacks in this context.
   id: totrans-85
   prefs: []
   type: TYPE_NORMAL
-  zh: 让我们再次运行docker images命令，查看当前镜像：
-- en: '[PRE16]'
+  zh: 这种方法旨在利用客户端使用UUID进行乐观更新的优势，同时确保服务器端的数据完整性和高效查找。服务器生成一个单独的主键，维护一个用于快速UUID到主键查找的哈希索引，并在后续请求中验证UUID-主键对。尽管存在插入性能开销，但我相信这种方法在此环境中的整体好处超过了缺点。
+- en: Some Final Thoughts
   id: totrans-86
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE16]'
-- en: As you can note, adding the virtual environment and installing the packages
-    added about 250 Mb to the image size.
-  id: totrans-87
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 正如你所注意到的，添加虚拟环境并安装包后，镜像大小增加了大约250MB。
-- en: Running the Python Environment
-  id: totrans-88
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
-  zh: 运行Python环境
-- en: 'After we built the image, let’s launch the image with the `docker run` command
-    and check if the above properties are defined as expected:'
+  zh: 一些最后的思考
+- en: After writing this article I realise why so much content in this domain tends
+    to be very superficial and vague. While it seems simple on first sight, the choice
+    of the right primary key comes with a surprising amount of tradeoffs, variants,
+    technical details and implications. However this article is pretty much a dressed
+    up version of my very fragmented notes of this topic and I hope it provides added
+    value for others who are looking to gain a deeper understanding of primary key
+    selection. The goal was to go beyond the typical high-level advice and dive into
+    the nuances and considerations that factor into choosing an appropriate primary
+    key for a given database table or entity. By examining the different types of
+    keys, their pros and cons, and the scenarios they are best suited for, readers
+    should come away with a more comprehensive view of this fundamental aspect of
+    database design.
+  id: totrans-87
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在撰写这篇文章后，我意识到为什么这个领域的内容往往非常肤浅和模糊。虽然乍一看似乎很简单，但选择合适的首选键伴随着大量的权衡、变体、技术细节和影响。然而，这篇文章基本上是我对这个主题非常零散的笔记的整理版本，我希望它能为那些希望更深入理解主键选择的人提供额外的价值。目标是超越典型的宏观建议，深入探讨在选择特定数据库表或实体适当的主键时需要考虑的细微差别和考量。通过考察不同类型的键、它们的优缺点以及它们最适合的场景，读者应该能够对这个数据库设计基本方面有一个更全面的了解。
+- en: Do not hesitate to contact me when you find something wrong, I tried to be as
+    precise as possible for the format of a blog post. For that connect with me at
+    [mastodon](https://mastodon.social/@heilmela) or [x.com](https://x.com/heilmela).
+  id: totrans-88
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如果您发现有什么错误，请随时联系我，我尽量在博客文章的格式上做到尽可能精确。为此，请通过[mastodon](https://mastodon.social/@heilmela)或[x.com](https://x.com/heilmela)与我联系。
+- en: '**Further Readings & Resources**'
   id: totrans-89
-  prefs: []
+  prefs:
+  - PREF_H2
   type: TYPE_NORMAL
-  zh: 构建完镜像后，让我们使用`docker run`命令启动镜像，并检查上述属性是否按预期定义：
-- en: '[PRE17]'
+  zh: '**进一步阅读与资源**'
+- en: '[**RFC 9562: Universally Unique IDentifiers (UUIDs)**](https://datatracker.ietf.org/doc/html/rfc9562#name-uuidv4-field-and-bit-layout)'
   id: totrans-90
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE17]'
-- en: 'This launches the image in interactive mode, and opens a bash terminal as expected:'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+  zh: '[**RFC 9562: 全局唯一标识符 (UUIDs)**](https://datatracker.ietf.org/doc/html/rfc9562#name-uuidv4-field-and-bit-layout)'
+- en: ''
   id: totrans-91
-  prefs: []
+  prefs:
+  - PREF_BQ
   type: TYPE_NORMAL
-  zh: 这将以交互模式启动镜像，并按预期打开一个bash终端：
-- en: '![](../Images/6898d42a4462a0bbb0ea5a3826cada26.png)'
+- en: '[**Identity Crisis: Sequence v. UUID as Primary Key**](https://brandur.org/nanoglyphs/026-ids)'
   id: totrans-92
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/6898d42a4462a0bbb0ea5a3826cada26.png)'
-- en: Launching the container via the shell terminal (screenshot by the author)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+  zh: '[**身份危机：序列与UUID作为主键的比较**](https://brandur.org/nanoglyphs/026-ids)'
+- en: ''
   id: totrans-93
-  prefs: []
+  prefs:
+  - PREF_BQ
   type: TYPE_NORMAL
-  zh: 通过 shell 终端启动容器（截图由作者提供）
-- en: As you can notice in the above screenshot, it launched the container inside
-    the bash terminal, and the virtual environment is set as expected as `my_env`.
-    The `pandas` library was installed and can be loaded, and we can now edit files
-    from the terminal.
+- en: '[**GitHub – ulid/spec: The canonical spec for ulid**](https://github.com/ulid/spec)'
   id: totrans-94
-  prefs: []
+  prefs:
+  - PREF_BQ
   type: TYPE_NORMAL
-  zh: 正如您在上面的截图中所看到的，它在 bash 终端内启动了容器，并且虚拟环境已按预期设置为`my_env`。`pandas`库已经安装并可以加载，我们现在可以从终端编辑文件。
-- en: One issue to take care of is that the container is still ephemeral. Therefore,
-    any code we create inside the image is not exportable and will be lost after we
-    stop the container from running.
+  zh: '[**GitHub – ulid/spec: ulid的规范**](https://github.com/ulid/spec)'
+- en: ''
   id: totrans-95
-  prefs: []
+  prefs:
+  - PREF_BQ
   type: TYPE_NORMAL
-  zh: 需要注意的一个问题是容器仍然是临时的。因此，我们在镜像内创建的任何代码都无法导出，并且在停止容器运行后将会丢失。
-- en: 'A simple solution is to mount a volume with the `volume` argument. For simplicity,
-    we will go ahead and mount the local folder, where we keep the Dockerfile and
-    the helper files, to a new folder inside the container named `my_scripts`:'
+- en: '[**The Problem with Using a UUID Primary Key in MySQL – PlanetScale**](https://planetscale.com/blog/the-problem-with-using-a-uuid-primary-key-in-mysql)'
   id: totrans-96
-  prefs: []
+  prefs:
+  - PREF_BQ
   type: TYPE_NORMAL
-  zh: 一个简单的解决方案是使用`volume`参数挂载一个卷。为了简便起见，我们将继续挂载本地文件夹，其中包含 Dockerfile 和辅助文件，挂载到容器内一个名为`my_scripts`的新文件夹中：
-- en: '[PRE18]'
+  zh: '[**在MySQL中使用UUID主键的问题 – PlanetScale**](https://planetscale.com/blog/the-problem-with-using-a-uuid-primary-key-in-mysql)'
+- en: ''
   id: totrans-97
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE18]'
-- en: 'And here is the output:'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[**GitHub – paralleldrive/cuid2: Next generation guids. Secure, collision-resistant
+    ids optimized for…**](https://github.com/paralleldrive/cuid2)'
   id: totrans-98
-  prefs: []
+  prefs:
+  - PREF_BQ
   type: TYPE_NORMAL
-  zh: 这是输出结果：
-- en: '![](../Images/a8623245254898dcff248d1bac468805.png)'
+  zh: '[**GitHub – paralleldrive/cuid2: 新一代GUID。安全、防碰撞的ID，针对…**](https://github.com/paralleldrive/cuid2)'
+- en: ''
   id: totrans-99
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/a8623245254898dcff248d1bac468805.png)'
-- en: Mounting a local volume to the container (screenshot by the author)
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+- en: '[***Announcing Snowflake***](https://blog.x.com/engineering/en_us/a/2010/announcing-snowflake)'
   id: totrans-100
-  prefs: []
+  prefs:
+  - PREF_BQ
   type: TYPE_NORMAL
-  zh: 将本地卷挂载到容器中（截图由作者提供）
-- en: Once the folder is mounted, any file that is created, modified, or deleted from
-    the mounted folder inside the container will be reflected to the local folder.
-    This enables you to maintain your code when stopping the container.
+  zh: '[***宣布Snowflake***](https://blog.x.com/engineering/en_us/a/2010/announcing-snowflake)'
+- en: ''
   id: totrans-101
-  prefs: []
+  prefs:
+  - PREF_BQ
   type: TYPE_NORMAL
-  zh: 一旦文件夹被挂载，容器内挂载文件夹中创建、修改或删除的任何文件将会反映到本地文件夹。这使得在停止容器时能够保持代码的更新。
-- en: Summary
+- en: '[**Why we chose NanoIDs for PlanetScale’s API – PlanetScale**](https://planetscale.com/blog/why-we-chose-nanoids-for-planetscales-api)'
   id: totrans-102
   prefs:
-  - PREF_H1
+  - PREF_BQ
   type: TYPE_NORMAL
-  zh: 总结
-- en: In this tutorial, we reviewed how to set a dockerized Python environment using
-    the command line. While this is neither a practical nor recommended approach to
-    develop with Python, it is a great learning experience of Docker core commands
-    and basic functionalities. We show how we can easily take a built-in image and
-    customize it according to our needs. Last but not least, we saw how to mount a
-    local folder to the container with the volume argument to transfer the container
-    from an ephemeral mode to a persistent mode.
+  zh: '[**为什么我们为PlanetScale的API选择了NanoIDs – PlanetScale**](https://planetscale.com/blog/why-we-chose-nanoids-for-planetscales-api)'
+- en: ''
   id: totrans-103
-  prefs: []
+  prefs:
+  - PREF_BQ
   type: TYPE_NORMAL
-  zh: 在本教程中，我们回顾了如何使用命令行设置 Docker 化的 Python 环境。虽然这既不是开发 Python 的实用方法，也不是推荐的方法，但它是学习
-    Docker 核心命令和基本功能的一个很好的体验。我们展示了如何轻松地使用内置镜像并根据我们的需求对其进行定制。最后但同样重要的是，我们展示了如何使用卷参数将本地文件夹挂载到容器中，将容器从临时模式转为持久模式。
-- en: Resources
+- en: '[**GitHub – twitter-archive/snowflake: Snowflake is a network service for generating
+    unique ID numbers…**](https://github.com/twitter-archive/snowflake)'
   id: totrans-104
   prefs:
-  - PREF_H1
+  - PREF_BQ
   type: TYPE_NORMAL
-  zh: 资源
-- en: A full tutorial for setting up a Dockerized Python environment with VScode and
-    the Dev Containers — [https://github.com/RamiKrispin/vscode-python](https://github.com/RamiKrispin/vscode-python)
+  zh: '[**GitHub – twitter-archive/snowflake: Snowflake是一个生成唯一ID数字的网络服务…**](https://github.com/twitter-archive/snowflake)'
+- en: ''
   id: totrans-105
   prefs:
-  - PREF_UL
+  - PREF_BQ
   type: TYPE_NORMAL
-  zh: 使用 VScode 和 Dev Containers 设置 Docker 化 Python 环境的完整教程 — [https://github.com/RamiKrispin/vscode-python](https://github.com/RamiKrispin/vscode-python)
-- en: Setting a dockerized Python development environment with GitHub template — [https://medium.com/@rami.krispin/setting-a-dockerized-python-development-environment-template-de2400c4812b](https://medium.com/@rami.krispin/setting-a-dockerized-python-development-environment-template-de2400c4812b)
+- en: '[**GitHub – jetify-com/typeid: Type-safe, K-sortable, globally unique identifier
+    inspired by Stripe…**](https://github.com/jetify-com/typeid)'
   id: totrans-106
   prefs:
-  - PREF_UL
+  - PREF_BQ
   type: TYPE_NORMAL
-  zh: 使用 GitHub 模板设置 Docker 化 Python 开发环境 — [https://medium.com/@rami.krispin/setting-a-dockerized-python-development-environment-template-de2400c4812b](https://medium.com/@rami.krispin/setting-a-dockerized-python-development-environment-template-de2400c4812b)
-- en: Docker vs. virtual environment — [https://medium.com/@rami.krispin/running-python-r-with-docker-vs-virtual-environment-4a62ed36900f](https://medium.com/@rami.krispin/running-python-r-with-docker-vs-virtual-environment-4a62ed36900f)
-  id: totrans-107
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: Docker 与虚拟环境的对比 — [https://medium.com/@rami.krispin/running-python-r-with-docker-vs-virtual-environment-4a62ed36900f](https://medium.com/@rami.krispin/running-python-r-with-docker-vs-virtual-environment-4a62ed36900f)
-- en: Dockerfile reference — [https://docs.docker.com/engine/reference/builder/](https://docs.docker.com/engine/reference/builder/)
-  id: totrans-108
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: Dockerfile 参考 — [https://docs.docker.com/engine/reference/builder/](https://docs.docker.com/engine/reference/builder/)
+  zh: '[**GitHub – jetify-com/typeid: 受Stripe启发的类型安全、K-可排序、全局唯一标识符…**](https://github.com/jetify-com/typeid)'

@@ -1,81 +1,380 @@
-- en: Advanced ETL Techniques for Beginners
+- en: Delta Lake – Type widening
   id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
-  zh: 初学者的高级ETL技巧
-- en: 原文：[https://towardsdatascience.com/advanced-etl-techniques-for-beginners-03c404f0f0ac?source=collection_archive---------0-----------------------#2024-02-03](https://towardsdatascience.com/advanced-etl-techniques-for-beginners-03c404f0f0ac?source=collection_archive---------0-----------------------#2024-02-03)
+  zh: Delta Lake – 类型扩展
+- en: 原文：[https://towardsdatascience.com/delta-lake-type-widening-82935384a0f5](https://towardsdatascience.com/delta-lake-type-widening-82935384a0f5)
   id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
-  zh: 原文：[https://towardsdatascience.com/advanced-etl-techniques-for-beginners-03c404f0f0ac?source=collection_archive---------0-----------------------#2024-02-03](https://towardsdatascience.com/advanced-etl-techniques-for-beginners-03c404f0f0ac?source=collection_archive---------0-----------------------#2024-02-03)
-- en: On a scale from 1 to 10 how good are your data ingestion skills?
+  zh: 原文：[https://towardsdatascience.com/delta-lake-type-widening-82935384a0f5](https://towardsdatascience.com/delta-lake-type-widening-82935384a0f5)
+- en: '![Photo by Luca Florio on Unsplash](../Images/acace178c5ac1b448730e038c86a9cb0.png)'
   id: totrans-2
-  prefs:
-  - PREF_H2
-  type: TYPE_NORMAL
-  zh: 在1到10的范围内，你的数据摄取技能如何？
-- en: '[](https://mshakhomirov.medium.com/?source=post_page---byline--03c404f0f0ac--------------------------------)[![💡Mike
-    Shakhomirov](../Images/bc6895c7face3244d488feb97ba0f68e.png)](https://mshakhomirov.medium.com/?source=post_page---byline--03c404f0f0ac--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--03c404f0f0ac--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--03c404f0f0ac--------------------------------)
-    [💡Mike Shakhomirov](https://mshakhomirov.medium.com/?source=post_page---byline--03c404f0f0ac--------------------------------)'
+  prefs: []
+  type: TYPE_IMG
+  zh: '![由 Luca Florio 在 Unsplash 上提供的图片](../Images/acace178c5ac1b448730e038c86a9cb0.png)'
+- en: Photo by [Luca Florio](https://unsplash.com/@elleflorio?utm_source=medium&utm_medium=referral)
+    on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
   id: totrans-3
   prefs: []
   type: TYPE_NORMAL
-  zh: '[](https://mshakhomirov.medium.com/?source=post_page---byline--03c404f0f0ac--------------------------------)[![💡Mike
-    Shakhomirov](../Images/bc6895c7face3244d488feb97ba0f68e.png)](https://mshakhomirov.medium.com/?source=post_page---byline--03c404f0f0ac--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--03c404f0f0ac--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--03c404f0f0ac--------------------------------)
-    [💡Mike Shakhomirov](https://mshakhomirov.medium.com/?source=post_page---byline--03c404f0f0ac--------------------------------)'
-- en: ·Published in [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--03c404f0f0ac--------------------------------)
-    ·14 min read·Feb 3, 2024
+  zh: 图片由 [Luca Florio](https://unsplash.com/@elleflorio?utm_source=medium&utm_medium=referral)
+    在 [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral) 提供
+- en: Delta Lake is on its way to releasing a new major version, and, of course, there
+    are plenty of features that everyone in the community widely expects. One of them
+    is called Type Widening and this post will be dedicated to explaining what it
+    is and why it is useful.
   id: totrans-4
   prefs: []
   type: TYPE_NORMAL
-  zh: ·发表于[Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--03c404f0f0ac--------------------------------)
-    ·14分钟阅读·2024年2月3日
-- en: --
+  zh: Delta Lake 正在发布新的大版本，当然，社区中每个人都广泛期待的功能有很多。其中之一被称为类型扩展，本文将致力于解释它是什么以及为什么它是有用的。
+- en: '* * *'
   id: totrans-5
   prefs: []
   type: TYPE_NORMAL
-  zh: --
-- en: '![](../Images/93a1d86b6ee30e8f553af64221b5df98.png)'
+  zh: '* * *'
+- en: The only constant in life is change – Heraclitus
   id: totrans-6
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/93a1d86b6ee30e8f553af64221b5df98.png)'
-- en: Photo by [Blake Connally](https://unsplash.com/@blakeconnally?utm_source=medium&utm_medium=referral)
-    on [Unsplash](https://unsplash.com/?utm_source=medium&utm_medium=referral)
-  id: totrans-7
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 由[Blake Connally](https://unsplash.com/@blakeconnally?utm_source=medium&utm_medium=referral)拍摄，来自[Unsplash](https://unsplash.com/?utm_source=medium&utm_medium=referral)
-- en: Data ingestion is a crucial step in data engineering. Data engineers load huge
-    amounts of data into various database systems for further transformation and processing.
-    While dealing with relatively small amounts of data on staging we are in luck
-    not running out of memory, working on production data pipelines with terabytes
-    (or even petabytes) of records often turns into a real challenge. Existing ETL
-    solutions offer automated data loading into a data warehouse we need and often
-    have row-based pricing models. In this story, I would like to discuss how to create
-    a bespoke data-loading solution for our pipelines to enable efficient data loading.
-    We will take a better look into common data ingestion design patterns and typical
-    ways to organise the process. We will reverse-engineer some of the most popular
-    ETL solutions to see how data can be ingested without outages and losses efficiently.
-    I will provide data-loading examples using Python libraries and tools available
-    in the market for free to summarise my findings.
-  id: totrans-8
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 数据摄取是数据工程中的一个关键步骤。数据工程师将大量数据加载到各种数据库系统中，以便进行进一步的转换和处理。当处理相对较小的数据量时，我们很幸运不会遇到内存不足的问题，但在处理生产数据管道时，数据量达到TB（甚至PB）级别时，通常会变成一个真正的挑战。现有的ETL解决方案提供了将数据自动加载到数据仓库中的功能，并且通常采用按行计费的定价模式。在这个故事中，我想讨论如何为我们的数据管道创建一个定制的数据加载解决方案，以实现高效的数据加载。我们将深入了解常见的数据摄取设计模式和组织过程的典型方法。我们还将逆向工程一些最流行的ETL解决方案，看看如何高效地进行数据摄取而不会发生停机或数据丢失。我将提供使用Python库和市场上免费工具的数据加载示例，总结我的发现。
-- en: On a scale from 1 to 10 how good are your data loading skills? -
-  id: totrans-9
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
-  zh: 在1到10的范围内，你的数据加载技能如何？-
-- en: That would be one of my favourite questions during data engineering interviews.
-    I keep looking for talents…
-  id: totrans-10
+  zh: 生活中唯一不变的是变化 – 赫拉克利特
+- en: '*Heraclitus’s* quote not only applies to the world we live in but also when
+    talking about Data, the information that describes it. We’re in an era of fast-paced
+    business environments where adaptation is key to keeping up with all the new requirements
+    that emerge from our ever-changing world. It is quite common that those result
+    in changes in the underlying structure of our data so we need to be able to accommodate
+    such changes to stay factual about what it is describing.'
+  id: totrans-7
   prefs: []
   type: TYPE_NORMAL
-  zh: 这是我在数据工程面试中最喜欢的一个问题之一。我一直在寻找人才…
+  zh: '*赫拉克利特*的名言不仅适用于我们所生活的世界，而且也适用于谈论数据，描述它的信息。我们正处于一个快节奏的商业环境时代，适应是跟上我们不断变化的世界中涌现出的所有新要求的关键。这些变化往往会导致我们数据的基本结构发生变化，因此我们需要能够适应这些变化，以保持对所描述内容的真实性。'
+- en: 'In Delta Lake, we describe our data using Delta Tables and there are several
+    ways to accommodate those changes seamlessly using the current schema evolution
+    feature. We can: add a new column that better describes our entities; a column
+    that needs to be renamed to a more relevant name; reorder columns if the column
+    order is not optimized; drop a column if we don’t need it anymore; or change a
+    column’s type due to, for instance, lack of scale (numbers don’t fit inside an
+    integer and need to be stored in a long). While all of the above examples are
+    already possible in Delta Lake, changing column types requires rewriting the whole
+    table*****, which is not ideal, especially for tables in the terabyte scale. This
+    is where Type Widening enters the game.'
+  id: totrans-8
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在 Delta Lake 中，我们使用 Delta 表来描述我们的数据，并且有几种方法可以使用当前的架构演变功能无缝地适应这些更改。我们可以：添加一个更好地描述我们实体的新列；需要重命名以更相关名称的列；如果列顺序未优化，则重新排序列；如果我们不再需要它，则删除列；或者由于例如缺少刻度（数字无法放入整数中，需要存储在
+    long 中）而更改列的类型。虽然上述所有示例在 Delta Lake 中都已可能，但更改列类型需要重写整个表****，这并不理想，尤其是对于规模达到千兆字节的表。这就是类型扩展发挥作用的地方。
+- en: '*****there are workarounds using column mapping but they are not very user-friendly.'
+  id: totrans-9
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '*****使用列映射有解决方案，但它们并不非常用户友好。'
+- en: Type Widening
+  id: totrans-10
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 类型扩展
+- en: Type widening allows changing a given column type to a wider type (one that
+    can hold the same or more information).
+  id: totrans-11
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 类型扩展允许将给定列的类型更改为更宽的类型（可以存储相同或更多信息）。
+- en: There are two kinds of Type Widening, automatic, which, as the name suggests,
+    is automatically applied, and explicit type widening, which will require an *ALTER
+    TABLE* command. All the automatic type changes are supported by explicit type
+    changes.
+  id: totrans-12
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 有两种类型的类型扩展，自动的，正如其名所示，是自动应用的，以及显式类型扩展，它将需要使用 *ALTER TABLE* 命令。所有自动类型更改都由显式类型更改支持。
+- en: '**Automatic**'
+  id: totrans-13
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**自动**'
+- en: Byte → Short → Int → Long
+  id: totrans-14
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: Byte → Short → Int → Long
+- en: Float → Double
+  id: totrans-15
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: Float → Double
+- en: Decimal scale and precision increase (6,2) → (10,4)
+  id: totrans-16
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 小数刻度和精度增加（6,2）→（10,4）
+- en: Date → TimestampNTZ (Timestamp without timezone)
+  id: totrans-17
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: Date → TimestampNTZ (无时区的时间戳)
+- en: varchar(x) → varchar(y) – (x < y)
+  id: totrans-18
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: varchar(x) → varchar(y) – (x < y)
+- en: varchar(x) → string
+  id: totrans-19
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: varchar(x) → string
+- en: '**Explicit only**'
+  id: totrans-20
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**仅显式**'
+- en: int → double
+  id: totrans-21
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: int → double
+- en: byte/short/int/long → decimal
+  id: totrans-22
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: byte/short/int/long → decimal
+- en: char(x) → char(y)/varchar(y) – (x < y)
+  id: totrans-23
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: char(x) → char(y)/varchar(y) – (x < y)
+- en: char(x) → string
+  id: totrans-24
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: char(x) → string
+- en: These changes are supported on nested fields as well as inside arrays or maps.
+  id: totrans-25
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这些更改也支持嵌套字段以及数组或映射内部。
+- en: How to use it?
+  id: totrans-26
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 如何使用它？
+- en: 'As stated before, we can either do automatic or explicit type widening. To
+    be able to use this feature we need to enable it like:'
+  id: totrans-27
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如前所述，我们可以进行自动或显式类型扩展。要使用此功能，我们需要启用它，如下所示：
+- en: '[PRE0]'
+  id: totrans-28
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE0]'
+- en: For automatic, after enabling the feature for the table we will be writing into,
+    we need to ensure that we have schema evolution enabled for the session so that
+    types are widened automatically when the source contains a wider type than the
+    respective target.
+  id: totrans-29
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 对于自动的，在为我们将要写入的表格启用功能后，我们需要确保会话已启用模式演变，以便在源包含比相应目标更宽的类型时自动扩展类型。
+- en: 'Schema evolution can be enabled like:'
+  id: totrans-30
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 可以像这样启用模式演变：
+- en: '[PRE1]'
+  id: totrans-31
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE1]'
+- en: 'For explicit Type Widening we explicitly run the *ALTER TABLE* commands with
+    the requested (valid) changes:'
+  id: totrans-32
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 对于显式的类型提升，我们明确运行带有请求（有效）变更的 *ALTER TABLE* 命令：
+- en: '[PRE2]'
+  id: totrans-33
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE2]'
+- en: What happens on type changes?
+  id: totrans-34
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 类型变更时会发生什么？
+- en: When a type is widened, the table’s schema is changed through a metadata action.
+    Even though the already existing files have been written with a different schema,
+    they remain untouched, which, for the same result, we would have had to rewrite
+    them all without Type Widening enabled.
+  id: totrans-35
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 当类型被扩展时，表格的模式通过元数据操作进行更改。即使已经存在的文件是用不同的模式编写的，它们仍然保持不变，如果没有启用类型提升，我们本应需要重写所有这些文件以获得相同的结果。
+- en: '![Table with type changing from integer to long - Image by author](../Images/9dff0fbef3d20ebe3ea6544499f92f9b.png)'
+  id: totrans-36
+  prefs: []
+  type: TYPE_IMG
+  zh: '![表格类型从整数变为长整型 - 图片由作者](../Images/9dff0fbef3d20ebe3ea6544499f92f9b.png)'
+- en: Table with type changing from integer to long – Image by author
+  id: totrans-37
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 表格类型从整数变为长整型 - 图片由作者提供
+- en: 'To maintain a history of all the changes in the schema, additional information
+    is stored under the relevant fields’ metadata, which will be part of the writer’s
+    protocol. Below is an example of such changes in a map key:'
+  id: totrans-38
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 为了维护模式中所有变更的历史记录，将在相关字段的元数据下存储附加信息，这将成为作者协议的一部分。以下是在映射键中此类变更的示例：
+- en: '[PRE3]'
+  id: totrans-39
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE3]'
+- en: 'Four pieces of information will be stored under the metadata field in *delta.typeChanges*:'
+  id: totrans-40
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 四条信息将存储在 *delta.typeChanges* 中的元数据字段下：
+- en: '*tableVersion* – The version of the table when the change was applied'
+  id: totrans-41
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '*tableVersion* – 应用变更时的表格版本'
+- en: '*fromType* – The type of the column before the change'
+  id: totrans-42
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '*fromType* – 变更前的列类型'
+- en: '*toType* – The type of the column after the change'
+  id: totrans-43
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '*toType* – 变更后的列类型'
+- en: '*fieldPath* (optional) – *key*, *value*, and *element* are used to indicate
+    the type of a map’s key, value, and array type, respectively. For nested arrays
+    and maps, it takes the full path from the parent as a prefix'
+  id: totrans-44
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '*fieldPath*（可选） – *key*、*value* 和 *element* 分别用于表示映射的键、值和数组类型。对于嵌套数组和映射，它使用从父级开始的完整路径作为前缀'
+- en: This information will be used by readers so that they can upcast the narrower
+    types when reading older files that still contain the *fromType* type.
+  id: totrans-45
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 此信息将由读者使用，以便他们在读取仍包含 *fromType* 类型的旧文件时提升类型。
+- en: With time, *UPDATE*/*MERGE* operations will run and trigger a natural rewrite
+    of all the files that are still using the old schema.
+  id: totrans-46
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 随着时间的推移，*UPDATE*/*MERGE* 操作将运行并触发所有仍在使用旧模式的文件的天然重写。
+- en: '![Natural rewrite - Image by author](../Images/52197d79e3f2dadff3bd17c328bdcfdb.png)'
+  id: totrans-47
+  prefs: []
+  type: TYPE_IMG
+  zh: '![自然重写 - 图片由作者](../Images/52197d79e3f2dadff3bd17c328bdcfdb.png)'
+- en: Natural rewrite – Image by author
+  id: totrans-48
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 自然重写 – 图片由作者
+- en: At this time, the writer will remove the metadata information present in *delta.typeChanges*
+    if all the files have the same schema as the latest Metadata action with type
+    changes. That way, readers can read the table without any special handling on
+    files containing previous types.
+  id: totrans-49
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在此情况下，如果所有文件都具有与最新元数据操作类型变更相同的模式，作者将移除存在于 *delta.typeChanges* 中的元数据信息。这样，读者可以无需对包含先前类型的文件进行特殊处理即可读取表格。
+- en: How to disable Type Widening?
+  id: totrans-50
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 如何禁用类型提升？
+- en: 'To disable this feature entirely all we need to do is set it to false:'
+  id: totrans-51
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 要完全禁用此功能，我们只需将其设置为 false：
+- en: '[PRE4]'
+  id: totrans-52
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE4]'
+- en: After disabling Type Widening, Delta needs to be sure that all the non-compatible
+    readers can read the table without any issues.
+  id: totrans-53
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 禁用类型提升后，Delta 需要确保所有不兼容的读者都可以无问题地读取表格。
+- en: If no changes were made to the type in the available history, the feature is
+    dropped with success. However, suppose the current table version contains type
+    changes. In that case, it will trigger a rewrite of the selected files (RowCommitVersion
+    ≥ latest Metadata action with type changes) and all the Type Widening metadata
+    will be removed. After the job executes, an exception will be thrown to indicate
+    users to re-run the *DROP FEATURE* command after the retention period expires.
+    For tables that only contain Type Widening residues in historical versions (only
+    available through time travel), only an exception is thrown indicating to rerun
+    the command after the retention period expires, similar to the previous scenario.
+  id: totrans-54
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如果在可用的历史记录中没有对类型进行更改，则该特性将成功删除。然而，如果当前表版本包含类型更改，则将触发所选文件的重写（RowCommitVersion
+    ≥ 包含类型更改的最新元数据操作）以及所有类型拓宽元数据将被移除。作业执行后，将抛出异常，提示用户在保留期过期后重新运行*DROP FEATURE*命令。对于仅包含历史版本中类型拓宽残留的表（仅通过时间旅行可用），将仅抛出异常，提示在保留期过期后重新运行命令，类似于前一种情况。
+- en: Conclusion
+  id: totrans-55
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 结论
+- en: 'In this post, we have learned what Type Widening is and its importance by allowing
+    type changes without undergoing full table rewrites. This feature is still under
+    development at the time of writing (see: [https://github.com/delta-io/delta/issues/2622](https://github.com/delta-io/delta/issues/2622))
+    and might be prone to changes but the general idea is that type changes should
+    be more user-friendly and not require complex operations. In the meantime, let’s
+    wait for Delta’s new major release and all the awesome features it will include!'
+  id: totrans-56
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在这篇帖子中，我们学习了类型拓宽（Type Widening）的概念及其重要性，它允许在不进行完整表重写的情况下进行类型更改。这个特性在撰写本文时仍在开发中（见：[https://github.com/delta-io/delta/issues/2622](https://github.com/delta-io/delta/issues/2622)），可能会发生变化，但总体思路是类型更改应该更加用户友好，并且不需要复杂的操作。在此期间，让我们等待Delta的新主要版本及其将包含的所有酷炫特性！
+- en: '* * *'
+  id: totrans-57
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '* * *'
+- en: 'If you wish to read my latest post on a highly requested Delta Lake feature
+    called Liquid Clustering make sure to read it on:'
+  id: totrans-58
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如果你希望阅读我关于高度请求的Delta Lake特性——液态聚类（Liquid Clustering）的最新帖子，请确保在以下链接阅读：
+- en: '[**Delta Lake – Partitioning, Z-Order and Liquid Clustering**](https://towardsdatascience.com/delta-lake-partitioning-z-order-and-liquid-clustering-944030ff1828)'
+  id: totrans-59
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+  zh: '[**Delta Lake – 分区、Z-顺序和液态聚类**](https://towardsdatascience.com/delta-lake-partitioning-z-order-and-liquid-clustering-944030ff1828)'

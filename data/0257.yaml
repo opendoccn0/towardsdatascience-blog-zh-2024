@@ -1,483 +1,479 @@
-- en: Some Thoughts on Operationalizing LLM Applications
+- en: 'Continual Learning: A Primer'
   id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
-  zh: 关于将大型语言模型（LLM）应用落地的一些思考
-- en: 原文：[https://towardsdatascience.com/some-thoughts-on-operationalizing-llm-applications-aae3530821a8?source=collection_archive---------5-----------------------#2024-01-27](https://towardsdatascience.com/some-thoughts-on-operationalizing-llm-applications-aae3530821a8?source=collection_archive---------5-----------------------#2024-01-27)
+  zh: 持续学习：入门指南
+- en: 原文：[https://towardsdatascience.com/continual-learning-a-primer-e328ed1d072f](https://towardsdatascience.com/continual-learning-a-primer-e328ed1d072f)
   id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
-  zh: 原文：[https://towardsdatascience.com/some-thoughts-on-operationalizing-llm-applications-aae3530821a8?source=collection_archive---------5-----------------------#2024-01-27](https://towardsdatascience.com/some-thoughts-on-operationalizing-llm-applications-aae3530821a8?source=collection_archive---------5-----------------------#2024-01-27)
-- en: A few personal lessons learned from developing LLM applications
+  zh: 原文：[https://towardsdatascience.com/continual-learning-a-primer-e328ed1d072f](https://towardsdatascience.com/continual-learning-a-primer-e328ed1d072f)
+- en: Training large language models currently costs somewhere between $4.3 Million
+    (GPT3) and $191 Million (Gemini) [1]. As soon as new text data is available, for
+    example through licensing agreements, re-training with this data can improve model
+    performance. However, at these costs (and not just at these levels; which company
+    has $1 Million to spare for just the *final* training, not speaking of preliminary
+    experiments?), frequent re-training from scratch is prohibitively expensive.
   id: totrans-2
-  prefs:
-  - PREF_H2
-  type: TYPE_NORMAL
-  zh: 从开发LLM应用程序中获得的一些个人经验教训
-- en: '[](https://medium.com/@astrobagel?source=post_page---byline--aae3530821a8--------------------------------)[![Matthew
-    Harris](../Images/4fa3264bb8a028633cd8d37093c16214.png)](https://medium.com/@astrobagel?source=post_page---byline--aae3530821a8--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--aae3530821a8--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--aae3530821a8--------------------------------)
-    [Matthew Harris](https://medium.com/@astrobagel?source=post_page---byline--aae3530821a8--------------------------------)'
-  id: totrans-3
   prefs: []
   type: TYPE_NORMAL
-  zh: '[](https://medium.com/@astrobagel?source=post_page---byline--aae3530821a8--------------------------------)[![Matthew
-    Harris](../Images/4fa3264bb8a028633cd8d37093c16214.png)](https://medium.com/@astrobagel?source=post_page---byline--aae3530821a8--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--aae3530821a8--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--aae3530821a8--------------------------------)
-    [Matthew Harris](https://medium.com/@astrobagel?source=post_page---byline--aae3530821a8--------------------------------)'
-- en: ·Published in [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--aae3530821a8--------------------------------)
-    ·10 min read·Jan 27, 2024
+  zh: 训练大型语言模型目前成本在430万美元（GPT3）到1.91亿美元（Gemini）之间[1]。一旦有新的文本数据可用，例如通过许可协议，使用这些数据进行重新训练可以提高模型性能。然而，在这些成本（以及不仅仅是这些水平；哪家公司有100万美元的预算仅用于**最终**训练，更不用说初步实验了？），频繁从头开始重新训练是过于昂贵的。
+- en: '![Photo by Dan Schiumarini on Unsplash](../Images/434e2344c805d51772e5dcd1dcfbf9e8.png)'
+  id: totrans-3
+  prefs: []
+  type: TYPE_IMG
+  zh: '![由 Dan Schiumarini 在 Unsplash 上拍摄的照片](../Images/434e2344c805d51772e5dcd1dcfbf9e8.png)'
+- en: Photo by [Dan Schiumarini](https://unsplash.com/@dan_schiumarini?utm_source=medium&utm_medium=referral)
+    on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
   id: totrans-4
   prefs: []
   type: TYPE_NORMAL
-  zh: ·发表于 [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--aae3530821a8--------------------------------)
-    ·阅读时间 10 分钟·2024年1月27日
-- en: --
+  zh: 由 [Dan Schiumarini](https://unsplash.com/@dan_schiumarini?utm_source=medium&utm_medium=referral)
+    在 [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral) 上拍摄的照片
+- en: 'This is where continual learning (CL) jumps in. In CL, data arrives incrementally
+    over time, and cannot be (fully) stored. The machine learning model is trained
+    solely on the new data; the challenge here is *catastrophic forgetting*: performance
+    on old data drops. The reason for the performance drop is that the model adapts
+    its weights to the current data only, as there is no incentive to retain information
+    gained from previous data.'
   id: totrans-5
   prefs: []
   type: TYPE_NORMAL
-  zh: --
-- en: '![](../Images/06a99c53d8690f99691bca0f4712d7e1.png)'
+  zh: 这就是持续学习（CL）介入的地方。在CL中，数据随着时间的推移逐渐到来，并且不能（完全）存储。机器学习模型仅在新数据上训练；这里的挑战是**灾难性遗忘**：旧数据的性能下降。性能下降的原因是模型仅调整其权重以适应当前数据，因为没有激励去保留从先前数据中获得的信息。
+- en: 'To combat forgetting and retain old knowledge, many methods have been proposed.
+    These methods can be grouped into three central categories*: **rehearsal-based**,
+    **regularization-based**, and **architecture-based**. In the following sections,
+    I will detail each category and introduce select papers to explore further. While
+    I focus on classification problems, all covered ideas are *mostly* equally valid
+    for, e.g., regression tasks but might require adaptations. In the end, I recommend
+    papers to further explore CL.'
   id: totrans-6
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/06a99c53d8690f99691bca0f4712d7e1.png)'
-- en: Source DALL·E 3 prompted with “Operationalizing LLMs, watercolor”
-  id: totrans-7
-  prefs: []
   type: TYPE_NORMAL
-  zh: 来源：DALL·E 3 提示语为“Operationalizing LLMs, watercolor”
-- en: It’s been fun posting articles exploring new Large Language Model (LLM) techniques
-    and libraries as they emerge, but most of the time has been spent behind the scenes
-    working on the operationalization of LLM solutions. Many organizations are working
-    on this right now, so I thought I’d share a few quick thoughts about my journey
-    so far.
+  zh: 为了对抗遗忘并保留旧知识，已经提出了许多方法。这些方法可以归纳为三个核心类别：**基于复述**、**基于正则化**和**基于架构**。在接下来的章节中，我将详细介绍每个类别，并介绍一些选定的论文以进一步探讨。虽然我专注于分类问题，但所有涉及的想法对于例如回归任务等都是**大部分**同样有效的，但可能需要调整。最后，我推荐一些论文以进一步探索持续学习（CL）。
+- en: Rehearsal-based methods
+  id: totrans-7
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 基于复述的方法
+- en: '![Schematic view of the rehearsal-based category. Besides original data from
+    the current task, data from old tasks is replayed from a small memory buffer.
+    Image by the author.](../Images/e1f2ddf69a8442f4b6f34f12ffcc40ff.png)'
   id: totrans-8
   prefs: []
-  type: TYPE_NORMAL
-  zh: 发布关于新型大型语言模型（LLM）技术和库的文章一直很有趣，但大多数时间我都在幕后为LLM解决方案的落地做工作。许多组织现在都在进行这方面的工作，所以我想分享一些我至今为止的经验和思考。
-- en: Prototypes are Easy … Production is, well, hard
+  type: TYPE_IMG
+  zh: '![基于复述类别的示意图。除了当前任务的原数据外，从一个小型内存缓冲区中重新播放旧任务的数据。图片由作者提供。](../Images/e1f2ddf69a8442f4b6f34f12ffcc40ff.png)'
+- en: Schematic view of the **rehearsal-based** category. Besides original data from
+    the current task, data from old tasks is replayed from a small memory buffer.
+    Image by the author.
   id: totrans-9
-  prefs:
-  - PREF_H1
+  prefs: []
   type: TYPE_NORMAL
-  zh: 原型很容易……但生产环境，嗯，确实很难
-- en: It’s beguilingly easy to throw up a quick demo to showcase some of the amazing
-    capabilities of LLMs, but anybody who is tasked with putting them in front of
-    users with the hope of having a discernible impact soon realizes there’s a lot
-    of work required to tame them. Below are some of the key areas that most organizations
-    might need to consider.
+  zh: '**基于复述**类别的示意图。除了当前任务的原数据外，从一个小型内存缓冲区中重新播放旧任务的数据。图片由作者提供。'
+- en: 'Methods from the **rehearsal-based category** (also called: memory-, replay-based)
+    maintain an additional small memory buffer. This buffer can either store samples
+    from old tasks or hold generative models.'
   id: totrans-10
   prefs: []
   type: TYPE_NORMAL
-  zh: 为了展示大型语言模型（LLM）的一些惊人能力，快速做一个简单的演示看似很容易，但任何被要求将其展示给用户，并希望能产生明显影响的人很快就会意识到，需要做大量的工作来驯服这些模型。以下是大多数组织可能需要考虑的一些关键领域。
-- en: '![](../Images/67d97812b8e81b0c6233858040065131.png)'
+  zh: '**基于复述类别**的方法（也称为：基于记忆、重放）维护一个额外的小型内存缓冲区。这个缓冲区可以存储旧任务的样本，或者持有生成模型。'
+- en: In the first case, the stored samples can be real samples [2], synthetic samples
+    [3], or merely feature representations of old data [4]. As the memory size is
+    commonly limited, the challenge is which samples (or features) to store and how
+    to best exploit the stored data. Strategies here range from samples that are most
+    representative of a data class (say, the most average *cat* image) [5] to ensuring
+    diversity [6].
   id: totrans-11
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/67d97812b8e81b0c6233858040065131.png)'
-- en: Some of the key areas that should be considered before launching applications
-    that use Large Language Models (LLMs).
+  type: TYPE_NORMAL
+  zh: 在第一种情况下，存储的样本可以是真实样本[2]、合成样本[3]或者仅仅是旧数据的特征表示[4]。由于内存大小通常有限，挑战在于选择哪些样本（或特征）进行存储以及如何最好地利用存储的数据。这里的策略从最能代表数据类别的样本（比如，最平均的**猫**图像[5]）到确保多样性[6]。
+- en: In the second case, the additional memory buffer is used to store one or more
+    generative models. These models are maintained alongside the main neural network,
+    and are trained to generate task-specific data. After training, these models can
+    dynamically be queried for data of tasks that are no longer available. The generative
+    networks usually are GANs (e.g., [7]) or VAEs (e.g., [8]).
   id: totrans-12
   prefs: []
   type: TYPE_NORMAL
-  zh: 在推出使用大型语言模型（LLM）的应用程序之前，应该考虑的一些关键领域。
-- en: The list isn’t exhaustive (see also [Kadour et al 2023](https://arxiv.org/pdf/2307.10169.pdf)),
-    and which of the above applies to your application will of course vary, but even
-    solving for safety, performance, and cost can be a daunting prospect.
+  zh: 在第二种情况下，额外的内存缓冲区用于存储一个或多个生成模型。这些模型与主神经网络一起维护，并训练生成特定任务的数据。训练完成后，这些模型可以动态查询不再可用的任务的数据。生成网络通常是
+    GAN（例如，[7]）或 VAE（例如，[8]）。
+- en: In both cases, the replayed data mostly is combined with the current task’s
+    data to perform joint training, through other variants exist (e.g., [9]).
   id: totrans-13
   prefs: []
   type: TYPE_NORMAL
-  zh: 这个列表并不全面（另见 [Kadour et al 2023](https://arxiv.org/pdf/2307.10169.pdf)），哪些方面适用于你的应用程序当然会有所不同，但即便只是解决安全性、性能和成本问题，都是一项艰巨的任务。
-- en: So what can we do about it?
+  zh: 在这两种情况下，重放的数据通常与当前任务的数据结合进行联合训练，尽管存在其他变体（例如，[9]）。
+- en: Architecture-based methods
   id: totrans-14
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 那么我们能为此做些什么呢？
-- en: Not all LLM applications are equally scary
-  id: totrans-15
   prefs:
-  - PREF_H1
+  - PREF_H2
   type: TYPE_NORMAL
-  zh: 不是所有的LLM应用都同样令人恐惧
-- en: There is much concern about the safe use of LLMs, and quite right too. Trained
-    on human output they suffer from many of the less favorable aspects of the human
-    condition, and being so convincing in their responses raises new issues around
-    safety. However, the risk profile is not the same for all cases, some applications
-    are much safer than others. Asking an LLM to provide answers directly from its
-    training data offers more potential for hallucination and bias than a low-level
-    technical use of an [LLM to predict metadata](/predicting-metadata-for-humanitarian-datasets-using-gpt-3-b104be17716d).
-    This is an obvious distinction, but worthwhile considering for anybody about to
-    build LLM solutions— starting with low-risk applications is an obvious first step
-    and reduces the amount of work required for launch.
+  zh: 基于架构的方法
+- en: '![Schematic view of the architecture-based category. Each task reserves (and
+    possibly expands) specific parts of the neural network. Image by the author.](../Images/0159762b8be037c91de4e92394c60d70.png)'
+  id: totrans-15
+  prefs: []
+  type: TYPE_IMG
+  zh: '![基于架构类别的示意图。每个任务预留（并可能扩展）神经网络的具体部分。图片由作者提供。](../Images/0159762b8be037c91de4e92394c60d70.png)'
+- en: Schematic view of the **architecture-based** category. Each task reserves (and
+    possibly expands) specific parts of the neural network. Image by the author.
   id: totrans-16
   prefs: []
   type: TYPE_NORMAL
-  zh: 目前有很多关于LLM安全使用的担忧，而且这也是完全合理的。由于LLM是基于人类产出的数据进行训练的，因此它们受到了许多人类状况的负面影响，而其回应方式的高度可信度又引发了新的安全问题。然而，风险并非在所有情况下都是相同的，有些应用比其他应用更为安全。例如，让LLM直接从其训练数据中提供答案，比起[低级别技术使用LLM预测元数据](/predicting-metadata-for-humanitarian-datasets-using-gpt-3-b104be17716d)，更容易产生幻觉和偏见。这是一个明显的区别，但对于那些准备构建LLM解决方案的人来说，值得考虑——从低风险的应用开始是显而易见的第一步，并且能减少启动所需的工作量。
-- en: '![](../Images/d787701e7957466a1f78b093a869bd82.png)'
+  zh: 基于架构类别的示意图。每个任务预留（并可能扩展）神经网络的具体部分。图片由作者提供。
+- en: Methods from the **architecture-based** category usually dedicate parts (e.g.,
+    layers or individual neurons) of a neural network to specific tasks. Once a part
+    has been claimed by a task, this task-specific region is *not* modified by subsequently
+    arriving tasks. As task-specific weighs are not changed, catastrophic forgetting
+    can be avoided altogether.
   id: totrans-17
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/d787701e7957466a1f78b093a869bd82.png)'
-- en: How LLMs are used influences how risky it is to use them
+  type: TYPE_NORMAL
+  zh: 基于架构类别的方通常将神经网络的一部分（例如，层或单个神经元）分配给特定任务。一旦某个部分被任务占用，随后到达的任务就不会修改这个特定区域。由于任务特定权重不会改变，因此可以完全避免灾难性遗忘。
+- en: A downside is that only a limited number of tasks can "reserve" space within
+    the network. Two directions exist that work around this problem.
   id: totrans-18
   prefs: []
   type: TYPE_NORMAL
-  zh: LLM的使用方式会影响它的风险性
-- en: Future-proofing, hedge against hype
+  zh: 一个缺点是，只有有限数量的任务可以在网络中“预留”空间。存在两种方向来解决这个问题。
+- en: The first direction is to expand the network architecture. Methods here include
+    the well-known Progressive Network [10] and DEN [11]. The former adds new network
+    branches (i.e., a stack of layers) for each task and reuses old *frozen* branches
+    via lateral connections (i.e., going from layer *i* of one branch into a later
+    layer *j* of a later branch). The latter dynamically expands the network size
+    if capacity is considered to be insufficient.
   id: totrans-19
-  prefs:
-  - PREF_H1
+  prefs: []
   type: TYPE_NORMAL
-  zh: 未来保障，对抗炒作
-- en: We live in incredibly exciting times with so many rapid advances in AI coming
-    out each week, but it sure makes building a roadmap difficult! Several times in
-    the last year a new vendor feature, open-source model, or Python package has been
-    released which has changed the landscape significantly. Figuring out which techniques,
-    frameworks, and models to use such that LLM applications maintain value over time
-    is challenging. No point in building something fabulous only to have its capabilities
-    natively supported for free or very low cost in the next 6 months.
+  zh: 第一个方向是扩展网络架构。这里的方法包括众所周知的渐进网络 [10] 和 DEN [11]。前者为每个任务添加新的网络分支（即，层堆栈），并通过横向连接（即，从一个分支的层
+    *i* 到另一个分支的层 *j*）重用旧的 *冻结* 分支。后者在容量不足时动态扩展网络大小。
+- en: The second direction uses task-specific and task-shared parts, so that all tasks
+    draw from a (large) number of shared parameters and have a (small) set of task-specific
+    parameters. Interesting works here range from maintaining a central parameter
+    space [12] to overlaying multiple binary masks onto the *same network* [13, 14]
+    (ref. 14 was the first CL paper I read!).
   id: totrans-20
   prefs: []
   type: TYPE_NORMAL
-  zh: 我们生活在一个极为激动人心的时代，每周都有许多快速发展的AI技术问世，但这确实让制定路线图变得困难！在过去的一年里，几次发布了新的供应商功能、开源模型或Python包，这些都显著改变了技术格局。弄清楚使用哪些技术、框架和模型，以确保LLM应用能随着时间的推移保持价值，是一个挑战。如果在未来6个月内，它的功能会以原生免费或非常低的成本得到支持，那就没有意义去打造一个非常棒的应用。
-- en: Another key consideration is to ask whether an LLM is actually the best tool
-    for the job. With all of the excitement in the last year, it’s easy to get swept
-    away and “LLM the heck” out of everything. As with any new technology, using it
-    just for the sake of using it is often a big mistake, and as LLM hype adjusts
-    one may find our snazzy app becomes obsolete with real-world usage.
+  zh: 第二个方向使用任务特定和任务共享部分，因此所有任务都从（大量）共享参数中抽取，并拥有（少量）任务特定参数。这里有趣的工作范围从维护中央参数空间 [12]
+    到在 *同一网络* 上叠加多个二进制掩码 [13, 14]（参考 [14] 是我读的第一篇 CL 论文！）。
+- en: The challenge with second direction, using task-shared & task-specific parameters,
+    is to not overwrite the task-shared region – which leads to the ida of parameter
+    regularization, the third and final category in this primer.
   id: totrans-21
   prefs: []
   type: TYPE_NORMAL
-  zh: 另一个关键的考虑因素是要问LLM是否真的是解决问题的最佳工具。随着去年各种激动人心的消息，容易让人被冲动带走，什么都想用“LLM来搞定”。和任何新技术一样，仅仅为了使用而使用通常是一个大错误，而随着LLM的热潮逐渐冷却，可能会发现我们炫酷的应用在实际使用中变得过时。
-- en: That said, there is no doubt that LLMs can offer some incredible capabilities
-    so if forging ahead, here are some ideas that might help …
+  zh: 在第二个方向，使用任务共享和任务特定参数的挑战在于不要覆盖任务共享区域——这导致了参数正则化的理念，这是本指南的第三和最后一个类别。
+- en: Regularization-based methods
   id: totrans-22
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 尽管如此，毫无疑问，LLM可以提供一些令人难以置信的能力，因此，如果继续前进，以下是一些可能有用的建议……
-- en: Adopt a “Cheap LLM First” Policy
-  id: totrans-23
   prefs:
-  - PREF_H1
+  - PREF_H3
   type: TYPE_NORMAL
-  zh: 采用“廉价LLM优先”策略
-- en: In web design there is the concept of [mobile-first](https://medium.com/@Vincentxia77/what-is-mobile-first-design-why-its-important-how-to-make-it-7d3cf2e29d00),
-    to develop web applications that work on less functional phones and tablets first,
-    *then* figure out how to make things work nicely on more flexible desktop browsers.
-    Doing things this way around can sometimes be easier than the converse. A similar
-    idea can be applied to LLM applications — where possible try and develop them
-    so that they work with cheaper, faster, and lower-cost models from the outset,
-    such as GPT-3.5-turbo instead of GPT-4\. These models are a fraction of the cost
-    and will often force the design process towards more elegant solutions that break
-    the problem down into simpler parts with less reliance on monolithic lengthy prompts
-    to expensive and slow models.
+  zh: 基于正则化的方法
+- en: '![Schematic view of the regularization-based category. The forward pass utilizes
+    all weights. During the backward pass, important weights are not updated. Image
+    by the author.](../Images/398f70cee4041bd9b87c666cba5b7448.png)'
+  id: totrans-23
+  prefs: []
+  type: TYPE_IMG
+  zh: '![基于正则化类别的示意图。正向传播利用所有权重。在反向传播过程中，重要的权重不会被更新。图片由作者提供。](../Images/398f70cee4041bd9b87c666cba5b7448.png)'
+- en: Schematic view of the **regularization-based** category. The forward pass utilizes
+    all weights. During the backward pass, important weights are not updated. Image
+    by the author.
   id: totrans-24
   prefs: []
   type: TYPE_NORMAL
-  zh: 在网页设计中有一个概念叫做[移动优先](https://medium.com/@Vincentxia77/what-is-mobile-first-design-why-its-important-how-to-make-it-7d3cf2e29d00)，即首先开发在功能较弱的手机和平板上能运行的网页应用，*然后*再考虑如何在更灵活的桌面浏览器上优化。这样做有时比反过来做更容易。类似的想法可以应用于LLM应用——在可能的情况下，尽量从一开始就使其与更便宜、更快速、成本更低的模型兼容，例如GPT-3.5-turbo，而不是GPT-4。这些模型的成本仅为前者的一小部分，而且通常会迫使设计过程朝向更加优雅的解决方案，将问题分解成更简单的部分，减少对昂贵且缓慢的模型的依赖。
-- en: Of course, this isn’t always feasible and those advanced LLMs exist for a reason,
-    but many key functions can be supported with less powerful LLMs — simple intent
-    classification, planning, and memory operations. It may also be the case that
-    careful design of your workflows can open the possibility of different streams
-    where some use less powerful LLMs and others more powerful (I’ll be doing a later
-    blog post on this).
+  zh: '**基于正则化**类别的示意图。正向传播利用所有权重。在反向传播过程中，重要的权重不会被更新。图片由作者提供。'
+- en: 'Methods from the **regularization-based** category utilize techniques to first
+    identify network parameters that are important for old tasks. They then regularize
+    updates to parameters based on their importance: important weights are changed
+    *less*, unimportant weights are changed *more* during training. This is achieved
+    by using one or more additional loss terms that increase if the important weights
+    are to be changed more. In neural network training, a lower loss usually is better,
+    and, hence, the neural network avoids updating important weights.'
   id: totrans-25
   prefs: []
   type: TYPE_NORMAL
-  zh: 当然，这并非总是可行的，而那些先进的LLM存在是有原因的，但许多关键功能可以通过较不强大的LLM来支持——如简单的意图分类、规划和记忆操作。也有可能，通过精心设计工作流，可以开辟不同的流，其中一些使用较不强大的LLM，另一些则使用更强大的LLM（我会在之后的博客文章中讨论这个话题）。
-- en: Down the road when those more advanced LLMs become cheaper and faster, you can
-    then swap out the more basic LLMs and your application may magically improve with
-    very little effort!
+  zh: '**基于正则化**类别的方法定义利用技术首先识别对旧任务重要的网络参数。然后根据它们的重要性正则化参数的更新：在训练过程中，重要的权重变化*较少*，不重要的权重变化*较多*。这是通过使用一个或多个额外的损失项来实现的，如果重要的权重需要变化更多，这些损失项会增加。在神经网络训练中，较低的损失通常更好，因此，神经网络避免更新重要的权重。'
+- en: From my experience, most published research falls into this category (though
+    not necessarily just into this single category, as methods often combine ideas
+    from multiple categories). Among regularization-methods, elastic weight consolidation
+    [15] is one of the most established (and oldest) methods. It regularizes updates
+    to important weights through an additional loss term, and various successors have
+    been proposed (e.g., [16, 17])
   id: totrans-26
   prefs: []
   type: TYPE_NORMAL
-  zh: 在未来，当那些更先进的LLM变得更便宜、更快速时，你可以将更基础的LLM替换掉，而你的应用程序可能会在几乎不需要额外努力的情况下奇迹般地改善！
-- en: '**Avoid native APIs, use generic interfaces instead**'
+  zh: 根据我的经验，大多数已发表的研究都属于这一类别（尽管不一定只属于这个单一类别，因为方法通常结合了多个类别的想法）。在正则化方法中，弹性权重巩固[15]是最为成熟（也是最古老的）方法之一。它通过额外的损失项来正则化对重要权重的更新，并提出了各种后续方法（例如，[16,
+    17]）。
+- en: 'A very interesting paper is the gradient projection memory paper (GPM) [18].
+    I read it a couple of months ago, and remember two things vividly:'
   id: totrans-27
-  prefs:
-  - PREF_H1
+  prefs: []
   type: TYPE_NORMAL
-  zh: '**避免使用本地API，而应使用通用接口**'
-- en: It is a good software engineering approach to use a generic interface where
-    possible. For LLMs, this can mean using a service or Python module that presents
-    a fixed interface that can interact with multiple LLM providers. A great example
-    is [langchain](https://www.langchain.com/) which offers integration with a [wide
-    range of LLMs](https://python.langchain.com/docs/integrations/llms/). By using
-    Langchain to communicate with LLMs from the outset and not native LLM APIs, we
-    can swap out different models in the future with minimal effort.
+  zh: 一篇非常有趣的论文是梯度投影记忆（GPM）[18]。我几个月前读过它，记得两件事非常清晰：
+- en: I had to take a nap in between to let the math sink
   id: totrans-28
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 使用通用接口是一种良好的软件工程方法。在LLM的情况下，这意味着使用一个服务或Python模块，它提供一个固定接口，可以与多个LLM提供商进行交互。一个很好的例子是[langchain](https://www.langchain.com/)，它提供与[多种LLM的集成](https://python.langchain.com/docs/integrations/llms/)。通过从一开始就使用Langchain与LLM进行通信，而不是使用本地LLM
-    API，我们可以在未来以最小的努力更换不同的模型。
-- en: Another example of this is to use [autogen](https://microsoft.github.io/autogen/)
-    for agents, even if using [OpenAI assistants](https://microsoft.github.io/autogen/blog/2023/11/13/OAI-assistants/).
-    That way as other native agents become available, your application can be adjusted
-    more easily than if you had built a whole process around OpenAI’s native implementation.
-  id: totrans-29
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 另一个例子是使用[autogen](https://microsoft.github.io/autogen/)为代理提供支持，即使是使用[OpenAI助手](https://microsoft.github.io/autogen/blog/2023/11/13/OAI-assistants/)也是如此。通过这种方式，当其他本地代理可用时，你的应用程序可以比围绕OpenAI的本地实现构建整个流程更容易进行调整。
-- en: '**Agents or Chains? You can use both!**'
-  id: totrans-30
   prefs:
-  - PREF_H1
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: '**代理还是链条？你可以同时使用两者！**'
-- en: A common pattern with LLM development is to break down the workflow into a chain
-    of conditional steps using frameworks such as [promptflow](https://github.com/microsoft/promptflow).
-    Chains are well-defined so we know, more or less, what’s going to happen in our
-    application. They are a great place to start and have a high degree of transparency
-    and reproducibility. However, they don’t support fringe cases well, that’s where
-    groups of autonomous LLM agents can work well as they are able to iterate towards
-    a solution and recover from errors (*most* of the time). The issue with these
-    is that — for now at least — agents can be a bit slow due to their iterative nature,
-    expensive due to LLM token usage, and have a tendency to be a bit wild at times
-    and fail spectacularly. They are likely [the future of LLM applications](https://www.ted.com/talks/harrison_chase_the_magical_ai_assistants_of_the_future_and_the_engineering_behind_them)
-    though, so it’s a good idea to prepare even if not using them in your application
-    right now. By building your workflow as a modular chain, you are in fact doing
-    just that! Individual nodes in the workflow can be swapped out to use agents later,
-    providing the best of both worlds when needed.
-  id: totrans-31
+  zh: 我不得不中间小憩一下，让数学知识沉淀
+- en: I went partying afterward (unrelated to the reading, but still nice)
+  id: totrans-29
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: 我在之后去参加派对（与阅读无关，但仍然很愉快）
+- en: The idea behind this paper builds on the idea that gradients give directions
+    in a n-dimensional space. Here, each task (and thus its gradients) has specific
+    space, the so called *core space*. This space contains the knowledge to perform
+    the corresponding task. In training for new tasks, GPM regularizes updates to
+    these special spaces and guides them to be orthogonal. This pushes new tasks to
+    inhabit different spaces *while leaving reserved spaces (mostly) as-is*. As a
+    result, tasks cause minimal inference to each other.
+  id: totrans-30
   prefs: []
   type: TYPE_NORMAL
-  zh: LLM开发中的一个常见模式是将工作流拆分为一系列条件步骤，使用诸如[promptflow](https://github.com/microsoft/promptflow)之类的框架。这些链条被明确定义，因此我们大致知道在我们的应用程序中会发生什么。它们是一个很好的起点，具有较高的透明度和可复现性。然而，它们不太适合处理边缘情况，这时自主LLM代理的组合可以很好地工作，因为它们能够迭代地朝着解决方案前进，并且从错误中恢复（*大多数*情况下）。这些代理的问题在于——至少目前——由于其迭代性质，它们可能会有点慢，因LLM令牌的使用而变得昂贵，而且有时会有点失控并且壮观地失败。不过，它们很可能是[LLM应用程序的未来](https://www.ted.com/talks/harrison_chase_the_magical_ai_assistants_of_the_future_and_the_engineering_behind_them)，因此即使现在没有在应用程序中使用它们，做好准备也是一个好主意。通过将工作流构建为模块化链条，你实际上是在做这件事！工作流中的各个节点可以稍后替换为代理，在需要时提供两全其美的解决方案。
-- en: It should be noted there are some limitations with this approach, streaming
-    of the LLM response becomes more complicated, but depending on your use case the
-    benefits may outweigh these challenges.
+  zh: 本文背后的想法建立在梯度在n维空间中给出方向性的基础上。在这里，每个任务（及其梯度）都有特定的空间，称为“核心空间”。这个空间包含了执行相应任务所需的知识。在为新任务训练时，GPM正则化对这些特殊空间的更新，并引导它们保持正交。这促使新任务占据不同的空间*同时保留预留空间（大部分）不变*。因此，任务之间造成的推理影响最小。
+- en: Conclusion and recommended reading
+  id: totrans-31
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 结论和推荐阅读
+- en: 'In this short primer, I discussed the three* main directions in continual learning
+    (CL) research: replay-based, architecture-based, and regularization-based methods.
+    Replay-based methods maintain a memory buffer to store old data, architecture-based
+    methods delegate network parameters to specific parts, and regularization-based
+    methods regularize updates to important parameters.'
   id: totrans-32
   prefs: []
   type: TYPE_NORMAL
-  zh: 需要注意的是，这种方法存在一些局限性，LLM响应的流式传输变得更加复杂，但根据你的用例，收益可能会超过这些挑战。
-- en: '![](../Images/562fe2cf7bb4712df4f30313435d68e3.png)'
+  zh: 在这篇简短的入门指南中，我讨论了持续学习（CL）研究中的三个主要方向：基于回放、基于架构和基于正则化的方法。基于回放的方法维护一个记忆缓冲区来存储旧数据，基于架构的方法将网络参数委派给特定部分，而基于正则化的方法则正则化对重要参数的更新。
+- en: 'Within each category, I touched upon several papers that can serve as starting
+    points for your own research in CL. If you are unsure about how to get started,
+    I can recommend the following papers (titles given) in roughly the following order:'
   id: totrans-33
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/562fe2cf7bb4712df4f30313435d68e3.png)'
-- en: Linking together steps in an LLM workflow with [Promtpflow](https://microsoft.github.io/promptflow/).
-    This has several advantages, one being that steps can be swapped out with more
-    advanced techniques in the future.
-  id: totrans-34
-  prefs: []
   type: TYPE_NORMAL
-  zh: 使用[Promtpflow](https://microsoft.github.io/promptflow/)将LLM工作流中的各个步骤连接起来。这有几个优点，其中之一是未来可以用更先进的技术替换这些步骤。
-- en: Do you really want your application generating code on the fly?
+  zh: 在每个类别中，我提到了一些可以作为你在CL研究中起点的研究论文。如果你不确定如何开始，我可以按照以下顺序推荐以下论文（给出标题）：
+- en: Experience Replay
+  id: totrans-34
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: 经验回放
+- en: Progressive Neural Networks
   id: totrans-35
   prefs:
-  - PREF_H1
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 你真的想让你的应用程序动态生成代码吗？
-- en: It is truly amazing to watch autogen agents and Open AI assistants generating
-    code and automatically debugging to solve tasks, to me it feels like the future.
-    It also opens up amazing opportunities such as LLM As Tool Maker (LATM, [Cai et
-    al 2023](https://arxiv.org/abs/2305.17126)), where your application can generate
-    its own tools. That said, from my personal experience, so far, code generation
-    can be a bit wild. Yes, it’s possible to optimize prompts and implement a validation
-    framework, but even if that generated code runs perfectly, is it *right* when
-    solving new tasks? I have come across many cases where it isn’t, and it’s often
-    quite subtle to catch — the scale on a graph, summing across the wrong elements
-    in an array, and retrieving slightly the wrong data from an API. I think this
-    will change as LLMs and frameworks advance, but right now, I would be very cautious
-    about letting LLMs generate code on the fly in production and instead opt for
-    some human-in-the-loop review, at least for now.
+  zh: 进步神经网络
+- en: Elastic Weight Consolidation
   id: totrans-36
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 看到自动生成代理和Open AI助手生成代码并自动调试解决任务，真的让人惊叹，我觉得这就像是未来一样。这也开启了像“LLM作为工具制造者”（LATM，[Cai
-    et al 2023](https://arxiv.org/abs/2305.17126)）这样的惊人机会，在这种情况下，你的应用程序可以生成自己的工具。话虽如此，根据我个人的经验，到目前为止，代码生成还是有点“狂野”。是的，可以优化提示并实现验证框架，但即使生成的代码完美运行，当解决新任务时，它是否是*正确的*？我遇到过许多不正确的情况，而且通常很难发现——图表的刻度、在数组中加总错误的元素，或者从API中检索到略微错误的数据。我认为随着LLM和框架的进步，这种情况会有所改变，但目前来说，我会对让LLM在生产环境中动态生成代码非常谨慎，至少现在还是倾向于选择一些人工审核的环节。
-- en: Start with LLM-enhanced applications rather than LLM-first applications
+  zh: 弹性权重巩固
+- en: Three Scenarios for Continual Learning
   id: totrans-37
   prefs:
-  - PREF_H1
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 从LLM增强型应用程序开始，而不是LLM优先的应用程序
-- en: There are of course many use cases that absolutely require an LLM. But to ease
-    into things, it might make sense to choose applications where the LLM adds value
-    to the process rather than *being* the process. Imagine a web app that presents
-    data to a user, already being useful. That application could be enhanced to implement
-    LLM improvements for finding and summarizing that data. By placing slightly less
-    emphasis on using LLMs, the application is less exposed to issues arising from
-    LLM performance. Stating the obvious of course, but it’s easy to dive into generative
-    AI without first taking baby steps.
+  zh: 持续学习的三种场景
+- en: 'A Comprehensive Survey of CL: Theory, Method, Application'
   id: totrans-38
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 当然，有很多用例绝对需要LLM。但是为了更好地适应，选择那些LLM为过程增加价值，而不是*成为*过程的应用程序可能更为合理。想象一下，一个已经对用户有用的网页应用，呈现数据。这款应用可以通过实现LLM改进来提升其数据查找和总结的功能。通过稍微减少对LLM的依赖，应用程序也就能更少暴露于LLM性能带来的问题。显而易见，但在深入探索生成性AI之前，很容易忽视从小处着手。
-- en: Don’t forget the … errrr … oh yeah, memory!
+  zh: 持续学习（CL）的全面调查：理论、方法、应用
+- en: Forget-free Continual Learning with Winning Subnetworks
   id: totrans-39
   prefs:
-  - PREF_H1
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 别忘了……呃……对了，内存！
-- en: Prompting LLMs incurs costs and can result in a poor user experience as they
-    wait for slow responses. In many cases, the prompt is similar or identical to
-    one previously made, so it’s useful to be able to remember past activity for reuse
-    without having to call the LLM again. Some great packages exist such as [memgpt](https://memgpt.ai/)
-    and [GPTCache](https://github.com/zilliztech/GPTCache) which use document embedding
-    [vector store](https://python.langchain.com/docs/modules/data_connection/vectorstores/)s
-    to persist ‘memories’. This is the same technology used for the common [RAG document
-    retrieval](https://python.langchain.com/docs/use_cases/question_answering/), memories
-    are just chunked documents. The slight difference is that frameworks like memgpt
-    do some clever things to use LLM to *self-manage* memories.
+  zh: 使用获胜子网络的零遗忘持续学习
+- en: Is Forgetting Less a Good Inductive Bias for Forward Transfer?
   id: totrans-40
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 向LLM发送提示会产生费用，并可能导致用户在等待响应时体验较差。在许多情况下，提示与之前的请求相似或相同，因此能够记住过去的活动以供重用，而不必重新调用LLM是很有用的。一些很棒的工具包，如[memgpt](https://memgpt.ai/)和[GPTCache](https://github.com/zilliztech/GPTCache)，使用文档嵌入的[向量存储](https://python.langchain.com/docs/modules/data_connection/vectorstores/)来持久化“记忆”。这与常见的[RAG文档检索](https://python.langchain.com/docs/use_cases/question_answering/)技术相同，记忆实际上是分块的文档。稍微不同的是，像memgpt这样的框架做了一些巧妙的事情，利用LLM来*自我管理*记忆。
-- en: You may find however that due to a specific use case, you need some form of
-    custom memory management. In this scenario, it’s sometimes useful to be able to
-    view and manipulate memory records without having to write code. A powerful tool
-    for this is [pgvector](https://github.com/pgvector/pgvector) which combines vector
-    store capabilities with Postgres relational database for querying, making it easy
-    to understand the metadata stored with memories.
+  zh: 忘记更少是否是前向迁移的良好归纳偏差？
+- en: Are there further papers that you can recommend? Do let me know in the comments!
   id: totrans-41
   prefs: []
   type: TYPE_NORMAL
-  zh: 然而，你可能会发现，由于特定的使用场景，你需要某种形式的自定义记忆管理。在这种情况下，有时能够查看和操作记忆记录，而无需编写代码，是很有用的。一款强大的工具是[pgvector](https://github.com/pgvector/pgvector)，它将向量存储能力与Postgres关系型数据库结合起来，以便进行查询，使得理解与记忆相关的元数据变得容易。
-- en: Test, test, test
+  zh: 你能推荐更多论文吗？请在评论中告诉我！
+- en: '* * *'
   id: totrans-42
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 测试，测试，再测试
-- en: At the end of the day, whether your application uses LLMs or not it is still
-    a software application and so will benefit from standard engineering techniques.
-    One obvious approach is to adopt [test-driven development](https://en.wikipedia.org/wiki/Test-driven_development#:~:text=Test%20Driven%20Development%20(TDD)%20is,leading%20to%20more%20robust%20software.).
-    This is especially important with LLMs provided by vendors to control for the
-    fact that the performance of those LLMs may vary over time, something you will
-    need to quantify for any production application. Several validation frameworks
-    exist, again promptflow offers some straightforward validation tools and has [native
-    support in Microsoft AI Studio](https://learn.microsoft.com/en-us/azure/ai-studio/how-to/prompt-flow).
-    There are other testing frameworks out there, the point being, to use one from
-    the start for a strong foundation in validation.
-  id: totrans-43
   prefs: []
   type: TYPE_NORMAL
-  zh: 最终，无论你的应用是否使用LLM，它仍然是一个软件应用，因此可以从标准的工程技术中受益。一种显而易见的方法是采用[测试驱动开发](https://en.wikipedia.org/wiki/Test-driven_development#:~:text=Test%20Driven%20Development%20(TDD)%20is,leading%20to%20more%20robust%20software.)。这对于由供应商提供的LLM尤为重要，因为你需要控制这些LLM的性能可能随着时间的推移而变化，这是任何生产应用都需要量化的内容。现有几种验证框架，promptflow提供了一些简单的验证工具，并且在[Microsoft
-    AI Studio中原生支持](https://learn.microsoft.com/en-us/azure/ai-studio/how-to/prompt-flow)。还有其他测试框架，关键是从一开始就使用某种框架，为验证打下坚实的基础。
-- en: That said, it should be noted that LLMs are not deterministic, providing slightly
-    different results each time depending on the use case. This has an interesting
-    effect on tests in that the expected result isn’t set in stone. For example, testing
-    that a summarization task is working as required can be challenging because the
-    summary with slightly vary each time. In these cases, it’s often useful to use
-    another LLM to evaluate the application LLM’s output. Metrics such as Groundedness,
-    Relevance, Coherence, Fluency, GPT Similarity, ADA Similarity can be applied,
-    see for example [Azure AI studio’s implementation](https://learn.microsoft.com/en-us/azure/ai-studio/how-to/evaluate-generative-ai-app?pivots=ai-studio#select-metrics).
+  zh: '* * *'
+- en: References
+  id: totrans-43
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 参考文献
+- en: '*some surveys also use five directions, but the three directions presented
+    in this article are the most common ones'
   id: totrans-44
   prefs: []
   type: TYPE_NORMAL
-  zh: 尽管如此，需要注意的是，LLM并不是确定性的，根据使用场景，每次提供的结果可能会有所不同。这对测试产生了有趣的影响，因为预期结果并非一成不变。例如，测试摘要任务是否按要求工作可能是一个挑战，因为每次的摘要可能略有不同。在这些情况下，通常有用的是使用另一个LLM来评估应用LLM的输出。可以应用一些度量标准，如Groundedness、Relevance、Coherence、Fluency、GPT
-    Similarity、ADA Similarity，具体见例如[Azure AI studio的实现](https://learn.microsoft.com/en-us/azure/ai-studio/how-to/evaluate-generative-ai-app?pivots=ai-studio#select-metrics)。
-- en: Once you have a set of amazing tests that confirm your application is working
-    as expected, you can incorporate them into a DevOps pipeline, for example running
-    them in GitHub actions before your application is deployed.
+  zh: '*一些调查也使用了五个方向，但本文中提出的三个方向是最常见的'
+- en: '[1] [https://www.visualcapitalist.com/training-costs-of-ai-models-over-time/](https://www.visualcapitalist.com/training-costs-of-ai-models-over-time/);
+    accessed 13\. October 2024'
   id: totrans-45
   prefs: []
   type: TYPE_NORMAL
-  zh: 一旦你拥有了一套出色的测试，能够确认应用程序按预期工作，你可以将它们整合进 DevOps 管道，例如，在应用程序部署前通过 GitHub Actions
-    运行这些测试。
-- en: Use 3rd party tools and save yourself some work
+  zh: '[1] [https://www.visualcapitalist.com/training-costs-of-ai-models-over-time/](https://www.visualcapitalist.com/training-costs-of-ai-models-over-time/);
+    accessed 13\. October 2024'
+- en: '[2] Arslan Chaudhry, Marcus Rohrbach, Mohamed Elhoseiny, Thalaiyasingam Ajanthan,
+    Puneet K Dokania, Philip HS Torr, and Marc’Aurelio Ranzato. 2019\. On tiny episodic
+    memories in continual learning, In arXiv'
   id: totrans-46
-  prefs:
-  - PREF_H1
+  prefs: []
   type: TYPE_NORMAL
-  zh: 使用第三方工具，省去一些工作
-- en: No one size fits all of course, but for smaller organizations implementing LLM
-    applications, developing every aspect of the solution may be a challenge. It might
-    make sense to focus on the business logic and work closely with your users while
-    using enterprise tools for areas such as LLM safety rather than developing them
-    yourself. For example, Azure AI studio has some great features that enable various
-    safety checks on LLMs with a click of a button, as well as easy deployment to
-    API endpoints with integrating monitoring and safety. Other vendors such as [Google
-    have similar offerings](https://blog.google/technology/safety-security/introducing-googles-secure-ai-framework/).
+  zh: '[2] Arslan Chaudhry, Marcus Rohrbach, Mohamed Elhoseiny, Thalaiyasingam Ajanthan,
+    Puneet K Dokania, Philip HS Torr, and Marc’Aurelio Ranzato. 2019\. On tiny episodic
+    memories in continual learning, In arXiv'
+- en: '[4] Xialei Liu, Chenshen Wu, Mikel Menta, Luis Herranz, Bogdan Raducanu, Andrew
+    D Bagdanov, Shangling Jui, and Joost van de Weijer. Generative feature replay
+    for class-incremental learning. 2020\. In CVPR Workshops, pages 226–227'
   id: totrans-47
   prefs: []
   type: TYPE_NORMAL
-  zh: 当然，并没有一种方案适用于所有情况，但对于实施大型语言模型应用的小型组织来说，开发每个解决方案的各个方面可能是一项挑战。将精力集中在业务逻辑上，并与用户密切合作，同时使用企业工具来处理像大型语言模型安全性这样的领域，而不是自行开发这些工具，可能更为明智。例如，Azure
-    AI Studio 提供了一些很棒的功能，可以一键执行大型语言模型的安全检查，并轻松部署到 API 端点，同时集成监控和安全功能。其他供应商，如[谷歌也有类似的产品](https://blog.google/technology/safety-security/introducing-googles-secure-ai-framework/)。
-- en: There is of course a cost associated with features like this, but it may be
-    well worth it as developing them is a significant undertaking.
+  zh: '[4] Xialei Liu, Chenshen Wu, Mikel Menta, Luis Herranz, Bogdan Raducanu, Andrew
+    D Bagdanov, Shangling Jui, and Joost van de Weijer. Generative feature replay
+    for class-incremental learning. 2020\. In CVPR Workshops, pages 226–227'
+- en: '[5] Sylvestre-Alvise Rebuffi, Alexander Kolesnikov, Georg Sperl, and Christoph
+    H Lampert. icarl: Incremental classifier and representation learning. 2017\. In
+    Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition,
+    pages 2001–2010.'
   id: totrans-48
   prefs: []
   type: TYPE_NORMAL
-  zh: 当然，像这样的功能是有成本的，但考虑到开发它们是一项重大的工作，它可能非常值得。
-- en: '![](../Images/f9abe07e284be607efdc96dd48b0bfd9.png)'
+  zh: '[5] Sylvestre-Alvise Rebuffi, Alexander Kolesnikov, Georg Sperl, and Christoph
+    H Lampert. icarl: Incremental classifier and representation learning. 2017\. In
+    Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition,
+    pages 2001–2010.'
+- en: '[6] Jihwan Bang, Heesu Kim, YoungJoon Yoo, Jung-Woo Ha, and Jonghyun Choi.
+    Rainbow memory: Continual learning with a memory of diverse samples. ,2021\. In
+    Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+    pages 8218-8227.'
   id: totrans-49
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/f9abe07e284be607efdc96dd48b0bfd9.png)'
-- en: '[Azure AI Content Safety Studio](https://learn.microsoft.com/en-us/azure/ai-services/content-safety/studio-quickstart)
-    is a great example of a cloud vendor solution to ensure your LLM application is
-    safe, with no associated development effort'
+  type: TYPE_NORMAL
+  zh: '[6] Jihwan Bang, Heesu Kim, YoungJoon Yoo, Jung-Woo Ha, and Jonghyun Choi.
+    Rainbow memory: Continual learning with a memory of diverse samples. ,2021\. In
+    Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+    pages 8218-8227.'
+- en: '[7] Hanul Shin, Jung Kwon Lee, Jaehong Kim, and Jiwon Kim. Continual learning
+    with deep generative replay. 2017\. Advances in Neural Information Processing
+    Systems, 30, 2017.'
   id: totrans-50
   prefs: []
   type: TYPE_NORMAL
-  zh: '[Azure AI 内容安全工作室](https://learn.microsoft.com/en-us/azure/ai-services/content-safety/studio-quickstart)是云供应商解决方案的一个很好的示例，可以确保你的大型语言模型应用安全，而无需任何开发工作。'
-- en: Human in the loop, always
+  zh: '[7] Hanul Shin, Jung Kwon Lee, Jaehong Kim, and Jiwon Kim. Continual learning
+    with deep generative replay. 2017\. Advances in Neural Information Processing
+    Systems, 30, 2017.'
+- en: '[8] Ronald Kemker and Christopher Kanan. Fearnet: Brain-inspired model for
+    incremental learning. 2018\. In International Conference on Learning Representations,
+    2018.'
   id: totrans-51
-  prefs:
-  - PREF_H1
+  prefs: []
   type: TYPE_NORMAL
-  zh: 人类参与，始终如此
-- en: LLMs are far from being perfect, even the most powerful ones, so any application
-    using them must have a human in the loop to ensure things are working as expected.
-    For this to be effective all interactions with your LLM application must be logged
-    and monitoring tools in place. This is of course no different to any well-managed
-    production application, the difference being new types of monitoring to capture
-    performance and safety issues.
+  zh: '[8] Ronald Kemker and Christopher Kanan. Fearnet: Brain-inspired model for
+    incremental learning. 2018\. In International Conference on Learning Representations,
+    2018.'
+- en: '[9] Arslan Chaudhry, Albert Gordo, Puneet Dokania, Philip Torr, and David Lopez-Paz.
+    Using hindsight to anchor past knowledge in continual learning. 2021\. In Proceedings
+    of the AAAI Conference on Artificial Intelligence, volume 35, pages 6993–7001.'
   id: totrans-52
   prefs: []
   type: TYPE_NORMAL
-  zh: 即使是最强大的大型语言模型，也远未完美，因此任何使用它们的应用程序都必须有人类参与，以确保一切按预期工作。为了实现这一点，所有与大型语言模型应用的互动都必须被记录，并且要有监控工具。这个要求与任何良好管理的生产应用程序并无不同，唯一的区别是需要新的监控方式来捕获性能和安全问题。
-- en: Another key role humans can play is to correct and improve the LLM application
-    when it makes mistakes. As mentioned above, the ability to view the application’s
-    memory can help, especially if the human can make adjustments to the memory, working
-    with the LLM to provide end-users with the best experience. Feeding this modified
-    data back into prompt tunning of LLM fine-tuning can be a powerful tool in improving
-    the application.
+  zh: '[9] Arslan Chaudhry, Albert Gordo, Puneet Dokania, Philip Torr, and David Lopez-Paz.
+    Using hindsight to anchor past knowledge in continual learning. 2021\. In Proceedings
+    of the AAAI Conference on Artificial Intelligence, volume 35, pages 6993–7001.'
+- en: '[10] Andrei A Rusu, Neil C Rabinowitz, Guillaume Desjardins, Hubert Soyer,
+    James Kirkpatrick, Koray Kavukcuoglu, Razvan Pascanu, and Raia Hadsell. Progressive
+    neural networks. 2016\. arXiv preprint arXiv:1606.04671.'
   id: totrans-53
   prefs: []
   type: TYPE_NORMAL
-  zh: 人类可以扮演的另一个关键角色是，当大型语言模型应用出错时进行修正和改进。如上所述，查看应用的内存可以提供帮助，尤其是当人类可以调整内存时，与大型语言模型协作，向最终用户提供最佳体验。将这些修改后的数据反馈到提示调优和大型语言模型微调中，可以成为改进应用程序的强大工具。
-- en: Conclusions
+  zh: '[10] Andrei A Rusu, Neil C Rabinowitz, Guillaume Desjardins, Hubert Soyer,
+    James Kirkpatrick, Koray Kavukcuoglu, Razvan Pascanu, and Raia Hadsell. Progressive
+    neural networks. 2016\. arXiv preprint arXiv:1606.04671.'
+- en: '[11] Jaehong Yoon, Eunho Yang, Jeongtae Lee, and Sung Ju Hwang. Lifelong learning
+    with dynamically expandable networks. 2018\. In International Conference on Learning
+    Representations.'
   id: totrans-54
-  prefs:
-  - PREF_H1
+  prefs: []
   type: TYPE_NORMAL
-  zh: 结论
-- en: The above thoughts are by no means exhaustive for operationalizing LLMs and
-    may not apply to every scenario, but I hope they might be useful for some. We
-    are all on an amazing journey right now!
+  zh: '[11] Jaehong Yoon, Eunho Yang, Jeongtae Lee, and Sung Ju Hwang. Lifelong learning
+    with dynamically expandable networks. 2018\. In International Conference on Learning
+    Representations.'
+- en: '[12] Jaehong Yoon, Saehoon Kim, Eunho Yang, and Sung Ju Hwang. Scalable and
+    order-robust continual learning with additive parameter decomposition. 2019\.
+    In International Conference on Learning Representations.'
   id: totrans-55
   prefs: []
   type: TYPE_NORMAL
-  zh: 上述想法并不是操作大型语言模型的详尽指南，可能并不适用于每个场景，但我希望它们对一些人有帮助。我们现在正处于一段令人兴奋的旅程中！
-- en: References
+  zh: '[12] Jaehong Yoon, Saehoon Kim, Eunho Yang, and Sung Ju Hwang. Scalable and
+    order-robust continual learning with additive parameter decomposition. 2019\.
+    In International Conference on Learning Representations.'
+- en: '[13] Joan Serra, Didac Suris, Marius Miron, and Alexandros Karatzoglou. Overcoming
+    catastrophic forgetting with hard attention to the task. 2018\. In International
+    Conference on Machine Learning, pages 4548–4557\. PMLR.'
   id: totrans-56
-  prefs:
-  - PREF_H1
+  prefs: []
   type: TYPE_NORMAL
-  zh: 参考文献
-- en: Challenges and Applications of Large Language Models, [Kaddour et al, 2023](https://arxiv.org/pdf/2307.10169.pdf)
+  zh: '[13] Joan Serra, Didac Suris, Marius Miron, and Alexandros Karatzoglou. Overcoming
+    catastrophic forgetting with hard attention to the task. 2018\. In International
+    Conference on Machine Learning, pages 4548–4557\. PMLR.'
+- en: '[14] Haeyong Kang, Rusty John Lloyd Mina, Sultan Rizky Hikmawan Madjid, Jaehong
+    Yoon, Mark Hasegawa-Johnson, Sung Ju Hwang, and Chang D Yoo. 2022\. Forget-free
+    continual learning with winning subnetworks. In International Conference on Machine
+    Learning, pages 10734–10750\. PMLR.'
   id: totrans-57
   prefs: []
   type: TYPE_NORMAL
-  zh: 大型语言模型的挑战与应用，[Kaddour 等，2023](https://arxiv.org/pdf/2307.10169.pdf)
-- en: Large Language Models as Tool Makers, [Cai et al, 2023](https://arxiv.org/abs/2305.17126).
+  zh: '[14] Haeyong Kang, Rusty John Lloyd Mina, Sultan Rizky Hikmawan Madjid, Jaehong
+    Yoon, Mark Hasegawa-Johnson, Sung Ju Hwang, and Chang D Yoo. 2022\. Forget-free
+    continual learning with winning subnetworks. In International Conference on Machine
+    Learning, pages 10734–10750\. PMLR.'
+- en: '[15] James Kirkpatrick, Razvan Pascanu, Neil Rabinowitz, Joel Veness, Guillaume
+    Desjardins, Andrei A Rusu, Kieran Milan, John Quan, Tiago Ramalho, Agnieszka Grabska-Barwinska,
+    et al. Overcoming catastrophic forgetting in neural networks. 2017\. Proceedings
+    of the National Academy of Sciences, 114(13):3521–3526.'
   id: totrans-58
   prefs: []
   type: TYPE_NORMAL
-  zh: 大型语言模型作为工具制造者，[Cai 等，2023](https://arxiv.org/abs/2305.17126).
-- en: Unless otherwise noted, all images are by the author
+  zh: '[15] James Kirkpatrick, Razvan Pascanu, Neil Rabinowitz, Joel Veness, Guillaume
+    Desjardins, Andrei A Rusu, Kieran Milan, John Quan, Tiago Ramalho, Agnieszka Grabska-Barwinska,
+    等人. 在神经网络中克服灾难性遗忘。2017年。美国国家科学院院刊，第114卷第13期：3521–3526。'
+- en: '[16] Jonathan Schwarz, Wojciech Czarnecki, Jelena Luketina, Agnieszka Grabska-Barwinska,
+    Yee Whye Teh, Razvan Pascanu, and Raia Hadsell. Progress & compress: A scalable
+    framework for continual learning. 2018\. In International Conference on Machine
+    Learning, pages 4528–4537\. PMLR.'
   id: totrans-59
   prefs: []
   type: TYPE_NORMAL
-  zh: 除非另有说明，所有图片均由作者提供
-- en: '*Please like this article if inclined and I’d be delighted if you followed
-    me! You can find more articles* [*here*](https://medium.com/@astrobagel)*.*'
+  zh: '[16] Jonathan Schwarz, Wojciech Czarnecki, Jelena Luketina, Agnieszka Grabska-Barwinska,
+    Yee Whye Teh, Razvan Pascanu, 和 Raia Hadsell. 进展与压缩：一个可扩展的持续学习框架。2018年。国际机器学习会议，第4528–4537页。PMLR。'
+- en: '[17] Friedemann Zenke, Ben Poole, and Surya Ganguli. Continual learning through
+    synaptic intelligence. 2017\. In International Conference on Machine Learning,
+    pages 3987–3995\. PMLR.'
   id: totrans-60
   prefs: []
   type: TYPE_NORMAL
-  zh: '*如果你喜欢这篇文章，请点赞，我会很高兴如果你关注我！你可以在这里找到更多文章* [*这里*](https://medium.com/@astrobagel)*.*'
+  zh: '[17] Friedemann Zenke, Ben Poole, 和 Surya Ganguli. 通过突触智能进行持续学习。2017年。国际机器学习会议，第3987–3995页。PMLR。'
+- en: '[18] Gobinda Saha, Isha Garg, and Kaushik Roy. Gradient projection memory for
+    continual learning. 2020\. In International Conference on Learning Representations.'
+  id: totrans-61
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '[18] Gobinda Saha, Isha Garg, 和 Kaushik Roy. 梯度投影记忆用于持续学习。2020年。国际学习表示会议。'

@@ -1,1243 +1,605 @@
-- en: Data Science for Sustainability— Green Inventory Management
+- en: Introduction to Multi-Stage Image Build for Python
   id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
-  zh: 可持续性数据科学——绿色库存管理
-- en: 原文：[https://towardsdatascience.com/data-science-for-sustainability-green-inventory-management-e7ddfd97696f?source=collection_archive---------14-----------------------#2024-03-14](https://towardsdatascience.com/data-science-for-sustainability-green-inventory-management-e7ddfd97696f?source=collection_archive---------14-----------------------#2024-03-14)
+  zh: Python多阶段图像构建简介
+- en: 原文：[https://towardsdatascience.com/introduction-to-multi-stage-image-build-for-python-41b94ebe8bb3](https://towardsdatascience.com/introduction-to-multi-stage-image-build-for-python-41b94ebe8bb3)
   id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
-  zh: 原文：[https://towardsdatascience.com/data-science-for-sustainability-green-inventory-management-e7ddfd97696f?source=collection_archive---------14-----------------------#2024-03-14](https://towardsdatascience.com/data-science-for-sustainability-green-inventory-management-e7ddfd97696f?source=collection_archive---------14-----------------------#2024-03-14)
-- en: Simulate the impact of store delivery frequency on the CO2 emissions of a fashion
-    retailer.
+  zh: 原文：[https://towardsdatascience.com/introduction-to-multi-stage-image-build-for-python-41b94ebe8bb3](https://towardsdatascience.com/introduction-to-multi-stage-image-build-for-python-41b94ebe8bb3)
+- en: 'I never paid too much attention to the size of my images until I started deploying
+    my code into Github Actions using containers. The math here is simple: the bigger
+    the size of your container, the longer the load time is, and therefore, the **higher
+    your costs are**. The moment my Python image size reached to 5Gb (thanks, PyTorch!),
+    I started to explore more efficient image-build approaches.'
   id: totrans-2
-  prefs:
-  - PREF_H2
+  prefs: []
   type: TYPE_NORMAL
-  zh: 模拟店铺配送频率对时尚零售商二氧化碳排放的影响。
-- en: '[](https://s-saci95.medium.com/?source=post_page---byline--e7ddfd97696f--------------------------------)[![Samir
-    Saci](../Images/722d1f56a3308f6527d82b5ab97064ec.png)](https://s-saci95.medium.com/?source=post_page---byline--e7ddfd97696f--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--e7ddfd97696f--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--e7ddfd97696f--------------------------------)
-    [Samir Saci](https://s-saci95.medium.com/?source=post_page---byline--e7ddfd97696f--------------------------------)'
+  zh: 我从未过分关注我的镜像大小，直到我开始将我的代码部署到使用容器的GitHub Actions中。这里的数学很简单：您的容器大小越大，加载时间就越长，因此，您的成本就越高。当我的Python镜像大小达到5Gb（感谢PyTorch！）时，我开始探索更有效的图像构建方法。
+- en: '**TLDR – I was able to reduce the size of my baseline image by 65% using the
+    multi-stage build approach.**'
   id: totrans-3
   prefs: []
   type: TYPE_NORMAL
-  zh: '[](https://s-saci95.medium.com/?source=post_page---byline--e7ddfd97696f--------------------------------)[![Samir
-    Saci](../Images/722d1f56a3308f6527d82b5ab97064ec.png)](https://s-saci95.medium.com/?source=post_page---byline--e7ddfd97696f--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--e7ddfd97696f--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--e7ddfd97696f--------------------------------)
-    [Samir Saci](https://s-saci95.medium.com/?source=post_page---byline--e7ddfd97696f--------------------------------)'
-- en: ·Published in [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--e7ddfd97696f--------------------------------)
-    ·10 min read·Mar 14, 2024
+  zh: '**TLDR – 我能够通过多阶段构建方法将我的基线镜像大小减少了65%。**'
+- en: In this post, we will review three build approaches and see how, with a few
+    simple steps, we can reduce the size of our Python image. We will start with our
+    baseline build using the official Python image – `python:3.1o`, and then explore
+    the image slim version, and finish by introducing a more advanced approach – the
+    multi-stage build.
   id: totrans-4
   prefs: []
   type: TYPE_NORMAL
-  zh: ·发布于[《Towards Data Science》](https://towardsdatascience.com/?source=post_page---byline--e7ddfd97696f--------------------------------)
-    ·10分钟阅读·2024年3月14日
-- en: --
+  zh: 在本文中，我们将回顾三种构建方法，并看看我们如何通过几个简单的步骤来减少我们的Python镜像大小。我们将从使用官方Python镜像 – `python:3.1o`
+    的基线构建开始，然后探索图像精简版本，最后介绍一个更高级的方法 – 多阶段构建。
+- en: '![A cargo ship full of containers (created by the author with Midjourney)](../Images/8a961a685b064caa29f9aaa92e7c3f7d.png)'
   id: totrans-5
   prefs: []
-  type: TYPE_NORMAL
-  zh: --
-- en: '![](../Images/96622c7763da987572cf42708c15caab.png)'
+  type: TYPE_IMG
+  zh: '![一艘装满集装箱的货轮（由作者使用Midjourney创建）](../Images/8a961a685b064caa29f9aaa92e7c3f7d.png)'
+- en: A cargo ship full of containers (created by the author with Midjourney)
   id: totrans-6
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/96622c7763da987572cf42708c15caab.png)'
-- en: (Image by Author)
-  id: totrans-7
-  prefs: []
   type: TYPE_NORMAL
-  zh: （图片由作者提供）
-- en: Green inventory management can be defined as managing inventory in an environmentally
-    sustainable way.
+  zh: 一艘装满集装箱的货轮（由作者使用Midjourney创建）
+- en: Prerequisites
+  id: totrans-7
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 前提条件
+- en: 'To follow along with this tutorial, you will need the following settings:'
   id: totrans-8
   prefs: []
   type: TYPE_NORMAL
-  zh: 绿色库存管理可以定义为以环境可持续的方式管理库存。
-- en: This involves a set of processes and rules reducing the environmental impact
-    of order preparation and delivery.
+  zh: 要跟随本教程，您需要以下设置：
+- en: Docker Desktop (or equivalent) if you are using a macOS or Windows OS machine,
+    or Docker installed if you are using a Linux OS
   id: totrans-9
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 这涉及到一套减少订单准备和配送对环境影响的过程和规则。
-- en: '![](../Images/9f3434a98c72ca2f216cd0df4deae8b6.png)'
+  zh: 如果您使用的是macOS或Windows操作系统机器，则使用Docker Desktop（或等效版本），或者如果您使用的是Linux操作系统，则已安装Docker。
+- en: Docker Hub account to pull the image from
   id: totrans-10
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/9f3434a98c72ca2f216cd0df4deae8b6.png)'
-- en: Store Replenishment System — (Image by Author)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 用于从其中拉取镜像的Docker Hub账户
+- en: Throughout this tutorial, we will use different flavors of the official Python
+    image – `python:3.1o`.
   id: totrans-11
   prefs: []
   type: TYPE_NORMAL
-  zh: 店铺补货系统 —— （图片由作者提供）
-- en: Most retailers use **inventory management systems** that use a rule-based approach
-    to replenishing stores and covering demand.
+  zh: 在整个教程中，我们将使用官方Python镜像的不同版本 – `python:3.1o`。
+- en: Scope
   id: totrans-12
-  prefs: []
+  prefs:
+  - PREF_H2
   type: TYPE_NORMAL
-  zh: 大多数零售商使用**库存管理系统**，该系统采用基于规则的方法进行补货和满足需求。
-- en: The **replenishment frequency** is an important parameter that can be used to
-    optimize the distribution network.
+  zh: 范围
+- en: 'Before getting started, let’s define the settings of the dockerized Python
+    environment. This will enable us to make an apples-to-apples comparison and benchmark
+    the different build sizes. We will use Python 3.10 and set the environment using
+    the below helper files:'
   id: totrans-13
   prefs: []
   type: TYPE_NORMAL
-  zh: '**补货频率**是一个重要参数，可以用来优化配送网络。'
-- en: As a Data Science Manager, can you simulate the impact of the delivery frequency
-    on the CO2 emissions?
+  zh: 在开始之前，让我们定义docker化Python环境的设置。这将使我们能够进行苹果对苹果的比较，并基准测试不同的构建大小。我们将使用Python 3.10，并使用以下辅助文件来设置环境：
+- en: '`requirements.txt`'
   id: totrans-14
-  prefs:
-  - PREF_BQ
-  type: TYPE_NORMAL
-  zh: 作为数据科学经理，你能模拟配送频率对二氧化碳排放的影响吗？
-- en: As major retail groups should commit to [reducing their CO2 emissions by 2030](https://s-saci95.medium.com/what-are-the-sustainable-development-goals-sdgs-988a1eb2b62b),
-    this can become your strategic tool for reaching these targets.
-  id: totrans-15
   prefs: []
   type: TYPE_NORMAL
-  zh: 由于主要零售集团应承诺在[2030年前减少其二氧化碳排放量](https://s-saci95.medium.com/what-are-the-sustainable-development-goals-sdgs-988a1eb2b62b)，这可以成为你实现这些目标的战略工具。
-- en: In this article, we will explore how to use data science to simulate the sustainable
-    initiative of implementing green inventory management for the distribution of
-    a fashion retail company.
+  zh: '`requirements.txt`'
+- en: '[PRE0]'
+  id: totrans-15
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE0]'
+- en: '`install_requirements.sh`'
   id: totrans-16
   prefs: []
   type: TYPE_NORMAL
-  zh: 在本文中，我们将探讨如何使用数据科学来模拟实施绿色库存管理的可持续性举措，以支持一家时尚零售公司的配送。
-- en: Problem Statement
+  zh: '`install_requirements.sh`'
+- en: '[PRE1]'
   id: totrans-17
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 问题陈述
-- en: 'Scenario: Inventory Management for Retail'
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE1]'
+- en: Where the `requirements.txt` file defines the Python environment required libraries.
+    The `install_requirements.sh` bash script sets the virtual environment and installs
+    the libraries from the `requirements.txt` file.
   id: totrans-18
-  prefs:
-  - PREF_H2
+  prefs: []
   type: TYPE_NORMAL
-  zh: 场景：零售库存管理
-- en: You are the **Data Science Manager** of an international **clothing group**
-    that has stores all around the world.
+  zh: 在`requirements.txt`文件中定义了所需的Python环境库。`install_requirements.sh`bash脚本设置虚拟环境并从`requirements.txt`文件中安装库。
+- en: 'Last but not least, we will use the below bash script to build the images:'
   id: totrans-19
   prefs: []
   type: TYPE_NORMAL
-  zh: 你是一个国际**服装集团**的**数据科学经理**，该集团在全球拥有门店。
-- en: '![](../Images/fdcede7968eab31919c296c4d0c40938.png)'
+  zh: 最后但同样重要的是，我们将使用以下bash脚本来构建镜像：
+- en: '`build_docker.sh`'
   id: totrans-20
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/fdcede7968eab31919c296c4d0c40938.png)'
-- en: Supply Chain Network of Fashion Retail Company — (Image by Author)
+  type: TYPE_NORMAL
+  zh: '`build_docker.sh`'
+- en: '[PRE2]'
   id: totrans-21
   prefs: []
-  type: TYPE_NORMAL
-  zh: 时尚零售公司供应链网络 —— （图片由作者提供）
-- en: The distribution team is managing the **replenishment of stores** from local
-    **warehouses**.
+  type: TYPE_PRE
+  zh: '[PRE2]'
+- en: 'This script uses two arguments (i.e., `$1` and `$2` in the script) that represent
+    the following:'
   id: totrans-22
   prefs: []
   type: TYPE_NORMAL
-  zh: 配送团队正在管理从本地**仓库**向店铺的**补货**。
-- en: Your colleague, the **Inventory Manager,** isin charge of setting the store
-    replenishment rules **in the** [**ERP**](https://youtube.com/shorts/v0_R8P6MLQ0).
+  zh: 此脚本使用两个参数（即脚本中的`$1`和`$2`）代表以下内容：
+- en: The build Dockerfile name
   id: totrans-23
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 你的同事，**库存经理**，负责在[**ERP系统**](https://youtube.com/shorts/v0_R8P6MLQ0)中设置商店补货规则。
-- en: '![](../Images/a740c83d118e782398ae9908e7e83601.png)'
+  zh: 构建Dockerfile的名称
+- en: The image name
   id: totrans-24
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/a740c83d118e782398ae9908e7e83601.png)'
-- en: Inventory Management Rules — Periodic Review Policy — (Image by Author)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 镜像名称
+- en: 'So, for example, if we want to build an image using a Dockerfile named as `Dockerfile.base`
+    and set the image as `rkrispin/python-base:3.10`, we will use the following command
+    on the CLI:'
   id: totrans-25
   prefs: []
   type: TYPE_NORMAL
-  zh: 库存管理规则 — 周期性审核政策 —（图片来源：作者）
-- en: She has implemented a [periodic review policy](/inventory-management-for-retail-periodic-review-policy-4399330ce8b0)
-    **Order-Up-To-Level (R, S)**
+  zh: 例如，如果我们想使用名为`Dockerfile.base`的Dockerfile构建镜像，并将镜像设置为`rkrispin/python-base:3.10`，我们将在CLI上使用以下命令：
+- en: '[PRE3]'
   id: totrans-26
   prefs: []
-  type: TYPE_NORMAL
-  zh: 她已经实施了一个[周期性审核政策](/inventory-management-for-retail-periodic-review-policy-4399330ce8b0)
-    **订单上限（R, S）**
-- en: 'The ERP is reviewing stores’ inventory levels (also called inventory on hand)
-    every **R days**: **IOH**'
+  type: TYPE_PRE
+  zh: '[PRE3]'
+- en: 'All the code in this post is available on the below repository:'
   id: totrans-27
-  prefs:
-  - PREF_UL
+  prefs: []
   type: TYPE_NORMAL
-  zh: ERP系统每**R天**审核商店的库存水平（也称为在手库存）：**IOH**
-- en: 'For each review, the gap between the inventory level and the **target inventory
-    S** is calculated: **S — IOH**'
+  zh: 本帖中所有代码均可在以下存储库中找到：
+- en: '[**GitHub – RamiKrispin/python-image-optimization: Approaches for Python Image
+    Size Optimizations …**](https://github.com/RamiKrispin/python-image-optimization)'
   id: totrans-28
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 对于每次审核，计算库存水平与**目标库存S**之间的差距：**S — IOH**
-- en: A Replenishment Order is created and transmitted to the warehouse with the quantity
-    **Q = S — IOH**
-  id: totrans-29
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 创建补货订单并将其传送至仓库，数量为**Q = S — IOH**
-- en: The idea is to deliver the missing quantity to reach this target level.
-  id: totrans-30
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 其目的是将缺失的数量交付以达到目标库存水平。
-- en: '![](../Images/3b475009ed1de2cfea6c0edb58443956.png)'
-  id: totrans-31
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/3b475009ed1de2cfea6c0edb58443956.png)'
-- en: Replenishment Process — (Image by Author)
-  id: totrans-32
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 补货过程 —（图片来源：作者）
-- en: After transmission, the order is prepared at the warehouse and delivered to
-    your store after a certain lead time LD (days).
-  id: totrans-33
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 传输后，订单在仓库准备，并在一定的交货时间LD（天）后送到商店。
-- en: The target stock is defined to absorb the demand variability and the replenishment
-    lead time to avoid stock-outs (empty shelves) at the store.
-  id: totrans-34
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 目标库存被定义为吸收需求波动和补货提前期，以避免商店缺货（空架子）。
-- en: '![](../Images/45315768cfbcb5a99f5ca70e805fb7aa.png)'
-  id: totrans-35
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/45315768cfbcb5a99f5ca70e805fb7aa.png)'
-- en: Formulas to set the target stock — (Image by Author)
-  id: totrans-36
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 设置目标库存的公式 —（图片来源：作者）
-- en: I will not enter the details of how to set these differences in this article.
-  id: totrans-37
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 本文将不会详细讲解如何设置这些差异。
-- en: However, if you need more information, you can find a detailed explanation in
-    this article.
-  id: totrans-38
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 然而，如果你需要更多信息，你可以在本文中找到详细的解释。
-- en: '[](/inventory-management-for-retail-periodic-review-policy-4399330ce8b0?source=post_page-----e7ddfd97696f--------------------------------)
-    [## Inventory Management for Retail — Periodic Review Policy'
-  id: totrans-39
-  prefs: []
-  type: TYPE_NORMAL
-  zh: '[](/inventory-management-for-retail-periodic-review-policy-4399330ce8b0?source=post_page-----e7ddfd97696f--------------------------------)
-    [##零售库存管理 — 周期性审核政策'
-- en: Implement inventory management rules based on a periodic review policy to reduce
-    the number of stores replenishments
-  id: totrans-40
-  prefs:
-  - PREF_H3
-  type: TYPE_NORMAL
-  zh: 基于周期性审核政策实施库存管理规则，以减少商店补货次数
-- en: towardsdatascience.com](/inventory-management-for-retail-periodic-review-policy-4399330ce8b0?source=post_page-----e7ddfd97696f--------------------------------)
-  id: totrans-41
-  prefs: []
-  type: TYPE_NORMAL
-  zh: towardsdatascience.com](/inventory-management-for-retail-periodic-review-policy-4399330ce8b0?source=post_page-----e7ddfd97696f--------------------------------)
-- en: Among the key parameters of this rule is the time between two reviews, which
-    will drive the frequency of replenishment in your stores.
-  id: totrans-42
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 此规则的关键参数之一是两次审核之间的时间间隔，这将决定商店补货的频率。
-- en: What if we change this review period?
-  id: totrans-43
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
-  zh: 如果我们改变这个审核周期会怎样？
-- en: What is Green Inventory Management?
-  id: totrans-44
+  zh: '[**GitHub – RamiKrispin/python-image-optimization: Python图像大小优化的方法…**](https://github.com/RamiKrispin/python-image-optimization)'
+- en: Baseline Python Image Build
+  id: totrans-29
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
-  zh: 什么是绿色库存管理？
-- en: The review period is setting the frequency of store replenishment order creation.
-  id: totrans-45
+  zh: 基线Python镜像构建
+- en: 'We will use the default Python 3.10 image – `python:3.10` to set our baseline
+    build. Before we start to build the baseline image, let’s pull the `python:3.10`
+    image and review its size:'
+  id: totrans-30
   prefs: []
   type: TYPE_NORMAL
-  zh: 审核周期设置了商店补货订单创建的频率。
-- en: 'For R = 2 days: stores are replenished very **frequently**'
-  id: totrans-46
+  zh: 我们将使用默认的Python 3.10镜像——`python:3.10`来设置我们的基准构建。在我们开始构建基础镜像之前，让我们拉取`python:3.10`镜像并查看其大小：
+- en: '[PRE4]'
+  id: totrans-31
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE4]'
+- en: 'Using the`docker images` command, you can see that the default Python image
+    size is 1 GB:'
+  id: totrans-32
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 使用`docker images`命令，您可以看到默认Python镜像大小为1 GB：
+- en: '[PRE5]'
+  id: totrans-33
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE5]'
+- en: 'As we are going to build the baseline image on top of the `python:3.10` image,
+    the final image size will be greater than 1 GB. To build the baseline image, we
+    will use the following Dockerfile:'
+  id: totrans-34
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 由于我们将在`python:3.10`镜像之上构建基础镜像，最终的镜像大小将大于1 GB。为了构建基础镜像，我们将使用以下Dockerfile：
+- en: '`Dockerfile.base`'
+  id: totrans-35
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '`Dockerfile.base`'
+- en: '[PRE6]'
+  id: totrans-36
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE6]'
+- en: 'This simple build includes the following steps:'
+  id: totrans-37
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这个简单的构建包括以下步骤：
+- en: Import the `python:3.10` image as the base image
+  id: totrans-38
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
-  zh: 对于R = 2天：商店的补货非常**频繁**
-- en: '*You can set a lower target stock level to cover the demand during the review
-    period.*'
+  zh: 将`python:3.10`镜像作为基础镜像导入
+- en: Use an argument variable to set the virtual environment name
+  id: totrans-39
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 使用参数变量来设置虚拟环境名称
+- en: Create a local folder and copy the helper files – `install_requirements.sh`
+    and `requirements.txt`
+  id: totrans-40
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 创建一个本地文件夹并复制辅助文件——`install_requirements.sh`和`requirements.txt`
+- en: Set the virtual environment and install the required libraries
+  id: totrans-41
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 设置虚拟环境并安装所需的库
+- en: 'We will use the `build_docker.sh` helper bash script to build the image calling
+    the `Dockerfile.base`and naming the image as `rkrispin/python-base:3.10`:'
+  id: totrans-42
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们将使用`build_docker.sh`辅助bash脚本来构建镜像，调用`Dockerfile.base`并命名镜像为`rkrispin/python-base:3.10`：
+- en: '[PRE7]'
+  id: totrans-43
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE7]'
+- en: 'Let’s now use again the `docker images` command to review the size of the new
+    image and compare it with the size of the base image:'
+  id: totrans-44
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 让我们再次使用`docker images`命令来查看新镜像的大小，并将其与基础镜像的大小进行比较：
+- en: '[PRE8]'
+  id: totrans-45
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE8]'
+- en: 'As you can see from the `docker images` output, the size of the baseline image
+    is 1.38 GB. This means that the setting of the virtual environment and installing
+    the required libraries added an additional ~380Mb to the image size. Potentially,
+    the reduction in the size of the image could be accomplished by reducing the size
+    of one of the following:'
+  id: totrans-46
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如您从`docker images`输出中可以看到，基础镜像的大小为1.38 GB。这意味着设置虚拟环境和安装所需的库额外增加了大约380 Mb到镜像大小。理论上，可以通过减少以下任何一个的大小来实现镜像大小的减少：
+- en: Base image (e.g., `python:3.10`)
   id: totrans-47
   prefs:
-  - PREF_IND
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: '*你可以设置较低的目标库存水平来覆盖审核周期内的需求。*'
-- en: 'For R = 15 days: stores are replenished **less frequently**'
+  zh: 基础镜像（例如，`python:3.10`）
+- en: The virtual environment
   id: totrans-48
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
-  zh: 对于R = 15天：商店的补货**不太频繁**
-- en: '*The order quantity per replenishment must be higher as your target stock level
-    needs to absorb the demand during a* ***longer review period****.*'
+  zh: 虚拟环境
+- en: Generally, there is more room for improvement in reducing the size of the base
+    image than in the virtual environment. We will address both in the coming sections.
   id: totrans-49
-  prefs:
-  - PREF_IND
+  prefs: []
   type: TYPE_NORMAL
-  zh: '*每次补货的订单数量必须更高，因为你的目标库存水平需要在* ***更长的审核周期*** *内吸收需求。*'
-- en: On the left side, we have more store deliveries *(with a lower quantity per
-    shipment)* for the same duration.
+  zh: 通常情况下，在减少基础镜像大小方面比在虚拟环境中改进的空间更大。我们将在接下来的章节中讨论这两个方面。
+- en: Using A Slim Image
   id: totrans-50
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 在左侧，我们有更多的商店交付（*每次发货数量较少*），但持续时间相同。
-- en: '![](../Images/4dce30db82699729b50de0c95d1e70a3.png)'
-  id: totrans-51
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/4dce30db82699729b50de0c95d1e70a3.png)'
-- en: R = 15 Days (Left) / R = 4 Days (Right) — (Image by Author)
-  id: totrans-52
-  prefs: []
-  type: TYPE_NORMAL
-  zh: R = 15天（左）/ R = 4天（右）—（图片来源：作者）
-- en: This will impact the efficiency of your warehouse and transportation operations.
-  id: totrans-53
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 这将影响你的仓库和运输操作的效率。
-- en: Can we estimate the impacts of these two different approaches on the CO2 emissions?
-  id: totrans-54
-  prefs:
-  - PREF_BQ
-  type: TYPE_NORMAL
-  zh: 我们能否估算这两种不同方法对二氧化碳排放的影响？
-- en: You can simulate these and help your colleague estimate the impact of her inventory
-    rules on carton consumption and CO2 emissions.
-  id: totrans-55
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 你可以模拟这些，并帮助你的同事估算她的库存规则对纸箱消耗和CO2排放的影响。
-- en: '**Impact on the carton usage** Items are delivered at the stores in cartons
-    containing units picked individually.'
-  id: totrans-56
-  prefs: []
-  type: TYPE_NORMAL
-  zh: '**对纸箱使用的影响** 商品以包含单独挑选单位的纸箱送达商店。'
-- en: '![](../Images/f3af105002197d316eff08b6f6830c97.png)'
-  id: totrans-57
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/f3af105002197d316eff08b6f6830c97.png)'
-- en: Handling Unit — (Image by Author)
-  id: totrans-58
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 处理单元 — （作者图片）
-- en: If the store orders 5 units of the reference XXX, the operator will
-  id: totrans-59
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 如果商店订购5个单位的参考XXX，操作员将
-- en: Open a box of 20 units and take 5 units;
-  id: totrans-60
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 打开一个20单位的箱子，取出5个单位；
-- en: Take a new box and put these 5 units;
-  id: totrans-61
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 拿一个新箱子，放入这5个单位；
-- en: Complete the box with other items ordered by the store;
-  id: totrans-62
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 用其他商店订购的商品填充纸箱；
-- en: We must use additional carton material to create these mixed cartons containing
-    different items. (instead of shipping full cartons)
-  id: totrans-63
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 我们必须使用额外的纸箱材料来创建这些包含不同商品的混合纸箱（而不是运输整箱商品）。
-- en: How many additional mixed cartons do we have to prepare?
-  id: totrans-64
-  prefs:
-  - PREF_BQ
-  type: TYPE_NORMAL
-  zh: 我们需要准备多少额外的混合纸箱？
-- en: You can calculate the total number of mixed cartons using the formula below.
-  id: totrans-65
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 你可以使用以下公式计算混合纸箱的总数。
-- en: '![](../Images/aff50391bdeb7a82c864dac7a9802c78.png)'
-  id: totrans-66
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/aff50391bdeb7a82c864dac7a9802c78.png)'
-- en: Formulas — (Image by Author)
-  id: totrans-67
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 公式 — （作者图片）
-- en: These boxes (or mixed cartons) will require additional packing material that
-    will impact your footprint.
-  id: totrans-68
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 这些箱子（或混合纸箱）将需要额外的包装材料，这将影响你的碳足迹。
-- en: With a higher replenishment frequency, the quantity per replenishment is reduced,
-    and this situation can occur more.
-  id: totrans-69
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 在较高的补货频率下，每次补货的数量减少，且这种情况可能会更频繁地发生。
-- en: Can we estimate the impact on the Transportation efficiency?
-  id: totrans-70
-  prefs:
-  - PREF_BQ
-  type: TYPE_NORMAL
-  zh: 我们能否估算对运输效率的影响？
-- en: '**Impact on transportation emissions** As it is the main driver of CO2 emissions,
-    you should also estimate the impact on the number of trucks used and their **filling
-    rate**.'
-  id: totrans-71
-  prefs: []
-  type: TYPE_NORMAL
-  zh: '**对运输排放的影响** 由于它是CO2排放的主要来源，你还应该估算使用卡车数量及其**装载率**的影响。'
-- en: The review period impacts the number of deliveries during a certain period.
-  id: totrans-72
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 审核期影响某一时期内的配送次数。
-- en: '![](../Images/45d4e1ed738f57a3bd6b2368a69334d1.png)'
-  id: totrans-73
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/45d4e1ed738f57a3bd6b2368a69334d1.png)'
-- en: Delivery Frequency Impact — (Image by Author)
-  id: totrans-74
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 配送频率的影响 — （作者图片）
-- en: For instance, doubling the delivery frequency will
-  id: totrans-75
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 例如，配送频率加倍将会
-- en: Multiply the number of delivers for the same quantity replenished;
-  id: totrans-76
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 乘以相同补货数量的配送次数；
-- en: Reduce the quantity per replenishment and potentially increase the space in
-    trucks
-  id: totrans-77
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 减少每次补货的数量，并可能增加卡车的空间利用率。
-- en: How can we translate these insights in estimated CO2 emissions increase?
-  id: totrans-78
-  prefs:
-  - PREF_BQ
-  type: TYPE_NORMAL
-  zh: 我们如何将这些洞察转化为预计的CO2排放增加量？
-- en: In the next section, we will translate these operational insights into a simulation
-    model to select the optimal inventory rules.
-  id: totrans-79
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 在下一节中，我们将把这些运营洞察转化为一个模拟模型，以选择最佳库存规则。
-- en: Have you heard about Sustainable Supply Chain Optimization?
-  id: totrans-80
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 你听说过可持续供应链优化吗？
-- en: Simulate Green Inventory Management Scenarios
-  id: totrans-81
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 模拟绿色库存管理场景
-- en: Build a Model with Assumptions
-  id: totrans-82
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
-  zh: 基于假设构建模型
-- en: I will use the example of a logistic network that replenishes **ten fashion
-    retail stores** in Shanghai (PRC).
+  zh: 使用精简镜像
+- en: In this section, we will address the size of the base image. A quick win would
+    be to use the slim version of the base image – `python:3.10-slim`. The slim image
+    is a minimalist version of the `python:3.10` image. The size of the image is 154
+    Mb, which is about 15% of the size of the original Python image.
+  id: totrans-51
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在本节中，我们将讨论基础镜像的大小。一个快速的方法是使用基础镜像的精简版——`python:3.10-slim`。精简镜像是`python:3.10`镜像的最简版本。镜像大小为154
+    Mb，大约是原始Python镜像大小的15%。
+- en: 'Let’s rebuild the baseline image, this time using the `python:3.10-slim` image
+    as the base image:'
+  id: totrans-52
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 让我们重新构建基础镜像，这次使用`python:3.10-slim`镜像作为基础镜像：
+- en: '`Dockerfile.slim`'
+  id: totrans-53
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '`Dockerfile.slim`'
+- en: '[PRE9]'
+  id: totrans-54
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE9]'
+- en: 'We will use again the `build_docker.sh` base script to build the image calling
+    the `Dockerfile.slim` file and naming the image as `rkrispin/python-slim:3.10`:'
+  id: totrans-55
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们将再次使用`build_docker.sh`基础脚本来构建镜像，调用`Dockerfile.slim`文件，并将镜像命名为`rkrispin/python-slim:3.10`：
+- en: '[PRE10]'
+  id: totrans-56
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE10]'
+- en: 'We can now go ahead and check the new image size using the `docker images`
+    command:'
+  id: totrans-57
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 现在我们可以继续使用`docker images`命令来检查新的镜像大小：
+- en: '[PRE11]'
+  id: totrans-58
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE11]'
+- en: As you can see, simply by using the slim image, we reduced the image size by
+    **40%** from **1.38 GB** to **829 Mb**.
+  id: totrans-59
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如您所见，仅通过使用精简镜像，我们就将镜像大小从**1.38 GB**减少了**40%**，降至**829 Mb**。
+- en: '**Note:** You can notice that setting the virtual environment and installing
+    the required librarieson on top of the slim image added 675 Mb to the image size
+    (e.g., from 154 Mb to 829 Mb). The main reason for this difference is related
+    to the missing dependencies in the slim image that were installed during the setting
+    of the virtual environment. One thing to take into account is that using minimalist
+    image as a baseline in some case could turn out as **double sword problem**. If
+    some the environment dependencies **are not available** on the slim image, you
+    may ended up **spending more time** on identify the missing dependies and install
+    them.'
+  id: totrans-60
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+  zh: '**注意：** 你可以注意到，在精简镜像上设置虚拟环境并安装所需的库增加了 675 Mb 的镜像大小（例如，从 154 Mb 增加到 829 Mb）。这种差异的主要原因与在设置虚拟环境期间缺失的依赖项有关。需要注意的是，在某些情况下，将精简镜像作为基线可能会变成**双刃剑问题**。如果某些环境依赖项在精简镜像上**不可用**，你可能会花费更多时间来识别缺失的依赖项并安装它们。'
+- en: In the next section, we review a more advanced build method using the multi-stage
+    approach.
+  id: totrans-61
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在下一节中，我们将回顾使用多阶段方法的高级构建方法。
+- en: Multi-Stage Builds Approach
+  id: totrans-62
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 多阶段构建方法
+- en: 'Before getting started, let’s pause and explain what is a multi-stage build.
+    The philosophy behind the multi-stage build is fairly simple – building binary
+    applications requires some tools and dependencies that are no longer needed once
+    the build is done. In a single-stage build (e.g. regular build approach), those
+    dependencies are left over and take up unnecessary space. A multi-stage solve
+    this issue by using the following steps:'
+  id: totrans-63
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在开始之前，让我们暂停一下并解释什么是多阶段构建。多阶段构建背后的哲学相当简单——构建二进制应用程序需要一些工具和依赖项，一旦构建完成，这些工具和依赖项就不再需要。在单阶段构建（例如，常规构建方法）中，这些依赖项被保留下来，占据了不必要的空间。多阶段构建通过以下步骤解决这个问题：
+- en: Create a builder image to compile the binary applications. This image includes
+    all the tools and dependencies required to build the binary applications
+  id: totrans-64
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 创建一个构建器镜像来编译二进制应用程序。此镜像包括构建二进制应用程序所需的所有工具和依赖项
+- en: Create a second image that simply copies the built binary applications from
+    the builder image
+  id: totrans-65
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 创建第二个镜像，该镜像仅从构建器镜像中复制构建的二进制应用程序
+- en: 'The figure below illustrates the multi-stage process: using the builder image
+    to create the binaries and then setting a second image (e.g., the final image)
+    that copies the binaries from the builder without the dependencies.'
+  id: totrans-66
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 下面的图示说明了多阶段过程：使用构建器镜像创建二进制文件，然后设置第二个镜像（例如，最终镜像），该镜像从构建器镜像中复制二进制文件而不包含依赖项。
+- en: '![Multi-stage build illustration ((Image credit: Rami Krispin)](../Images/dbf6a1f18f0ac92446b25cc5817bbba1.png)'
+  id: totrans-67
+  prefs: []
+  type: TYPE_IMG
+  zh: '![多阶段构建示意图 ((图片来源：Rami Krispin)](../Images/dbf6a1f18f0ac92446b25cc5817bbba1.png)'
+- en: 'Multi-stage build illustration ((Image credit: Rami Krispin)'
+  id: totrans-68
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 多阶段构建示意图 ((图片来源：Rami Krispin)
+- en: In the next section, we will review the process of setting up a multi-stage
+    build. We will leverage the previous Dockerfile – `Dockerfile.slim` to create
+    the first stage (e.g., the builder image) and set the Python virtual environment.
+    We then introduce the second stage, where we will copy the virtual environment
+    from the builder image.
+  id: totrans-69
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在下一节中，我们将回顾设置多阶段构建的过程。我们将利用之前的 Dockerfile – `Dockerfile.slim` 来创建第一阶段（例如，构建器镜像）并设置
+    Python 虚拟环境。然后我们引入第二阶段，其中我们将从构建器镜像中复制虚拟环境。
+- en: Multi-Stage Build with Slim Image
+  id: totrans-70
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 使用精简镜像的多阶段构建
+- en: 'Let’s now take the Dockerfile we used in the previous example (`Dockerfile.slim`)
+    and transition it to a multi-stage build using the following approach:'
+  id: totrans-71
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 现在我们将使用之前示例中的 Dockerfile (`Dockerfile.slim`)，并采用以下方法将其转换为多阶段构建：
+- en: Set the `Dockerfile.slim` as the builder image
+  id: totrans-72
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 将 `Dockerfile.slim` 设置为构建器镜像
+- en: Set a second build using again the `python:3.10-slim` image and copy the Python
+    virtual environment from the builder image
+  id: totrans-73
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 设置第二个构建，再次使用 `python:3.10-slim` 镜像，并从构建器镜像中复制 Python 虚拟环境
+- en: '![Multi-stage build with the Python slim image (Image credit: Rami Krispin)](../Images/ace05f5ea4634f108b96d00884845d4e.png)'
+  id: totrans-74
+  prefs: []
+  type: TYPE_IMG
+  zh: '![使用 Python 精简镜像的多阶段构建 (图片来源：Rami Krispin)](../Images/ace05f5ea4634f108b96d00884845d4e.png)'
+- en: 'Multi-stage build with the Python slim image (Image credit: Rami Krispin)'
+  id: totrans-75
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 使用 Python 精简镜像的多阶段构建 (图片来源：Rami Krispin)
+- en: 'The implementation of this approach is available on the below Dockerfile:'
+  id: totrans-76
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 以下 Dockerfile 实现了此方法：
+- en: '`Dockerfile.multi-stage`'
+  id: totrans-77
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '`Dockerfile.multi-stage`'
+- en: '[PRE12]'
+  id: totrans-78
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE12]'
+- en: Where the first stage of this build (commented as **Stage I**) is a duplication
+    of the `Dockerfile.slim` Dockerfile we used in the previous build. To define the
+    first stage as the builder, we added the `AS builder` argument to the `FROM` command.
+    The build second stage (commented as **Stage II**) creates a new image. We use
+    the `python:3.10-slim` as the base image and then copy the Python virtual environment
+    from the builder image using the `COPY` command with the `— from=builder` argument.
+  id: totrans-79
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在这个构建的第一阶段（注释为 **阶段 I**）是我们在前一个构建中使用的 `Dockerfile.slim` Dockerfile 的复制。为了将第一阶段定义为构建器，我们在
+    `FROM` 命令中添加了 `AS builder` 参数。构建的第二阶段（注释为 **阶段 II**）创建了一个新的镜像。我们使用 `python:3.10-slim`
+    作为基础镜像，然后使用带有 `— from=builder` 参数的 `COPY` 命令从构建器镜像复制 Python 虚拟环境。
+- en: Note that the second build does not heritage any attributes or settings from
+    the first build unless using specific commands or arguments such as the `— from=builder`
+    argument. Therefore, after we copy the virtual environment from the builder image,
+    we need to update the`.bashrc` file and set it up again as our default virtual
+    environment. Alternatively, we could copy the `.bashrc` file from the builder
+    as the `install_requirements.sh` file set it on the builder image.
+  id: totrans-80
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+  zh: 注意，第二次构建不会从第一次构建继承任何属性或设置，除非使用特定的命令或参数，例如 `— from=builder` 参数。因此，在我们从构建器镜像复制虚拟环境之后，我们需要更新
+    `.bashrc` 文件并重新设置它作为我们的默认虚拟环境。或者，我们可以从构建器复制 `.bashrc` 文件作为 `install_requirements.sh`
+    文件在构建器镜像上设置的文件。
+- en: 'Let’s now go ahead and use again the `build_docker.sh` to build the `Dockerfile.multi-stage`
+    Dockerfile and named it as `rkrispin/python-multi-stage:3.10`:'
+  id: totrans-81
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 现在我们继续使用 `build_docker.sh` 来构建 `Dockerfile.multi-stage` Dockerfile，并将其命名为 `rkrispin/python-multi-stage:3.10`：
+- en: '[PRE13]'
+  id: totrans-82
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE13]'
+- en: Using the `docker images` command, you can see that the size of the new image
+    – `rkrispin/python-multi-stage` is **483Mb**. This is a drop in the image size
+    of **65%** (!!!) with respect to the baseline image – `rkrispin/python-base`.
   id: totrans-83
   prefs: []
   type: TYPE_NORMAL
-  zh: 我将以一个补货**十家时尚零售店**的物流网络为例（上海，中国）。
-- en: '![](../Images/29e22d81bb44fe1f1ecc10f49b84d150.png)'
+  zh: 使用 `docker images` 命令，你可以看到新镜像的大小 – `rkrispin/python-multi-stage` 是 **483Mb**。这与基准镜像
+    – `rkrispin/python-base` 的镜像大小相比减少了 **65**% (!!!)。
+- en: '[PRE14]'
   id: totrans-84
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/29e22d81bb44fe1f1ecc10f49b84d150.png)'
-- en: Logistic Data of the Problem — (Image by Author)
+  type: TYPE_PRE
+  zh: '[PRE14]'
+- en: There is also a difference of about **350Mb** between the size of the`rkrispin/python-slim`
+    image and the one of the `rkrispin/python-multi-stage` image. This reflects the
+    size of the items that were installed and used to set the virtual environment
+    but were no longer needed once the environment was set.
   id: totrans-85
   prefs: []
   type: TYPE_NORMAL
-  zh: 问题的物流数据 — （作者图片）
-- en: In this simulation, I will consider
+  zh: '`rkrispin/python-slim` 镜像和 `rkrispin/python-multi-stage` 镜像的大小之间大约有 **350Mb**
+    的差异。这反映了安装并用于设置虚拟环境的项目的大小，但在设置环境后不再需要。'
+- en: Summary
   id: totrans-86
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 摘要
+- en: In this post, we saw different methods to reduce the image size. Simply replacing
+    the base image with the slim image reduced the image size by **40%**, from **1.38
+    GB** to **829 Mb**. We then reviewed the multi-stage build approach, which enabled
+    us to further reduce the image size to 483 Mb. This reflects a total drop in the
+    image size by **1 GB** with respect to the baseline build, or **65%**.
+  id: totrans-87
   prefs: []
   type: TYPE_NORMAL
-  zh: 在此模拟中，我将考虑
-- en: '**90 days** of sales of **10 stores** located around the warehouse'
-  id: totrans-87
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: '**90天**内**10家商店**的销售数据，商店位于仓库周围'
-- en: '**740 unique items** (SKU) sold in these stores'
+  zh: 在这篇文章中，我们看到了不同的方法来减小镜像大小。简单地用精简镜像替换基础镜像可以将镜像大小减少到 **40**%，从 **1.38 GB** 减少到
+    **829 Mb**。然后我们回顾了多阶段构建方法，这使得我们能够进一步将镜像大小减少到 483 Mb。这反映了与基准构建相比，镜像大小总共减少了 **1
+    GB**，或者说 **65**%。
+- en: The next step would be to evaluate alternative images to the slim image, such
+    as the Python Alpine image. While we might achieve additional size reduction,
+    that might require an additional effort to identify and set missing dependencies.
   id: totrans-88
-  prefs:
-  - PREF_UL
+  prefs: []
   type: TYPE_NORMAL
-  zh: '**740种独特商品**（SKU）在这些商店中销售'
-- en: The number of units per full carton provided by the **master data**
+  zh: 下一步将是评估与精简镜像不同的替代镜像，例如 Python Alpine 镜像。虽然我们可能能够实现额外的尺寸减少，但这可能需要额外的努力来识别和设置缺失的依赖项。
+- en: Resources
   id: totrans-89
   prefs:
-  - PREF_UL
+  - PREF_H2
   type: TYPE_NORMAL
-  zh: '**主数据**提供的每箱单位数量'
-- en: '**12 pieces** per mixed carton'
+  zh: 资源
+- en: 'Code: [https://github.com/RamiKrispin/python-image-optimization](https://github.com/RamiKrispin/python-image-optimization)'
   id: totrans-90
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
-  zh: '**每个混合纸箱12个单位**'
-- en: '**1 day lead time** between order creation and store delivery'
+  zh: 代码：[https://github.com/RamiKrispin/python-image-optimization](https://github.com/RamiKrispin/python-image-optimization)
+- en: 'Multi-Stage Builds: [https://docs.docker.com/build/building/multi-stage/](https://docs.docker.com/build/building/multi-stage/)'
   id: totrans-91
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
-  zh: '**1天交货期** 从订单创建到商店配送之间的时间'
-- en: Which metrics to use for the assessment of a specific inventory management rule?
+  zh: 多阶段构建：[https://docs.docker.com/build/building/multi-stage/](https://docs.docker.com/build/building/multi-stage/)
+- en: Setting A Dockerized Python Environment – The Elegant Way – [https://medium.com/p/f716ef85571d](https://medium.com/p/f716ef85571d)
   id: totrans-92
   prefs:
-  - PREF_BQ
+  - PREF_UL
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 评估特定库存管理规则时使用哪些指标？
-- en: Using these parameters and the formula of the previous section, I can estimate
-    truck fill rates and the number of additional cartons needed.
+  zh: 设置 Dockerized Python 环境 – 精美的方法 – [https://medium.com/p/f716ef85571d](https://medium.com/p/f716ef85571d)
+- en: Setting A Dockerized Python Environment – The Hard Way – [https://towardsdatascience.com/setting-a-dockerized-python-environment-the-hard-way-e62531bca7a0](https://towardsdatascience.com/setting-a-dockerized-python-environment-the-hard-way-e62531bca7a0)
   id: totrans-93
-  prefs: []
+  prefs:
+  - PREF_UL
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 使用这些参数和上一节的公式，我可以估算卡车的装载率以及需要额外纸箱的数量。
-- en: How to translate that into environmental impacts?
+  zh: 设置 Dockerized Python 环境 – 困难的方式 – [https://towardsdatascience.com/setting-a-dockerized-python-environment-the-hard-way-e62531bca7a0](https://towardsdatascience.com/setting-a-dockerized-python-environment-the-hard-way-e62531bca7a0)
+- en: More content is available on my [data science channel](https://linktr.ee/ramikrispinds).
   id: totrans-94
-  prefs:
-  - PREF_BQ
-  type: TYPE_NORMAL
-  zh: 如何将其转化为环境影响？
-- en: 'Based on the mixed carton dimension and thickness, we can estimate the additional
-    material quantity per carton: **0.3 kg/Carton.**'
-  id: totrans-95
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 根据混合纸箱的尺寸和厚度，我们可以估算每个纸箱所需的额外材料量：**0.3公斤/纸箱**。
-- en: '![](../Images/639e424d70cb9b91b278f91cd77eecac.png)'
-  id: totrans-96
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/639e424d70cb9b91b278f91cd77eecac.png)'
-- en: Emissions Data — (Image by Author)
-  id: totrans-97
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 排放数据 — （图片来源：作者）
-- en: CO2 emissions are estimated using the [**NTM (Network for Transport Measures)**](https://www.google.com/search?q=Network+for+Transport+Measures&sourceid=chrome&ie=UTF-8)methodology
-    using distances and emissions factors.
-  id: totrans-98
-  prefs: []
-  type: TYPE_NORMAL
-  zh: CO2排放量是使用[**NTM（运输措施网络）**](https://www.google.com/search?q=Network+for+Transport+Measures&sourceid=chrome&ie=UTF-8)方法估算的，该方法使用距离和排放因子。
-- en: '![](../Images/1216c632e292cbbf7b86469ae196eef6.png)'
-  id: totrans-99
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/1216c632e292cbbf7b86469ae196eef6.png)'
-- en: CO2 emissions formula for transportation — (Image by Author)
-  id: totrans-100
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 运输CO2排放公式 — （图片来源：作者）
-- en: '**💡 Insights**'
-  id: totrans-101
-  prefs: []
-  type: TYPE_NORMAL
-  zh: '**💡 洞察**'
-- en: NTM methodology is adapted to our problem as it considers the impact of the
-    truck filling on your overall emissions.
-  id: totrans-102
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: NTM方法已根据我们的实际问题进行了调整，因为它考虑了卡车装载对整体排放的影响。
-- en: We can also consider the filling material (in your mixed cartons) and the wrapping
-    film on your pallets to improve the model.
-  id: totrans-103
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 我们还可以考虑填充材料（在你的混合纸箱中）和托盘上的包装膜，以改进模型。
-- en: I shared a detailed tutorial on how to estimate the CO2 emissions of transportation
-    with data analytics in this article
-  id: totrans-104
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 我在这篇文章中分享了如何通过数据分析估算运输CO2排放的详细教程。
-- en: '[](/supply-chain-sustainability-reporting-with-python-161c1f63f267?source=post_page-----e7ddfd97696f--------------------------------)
-    [## Supply Chain Sustainability Reporting with Python'
-  id: totrans-105
-  prefs: []
-  type: TYPE_NORMAL
-  zh: '[](/supply-chain-sustainability-reporting-with-python-161c1f63f267?source=post_page-----e7ddfd97696f--------------------------------)
-    [## 使用Python进行供应链可持续性报告'
-- en: 4 steps to build an ESG report on CO2 emissions of Distribution networks. Learn
-    how to measure and reduce your carbon…
-  id: totrans-106
-  prefs:
-  - PREF_H3
-  type: TYPE_NORMAL
-  zh: 构建关于配送网络CO2排放的ESG报告的4个步骤。了解如何衡量和减少你的碳排放……
-- en: towardsdatascience.com](/supply-chain-sustainability-reporting-with-python-161c1f63f267?source=post_page-----e7ddfd97696f--------------------------------)
-  id: totrans-107
-  prefs: []
-  type: TYPE_NORMAL
-  zh: towardsdatascience.com](/supply-chain-sustainability-reporting-with-python-161c1f63f267?source=post_page-----e7ddfd97696f--------------------------------)
-- en: Now that you have developed a model to estimate the impacts, you can define
-    several scenarios with the inventory manager.
-  id: totrans-108
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 现在你已经开发了一个模型来估算影响，可以与库存经理一起定义几个情景。
-- en: Scenarios of Different Review Periods
-  id: totrans-109
-  prefs:
-  - PREF_H2
-  type: TYPE_NORMAL
-  zh: 不同复审周期的情景
-- en: Considering the stores' storage capacities and transportation resources, she
-    estimated that the **maximum review period** could be **10 days**.
-  id: totrans-110
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 考虑到商店的存储容量和运输资源，她估计**最大复审周期**可能为**10天**。
-- en: Therefore, you decided to simulate the overall emissions and carton material
-    usage with a review period going from **2 to 10 days**.
-  id: totrans-111
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 因此，你决定模拟整体排放和纸箱材料的使用，复审周期从**2天到10天**不等。
-- en: '![](../Images/42cccd23ac8e46104e02aeb308737245.png)'
-  id: totrans-112
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/42cccd23ac8e46104e02aeb308737245.png)'
-- en: Simulation Model — (Image by Author)
-  id: totrans-113
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 模拟模型 — （图片来源：作者）
-- en: For each scenario, the model can provide
-  id: totrans-114
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 对于每种情景，模型可以提供
-- en: The percentage of **mixed cartons** prepared **(%)**
-  id: totrans-115
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 准备的**混合纸箱**百分比**(%)**
-- en: The percentage of partially filled trucks used to deliver the stores **(%)**
-  id: totrans-116
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 用于配送商店的部分装载卡车的百分比**(%)**
-- en: The total quantity of **carton material** used **(kg)**
-  id: totrans-117
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 使用的纸箱材料总量**(kg)**
-- en: The total CO2 emissions of road transportation **(kg CO2eq)**
-  id: totrans-118
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 道路运输的总CO2排放量**(kg CO2eq)**
-- en: I added **two first outputs** to give an overall vision of the **efficiency**
-    of your distribution network that can be shared with the logistics teams.
-  id: totrans-119
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 我添加了**两个初步输出**，以提供你配送网络**效率**的整体视图，可以与物流团队共享。
-- en: In the next section, I share the results of a simple **simulation** I conducted
-    using **90 days of sales transactions**.
-  id: totrans-120
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 在下一部分，我将分享我使用**90天销售交易数据**进行的简单**模拟**结果。
-- en: Results of a Green Inventory Management Simulation
-  id: totrans-121
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 绿色库存管理模拟结果
-- en: Transportation Emissions
-  id: totrans-122
-  prefs:
-  - PREF_H2
-  type: TYPE_NORMAL
-  zh: 运输排放
-- en: The initial assumption was that a lower delivery frequency would improve the
-    filling rate of trucks and reduce emissions.
-  id: totrans-123
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 初步假设是，较低的配送频率将提高卡车的装载率并减少排放。
-- en: The simulation confirms this assumption.
-  id: totrans-124
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 模拟确认了这一假设。
-- en: '![](../Images/a35355182062b2d529cee2da096f7cb3.png)'
-  id: totrans-125
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/a35355182062b2d529cee2da096f7cb3.png)'
-- en: Number of trips by type (left axis) / Total CO2 emissions (right axis) — (Image
-    by Author)
-  id: totrans-126
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 按类型划分的出行次数（左轴）/ 总CO2排放量（右轴） — （图片来源：作者）
-- en: 💡 **Insights**
-  id: totrans-127
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 💡 **洞察**
-- en: The minimum number of trips is reached for a review period of 7 days.
-  id: totrans-128
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 最少出行次数出现在复审周期为7天的情况下。
-- en: '**-27% of emissions** between Scenario 1 (R =2) and Scenario 6 (R = 7).'
-  id: totrans-129
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: '**Scenario 1（R=2）与Scenario 6（R=7）之间，排放减少了27%**。'
-- en: '**-51% of trips** between Scenario 1 (R =2) and Scenario 6 (R = 7).'
-  id: totrans-130
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: '**Scenario 1（R=2）与Scenario 6（R=7）之间，出行次数减少了51%**。'
-- en: As we can see that emissions increase for R >7, the optimal rule matches the
-    demand's weekly seasonality.
-  id: totrans-131
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 正如我们所见，当R>7时，排放量增加，最佳规则与需求的每周季节性相匹配。
-- en: Carton Material Usage
-  id: totrans-132
-  prefs:
-  - PREF_H2
-  type: TYPE_NORMAL
-  zh: 纸箱材料使用
-- en: With a lower order frequency, we assumed that an increasing quantity per order
-    would reduce the percentage of items picked by piece.
-  id: totrans-133
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 在较低的订单频率下，我们假设每个订单的数量增加将减少按件拣选的百分比。
-- en: The results of the simulation confirm this assumption.
-  id: totrans-134
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 仿真结果验证了这一假设。
-- en: '![](../Images/87b2c5462a96b65e26384d29b207ff09.png)'
-  id: totrans-135
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/87b2c5462a96b65e26384d29b207ff09.png)'
-- en: Number of Cartons Prepared (left axis) / Material Used for Mixed Cartons (right
-    axis) — (Image by Author)
-  id: totrans-136
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 准备的纸箱数量（左轴）/ 混合纸箱的材料使用量（右轴） — （图片来自作者）
-- en: 💡 **Insights**
-  id: totrans-137
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 💡 **洞察**
-- en: The total number of cartons prepared remains stable as the total demand during
-    the simulation period is the same for all scenarios.
-  id: totrans-138
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 由于仿真期间的总需求在所有情景中相同，因此准备的纸箱总数保持稳定。
-- en: 'The percentage of mixed cartons is dropping from **27%** (Scenario 1: R = 2
-    days) to **9%** (Scenario 9: R = 10 days)'
-  id: totrans-139
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 混合纸箱的比例从**27%**（情景1：R=2天）下降到**9%**（情景9：R=10天）
-- en: '**-65%** of carton usage between Scenario 1 (R= 2) and Scenario 9 (R= 10)'
-  id: totrans-140
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: '**-65%** 纸箱使用量在情景1（R=2）和情景9（R=10）之间'
-- en: The trend shows that R=7 days is the optimal frequency to maximize the footprint
-    reduction.
-  id: totrans-141
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 趋势显示，R=7天是最大化足迹减少的最佳频率。
-- en: The positive effects do not only include carton usage and emission reductions.
-  id: totrans-142
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 积极效果不仅包括纸箱使用量和排放减少。
-- en: Productivity & Social Impact
-  id: totrans-143
-  prefs:
-  - PREF_H2
-  type: TYPE_NORMAL
-  zh: 生产力与社会影响
-- en: In a **Distribution Center (DC),** walking time from one location to another
-    during the picking route can account for *60% to 70%* of the operator’s working
-    time.
-  id: totrans-144
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 在**配送中心（DC）**，在拣货路线中，从一个位置到另一个位置的步行时间可能占到操作员工作时间的*60%到70%*。
-- en: This productivity is measured by the number of cartons picked per hour paid;
-    operators receive bonuses added if they achieve their targets.
-  id: totrans-145
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 这个生产力是通过每小时拣选的纸箱数量来衡量的；如果操作员达到了目标，他们会获得额外的奖金。
-- en: The **number of cartons picked** at each location is a major parameter influencing
-    your operators’ productivity.
-  id: totrans-146
-  prefs: []
-  type: TYPE_NORMAL
-  zh: '**每个位置拣选的纸箱数量**是影响操作员生产力的一个重要参数。'
-- en: '![](../Images/74fdc199223c5e540f246c6b69342b06.png)'
-  id: totrans-147
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/74fdc199223c5e540f246c6b69342b06.png)'
-- en: Example of Picking Route with three stops — (Image by Author)
-  id: totrans-148
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 三个停靠点的拣货路线示例 — （图片来自作者）
-- en: For example, with a target of 200 boxes/hour, the operator will need less effort
-    to reach if he takes 4 cartons/stop than 2 cartons/stop.
-  id: totrans-149
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 例如，在目标为200箱/小时的情况下，如果操作员每站点拣选4箱而非2箱，他将付出更少的努力。
-- en: If you want to explore this topic, I published a series of articles showing
-    solutions to reduce the walking time in a warehouse.
-  id: totrans-150
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 如果你想深入探索这个话题，我发布了一系列文章，展示了如何通过减少仓库中的步行时间来提高效率。
-- en: '[](/optimizing-warehouse-operations-with-python-part-1-83d02d001845?source=post_page-----e7ddfd97696f--------------------------------)
-    [## Improve Warehouse Productivity using Order Batching with Python'
-  id: totrans-151
-  prefs: []
-  type: TYPE_NORMAL
-  zh: '[](/optimizing-warehouse-operations-with-python-part-1-83d02d001845?source=post_page-----e7ddfd97696f--------------------------------)
-    [## 使用Python的订单批处理提高仓库生产力'
-- en: Design a simulation model to estimate the impact of several Single Picker Routing
-    Problem strategies in your Picking…
-  id: totrans-152
-  prefs:
-  - PREF_H3
-  type: TYPE_NORMAL
-  zh: 设计一个仿真模型，以估算几种单拣选员路径问题策略对拣货的影响……
-- en: towardsdatascience.com](/optimizing-warehouse-operations-with-python-part-1-83d02d001845?source=post_page-----e7ddfd97696f--------------------------------)
-  id: totrans-153
   prefs: []
-  type: TYPE_NORMAL
-  zh: towardsdatascience.com](/optimizing-warehouse-operations-with-python-part-1-83d02d001845?source=post_page-----e7ddfd97696f--------------------------------)
-- en: What is the impact of the review period on the number for cartons per order
-    line (stop)?
-  id: totrans-154
-  prefs:
-  - PREF_BQ
-  type: TYPE_NORMAL
-  zh: 复审周期对每个订单行（停靠点）的纸箱数量有什么影响？
-- en: '![](../Images/b0ff697895d78666c93ae91bddde3d30.png)'
-  id: totrans-155
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/b0ff697895d78666c93ae91bddde3d30.png)'
-- en: Example of Picking Route with three stops — (Image by Author)
-  id: totrans-156
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 三个停靠点的拣货路线示例 — （图片来自作者）
-- en: As expected, the reduction in delivery frequency is increasing the number of
-    cartons picked per line.
-  id: totrans-157
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 正如预期的那样，减少交货频率增加了每行拣选的纸箱数量。
-- en: 💡 **Insights**
-  id: totrans-158
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 💡 **洞察**
-- en: '**+65%** full cartons per replenishment order line'
-  id: totrans-159
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: '**+65%** 每个补货订单行的整箱数'
-- en: Operators will prepare **2.07 boxes more** for the same walking distance.
-  id: totrans-160
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 操作员将在相同的步行距离下准备**多2.07箱**。
-- en: This will reduce **human resources variable costs** and help operators reach
-    their targets with less physical effort.
-  id: totrans-161
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 这将减少**人力资源变动成本**，并帮助操作员以更少的体力达到目标。
-- en: 'Drawbacks: Average Store Inventory Level'
-  id: totrans-162
-  prefs:
-  - PREF_H2
-  type: TYPE_NORMAL
-  zh: 缺点：平均库存水平
-- en: As nothing is perfect, there are some drawbacks to increasing the review period.
-  id: totrans-163
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 由于没有什么是完美的，增加复审周期也有一些缺点。
-- en: When you have a lower replenishment frequency, you need to increase the stock
-    coverage in your stores.
-  id: totrans-164
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 当补货频率较低时，你需要在商店中增加库存覆盖量。
-- en: '![](../Images/b903be01c59123adf5008c409650233e.png)'
-  id: totrans-165
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/b903be01c59123adf5008c409650233e.png)'
-- en: Average Daily Inventory for each scenario — (Image by Author)
-  id: totrans-166
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 每个情景的平均日库存 — （作者提供的图片）
-- en: 💡 **Insights**
-  id: totrans-167
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 💡 **洞察**
-- en: '**+108%** of average inventory for all stores between Scenario 9 (R = 10) and
-    Scenario 1 (R = 1)'
-  id: totrans-168
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: '**+108%** 是在情景9（R = 10）与情景1（R = 1）之间，所有商店的平均库存。'
-- en: That means you will need additional space for storage in your stores.
-  id: totrans-169
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 这意味着你将需要在商店中为存储腾出额外空间。
-- en: 'Decision-making: Find the Right Balance'
-  id: totrans-170
-  prefs:
-  - PREF_H2
-  type: TYPE_NORMAL
-  zh: 决策：找到正确的平衡
-- en: You can share these results with the project team in charge of the green transformation
-    of your distribution network.
-  id: totrans-171
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 你可以与负责分销网络绿色转型的项目团队分享这些结果。
-- en: '![](../Images/db7b816da810853b56edd346ab2ab731.png)'
-  id: totrans-172
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/db7b816da810853b56edd346ab2ab731.png)'
-- en: Green Transformation Project Team — (Image by Author)
-  id: totrans-173
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 绿色转型项目团队 — （作者提供的图片）
-- en: The discussion can be animated by the sustainability that will set the targets.
-  id: totrans-174
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 讨论可以通过可持续性来激活，这将设定目标。
-- en: A compromise needs to be reached between store managers and logistics teams.
-  id: totrans-175
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 商店经理和物流团队之间需要达成妥协。
-- en: Store managers need high replenishment frequencies to minimize storage space
-    and avoid stock-outs.
-  id: totrans-176
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 商店经理需要较高的补货频率，以最大限度地减少存储空间并避免缺货。
-- en: Logistics teams would advocate for low replenishment frequencies to optimize
-    the distribution flow.
-  id: totrans-177
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 物流团队会提倡较低的补货频率，以优化分配流动。
-- en: Your role is to provide the data and insights to make the right decisions and
-    support the teams during implementation.
-  id: totrans-178
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 你的角色是提供数据和见解，帮助做出正确决策，并在实施过程中支持团队。
-- en: Conclusion
-  id: totrans-179
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 结论
-- en: A balanced approach is needed
-  id: totrans-180
-  prefs:
-  - PREF_H2
-  type: TYPE_NORMAL
-  zh: 需要采取一种平衡的方法
-- en: Like everything in Supply Chain Management, it is a matter of balance.
-  id: totrans-181
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 就像供应链管理中的一切一样，这是一个平衡的问题。
-- en: You can allocate more or less storage space depending on the cost per sqm in
-    your store locations.
-  id: totrans-182
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 你可以根据你商店位置的每平方米成本来分配更多或更少的存储空间。
-- en: '![](../Images/3ffb3b1ba478d8655d029acc35b4d898.png)'
-  id: totrans-183
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/3ffb3b1ba478d8655d029acc35b4d898.png)'
-- en: A balance between benefits and costs — (Image by Author)
-  id: totrans-184
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 利益与成本之间的平衡 — （作者提供的图片）
-- en: However, this additional cost should be considered for the potential savings
-    of warehousing and transportation.
-  id: totrans-185
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 然而，这笔额外的成本应该考虑在内，以便评估仓储和运输的潜在节省。
-- en: Improve the simulation
-  id: totrans-186
-  prefs:
-  - PREF_H2
-  type: TYPE_NORMAL
-  zh: 改进模拟
-- en: If you need additional savings to convince your management, you can improve
-    the model by bringing additional savings calculations.
-  id: totrans-187
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 如果你需要额外的节省以说服管理层，你可以通过增加额外的节省计算来改进模型。
-- en: 'Goods handling processes in the warehouse: picking locations replenishment,
-    truck loading, carton packing;'
-  id: totrans-188
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 仓库中的货物处理流程：拣货位置补货、卡车装载、纸箱包装；
-- en: 'Receiving at the store: truck unloading and stock management;'
-  id: totrans-189
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 商店接收：卡车卸货和库存管理；
-- en: 'Packing Material: filling material, labels, pallet wrapping;'
-  id: totrans-190
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 包装材料：填充材料、标签、托盘包装；
-- en: Most sustainable initiatives involve heavy investments in modern machinery,
-    e-trucks or renewable energy.
-  id: totrans-191
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 大多数可持续性举措都涉及对现代机械、电动卡车或可再生能源的重投资。
-- en: '![](../Images/9505dc30b7fd13d21b2c8d79cbecff38.png)'
-  id: totrans-192
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/9505dc30b7fd13d21b2c8d79cbecff38.png)'
-- en: Supply Chain Analytics for Sustainability — (Image by Author)
-  id: totrans-193
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 可持续性的供应链分析 — （作者提供的图片）
-- en: Here, you can use your model to compare the ratio of emissions reductions by
-    euro invested with these expensive initiatives to promote your approach.
-  id: totrans-194
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 在这里，你可以使用你的模型，通过与这些昂贵的举措相比，比较每投入一欧元所减少的排放量，从而推广你的方法。
-- en: The idea is to focus on process optimization (supported by Data Science) instead
-    of heavy investment to meet emissions cut targets.
-  id: totrans-195
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 这个想法是专注于过程优化（由数据科学支持），而不是依赖大量投资来达成减排目标。
-- en: For more examples of sustainable initiatives supported by data analytics, check
-    this article I published a few months ago.
-  id: totrans-196
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 欲了解更多由数据分析支持的可持续发展案例，请查阅我几个月前发布的这篇文章。
-- en: '[](/data-analytics-for-supply-chain-sustainability-c6066de41609?source=post_page-----e7ddfd97696f--------------------------------)
-    [## Data Analytics for Supply Chain Sustainability'
-  id: totrans-197
-  prefs: []
-  type: TYPE_NORMAL
-  zh: '[](/data-analytics-for-supply-chain-sustainability-c6066de41609?source=post_page-----e7ddfd97696f--------------------------------)
-    [## 供应链可持续性的数据分析'
-- en: Discover how data analytics can improve supply chain sustainability with real-world
-    examples and practical tips.
-  id: totrans-198
-  prefs:
-  - PREF_H3
-  type: TYPE_NORMAL
-  zh: 了解数据分析如何通过现实世界的案例和实用技巧来改善供应链可持续性。
-- en: towardsdatascience.com](/data-analytics-for-supply-chain-sustainability-c6066de41609?source=post_page-----e7ddfd97696f--------------------------------)
-  id: totrans-199
-  prefs: []
-  type: TYPE_NORMAL
-  zh: towardsdatascience.com](/data-analytics-for-supply-chain-sustainability-c6066de41609?source=post_page-----e7ddfd97696f--------------------------------)
-- en: About Me
-  id: totrans-200
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 关于我
-- en: Let’s connect on [Linkedin](https://www.linkedin.com/in/samir-saci/) and [Twitter](https://twitter.com/Samir_Saci_).
-    I am a supply chain engineer who uses data analytics to improve logistics operations
-    and reduce costs.
-  id: totrans-201
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 让我们在[Linkedin](https://www.linkedin.com/in/samir-saci/)和[Twitter](https://twitter.com/Samir_Saci_)上建立联系。我是一名供应链工程师，利用数据分析改善物流运营并降低成本。
-- en: For consulting or advice on analytics and sustainable supply chain transformation,
-    feel free to contact me via [Logigreen Consulting](https://www.logi-green.com/).
-  id: totrans-202
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 若需有关分析和可持续供应链转型的咨询或建议，请通过[Logigreen Consulting](https://www.logi-green.com/)与我联系。
-- en: If you are interested in Data Analytics and Supply Chain, look at my website.
-  id: totrans-203
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 如果你对数据分析和供应链感兴趣，请查看我的网站。
-- en: '[](https://samirsaci.com/?source=post_page-----e7ddfd97696f--------------------------------)
-    [## Samir Saci | Data Science & Productivity'
-  id: totrans-204
-  prefs: []
-  type: TYPE_NORMAL
-  zh: '[](https://samirsaci.com/?source=post_page-----e7ddfd97696f--------------------------------)
-    [## Samir Saci | 数据科学与生产力'
-- en: A technical blog focusing on Data Science, Personal Productivity, Automation,
-    Operations Research and Sustainable…
-  id: totrans-205
-  prefs:
-  - PREF_H3
-  type: TYPE_NORMAL
-  zh: 这是一个专注于数据科学、个人生产力、自动化、运筹学和可持续发展等领域的技术博客……
-- en: samirsaci.com](https://samirsaci.com/?source=post_page-----e7ddfd97696f--------------------------------)
-  id: totrans-206
-  prefs: []
-  type: TYPE_NORMAL
-  zh: samirsaci.com](https://samirsaci.com/?source=post_page-----e7ddfd97696f--------------------------------)
-- en: '📘 Your complete guide for Supply Chain Analytics: [Analytics Cheat Sheet](https://bit.ly/supply-chain-cheat)'
-  id: totrans-207
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 📘 你的供应链分析完整指南：[分析备忘单](https://bit.ly/supply-chain-cheat)
-- en: '💌 New articles straight in your inbox for free: [Newsletter](https://www.samirsaci.com/#/portal/signup)'
-  id: totrans-208
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 💌 免费订阅，直接将新文章发送到你的收件箱：[时事通讯](https://www.samirsaci.com/#/portal/signup)
-- en: Reference
-  id: totrans-209
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 参考资料
-- en: Network for Transport Measures, [Emissions Factors Definitions](https://www.transportmeasures.org/en/wiki/manuals/sea/emission-factors/)
-  id: totrans-210
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 运输测量网络，[排放因子定义](https://www.transportmeasures.org/en/wiki/manuals/sea/emission-factors/)
-- en: Network for Transport Measures, [Fuel Consumption Estimation](https://www.transportmeasures.org/en/wiki/manuals/road/fuel-consumption/)
-  id: totrans-211
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: 运输测量网络，[燃油消耗估算](https://www.transportmeasures.org/en/wiki/manuals/road/fuel-consumption/)
-- en: '[Sustainable Supply Chains](https://link.springer.com/book/10.1007/978-3-319-29791-0#:~:text=%C2%A9%202017-,Sustainable%20Supply%20Chains,-A%20Research%2DBased),
-    Yann Bouchery, Charles J. Corbett, Jan C. Fransoo, Tarkan Tan'
-  id: totrans-212
-  prefs:
-  - PREF_UL
   type: TYPE_NORMAL
-  zh: '[可持续供应链](https://link.springer.com/book/10.1007/978-3-319-29791-0#:~:text=%C2%A9%202017-,Sustainable%20Supply%20Chains,-A%20Research%2DBased)，作者：Yann
-    Bouchery、Charles J. Corbett、Jan C. Fransoo、Tarkan Tan'
+  zh: 更多内容可在我的[数据科学频道](https://linktr.ee/ramikrispinds)找到。

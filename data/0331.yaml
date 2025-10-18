@@ -1,93 +1,514 @@
-- en: Are Outliers Harder To Predict?
+- en: Deploying Large Language Models with SageMaker Asynchronous Inference
   id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
-  zh: 离群点更难预测吗？
-- en: 原文：[https://towardsdatascience.com/are-outliers-harder-to-predict-ae84dd4be465?source=collection_archive---------3-----------------------#2024-02-04](https://towardsdatascience.com/are-outliers-harder-to-predict-ae84dd4be465?source=collection_archive---------3-----------------------#2024-02-04)
+  zh: 使用SageMaker异步推理部署大型语言模型
+- en: 原文：[https://towardsdatascience.com/deploying-large-language-models-with-sagemaker-asynchronous-inference-c00038b70b3e](https://towardsdatascience.com/deploying-large-language-models-with-sagemaker-asynchronous-inference-c00038b70b3e)
   id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
-  zh: 原文：[https://towardsdatascience.com/are-outliers-harder-to-predict-ae84dd4be465?source=collection_archive---------3-----------------------#2024-02-04](https://towardsdatascience.com/are-outliers-harder-to-predict-ae84dd4be465?source=collection_archive---------3-----------------------#2024-02-04)
-- en: An empirical analysis about whether ML models make more mistakes when making
-    predictions on outliers
+  zh: 原文：[https://towardsdatascience.com/deploying-large-language-models-with-sagemaker-asynchronous-inference-c00038b70b3e](https://towardsdatascience.com/deploying-large-language-models-with-sagemaker-asynchronous-inference-c00038b70b3e)
+- en: LLMs continue to burst in popularity and so do the number of ways to host and
+    deploy them for inference. The challenges with LLM hosting have been well documented
+    particularly due to the size of the model and ensuring optimal usage of the hardware
+    that they are deployed on. LLM use-cases also vary. Some may require real-time
+    based response times, while others have a more near real-time based latency requirement.
   id: totrans-2
-  prefs:
-  - PREF_H2
+  prefs: []
   type: TYPE_NORMAL
-  zh: 一项关于机器学习模型在预测离群点时是否更容易出错的实证分析
-- en: '[](https://medium.com/@mazzanti.sam?source=post_page---byline--ae84dd4be465--------------------------------)[![Samuele
-    Mazzanti](../Images/432477d6418a3f79bf25dec42755d364.png)](https://medium.com/@mazzanti.sam?source=post_page---byline--ae84dd4be465--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--ae84dd4be465--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--ae84dd4be465--------------------------------)
-    [Samuele Mazzanti](https://medium.com/@mazzanti.sam?source=post_page---byline--ae84dd4be465--------------------------------)'
+  zh: 大型语言模型（LLMs）的受欢迎程度持续飙升，与之相伴的是托管和部署它们进行推理的方法也在不断增加。由于模型的大小以及确保它们部署的硬件得到最佳使用，LLMs托管所面临的挑战已经得到了很好的记录。LLMs的应用场景也各不相同。有些可能需要基于实时的响应时间，而其他则可能对接近实时的延迟要求更高。
+- en: For the latter and for more offline inference use-cases, [SageMaker Asynchronous
+    Inference](https://docs.aws.amazon.com/sagemaker/latest/dg/async-inference.html)
+    serves as a great option. With Asynchronous Inference, as the name suggests we
+    focus on a more near real-time based workload where the latency is not necessary
+    super strict, but still requires an active endpoint that can be invoked and scaled
+    as necessary. Specifically within LLMs these types of workloads are becoming more
+    and more popular with use-cases such as Content Editing/Generation, Summarization,
+    and more. All of these workloads don’t need sub-second responses, but still require
+    a timely inference that they can invoke as needed as opposed to a fully offline
+    nature such as that of a [SageMaker Batch Transform](https://towardsdatascience.com/sagemaker-batch-transform-d94dbaf889f6).
   id: totrans-3
   prefs: []
   type: TYPE_NORMAL
-  zh: '[](https://medium.com/@mazzanti.sam?source=post_page---byline--ae84dd4be465--------------------------------)[![Samuele
-    Mazzanti](../Images/432477d6418a3f79bf25dec42755d364.png)](https://medium.com/@mazzanti.sam?source=post_page---byline--ae84dd4be465--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--ae84dd4be465--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--ae84dd4be465--------------------------------)
-    [Samuele Mazzanti](https://medium.com/@mazzanti.sam?source=post_page---byline--ae84dd4be465--------------------------------)'
-- en: ·Published in [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--ae84dd4be465--------------------------------)
-    ·8 min read·Feb 4, 2024
+  zh: 对于后者以及更多离线推理用例，[SageMaker异步推理](https://docs.aws.amazon.com/sagemaker/latest/dg/async-inference.html)是一个很好的选择。正如其名所示，异步推理侧重于更接近实时的负载，其中延迟不是特别严格，但仍需要一个可以按需调用和扩展的活跃端点。特别是在LLMs中，这类工作负载越来越受欢迎，例如内容编辑/生成、摘要等。所有这些工作负载不需要亚秒级的响应，但仍需要及时推理，它们可以根据需要调用，而不是像[SageMaker批处理转换](https://towardsdatascience.com/sagemaker-batch-transform-d94dbaf889f6)那样完全离线。
+- en: In this example, we’ll take a look at how we can use the [HuggingFace Text Generation
+    Inference Server](https://github.com/huggingface/text-generation-inference) in
+    conjunction with SageMaker Asynchronous Endpoints to host the [Flan-T-5-XXL Model](https://huggingface.co/google/flan-t5-xxl).
   id: totrans-4
   prefs: []
   type: TYPE_NORMAL
-  zh: ·发布于 [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--ae84dd4be465--------------------------------)
-    ·阅读时间：8分钟·2024年2月4日
-- en: --
+  zh: 在本例中，我们将探讨如何结合使用[HuggingFace文本生成推理服务器](https://github.com/huggingface/text-generation-inference)和SageMaker异步端点来托管[Flan-T-5-XXL模型](https://huggingface.co/google/flan-t5-xxl)。
+- en: '**NOTE**: This article assumes a basic understanding of Python, LLMs, and Amazon
+    SageMaker. To get started with Amazon SageMaker Inference, I would reference the
+    following [guide](https://aws.amazon.com/blogs/machine-learning/part-2-model-hosting-patterns-in-amazon-sagemaker-getting-started-with-deploying-real-time-models-on-sagemaker/).
+    We will cover the basics of SageMaker Asynchronous Inference, but for a deeper
+    introduction refer to the starter example [here](https://github.com/aws/amazon-sagemaker-examples/blob/main/async-inference/Async-Inference-Walkthrough-SageMaker-Python-SDK.ipynb)
+    that we will be building off of.'
   id: totrans-5
   prefs: []
   type: TYPE_NORMAL
-  zh: --
-- en: '![](../Images/38fef5ef56cad68af3fda61fd41732be.png)'
+  zh: '**注意**：本文假设读者对Python、LLMs和Amazon SageMaker有基本的了解。要开始使用Amazon SageMaker Inference，请参考以下[指南](https://aws.amazon.com/blogs/machine-learning/part-2-model-hosting-patterns-in-amazon-sagemaker-getting-started-with-deploying-real-time-models-on-sagemaker/)。我们将介绍SageMaker异步推理的基础知识，但若想深入了解，请参阅以下[入门示例](https://github.com/aws/amazon-sagemaker-examples/blob/main/async-inference/Async-Inference-Walkthrough-SageMaker-Python-SDK.ipynb)，我们将基于此进行构建。'
+- en: '**DISCLAIMER**: I am a Machine Learning Architect at AWS and my opinions are
+    my own.'
   id: totrans-6
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/38fef5ef56cad68af3fda61fd41732be.png)'
-- en: '[Image by Author]'
+  type: TYPE_NORMAL
+  zh: '**免责声明**：我是AWS的机器学习架构师，我的观点仅代表个人。'
+- en: Table of Contents
   id: totrans-7
-  prefs: []
+  prefs:
+  - PREF_H2
   type: TYPE_NORMAL
-  zh: '[图像由作者提供]'
-- en: Outliers are individuals that are very different from the majority of the population.
-    Traditionally, among practitioners there is a certain mistrust in outliers, this
-    is why ad-hoc measures such as removing them from the dataset are often adopted.
+  zh: 目录
+- en: When to use SageMaker Asynchronous Inference
   id: totrans-8
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 离群点是与大多数数据群体差异很大的个体。传统上，在实践者中，离群点往往不被信任，这也是为什么通常会采取删除离群点的措施来处理数据集。
-- en: 'However, when working with real data, outliers are on the order of business.
-    **Sometimes, they are even more important than other observations!** Take for
-    instance the case of individuals that are outliers because they are very high-paying
-    customers: you don’t want to discard them, actually, you probably want to treat
-    them with extra care.'
+  zh: 何时使用SageMaker异步推理
+- en: TGI Asynchronous Inference Implementation a. Setup & Endpoint Deployment b.
+    Asynchronous Inference Invocation c. AutoScaling Setup
   id: totrans-9
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 然而，在处理真实数据时，离群点是常见的现象。**有时候，它们比其他数据点还要重要！** 例如，假设有一些离群点是因为他们是非常高付费的客户：你肯定不想丢弃他们，实际上，你可能希望特别关注他们。
-- en: An interesting — and quite unexplored — aspect of outliers is how they interact
-    with ML models. My feeling is that data scientists believe that outliers harm
-    the performance of their models. But this belief is probably based on a preconception
-    more than on real evidence.
+  zh: TGI异步推理实现 a. 设置与端点部署 b. 异步推理调用 c. 自动扩展设置
+- en: Additional Resources & Conclusion
   id: totrans-10
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 离群点的一个有趣的——且未被充分探索的——方面是它们与机器学习模型的互动。我的感觉是，数据科学家们认为离群点会损害他们模型的表现。但这种看法很可能是基于一种先入为主的观念，而非真实的证据。
-- en: 'Thus, the question I will try to answer in this article is the following:'
+  zh: 其他资源与结论
+- en: 1\. When to use SageMaker Asynchronous Inference
   id: totrans-11
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 1. 何时使用SageMaker异步推理
+- en: 'SageMaker Inference currently has [four different options](https://docs.aws.amazon.com/sagemaker/latest/dg/deploy-model.html#deploy-model-options)
+    that you can utilize depending on your use-case. There are three endpoint driven
+    options and one for complete offline inference:'
+  id: totrans-12
   prefs: []
   type: TYPE_NORMAL
-  zh: 因此，我在本文中将尝试回答以下问题：
-- en: Is an ML model more likely to make mistakes when making predictions on outliers?
-  id: totrans-12
+  zh: SageMaker 推理目前有 [四种不同的选项](https://docs.aws.amazon.com/sagemaker/latest/dg/deploy-model.html#deploy-model-options)，你可以根据你的用例进行利用。有三个由端点驱动的选项和一个用于完全离线推理的选项：
+- en: '**Endpoint Driven Options**:'
+  id: totrans-13
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '**端点驱动选项**:'
+- en: '**[SageMaker Real-Time Inference](https://docs.aws.amazon.com/sagemaker/latest/dg/realtime-endpoints.html)**:
+    For sub-second/millisecond latency and high throughput workloads. This endpoint
+    can utilize CPU, GPU, or Inferentia Chips, and apply AutoScaling at a hardware
+    level to scale up your infrastructure. Common use-cases include Ad-Tech based
+    predictions, Real-Time Chatbots, and more.'
+  id: totrans-14
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '**[SageMaker 实时推理](https://docs.aws.amazon.com/sagemaker/latest/dg/realtime-endpoints.html)**:
+    用于亚秒/毫秒延迟和高吞吐量工作负载。此端点可以利用 CPU、GPU 或 Inferentia 芯片，并在硬件级别应用自动扩展以扩展你的基础设施。常见的用例包括基于
+    Ad-Tech 的预测、实时聊天机器人等。'
+- en: '**[SageMaker Serverless Inference](https://docs.aws.amazon.com/sagemaker/latest/dg/serverless-endpoints.html)**:
+    Best for spiky, intermittent workloads that can tolerate a cold-start (can mitigate
+    with [Provisioned Concurrency](https://aws.amazon.com/blogs/machine-learning/announcing-provisioned-concurrency-for-amazon-sagemaker-serverless-inference/)).
+    Here you don’t manage any infrastructure behind your endpoint and scaling is taken
+    care off for you.'
+  id: totrans-15
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '**[SageMaker 无服务器推理](https://docs.aws.amazon.com/sagemaker/latest/dg/serverless-endpoints.html)**:
+    适用于峰值、间歇性工作负载，可以容忍冷启动（可以通过 [预置并发](https://aws.amazon.com/blogs/machine-learning/announcing-provisioned-concurrency-for-amazon-sagemaker-serverless-inference/)
+    来缓解）。在这里，你不需要管理端点后面的任何基础设施，扩展由你负责。'
+- en: '**[SageMaker Asynchronous Inference](https://docs.aws.amazon.com/sagemaker/latest/dg/async-inference.html)**:
+    This is the option we’ll be considering today, and with Asynchronous Inference
+    you ideally have near real-time based latency requirements and will still have
+    dedicated hardware that you define for your endpoint. Unlike Real-Time Inference,
+    however with Asynchronous Inference you have the option to be able to scale down
+    to 0 instances behind an endpoint. With Asynchronous Inference, you can use the
+    built-in queue to manage your requests and scale depending on how full this queue
+    is.'
+  id: totrans-16
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '**[SageMaker 异步推理](https://docs.aws.amazon.com/sagemaker/latest/dg/async-inference.html)**:
+    这是今天我们将考虑的选项，并且使用异步推理，你理想上具有基于近实时延迟的要求，并且仍将拥有你为端点定义的专用硬件。然而，与实时推理不同，异步推理提供了将实例数降至零的选择。在异步推理中，你可以使用内置队列来管理你的请求，并根据队列的满载程度进行扩展。'
+- en: '**Offline Inference**:'
+  id: totrans-17
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '**离线推理**:'
+- en: '**[SageMaker Batch Transform](https://docs.aws.amazon.com/sagemaker/latest/dg/batch-transform.html)**:
+    Best to utilize when you have a dataset and just need the outputs returned as
+    a dataset. There is no persistent endpoint and this is completely offline inference.
+    A common use-case is to run Batch Transform jobs at a certain scheduled time if
+    you know you have datasets that you need inference to be conducted on at a certain
+    cadence.'
+  id: totrans-18
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '**[SageMaker 批量转换](https://docs.aws.amazon.com/sagemaker/latest/dg/batch-transform.html)**:
+    当你有一个数据集，只需要返回作为数据集的输出时，这是最佳选择。没有持久的端点，这是完全离线推理。一个常见的用例是在你知道有需要按一定节奏进行推理的数据集时，在特定的时间运行批量转换作业。'
+- en: For this use-case we specifically focus on Asynchronous Inference, an option
+    that can almost serve as a bit of a marriage between Batch Transform and Real-Time
+    Inference. Due to it’s near real-time capabilities and ability to scale down to
+    zero instances, it can serve as an efficient way to host LLMs for use-cases that
+    might not require an immediate generation.
+  id: totrans-19
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 对于这个用例，我们特别关注异步推理，这是一个几乎可以充当批量转换和实时推理之间某种婚姻的选项。由于其近实时能力和将实例数降至零的能力，它可以作为为可能不需要立即生成的用例托管
+    LLM 的有效方式。
+- en: 'Examples of these use-cases include: Summarization, Content Generation, Editing,
+    and more. These use-cases all may require invocation at a variable time thus leading
+    to the need for a persistent endpoint, but also don’t require the response time
+    of Real-Time Inference. With Asynchronous Inference we can address these types
+    of use-cases from both a performance and cost based angle.'
+  id: totrans-20
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这些用例的例子包括：摘要、内容生成、编辑等。这些用例都可能需要在可变时间进行调用，从而产生对持久端点的需求，但也不需要实时推理的响应时间。通过异步推理，我们可以从性能和成本的角度解决这些类型的用例。
+- en: For today’s example, we’ll take the popular Flan Model and adopt it to SageMaker
+    Asynchronous Inference. Creating a SageMaker Asynchronous Inference Endpoint is
+    very similar to our Real-Time Endpoint creation. The main varying point is the
+    invocation requires an S3 path to your input data rather than passing in the payload
+    directly as you do with real-time inference.
+  id: totrans-21
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 对于今天的示例，我们将使用流行的Flan模型并将其应用于SageMaker异步推理。创建SageMaker异步推理端点与我们的实时端点创建非常相似。主要的不同点在于调用需要一个S3路径来访问您的输入数据，而不是像实时推理那样直接传递有效负载。
+- en: '![General Asynchronous Architecture (By Author)](../Images/b342dffe5b0be7f2f7ff4e2ee8332674.png)'
+  id: totrans-22
+  prefs: []
+  type: TYPE_IMG
+  zh: '![通用异步架构（作者提供）](../Images/b342dffe5b0be7f2f7ff4e2ee8332674.png)'
+- en: General Asynchronous Architecture (By Author)
+  id: totrans-23
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 通用异步架构（作者提供）
+- en: Note that within the Asynchronous Endpoint there is also an internal queue.
+    For every inference, SageMaker queues the request and returns the output location
+    in S3\. When configuring AutoScaling for Asynchronous Endpoints you can scale
+    depending on the number of requests within this queue. You can also optionally
+    integrate [SNS Topics](https://docs.aws.amazon.com/sns/latest/dg/sns-create-topic.html)
+    to receive successful or erroneous inference notifications as opposed to directly
+    polling from the output S3 path.
+  id: totrans-24
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 注意，在异步端点内部也存在一个内部队列。对于每次推理，SageMaker都会将请求排队，并在S3中返回输出位置。当为异步端点配置自动扩展时，可以根据队列中的请求数量进行扩展。您还可以选择性地集成[SNS主题](https://docs.aws.amazon.com/sns/latest/dg/sns-create-topic.html)，以接收成功或错误的推理通知，而不是直接从输出S3路径轮询。
+- en: Now that we’ve got a better understanding of what Asynchronous Inference is
+    let’s get to the implementation!
+  id: totrans-25
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 现在我们对异步推理有了更好的理解，让我们来看看实现方法！
+- en: 2\. TGI Asynchronous Inference Implementation
+  id: totrans-26
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 2. TGI异步推理实现
+- en: We’ll be working in the new [SageMaker Studio](https://docs.aws.amazon.com/sagemaker/latest/dg/studio-updated.html)
+    environment on a Base Python3 Kernel with a ml.c5.xlarge instance. For working
+    with Asynchronous Inference we will be using the familiar [Boto3 AWS Python SDK
+    and higher-level SageMaker Python SDK](https://towardsdatascience.com/sagemaker-python-sdk-vs-boto3-sdk-45c424e8e250)
+    for orchestration.
+  id: totrans-27
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们将在新的[SageMaker Studio](https://docs.aws.amazon.com/sagemaker/latest/dg/studio-updated.html)环境中使用Base
+    Python3内核和ml.c5.xlarge实例进行工作。对于异步推理，我们将使用熟悉的[Boto3 AWS Python SDK和高级SageMaker
+    Python SDK](https://towardsdatascience.com/sagemaker-python-sdk-vs-boto3-sdk-45c424e8e250)进行编排。
+- en: a. Setup & Endpoint Deployment
+  id: totrans-28
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: a. 设置与端点部署
+- en: With Asynchronous Inference we first need to define an output S3 path for where
+    our data will be stored.
+  id: totrans-29
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 使用异步推理，我们首先需要定义一个输出S3路径，用于存储我们的数据。
+- en: '[PRE0]'
+  id: totrans-30
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE0]'
+- en: We can then take this S3 Path and specify an [Asynchronous Inference configuration](https://docs.aws.amazon.com/sagemaker/latest/APIReference/API_AsyncInferenceConfig.html).
+    In this case we don’t specify an SNS topic, but you optionally can include this
+    incase you want to be notified of your successful and erroneous invocations through
+    this service.
+  id: totrans-31
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 然后，我们可以使用此S3路径并指定[异步推理配置](https://docs.aws.amazon.com/sagemaker/latest/APIReference/API_AsyncInferenceConfig.html)。在这种情况下，我们不指定SNS主题，但您可以选择性地包含它，以防您想通过此服务接收成功和错误的调用通知。
+- en: '[PRE1]'
+  id: totrans-32
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE1]'
+- en: Once this has been defined we can directly grab the deploy SageMaker code from
+    the HuggingFace Hub link for the Flan T-5-XXL Model. This code will be utilizing
+    the [Text Generation Inference](https://towardsdatascience.com/deploying-large-language-models-with-huggingface-tgi-981747c669e3)
+    model server under the hood which comes with built-in optimizations such as Tensor
+    Parallelism.
+  id: totrans-33
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 一旦定义了这些，我们就可以直接从HuggingFace Hub链接获取Flan T-5-XXL模型的部署SageMaker代码。此代码将使用底层的[文本生成推理](https://towardsdatascience.com/deploying-large-language-models-with-huggingface-tgi-981747c669e3)模型服务器，该服务器具有内置优化，如Tensor
+    Parallelism。
+- en: '[PRE2]'
+  id: totrans-34
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE2]'
+- en: We then can deploy this SageMaker Model object along with our Asynchronous Config
+    to create an endpoint.
+  id: totrans-35
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 然后，我们可以将SageMaker模型对象和我们的异步配置一起部署，以创建一个端点。
+- en: '[PRE3]'
+  id: totrans-36
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE3]'
+- en: In the Console/UI you can see that the Endpoint is specified to be an Asynchronous
+    type.
+  id: totrans-37
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在控制台/用户界面中，您可以查看端点被指定为异步类型。
+- en: '![Endpoint Created (Screenshot by Author)](../Images/8f986263ce828378668b24126d302b88.png)'
+  id: totrans-38
+  prefs: []
+  type: TYPE_IMG
+  zh: '![端点创建完成（作者截图）](../Images/8f986263ce828378668b24126d302b88.png)'
+- en: Endpoint Created (Screenshot by Author)
+  id: totrans-39
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 端点创建完成（作者截图）
+- en: b. Asynchronous Inference Invocation
+  id: totrans-40
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: b. 异步推理调用
+- en: To invoke the endpoint with a singular payload you can use the same "[.predict](https://sagemaker.readthedocs.io/en/stable/api/inference/predictors.html)"
+    built-in method as you would with Real-Time Inference.
+  id: totrans-41
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 要使用单个有效载荷调用端点，你可以使用与实时推理相同的“[.predict](https://sagemaker.readthedocs.io/en/stable/api/inference/predictors.html)”内置方法。
+- en: '[PRE4]'
+  id: totrans-42
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE4]'
+- en: If we want to scale Asynchronous Inference for realistic use-cases however,
+    we will want to invoke the endpoint with data from S3\. The idea with Asynchronous
+    Inference is you can have multiple requests stored within your input S3 bucket
+    and the invocation will return a corresponding S3 output file with the result
+    for each data point. Note once again that this is different from Batch Transform
+    where the entire dataset is processed and there is no endpoint to invoke on demand.
+  id: totrans-43
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 然而，如果我们想将异步推理扩展到实际用例，我们将需要使用来自S3的数据调用端点。异步推理的想法是，你可以在你的输入S3存储桶中存储多个请求，调用将返回一个对应于每个数据点的S3输出文件。请注意，这不同于批量转换，其中整个数据集被处理，并且没有端点可以按需调用。
+- en: 'Here we create an artificial dataset with the same datapoint and push it to
+    S3 for the sake of this demo. The following code will create a local directory
+    with your input files:'
+  id: totrans-44
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在这里，我们创建一个具有相同数据点的合成数据集，并将其推送到S3以进行此演示。以下代码将创建一个包含你的输入文件的本地目录：
+- en: '[PRE5]'
+  id: totrans-45
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE5]'
+- en: We use the already provided utility function in the [intro notebook](https://github.com/aws/amazon-sagemaker-examples/blob/main/async-inference/Async-Inference-Walkthrough-SageMaker-Python-SDK.ipynb)
+    to upload these local files to S3 for inference.
+  id: totrans-46
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们使用已提供的实用函数在[intro笔记本](https://github.com/aws/amazon-sagemaker-examples/blob/main/async-inference/Async-Inference-Walkthrough-SageMaker-Python-SDK.ipynb)中上传这些本地文件到S3进行推理。
+- en: '[PRE6]'
+  id: totrans-47
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE6]'
+- en: We can then run a sample inference on this S3 path with the "[invoke_endpoint_async](https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/sagemaker-runtime/client/invoke_endpoint_async.html)"
+    API call via the Boto3 SDK.
+  id: totrans-48
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 然后，我们可以使用Boto3 SDK的"[invoke_endpoint_async](https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/sagemaker-runtime/client/invoke_endpoint_async.html)"
+    API调用在此S3路径上运行一个示例推理。
+- en: '[PRE7]'
+  id: totrans-49
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE7]'
+- en: Once again we use a provided utility function to observe the outputs of the
+    output file once it has been generated. Note this may take a little with the LLM
+    to actually perform inference and then have the S3 file created. Thus, in the
+    provided function we poll the data file till there are contents present that we
+    can display.
+  id: totrans-50
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 再次，我们使用提供的实用函数来观察一旦生成输出文件后的输出。注意，这可能会花费LLM一点时间来实际执行推理并创建S3文件。因此，在提供的函数中，我们轮询数据文件，直到有可以显示的内容。
+- en: '[PRE8]'
+  id: totrans-51
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE8]'
+- en: 'We can then run through all our sample data points to conduct inference across
+    all input files:'
+  id: totrans-52
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们可以运行所有我们的样本数据点，对所有输入文件进行推理：
+- en: '[PRE9]'
+  id: totrans-53
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE9]'
+- en: '![Inference (Screenshot by Author)](../Images/16df19cc8067d4e4f13358e19219205a.png)'
+  id: totrans-54
+  prefs: []
+  type: TYPE_IMG
+  zh: '![推理（作者截图）](../Images/16df19cc8067d4e4f13358e19219205a.png)'
+- en: Inference (Screenshot by Author)
+  id: totrans-55
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 推理（作者截图）
+- en: c. AutoScaling Setup
+  id: totrans-56
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: c. 自动扩展设置
+- en: With Asynchronous Inference, AutoScaling is also setup via [Application AutoScaling](https://docs.aws.amazon.com/autoscaling/application/userguide/what-is-application-auto-scaling.html)
+    as it is with Real-Time Inference. The difference here is there are new metrics
+    that you can scale on.
+  id: totrans-57
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在异步推理中，自动扩展也通过[应用程序自动扩展](https://docs.aws.amazon.com/autoscaling/application/userguide/what-is-application-auto-scaling.html)设置，就像实时推理一样。这里的区别是，你可以根据新的指标进行扩展。
+- en: 'As we understand within Asynchronous Inference there is already an internal
+    queue that is implemented. For AutoScaling, we can scale in and out depending
+    on the number of items in this queue which is captured as the following CloudWatch
+    metric: "ApproximateBackLogSize". These requests are either currently being processed
+    or are yet to be processed.'
+  id: totrans-58
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在异步推理中，我们理解已经实现了一个内部队列。对于自动扩展，我们可以根据队列中的项目数量进行扩展和缩减，该队列以以下CloudWatch指标“ApproximateBackLogSize”的形式捕获。这些请求要么正在处理中，要么尚未处理。
+- en: We set up the policy very similarly to how we do with Real-Time Inference once
+    again using the Boto3 SDK. Notice that we define our minimum instance count to
+    zero, this is only supported in Asynchronous Inference.
+  id: totrans-59
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们设置策略的方式与实时推理非常相似，再次使用Boto3 SDK。请注意，我们定义最小实例数量为零，这在异步推理中是支持的。
+- en: '[PRE10]'
+  id: totrans-60
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE10]'
+- en: Once we have specified the minimum and maximum instance count, we can then define
+    the cooldown periods for both scaling out and in. Notice that here we specify
+    the "MetricName" to be the "ApproximateBackLogSize" metric.
+  id: totrans-61
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 一旦我们指定了最小和最大实例数量，我们就可以定义扩展和缩减的冷却期。请注意，在这里我们指定“MetricName”为“ApproximateBackLogSize”指标。
+- en: '[PRE11]'
+  id: totrans-62
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE11]'
+- en: To test AutoScaling we can send requests over a certain duration, note that
+    according to our scaling policy the target value will be five invocations or requests
+    that are still being or yet to be processed within the queue behind our endpoint.
+  id: totrans-63
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 为了测试自动扩展，我们可以在一定时间内发送请求，请注意，根据我们的扩展策略，目标值将是五个仍在处理或尚未处理的调用或请求，这些调用或请求位于我们端点后面的队列中。
+- en: '[PRE12]'
+  id: totrans-64
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE12]'
+- en: 'Note that after we’ve stopped sending requests for a while, the instance count
+    will scale down to zero, with the queue being completely empty:'
+  id: totrans-65
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 注意，在我们停止发送请求一段时间后，实例计数将降至零，队列将完全清空：
+- en: '![AutoScaling (Screenshot by Author)](../Images/2c559faaf58228404fb1a1c7791d4696.png)'
+  id: totrans-66
+  prefs: []
+  type: TYPE_IMG
+  zh: '![自动扩展（作者截图）](../Images/2c559faaf58228404fb1a1c7791d4696.png)'
+- en: AutoScaling (Screenshot by Author)
+  id: totrans-67
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 自动扩展（作者截图）
+- en: 3\. Additional Resources & Conclusion
+  id: totrans-68
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 3. 其他资源及结论
+- en: '[**SageMaker-Deployment/LLM-Hosting/Async-Inference-LLM/async-llm-tgi.ipynb
+    at master ·…**](https://github.com/RamVegiraju/SageMaker-Deployment/blob/master/LLM-Hosting/Async-Inference-LLM/async-llm-tgi.ipynb)'
+  id: totrans-69
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
-  zh: 机器学习模型在预测离群点时是否更容易出错？
-- en: Framing the problem
-  id: totrans-13
-  prefs:
-  - PREF_H1
+  zh: '[**SageMaker-Deployment/LLM-Hosting/Async-Inference-LLM/async-llm-tgi.ipynb
+    at master ·…**](https://github.com/RamVegiraju/SageMaker-Deployment/blob/master/LLM-Hosting/Async-Inference-LLM/async-llm-tgi.ipynb)'
+- en: The code for the entire example can be found at the link above. SageMaker Asynchronous
+    Inference is a feature that can be used for specific LLM use-cases that aren’t
+    fully Real-Time or Batch in nature. I hope this article was a useful introduction
+    into another way to host and deploy LLMs for inference at scale, stay tuned for
+    more content in this area!
+  id: totrans-70
+  prefs: []
   type: TYPE_NORMAL
-  zh: 问题框架
+  zh: 整个示例的代码可以在上面的链接中找到。SageMaker 异步推理是一个可以用于特定 LLM 应用场景的功能，这些场景不是完全的实时或批量处理。我希望这篇文章能为您介绍另一种在规模上托管和部署
+    LLM 进行推理的方法，敬请期待该领域的更多内容！
+- en: As always thank you for reading and feel free to leave any feedback.
+  id: totrans-71
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如往常一样，感谢您阅读，并请随时留下任何反馈。
+- en: '* * *'
+  id: totrans-72
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '* * *'
+- en: '*If you enjoyed this article feel free to connect with me on [LinkedIn](https://www.linkedin.com/in/ram-vegiraju-81272b162/)
+    and subscribe to my Medium [Newsletter](https://ram-vegiraju.medium.com/subscribe).*'
+  id: totrans-73
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '*如果您喜欢这篇文章，请随时在[LinkedIn](https://www.linkedin.com/in/ram-vegiraju-81272b162/)上与我联系，并订阅我的
+    Medium [通讯](https://ram-vegiraju.medium.com/subscribe)。*'

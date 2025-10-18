@@ -1,590 +1,588 @@
-- en: '(Un)Objective Machines: A Look at Historical Bias in Machine Learning'
+- en: Scalable OCR Pipelines using AWS
   id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
-  zh: （非）客观机器：探讨机器学习中的历史偏见
-- en: 原文：[https://towardsdatascience.com/un-objective-machines-a-look-at-historical-bias-in-machine-learning-da5101d46169?source=collection_archive---------6-----------------------#2024-04-17](https://towardsdatascience.com/un-objective-machines-a-look-at-historical-bias-in-machine-learning-da5101d46169?source=collection_archive---------6-----------------------#2024-04-17)
+  zh: 使用AWS的可扩展OCR管道
+- en: 原文：[https://towardsdatascience.com/scalable-ocr-pipelines-using-aws-88b3c130a1ea](https://towardsdatascience.com/scalable-ocr-pipelines-using-aws-88b3c130a1ea)
   id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
-  zh: 原文：[https://towardsdatascience.com/un-objective-machines-a-look-at-historical-bias-in-machine-learning-da5101d46169?source=collection_archive---------6-----------------------#2024-04-17](https://towardsdatascience.com/un-objective-machines-a-look-at-historical-bias-in-machine-learning-da5101d46169?source=collection_archive---------6-----------------------#2024-04-17)
-- en: A deep dive into biases in machine learning, with a focus on historical (or
-    social) biases.
+  zh: 原文：[https://towardsdatascience.com/scalable-ocr-pipelines-using-aws-88b3c130a1ea](https://towardsdatascience.com/scalable-ocr-pipelines-using-aws-88b3c130a1ea)
+- en: OCR (Optical Character Recognition) systems are often viewed as transforming
+    a document into a computer-readable format by extracting its content. However,
+    OCR is the process of identifying characters in an image containing only text,
+    so any image containing more information (or is not correctly rotated, skewed
+    etc) requires some pre- and post-processing services to reach a meaningful output.
+    In reality, most images fed into an OCR pipeline are not pure text, nor are they
+    correctly rotated. Instead, images may consist of both structured and unstructured
+    information with text and images appearing next to each other. This means the
+    OCR pipeline must include capabilities to rotate incoming documents, identify
+    regions of interest (RoI), detect text, perform OCR, and validate the results.
   id: totrans-2
-  prefs:
-  - PREF_H2
+  prefs: []
   type: TYPE_NORMAL
-  zh: 深入探讨机器学习中的偏见，重点关注历史性（或社会性）偏见。
-- en: '[](https://medium.com/@greteltan21?source=post_page---byline--da5101d46169--------------------------------)[![Gretel
-    Tan](../Images/dba8c83e3c13f94a99d9a8c33688c153.png)](https://medium.com/@greteltan21?source=post_page---byline--da5101d46169--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--da5101d46169--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--da5101d46169--------------------------------)
-    [Gretel Tan](https://medium.com/@greteltan21?source=post_page---byline--da5101d46169--------------------------------)'
+  zh: OCR（光学字符识别）系统通常被视为通过提取其内容将文档转换为计算机可读格式。然而，OCR是识别仅包含文本的图像中的字符的过程，因此任何包含更多信息（或未正确旋转、倾斜等）的图像都需要一些预处理和后处理服务才能达到有意义的输出。实际上，大多数输入到OCR管道中的图像都不是纯文本，也不是正确旋转的。相反，图像可能包含结构化和非结构化信息，文本和图像并排出现。这意味着OCR管道必须包括旋转传入文档、识别感兴趣区域（RoI）、检测文本、执行OCR和验证结果的能力。
+- en: This article looks at how to structure your model pipeline to create a production-ready
+    OCR pipeline for document text extraction.
   id: totrans-3
   prefs: []
   type: TYPE_NORMAL
-  zh: '[](https://medium.com/@greteltan21?source=post_page---byline--da5101d46169--------------------------------)[![Gretel
-    Tan](../Images/dba8c83e3c13f94a99d9a8c33688c153.png)](https://medium.com/@greteltan21?source=post_page---byline--da5101d46169--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--da5101d46169--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--da5101d46169--------------------------------)
-    [Gretel Tan](https://medium.com/@greteltan21?source=post_page---byline--da5101d46169--------------------------------)'
-- en: ·Published in [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--da5101d46169--------------------------------)
-    ·10 min read·Apr 17, 2024
+  zh: 本文探讨了如何构建模型管道以创建一个用于文档文本提取的生产就绪OCR管道。
+- en: 5 Steps
   id: totrans-4
-  prefs: []
+  prefs:
+  - PREF_H2
   type: TYPE_NORMAL
-  zh: ·发布于 [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--da5101d46169--------------------------------)
-    ·10分钟阅读·2024年4月17日
-- en: --
+  zh: 5个步骤
+- en: 'The OCR process can be broken down into the following five steps:'
   id: totrans-5
   prefs: []
   type: TYPE_NORMAL
-  zh: --
-- en: Humans are biased. To anyone who has had to deal with bigoted individuals, unfair
-    bosses, or oppressive systems — in other words, all of us — this is no surprise.
-    We should thus welcome machine learning models which can help us to make more
-    objective decisions, especially in crucial fields like healthcare, policing, or
-    employment, where prejudiced humans can make life-changing judgements which severely
-    affect the lives of others… right? Well, no. Although we might be forgiven for
-    thinking that machine learning models are objective and rational, biases can be
-    in-built into models in a myraid of ways. In this blog post, we will be focusing
-    on historical biases in machine learning (ML).
+  zh: OCR过程可以分解为以下五个步骤：
+- en: '**Rotation and Skew Correction** – This step rotates and corrects the skew
+    of images to create an upright and squared page. Classical computer vision techniques
+    are often sufficient for this task.'
   id: totrans-6
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 人类有偏见。对于那些曾经与偏执的人、不公平的老板或压迫性系统打交道过的人——换句话说，所有人——这并不令人惊讶。因此，我们应该欢迎能够帮助我们做出更客观决策的机器学习模型，尤其是在医疗、执法或就业等关键领域，在这些领域中，偏见的人类可能会做出改变他人生命的判断，严重影响他人的生活……对吧？嗯，不对。尽管我们可能会误以为机器学习模型是客观和理性的，但偏见可能以多种方式内建在模型中。在这篇博文中，我们将重点讨论机器学习（ML）中的历史偏见。
-- en: What is a Bias?
+  zh: '**旋转和倾斜校正** – 此步骤旋转和校正图像的倾斜，以创建一个直立和方形的页面。经典计算机视觉技术通常足以完成这项任务。'
+- en: '**Region Detection** – This step identifies regions of interest to provide
+    deeper context and meaning to the detected text. This requires the use of an ML
+    model.'
   id: totrans-7
   prefs:
-  - PREF_H1
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 什么是偏见？
-- en: In our daily lives, when we invoke bias, we often mean “[judgement based on
-    preconceived notions or prejudices, as opposed to the impartial evaluation of
-    facts](https://ainowinstitute.org/publication/ai-now-2017-report-2)”. Statisticians
-    also use “bias” to describe pretty much anything which may lead to a systematic
-    disparity between the ‘true’ parameters and what is estimated by the model.
+  zh: '**区域检测** – 此步骤识别感兴趣的区域，为检测到的文本提供更深入的上下文和意义。这需要使用机器学习模型。'
+- en: '**Text Detection** – This step separates text from other images within the
+    document to ensure that the OCR engine only processes sections containing text.
+    This requires the use of an ML model.'
   id: totrans-8
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 在我们的日常生活中，当我们提到偏见时，我们通常是指“[基于先入为主的观念或偏见的判断，而非公正的事实评估](https://ainowinstitute.org/publication/ai-now-2017-report-2)”。统计学家也使用“偏见”一词来描述几乎任何可能导致“真实”参数与模型估计之间系统性差异的情况。
-- en: ML models suffer from statistical biases since statistics play a big role in
-    how they work. However, these models are also designed by humans, and use data
-    generated by humans for training, making them vulnerable to learning and perpetuating
-    human biases. Thus, perhaps counterintuitively, ML models are arguably *more*
-    susceptible to biases than humans, not less.
-  id: totrans-9
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 由于统计在机器学习模型中的作用很大，这些模型会受到统计偏见的影响。然而，这些模型也是由人类设计的，并且使用由人类生成的数据进行训练，这使得它们容易学习并延续人类的偏见。因此，或许反直觉的是，机器学习模型可能比人类更容易受到偏见的影响，而不是更少。
-- en: 'Experts disagree on the exact number of algorithmic biases, but there are at
-    least 7 potential sources of harmful bias ([Suresh & Guttag, 2021](https://dl.acm.org/doi/fullHtml/10.1145/3465416.3483305)),
-    each generated at a different point in the data analysis pipeline:'
-  id: totrans-10
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 专家们对于算法偏见的具体数量存在分歧，但至少有7种潜在的有害偏见来源（[Suresh & Guttag, 2021](https://dl.acm.org/doi/fullHtml/10.1145/3465416.3483305)），它们在数据分析流程的不同阶段产生：
-- en: Historical bias, which arises from the world, in the data generation phase;
-  id: totrans-11
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
-  zh: 历史偏见，源于数据生成阶段的世界；
-- en: Representation bias, which comes about when we take samples of data from the
-    world;
+  zh: '**文本检测** – 此步骤将文档中的文本与其他图像分离，以确保OCR引擎仅处理包含文本的部分。这需要使用机器学习模型。'
+- en: '**OCR** – This step performs the optical character recognition on the text-containing
+    section of the document. The performance of the OCR process can vary depending
+    on the size of the corpus (e.g., one-line, multi-line, numbers-only, character-only),
+    so multiple runs using multiple OCR engines may be necessary. This requires a
+    set of ML models.'
+  id: totrans-9
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '**OCR** – 此步骤对文档中包含文本的部分执行光学字符识别。OCR过程的性能可能因语料库的大小（例如，单行、多行、仅数字、仅字符）而异，因此可能需要使用多个OCR引擎进行多次运行。这需要一套机器学习模型。'
+- en: '**Validation** – This step adds business context to the downstream services
+    to provide end-users with insights into the performance of the OCR pipeline, potential
+    issues, and where to focus additional attention. A basic validation process can
+    be established using manual rules, but more advanced options exist using statistical
+    analysis and ML models.'
+  id: totrans-10
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '**验证** – 此步骤将业务上下文添加到下游服务中，为最终用户提供有关OCR管道性能、潜在问题和需要关注的地方的见解。可以使用基本验证过程，但还有更高级的选项，例如使用统计分析和使用机器学习模型。'
+- en: With these five steps in place, a fully functioning pipeline can be constructed
+    into a system component.
+  id: totrans-11
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在这五个步骤到位的情况下，可以构建一个完整功能的管道并将其集成到系统组件中。
+- en: OCR Pipeline Components
   id: totrans-12
   prefs:
-  - PREF_OL
+  - PREF_H2
   type: TYPE_NORMAL
-  zh: 表示偏见，当我们从世界中抽取数据样本时就会产生这种偏见；
-- en: Measurement bias, where the metrics we use or the data we collect might not
-    reflect what we actually want to measure;
+  zh: OCR管道组件
+- en: Before diving into the pipeline implementation, it is important to design the
+    system to be highly de-coupled from any existing upstream and downstream systems.
+    This will allow engineers and researchers to quickly iterate upon and adjust the
+    pipeline without being dependent on any other components (or teams), something
+    that is very important in the initial stages of building out an OCR pipeline.
+    To do so, separating the system into a component with a clear API for upstream
+    and downstream services is key.
   id: totrans-13
-  prefs:
-  - PREF_OL
+  prefs: []
   type: TYPE_NORMAL
-  zh: 测量偏见，我们使用的度量标准或收集的数据可能无法准确反映我们想要测量的内容；
-- en: Aggregation bias, where we apply the same approach to our whole data set, even
-    though there are subsets which need to be treated differently;
+  zh: 在深入到管道实现之前，设计一个高度解耦现有上游和下游系统的系统非常重要。这将允许工程师和研究人员快速迭代和调整管道，而无需依赖于任何其他组件（或团队），这在构建OCR管道的初始阶段非常重要。为此，将系统分离成一个具有清晰API的组件，对于上游和下游服务至关重要。
+- en: There are a few options to do this, but one pattern that works well with the
+    rest of AWS frameworks and architecture patterns is to use the async [event-driven
+    architecture](https://aws.amazon.com/event-driven-architecture/) pattern. This
+    allows for scalable, testable and maintainable components that are highly independent
+    of upstream and downstream services – allowing teams to operate independently
+    increasing development speeds greatly and enabling resilient systems from the
+    start.
   id: totrans-14
-  prefs:
-  - PREF_OL
+  prefs: []
   type: TYPE_NORMAL
-  zh: 聚合偏见，我们将同一种方法应用于整个数据集，尽管某些子集需要不同的处理方式；
-- en: Learning bias, where the ways we have defined our models cause systematic errors;
+  zh: 有几种方法可以实现这一点，但与AWS框架和架构模式配合良好的一种模式是使用异步[事件驱动架构](https://aws.amazon.com/event-driven-architecture/)模式。这允许具有高度独立性的可扩展、可测试和可维护的组件，这些组件与上游和下游服务高度独立——允许团队独立操作，极大地提高开发速度，并从一开始就构建具有弹性的系统。
+- en: '![High-level design of a scalable OCR pipeline in AWS, Image by author](../Images/a84740dad1bb6356c64d39b19be1a925.png)'
   id: totrans-15
-  prefs:
-  - PREF_OL
-  type: TYPE_NORMAL
-  zh: 学习偏见，由于我们定义模型的方式，导致了系统性的错误；
-- en: Evaluation bias, where we ‘grade’ our models’ performances on data which does
-    not actually reflect the population we want to use the models on, and finally;
-  id: totrans-16
-  prefs:
-  - PREF_OL
-  type: TYPE_NORMAL
-  zh: 评价偏见，我们在对模型表现进行“评分”时，使用的数据实际上并不反映我们希望模型应用的目标人群，最后；
-- en: Deployment bias, where the model is not used in the way the developers intended
-    for it to be used.
-  id: totrans-17
-  prefs:
-  - PREF_OL
-  type: TYPE_NORMAL
-  zh: 部署偏见，模型没有按照开发者原本预期的方式被使用。
-- en: '![](../Images/d0e09d1aefa3353ee704e3e612c63403.png)'
-  id: totrans-18
   prefs: []
   type: TYPE_IMG
-  zh: '![](../Images/d0e09d1aefa3353ee704e3e612c63403.png)'
-- en: Photo by [Hunter Harritt](https://unsplash.com/@hharritt?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
-    on [Unsplash](https://unsplash.com/photos/red-and-blue-lights-from-tower-steel-wool-photography-Ype9sdOPdYc?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
+  zh: '![AWS中可扩展OCR管道的高级设计，图片由作者提供](../Images/a84740dad1bb6356c64d39b19be1a925.png)'
+- en: High-level design of a scalable OCR pipeline in AWS, Image by author
+  id: totrans-16
+  prefs: []
+  type: TYPE_NORMAL
+  zh: AWS中可扩展OCR管道的高级设计，图片由作者提供
+- en: To efficiently trigger the OCR component, we use AWS EventBridge rules to pick
+    up events on the event bus, created by upstream producers. The component then
+    processes requests and emits events, in a fan-out pattern, for downstream consumers
+    to consume. This event-driven pattern is perfect for research-driven development,
+    like OCR pipelines, as it allows for internal architecture changes without impacting
+    external services or forcing complex team collaboration processes when performing
+    API migrations.
+  id: totrans-17
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 为了高效地触发OCR组件，我们使用AWS EventBridge规则来捕获事件总线上的事件，这些事件由上游生产者创建。然后组件处理请求并发出事件，以扇出模式向下游消费者发出，供其消费。这种事件驱动模式非常适合像OCR管道这样的研究驱动型开发，因为它允许在不影响外部服务或强制进行复杂的团队协作流程的情况下进行内部架构更改，当进行API迁移时。
+- en: Using event-driven architecture also makes it easy to add component tests to
+    our OCR pipeline. By emitting "test" events, the component can be run even in
+    production without affecting any real production requests, providing deep insights
+    into model performance. The test events can then be picked up by any existing
+    test infrastructure, but ignored by other downstream production systems. The results
+    from the test run can be compared against a ground truth dataset, creating an
+    analysis that can be displayed to engineers, researchers and stakeholders to give
+    them deep insights into the model performance in any SDLC (dev, pre-prod, production
+    etc). This is crucial for understanding whether the full OCR pipeline is operating
+    as expected and continuously iterating to improve its performance.
+  id: totrans-18
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 使用事件驱动架构也使得向我们的OCR管道添加组件测试变得容易。通过发出“测试”事件，组件可以在生产环境中运行，而不会影响任何实际的生产请求，从而提供对模型性能的深入了解。测试事件可以被任何现有的测试基础设施捕获，但被其他下游生产系统忽略。测试运行的结果可以与基准数据集进行比较，创建一个分析结果，可以向工程师、研究人员和利益相关者展示，以深入了解模型在任何SDLC（开发、预生产、生产等）中的性能。这对于理解整个OCR管道是否按预期运行以及持续迭代以改进其性能至关重要。
+- en: As the OCR component evolves, we have constructed the main component infrastructure
+    using a step function. This provides great control over the orchestration of different
+    services used in the OCR pipeline. The development team can easily A/B test, swap
+    out or adjust different internal services without impacting external services.
+    The step function also comes with built-in re-tries and monitorability, making
+    it easy to debug and monitor the OCR pipeline in both development and production
+    environments.
   id: totrans-19
   prefs: []
   type: TYPE_NORMAL
-  zh: 由[Hunter Harritt](https://unsplash.com/@hharritt?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)拍摄的照片，来源于[Unsplash](https://unsplash.com/photos/red-and-blue-lights-from-tower-steel-wool-photography-Ype9sdOPdYc?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
-- en: While all of these are important biases, which any budding data scientist should
-    consider, today I will be focusing on historical bias, which occurs at the first
-    stage of the pipeline.
+  zh: 随着OCR组件的不断发展，我们使用步骤函数构建了主要组件基础设施。这为OCR管道中使用的不同服务的编排提供了极大的控制。开发团队可以轻松地进行A/B测试、替换或调整不同的内部服务，而不会影响外部服务。步骤函数还内置了重试和可监控性，使得在开发和生产环境中调试和监控OCR管道变得容易。
+- en: 1 – Lambda inference
   id: totrans-20
-  prefs: []
+  prefs:
+  - PREF_H2
   type: TYPE_NORMAL
-  zh: 虽然这些都是任何新兴数据科学家应该考虑的重要偏见，今天我将重点讨论历史偏见，它发生在数据分析流程的第一阶段。
-- en: 'Psst! Interested in learning more about other types of biases? Watch this helpful
-    video:'
+  zh: 1 – Lambda推理
+- en: Diving further into the OCR pipeline, the step function is responsible for orchestrating
+    the pipeline micro-services. To allow multiple engineers and researchers to operate
+    on the pipeline at the same time, it is sensible to separate the pipeline into
+    the 5 steps presented earlier in this article (rotation, region detection, text
+    detection, OCR, and validation). This makes it easy to simultaneously improve
+    single operations of the service while sustaining an easy overview of the services.
   id: totrans-21
-  prefs:
-  - PREF_BQ
+  prefs: []
   type: TYPE_NORMAL
-  zh: 嘘！想了解更多关于其他类型偏见的信息吗？观看这个有用的视频：
-- en: Historical Bias
+  zh: 深入探讨OCR流程，步骤函数负责编排流程微服务。为了允许多个工程师和研究人员同时操作流程，将流程分成本文前面提到的5个步骤（旋转、区域检测、文本检测、OCR和验证）是合理的。这使得同时改进服务的单个操作，同时保持对服务的简单概述变得容易。
+- en: To implement this, a simple first version of the pipeline is here built using
+    lambdas that collectively perform the OCR tasks required (see diagram above).
+    For someone with previous experience in running ML model inference, using Lambdas
+    might be counterintuitive, but since AWS added the capability to run docker containers
+    in Lambdas (allowing up to 10 GB of memory usage and any custom environment needed
+    for the ML inference framework) this option has proven to be a reasonable one,
+    with low running and maintenance costs while being easy to set-up.
   id: totrans-22
-  prefs:
-  - PREF_H1
+  prefs: []
   type: TYPE_NORMAL
-  zh: 历史偏见
-- en: Unlike the other types of biases, historical bias does not originate from ML
-    processes, but from our world. Our world has historically been, and still is peppered
-    with prejudices, so even when the data we use to train our models perfectly reflects
-    the world we live in, our data might capture these discriminatory patterns. This
-    is where historical bias arises. Historical bias may also manifest in instances
-    where our world has made strides towards equality, but our data does not adequately
-    capture these changes, reflecting past inequalities instead.
+  zh: 为了实现这一点，这里构建了一个简单的管道第一版，使用lambda共同执行所需的OCR任务（见上图）。对于有运行ML模型推理经验的人来说，使用Lambdas可能感觉不直观，但自从AWS在Lambdas中添加了运行docker容器的功能（允许使用高达10GB的内存和ML推理框架所需的任何自定义环境）以来，这个选项已被证明是一个合理的选项，具有低运行和维护成本，同时易于设置。
+- en: Cons
   id: totrans-23
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 与其他类型的偏见不同，历史偏见并非源于机器学习过程，而是源于我们的世界。我们的世界历史上一直充斥着偏见，至今依然如此。因此，即使我们用来训练模型的数据完美地反映了我们所生活的世界，数据也可能捕捉到这些歧视性模式，这就是历史偏见的来源。历史偏见也可能表现在我们社会在追求平等方面取得进展的情况下，但我们的数据未能充分反映这些变化，反而体现了过去的不平等现象。
-- en: Why Should We Care?
-  id: totrans-24
   prefs:
-  - PREF_H1
+  - PREF_H3
   type: TYPE_NORMAL
-  zh: 我们为什么要关心？
-- en: Most societies have anti-discrimination laws, which aim to protect the rights
-    of vulnerable groups in society, who have been historically oppressed. If we are
-    not careful, previous acts of discrimination might be learned and perpetuated
-    by our ML models due to historical bias. With the rising prevalence of ML models
-    in practically every area of our lives, from the mundane to the life-changing,
-    this poses a particularly insidious threat — historically biased ML models have
-    the potential to perpetuate inequality on a never-before-seen scale. Data scientist
-    and mathematician Cathy O’Neil calls such models ‘weapons of math destruction’
-    or WMDs for short — models whose workings are a mystery, generate harmful outcomes
-    which victims cannot dispute, and which often penalise the poor and oppressed
-    in our society, while benefiting those who are already well off (O’Neil, 2017).
+  zh: 缺点
+- en: Using lambdas for model inference allows for a very scalable system design that
+    allows engineers to build up a production-ready pipeline quickly. There are a
+    few drawbacks to this design though;
+  id: totrans-24
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 使用Lambdas进行模型推理允许构建一个高度可扩展的系统设计，使工程师能够快速构建一个生产就绪的流程。尽管如此，这种设计有几个缺点；
+- en: Lambdas does not support GPU
   id: totrans-25
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 大多数社会都有反歧视法，旨在保护历史上受压迫的脆弱群体的权利。如果我们不小心，过去的歧视行为可能会因为历史偏见被我们的机器学习模型所学习并延续。随着机器学习模型在我们生活中的普及，从琐事到改变人生的重大决策，这带来了特别隐蔽的威胁——历史性偏见的机器学习模型有可能在前所未有的规模上延续不平等。数据科学家和数学家凯西·奥尼尔（Cathy
-    O’Neil）将这样的模型称为“大规模数学毁灭性武器”（WMDs）——这些模型的工作机制是神秘的，产生的有害结果是受害者无法辩驳的，并且通常会惩罚社会中贫穷和受压迫的人群，同时让那些已经富有的人受益（奥尼尔，2017）。
-- en: '![](../Images/3097e830cf16e7342353e058b0142e69.png)'
+  zh: Lambdas不支持GPU
+- en: Hard to execute the full pipeline locally to explore new pipeline configurations
   id: totrans-26
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/3097e830cf16e7342353e058b0142e69.png)'
-- en: Photo by [engin akyurt](https://unsplash.com/@enginakyurt?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
-    on [Unsplash](https://unsplash.com/photos/woman-with-hands-tied-l1clu1ZKjSw?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 在本地执行完整流程以探索新的流程配置很困难
+- en: Long latency as of lambda cold-starts
   id: totrans-27
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 图片来源：[engin akyurt](https://unsplash.com/@enginakyurt?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
-    来自 [Unsplash](https://unsplash.com/photos/woman-with-hands-tied-l1clu1ZKjSw?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
-- en: 'Such WMDs are already impacting vulnerable groups worldwide. Although we would
-    think that Amazon, which profits from recommending us items we have never heard
-    of, yet suddenly desperately want, would have mastered machine learning, [it was
-    found](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC8830968/) that an algorithm
-    they used to scan CVs had learned a gender bias, due to the historically low number
-    of women in tech. Perhaps more chillingly, [predictive policing tools](https://www.technologyreview.com/2021/02/05/1017560/predictive-policing-racist-algorithmic-bias-data-crime-predpol/#:~:text=It%27s%20no%20secret%20that%20predictive,lessen%20bias%20has%20little%20effect.)
-    have also been shown to have racial biases, as have algorithms used in [healthcare](https://www.science.org/doi/10.1126/science.aax2342),
-    and even the [courtroom](https://www.technologyreview.com/2020/07/17/1005396/predictive-policing-algorithms-racist-dismantled-machine-learning-bias-criminal-justice/).
-    The mass proliferation of such tools obviously has great impacts, particularly
-    since they may serve as a way to entrench the already deep-rooted inequalities
-    in our society. I would argue that these WMDs are a far greater hindrance in our
-    collective efforts to stamp out inequality compared to biased humans, for two
-    main reasons:'
+  zh: Lambda冷启动导致的长时间延迟
+- en: Max 10 GB large models per lambda
   id: totrans-28
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 这样的WMD（大规模毁灭性武器）已经开始影响全球的脆弱群体。尽管我们会认为亚马逊，作为一家从向我们推荐我们从未听说过、但突然渴望的商品中获利的公司，应该已经掌握了机器学习，[研究发现](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC8830968/)他们用来扫描简历的算法学会了性别偏见，因为科技领域中女性的数量历史上较少。更令人不寒而栗的是，[预测性警务工具](https://www.technologyreview.com/2021/02/05/1017560/predictive-policing-racist-algorithmic-bias-data-crime-predpol/#:~:text=It%27s%20no%20secret%20that%20predictive,lessen%20bias%20has%20little%20effect.)也被证明存在种族偏见，医疗领域使用的算法也是如此，[法院](https://www.technologyreview.com/2020/07/17/1005396/predictive-policing-algorithms-racist-dismantled-machine-learning-bias-criminal-justice/)的算法也是如此。这类工具的广泛传播显然会带来巨大的影响，特别是因为它们可能成为加固我们社会中根深蒂固的不平等现象的一种手段。我认为，与有偏见的人类相比，这些WMD在我们集体努力消除不平等方面构成了更大的障碍，原因有两个：
-- en: Firstly, it is hard to get insight into why ML models make certain predictions.
-    Deep learning seems to be the buzzword of the season, with complicated neural
-    networks taking the world by storm. While these models are exciting since they
-    have the potential to model very complex phenomena which humans cannot understand,
-    they are considered black-box models, since their workings are often opaque, even
-    to their creators. Without concerted efforts to test for historical (and other)
-    biases, it is difficult to tell if they are inadvertently discriminating against
-    protected groups.
+  zh: 每个lambda最大10GB大模型
+- en: Pros
   id: totrans-29
-  prefs: []
+  prefs:
+  - PREF_H3
   type: TYPE_NORMAL
-  zh: 首先，很难深入了解为什么机器学习（ML）模型会做出某些预测。深度学习似乎是当下的流行词，复杂的神经网络风靡全球。虽然这些模型令人兴奋，因为它们有潜力模拟人类无法理解的复杂现象，但它们被认为是黑盒模型，因为它们的工作原理往往不透明，即便是它们的创造者也未必能完全理解。没有针对历史（以及其他）偏见的集中努力，很难判断它们是否无意中歧视了受保护群体。
-- en: Secondly, the scale of damage which might be done by a historically biased model
-    is, in my opinion, unprecedented and overlooked. Since humans have to rest, and
-    need time to process information effectively, the damage a single prejudiced person
-    might do is limited. However, just one biased ML model can pass thousands of discriminatory
-    judgements in a matter of minutes, without resting. Dangerously, many also believe
-    that machines are more objective than humans, leading to reduced oversight over
-    potentially rogue models. This is especially concerning to me, since with the
-    massive success of large language models like ChatGPT, more and more people are
-    developing an interest in implementing ML models into their workflows, potentially
-    automating the rise of WMDs in our society, with devastating consequences.
+  zh: 优点
+- en: If these cons are not critical requirements for the pipeline, this option can
+    be considered as it gives a few pros over the other options we’ll look at down
+    below
   id: totrans-30
   prefs: []
   type: TYPE_NORMAL
-  zh: 其次，我认为，由于历史性偏见模型可能造成的损害规模是前所未有且被忽视的。由于人类需要休息，并需要时间有效地处理信息，单个有偏见的人所能造成的伤害是有限的。然而，仅一个有偏见的机器学习模型就能在几分钟内作出成千上万的歧视性判断，而且不需要休息。更危险的是，许多人还认为机器比人类更客观，这导致对潜在问题模型的监管减少。这让我特别担忧，因为随着像ChatGPT这样的大型语言模型取得巨大成功，越来越多的人对将机器学习模型应用于工作流程产生了兴趣，这可能会自动化地促进大规模杀伤性武器在我们社会中的兴起，带来灾难性的后果。
-- en: What Can We Do About It?
+  zh: 如果这些缺点不是流程的临界要求，则可以考虑此选项，因为它相对于我们下面将要查看的其他选项有一些优点
+- en: Cost efficient
   id: totrans-31
   prefs:
-  - PREF_H1
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 我们能做些什么？
-- en: While the impacts of biased models might be scary, this does not mean that we
-    have to abandon ML models entirely. Artificial Intelligence (AI) ethics is a growing
-    field, and researchers and activists alike are working towards solutions to get
-    rid of, or at least reduce the biases in models. Notably, there has been a recent
-    push for [FAT](https://ainowinstitute.org/publication/ai-now-2017-report-2) or
-    [FATE](https://www.sciencedirect.com/science/article/pii/S2666920X23000310) AI
-    — fair, accountable, transparent and ethical AI, which might help in the detection
-    and correction of biases (among other ethical issues). While it is not a comprehensive
-    list, I will provide a brief overview of some ways to mitigate historical biases
-    in models, which will hopefully help you on your own data science journey.
+  zh: 成本效益
+- en: No stand-by costs (i.e. the costs are directly related to the number of requests
+    that occur to the pipeline)
   id: totrans-32
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 尽管偏见模型的影响可能令人担忧，但这并不意味着我们必须完全放弃机器学习模型。人工智能（AI）伦理是一个不断发展的领域，研究人员和活动家们都在为解决问题而努力，旨在消除或至少减少模型中的偏见。值得注意的是，最近有一股推动[FAT](https://ainowinstitute.org/publication/ai-now-2017-report-2)或[FATE](https://www.sciencedirect.com/science/article/pii/S2666920X23000310)人工智能的浪潮——公平、问责、透明和伦理的人工智能，这可能有助于偏见（以及其他伦理问题）的检测和修正。虽然这不是一个全面的清单，但我将简要概述一些减少模型中历史偏见的方法，希望能对你在数据科学之旅中有所帮助。
-- en: Statistical Solutions
+  zh: 没有备用成本（即成本直接与发送到流程的请求数量相关）
+- en: Cheap to build
   id: totrans-33
   prefs:
-  - PREF_H2
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 统计学解决方案
-- en: Since the problem arises from disproportionate outcomes in the real world’s
-    data, why not fix it by making our collected data more proportional? This is one
-    statistical approach of dealing with historical bias, suggested by Suresh, H.,
-    & Guttag, J. (2021). Put simply, it comprises collecting more data from some groups
-    and less from others (systematic over- or under- sampling), resulting in a more
-    balanced distribution of outcomes in our training dataset.
+  zh: 建造成本低
+- en: Easy to maintain
   id: totrans-34
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 由于问题源于现实世界数据中的不成比例结果，为什么不通过使我们收集的数据更加成比例来解决这个问题呢？这是Suresh, H.和Guttag, J.（2021）提出的处理历史偏见的统计方法。简单来说，它包括从某些群体收集更多数据，而从其他群体收集较少数据（系统性的过采样或欠采样），从而在我们的训练数据集中得到更为平衡的结果分布。
-- en: Model-based Solutions
+  zh: 易于维护
+- en: Native resilience, traceability and reproducibility
   id: totrans-35
   prefs:
-  - PREF_H2
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 基于模型的解决方案
-- en: In line with the goals of FATE AI, interpretability can be built into models,
-    making their decision-making processes more transparent. Interpretability allows
-    data scientists to see why models make the decisions they do, providing opportunities
-    to spot and mitigate potential instances of historical biases in their models.
-    In the real world, this also means that victims of machine-based discrimination
-    can challenge decisions made by previously inscrutable models, and hopefully cause
-    them to be reconsidered. This will hopefully increase trust in our models.
+  zh: 原生弹性、可追溯性和可重复性
+- en: High throughput
   id: totrans-36
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 根据FATE AI的目标，模型的可解释性可以被构建进去，使其决策过程更加透明。可解释性使数据科学家能够看到模型做出决策的原因，从而提供机会发现并减轻模型中潜在的历史偏见。在现实世界中，这也意味着，机器歧视的受害者可以挑战之前无法理解的模型所做出的决策，并希望能够促使这些决策重新考虑。这将有助于增加我们模型的信任度。
-- en: 'More technically, algorithms and models to address biases in ML models are
-    also being developed. [Adversarial debiasing](https://dl.acm.org/doi/pdf/10.1145/3278721.3278779)
-    is one interesting solution. Such models essentially consist of two parts: a predictor,
-    which aims to predict an outcome, like hireability, and an adversary, which tries
-    to predict protected attributes based on the predicted outcomes. Like boxers in
-    a ring, these two components go back and forth, fighting to perform better than
-    the other, and when the adversary can no longer detect protected attributes based
-    on the predicted outcomes, the model is considered to have been debiased. Such
-    models have performed quite well compared to models which have not been debiased,
-    showing that we need not compromise on performance while prioritising fairness.
-    [Algorithms](https://dl.acm.org/doi/10.1145/3468264.3468537) have also been developed
-    to reduce bias in ML models, while retaining good performances.'
+  zh: 高吞吐量
+- en: So while this approach has a few (sometimes critical) drawbacks, it can be a
+    powerful start to quickly get an operational production pipeline in place, that
+    easily over time can be improved and extended beyond the basics.
   id: totrans-37
   prefs: []
   type: TYPE_NORMAL
-  zh: 更技术性地说，针对机器学习模型中的偏见，算法和模型也在不断开发中。[对抗去偏（Adversarial debiasing）](https://dl.acm.org/doi/pdf/10.1145/3278721.3278779)
-    是一个有趣的解决方案。这类模型本质上由两部分组成：一个预测器，旨在预测结果，比如可聘用性；一个对抗者，试图根据预测的结果预测受保护的属性。就像拳击手在拳台上一样，这两个部分来回交锋，争夺表现得比对方更好，当对抗者无法根据预测结果检测出受保护的属性时，模型就被认为已经去偏。这类模型与没有去偏的模型相比表现得相当好，表明我们在优先考虑公平时不必牺牲性能。[算法](https://dl.acm.org/doi/10.1145/3468264.3468537)也已经被开发出来，用于减少机器学习模型中的偏见，同时保持良好的性能。
-- en: Human-based Solutions
+  zh: 虽然这种方法有几个（有时是关键的）缺点，但它可以是一个强大的起点，快速建立一个可操作的生成流程，随着时间的推移可以轻松地改进和扩展到基本功能之外。
+- en: 2 – SageMaker endpoints
   id: totrans-38
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
-  zh: 基于人类的解决方案
-- en: Lastly, and perhaps most crucially, it is critical to remember that while our
-    machines are doing the work for us, **we** are their creators. Data science starts
-    and ends with us — humans who are aware of historical biases, decide to prioritise
-    fairness, and take steps to mitigate the effects of historical biases. We should
-    not cede power to our creations, and should remain in the loop at all stages of
-    data analysis. To this end, I would like to add my voice to the chorus calling
-    for the creation of transnational third party organisations to audit ML processes,
-    and to enforce best practices. While it is no silver bullet, it is a good way
-    to check if our ML models are fair and unbiased, and to concretise our commitment
-    to the cause. On an organisational level, I am also heartened by the calls for
-    increased diversity in data science and ML teams, as I believe that this will
-    help to identify and correct existing blind spots in our data analysis processes.
-    It is also necessary for business leaders to be aware of the limits of AI, and
-    to use it wisely, instead of abusing it in the name of productivity or profit.
+  zh: 2 – SageMaker端点
+- en: '![Using Sage-maker endpoints in your pipeline, Image by author](../Images/28692d703a8a4f7a9e14886db82ed1e3.png)'
   id: totrans-39
   prefs: []
-  type: TYPE_NORMAL
-  zh: 最后，也许最为关键的一点是，必须记住，尽管我们的机器正在为我们工作，**我们**才是它们的创造者。数据科学从始至终都与我们——这些了解历史偏见、决定优先考虑公平，并采取措施减轻历史偏见影响的人类——息息相关。我们不应将权力交给我们的创造物，而应在数据分析的各个阶段保持参与。为此，我想为创建跨国第三方机构审计机器学习过程并执行最佳实践的呼声加上一把声音。虽然这不是灵丹妙药，但它是检查我们的机器学习模型是否公平且无偏的一个好方法，也有助于具体化我们对这一事业的承诺。在组织层面，我也为呼吁在数据科学和机器学习团队中增加多样性的声音感到欣慰，因为我相信这将有助于识别和纠正我们数据分析过程中现存的盲点。同时，商业领袖们也需要意识到人工智能的局限性，明智地使用它，而不是以生产力或利润为名滥用它。
-- en: As data scientists, we should also take responsibility for our models, and remember
-    the power they wield. As much as historical biases arise from the real world,
-    I believe that ML tools also have the potential to help us correct present injustices.
-    For example, while in the past, racist or sexist recruiters might filter out capable
-    applicants because of their prejudices before handing the candidate list to the
-    hiring manager, a fair ML model may be able to efficiently find capable candidates,
-    disregarding their protected attributes, which might lead to valuable opportunities
-    being provided to previously ignored applicants. Of course, this is not an easy
-    task, and is itself fraught with ethical questions. However, if our tools can
-    indeed shape the world we live in, why not make them reflect the world we want
-    to live in, not just the world as it is?
+  type: TYPE_IMG
+  zh: '![在您的流程中使用Sage-maker端点，图片由作者提供](../Images/28692d703a8a4f7a9e14886db82ed1e3.png)'
+- en: Using Sage-maker endpoints in your pipeline, Image by author
   id: totrans-40
   prefs: []
   type: TYPE_NORMAL
-  zh: 作为数据科学家，我们也应对我们的模型负责，并记住它们所掌握的力量。历史上的偏见虽源于现实世界，但我相信机器学习工具同样有潜力帮助我们纠正当前的不公。例如，过去，种族主义或性别歧视的招聘人员可能会因为偏见在将候选人名单交给招聘经理之前就剔除合适的申请者，而一个公平的机器学习模型可能能够高效地找到合适的候选人，忽略他们的受保护属性，从而为以往被忽视的申请者提供宝贵的机会。当然，这不是一项容易的任务，而且本身充满了伦理问题。然而，如果我们的工具真的能塑造我们所生活的世界，为什么不让它们反映出我们想要生活的世界，而不仅仅是现有的世界呢？
-- en: Conclusion
+  zh: 在您的流程中使用Sage-maker端点，图片由作者提供
+- en: If the limitations of the above design are not acceptable, one must dive deeper
+    into the requirements to find a final solution. This might require managed instances,
+    like EC2, to gain access to GPU hardware, decreased latency and increased model
+    artefact sizes. But this comes with a larger maintenance cost, as scaling, uptime
+    and running costs will be harder to manage and keep under control. Thankfully,
+    some of the extra maintenance and complexity of this solution can be resolved
+    by using SageMakers inference services, where 3 options are available;
   id: totrans-41
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 结论
-- en: Whether you are a budding data scientist, a machine learning engineer, or just
-    someone who is interested in using ML tools, I hope this blog post has shed some
-    light on the ways historical biases can amplify and automate inequality, with
-    disastrous impacts. Though ML models and other AI tools have made our lives a
-    lot easier, and are becoming inseparable from modern living, we must remember
-    that they are not infallible, and that thorough oversight is needed to make sure
-    that our tools stay helpful, and not harmful.
-  id: totrans-42
   prefs: []
   type: TYPE_NORMAL
-  zh: 无论你是一个初学的数据科学家，一个机器学习工程师，还是一个对使用机器学习工具感兴趣的人，我希望这篇博客文章能为你阐明历史偏见如何放大并自动化不平等现象，带来灾难性的影响。虽然机器学习模型和其他人工智能工具让我们的生活变得更加便捷，并且与现代生活不可分割，但我们必须记住，它们并非无懈可击，需要进行充分的监管，确保我们的工具始终是有益的，而不是有害的。
-- en: Interested in Learning More?
+  zh: 如果上述设计的限制不可接受，就必须深入了解需求以找到最终解决方案。这可能需要管理实例，如EC2，以访问GPU硬件，降低延迟并增加模型工件的大小。但这伴随着更高的维护成本，因为扩展、正常运行时间和运行成本将更难管理和控制。幸运的是，可以通过使用SageMakers推理服务来解决一些额外的维护和复杂性，其中提供了3个选项；
+- en: Real-time inference
+  id: totrans-42
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 实时推理
+- en: Async inference
   id: totrans-43
   prefs:
-  - PREF_H1
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 想要了解更多吗？
-- en: 'Here are some resources I found useful in learning more about biases and ethics
-    in machine learning:'
+  zh: 异步推理
+- en: Serverless inference
   id: totrans-44
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 下面是我在学习机器学习中的偏见与伦理学时发现的有用资源：
-- en: '**Videos**'
+  zh: 无服务器推理
+- en: While all these three options allow for easier maintenance than a self-managed
+    ec2 instance, they serve different use cases. One can easily start with one endpoint
+    type, to later change it to another. One might quickly jump onto using the SageMaker
+    serverless option, but this one suffers from the same issues as using the simpler
+    Lambda container option, with cold-starts, CPU only and a maximum of 10 GB container
+    image size – while being more expensive than a lambda. Therefore, if only CPUs
+    are needed, the lambda option is still recommended. If GPUs are needed one must
+    choose between the async and real-time inference options. For costs, the async
+    option might be more optimal to start with if possible. More details on the endpoint
+    types are available in the [SageMaker inference docs](https://docs.aws.amazon.com/sagemaker/latest/dg/deploy-model.html).
   id: totrans-45
   prefs: []
   type: TYPE_NORMAL
-  zh: '**视频**'
-- en: '[3 types of bias in AI | Machine learning](https://www.youtube.com/watch?v=59bMh59JQDo)'
+  zh: 尽管这三个选项都比自管理的ec2实例更容易维护，但它们服务于不同的用例。一个人可以很容易地从一种端点类型开始，稍后将其更改为另一种类型。有人可能会迅速转向使用SageMaker无服务器选项，但这个选项与使用更简单的Lambda容器选项一样，存在相同的问题，即冷启动、仅CPU和最大10GB容器镜像大小——而成本比lambda更高。因此，如果只需要CPU，lambda选项仍然推荐。如果需要GPU，必须在异步和实时推理选项之间进行选择。如果可能的话，异步选项可能是开始时的更优选择。有关端点类型的更多详细信息，请参阅[SageMaker推理文档](https://docs.aws.amazon.com/sagemaker/latest/dg/deploy-model.html)。
+- en: When designing the system with SageMaker endpoints in mind (see above diagram),
+    one must carefully choose the services that require GPU, lower latency and/or
+    a stable load to be moved into this more expensive solution. Both the classical
+    computer vision service "rotation" and the validation service can continue to
+    run inside lambdas as they in this example only require CPU, while region detection,
+    text detection and the OCR engine are all heavier processes that would benefit
+    from GPUs and are therefore moved into separate SageMaker endpoints. Each endpoint
+    (region detection, text detection, OCR engine) requires a container image and
+    a model artefact s3 URI that allows it to fetch the model artefact from s3 on
+    startup.
   id: totrans-46
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: '[人工智能中的三种偏见 | 机器学习](https://www.youtube.com/watch?v=59bMh59JQDo)'
-- en: '[Algorithmic Bias and Fairness: Crash Course AI #18](https://www.youtube.com/watch?v=gV0_raKR2UQ)
-    (also linked above)'
-  id: totrans-47
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: '[算法偏见与公平性：人工智能速成课程 #18](https://www.youtube.com/watch?v=gV0_raKR2UQ)（也在上面有链接）'
-- en: '[How I’m fighting bias in algorithms | Joy Buolamwini](https://www.youtube.com/watch?v=UG_X_7g63rY)'
-  id: totrans-48
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: '[我如何与算法中的偏见作斗争 | Joy Buolamwini](https://www.youtube.com/watch?v=UG_X_7g63rY)'
-- en: '[Weapons of Math Destruction | Cathy O’Neil | Talks at Google](https://www.youtube.com/watch?v=TQHs8SA1qpk&t=41s)'
-  id: totrans-49
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: '[数学毁灭武器 | 凯西·奥尼尔 | 谷歌演讲](https://www.youtube.com/watch?v=TQHs8SA1qpk&t=41s)'
-- en: '**Books**'
-  id: totrans-50
   prefs: []
   type: TYPE_NORMAL
-  zh: '**书籍**'
-- en: Weapons of Math Destruction by Cathy O’Neil (highly recommended!)
+  zh: 当考虑到SageMaker端点设计系统时（参见上述图表），必须仔细选择需要GPU、低延迟和/或稳定负载的服务，以便将其移动到这个更昂贵的解决方案中。经典计算机视觉服务“旋转”和验证服务可以继续在lambda中运行，因为在这个示例中它们只需要CPU，而区域检测、文本检测和OCR引擎都是更重的进程，可以从GPU中受益，因此被移动到单独的SageMaker端点。每个端点（区域检测、文本检测、OCR引擎）都需要一个容器镜像和一个模型工件s3
+    URI，以便它在启动时从s3获取模型工件。
+- en: For this architecture, one must more carefully design and maintain scaling the
+    services to optimize throughput and latency against cost. To help with this, SageMaker
+    does have features for autoscaling, allowing detailed fine-tuning that simply
+    is not there for lambdas. As GPUs can be extremely expensive, monitoring and finetuning
+    these autoscaling policies over time can be crucial to keep the service SLA meeting
+    expectations while keeping costs down.
+  id: totrans-47
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 对于这种架构，必须更仔细地设计和维护服务的扩展，以优化吞吐量和延迟，同时降低成本。为了帮助解决这个问题，SageMaker确实具有自动扩展功能，允许进行详细的微调，而lambda则没有这样的功能。由于GPU可能非常昂贵，随着时间的推移监控和微调这些自动扩展策略可能至关重要，以确保服务SLA符合预期，同时保持成本较低。
+- en: Using the SageMaker async/real-time endpoints can solve two apparent issues
+    with the lambda inference approach, (1) GPU inference and (2) latency, but inherently
+    adds more complexity and cost over lambdas. This option is valid when GPUs or
+    low latency is required, while SageMaker serverless more seems like a wrapper
+    around containerized lambdas, and therefore should be avoided.
+  id: totrans-48
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 使用SageMaker异步/实时端点可以解决lambda推理方法中的两个明显问题：（1）GPU推理和（2）延迟，但本质上比lambda增加了更多的复杂性和成本。当需要GPU或低延迟时，此选项是有效的，而SageMaker无服务器似乎更像是一个围绕容器化lambda的包装，因此应该避免。
+- en: Pros
+  id: totrans-49
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 优点
+- en: GPU support
+  id: totrans-50
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: GPU支持
+- en: No cold starts, allowing for lower latency
   id: totrans-51
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
-  zh: 《数学毁灭武器》 作者：凯西·奥尼尔（强烈推荐！）
-- en: 'Invisible Women: Data Bias in a World Designed for Men by Caroline Criado-Perez'
+  zh: 无需冷启动，允许更低的延迟
+- en: Cons
   id: totrans-52
   prefs:
-  - PREF_UL
+  - PREF_H3
   type: TYPE_NORMAL
-  zh: 《隐形女性：为男性设计的世界中的数据偏见》 作者：卡罗琳·克里亚多-佩雷斯
-- en: Atlas of AI by Kate Crawford
+  zh: 缺点
+- en: Expensive (compared to CPUs)
   id: totrans-53
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
-  zh: 《人工智能图谱》 作者：凯特·克劳福德
-- en: AI Ethics by Mark Coeckelbergh
+  zh: 价格昂贵（与CPU相比）
+- en: More complex to build, compared to lambdas
   id: totrans-54
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
-  zh: 《人工智能伦理学》 作者：马克·科克尔伯赫
-- en: Data Feminism by Catherine D’Ignazio and Lauren F. Klein
+  zh: 相比于lambda，构建更复杂
+- en: 3 – SageMaker Triton Server
   id: totrans-55
   prefs:
-  - PREF_UL
+  - PREF_H2
   type: TYPE_NORMAL
-  zh: 《数据女性主义》 作者：凯瑟琳·迪吉纳齐奥 和 劳伦·F·克莱因
-- en: '**Papers**'
+  zh: 3 – SageMaker Triton Server
+- en: The primary challenge for researchers with the above examples is the difficulty
+    of easily running the pipeline locally. This problem becomes increasingly significant
+    as the pipeline matures, and a change in an ML model can have an impact on the
+    whole OCR pipeline performance.
   id: totrans-56
   prefs: []
   type: TYPE_NORMAL
-  zh: '**论文**'
-- en: '[Overcoming the pitfalls and perils of algorithms: A classification of machine
-    learning biases and mitigation methods](https://www.sciencedirect.com/science/article/pii/S0148296322000881)'
+  zh: 对于上述示例中的研究人员来说，主要挑战是难以轻松地在本地运行管道。随着管道的成熟，这个问题变得越来越重要，ML模型的变化可能会影响整个OCR管道的性能。
+- en: For instance, let’s consider the scenario where one wants to re-train the rotation
+    service. Such a change could improve the local performance of the service, but
+    would potentially have adverse effects on the text recognition service as the
+    output from the rotation algorithm would be different. The hard part is to detect
+    this data drift in any of the services in the full pipeline. To do so, one must
+    run the pipeline in its entirety – measuring each service performance as well
+    as the full OCR component performance. There are multiple ways to do this, but
+    the most convenient one is to give the researchers the possibility to perform
+    some of these tests locally.
   id: totrans-57
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: '[克服算法的陷阱与危害：机器学习偏见的分类及缓解方法](https://www.sciencedirect.com/science/article/pii/S0148296322000881)'
-- en: '[Bias in Machine Learning — What is it Good for?](https://arxiv.org/pdf/2004.00686.pdf)'
-  id: totrans-58
-  prefs:
-  - PREF_UL
-  type: TYPE_NORMAL
-  zh: '[机器学习中的偏见——它有什么用？](https://arxiv.org/pdf/2004.00686.pdf)'
-- en: 'References:'
-  id: totrans-59
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 参考资料：
-- en: AI Now Institute. (2024, January 10). *Ai now 2017 report*. [https://ainowinstitute.org/publication/ai-now-2017-report-2](https://ainowinstitute.org/publication/ai-now-2017-report-2)
-  id: totrans-60
   prefs: []
   type: TYPE_NORMAL
-  zh: AI Now Institute. (2024年1月10日). *Ai now 2017报告*. [https://ainowinstitute.org/publication/ai-now-2017-report-2](https://ainowinstitute.org/publication/ai-now-2017-report-2)
-- en: 'Belenguer, L. (2022). AI Bias: Exploring discriminatory algorithmic decision-making
-    models and the application of possible machine-centric solutions adapted from
-    the pharmaceutical industry. *AI and Ethics*, *2*(4), 771–787\. [https://doi.org/10.1007/s43681-022-00138-8](https://doi.org/10.1007/s43681-022-00138-8)'
+  zh: 例如，让我们考虑这样一个场景，即有人想要重新训练旋转服务。这样的改变可能会提高服务的本地性能，但可能会对文本识别服务产生不利影响，因为旋转算法的输出将不同。难点在于检测完整流水线中任何服务的这种数据漂移。要做到这一点，必须运行整个流水线——测量每个服务的性能以及整个OCR组件的性能。有多种方法可以做到这一点，但最方便的方法是给研究人员提供在本地执行一些这些测试的可能性。
+- en: To solve this problem, inference graphs are a great tool. On AWS this is possibly
+    best done via the NVIDIA Triton inference container image served via SageMaker.
+    By using Triton’s capability to run multiple different inference frameworks, and
+    it’s possible to build out ensembles (pipelines) of different models, one can
+    extend a powerful system that can be executed both locally and in production.
+    It also adds convenient features for batching, GPU optimization etc. that can
+    be useful in advanced production systems with complex requirements on throughput
+    and latency.
+  id: totrans-58
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 为了解决这个问题，推理图是一个非常好的工具。在AWS上，这可能是通过SageMaker提供的NVIDIA Triton推理容器镜像来完成得最好的。通过使用Triton运行多个不同的推理框架的能力，可以构建出不同模型的集成（流水线），从而扩展一个既可以在本地执行也可以在生产环境中执行的高效系统。它还增加了批处理、GPU优化等方便的特性，这些特性在具有复杂吞吐量和延迟要求的先进生产系统中可能非常有用。
+- en: An ensemble step in Triton can contain both ML models as well as normal pre/post-processing
+    code, allowing for powerful configurations with business logic embedded together
+    with the ML models themselves. This allows our design to merge the three steps
+    requiring GPU (region detection, text detection and OCR engine) to be merged into
+    one. The same model artefacts, used in previous designs, can continue to be used
+    (assuming they use a framework supported by Triton), but we are required to add
+    an ensemble configuration, describing which models the Triton server should load
+    on start, and how to run each model. To understand the details more, and how to
+    add Triton to SageMaker, check the AWS documentation [here](https://docs.aws.amazon.com/sagemaker/latest/dg/triton.html).
+  id: totrans-59
+  prefs: []
+  type: TYPE_NORMAL
+  zh: Triton中的集成步骤可以包含ML模型以及正常的预处理/后处理代码，允许将业务逻辑与ML模型本身一起嵌入到强大的配置中。这使得我们的设计能够将需要GPU的三个步骤（区域检测、文本检测和OCR引擎）合并为一个。在之前的设计中使用的相同模型工件可以继续使用（假设它们使用Triton支持的框架），但我们需要添加一个集成配置，描述Triton服务器在启动时应加载哪些模型以及如何运行每个模型。要了解更多细节以及如何将Triton添加到SageMaker，请查看AWS文档[此处](https://docs.aws.amazon.com/sagemaker/latest/dg/triton.html)。
+- en: '![Utilizing NVIDIA Triton for your inference, Image by author](../Images/065bca70151922ec53bea067ff8e021d.png)'
+  id: totrans-60
+  prefs: []
+  type: TYPE_IMG
+  zh: '![利用NVIDIA Triton进行推理，图片由作者提供](../Images/065bca70151922ec53bea067ff8e021d.png)'
+- en: Utilizing NVIDIA Triton for your inference, Image by author
   id: totrans-61
   prefs: []
   type: TYPE_NORMAL
-  zh: Belenguer, L. (2022). 人工智能偏见：探索歧视性算法决策模型及其在制药行业的可能机器中心解决方案应用。*人工智能与伦理*，*2*(4)，771–787。
-    [https://doi.org/10.1007/s43681-022-00138-8](https://doi.org/10.1007/s43681-022-00138-8)
-- en: Bolukbasi, T., Chang, K.-W., Zou, J., Saligrama, V., & Kalai, A. (2016, July
-    21). *Man is to computer programmer as woman is to homemaker? Debiasing word embeddings*.
-    arXiv.org. [https://doi.org/10.48550/arXiv.1607.06520](https://doi.org/10.48550/arXiv.1607.06520)
+  zh: 利用NVIDIA Triton进行推理，图片由作者提供
+- en: So far, the rotation and validation services have been kept separate. As they
+    only require CPU (in this example), they are not required to be merged into the
+    Triton ensemble. Instead, these services could be converted into sharable code
+    packages that can be used locally to build a simple pipeline shell around the
+    full pipeline.
   id: totrans-62
   prefs: []
   type: TYPE_NORMAL
-  zh: Bolukbasi, T., Chang, K.-W., Zou, J., Saligrama, V., & Kalai, A. (2016, July
-    21). *男人与计算机程序员的关系就像女人与家庭主妇的关系？消除词向量的偏见*。arXiv.org。 [https://doi.org/10.48550/arXiv.1607.06520](https://doi.org/10.48550/arXiv.1607.06520)
-- en: 'Chakraborty, J., Majumder, S., & Menzies, T. (2021). Bias in machine learning
-    software: Why? how? what to do? *Proceedings of the 29th ACM Joint Meeting on
-    European Software Engineering Conference and Symposium on the Foundations of Software
-    Engineering*. [https://doi.org/10.1145/3468264.3468537](https://doi.org/10.1145/3468264.3468537)'
+  zh: 到目前为止，旋转和验证服务一直被保持分开。由于它们只需要CPU（在这个例子中），因此不需要合并到Triton集成中。相反，这些服务可以被转换成可共享的代码包，可以在本地使用以构建围绕完整流水线的简单流水线外壳。
+- en: The same autoscaling capabilities described in the endpoint design can be used
+    to scale up and down the Triton servers described here, but one should consider
+    that the larger the models are, and the more models are put onto a single machine,
+    the slower the scaling becomes. This since each new instance that is spun up requires
+    not only to download 1 model artefact from s3 but all 3 models each time, while
+    in earlier designs each model server could scale independently, only downloading
+    single models from s3 at a time.
   id: totrans-63
   prefs: []
   type: TYPE_NORMAL
-  zh: Chakraborty, J., Majumder, S., & Menzies, T. (2021). 机器学习软件中的偏见：为什么？怎么做？应该怎么办？*第29届ACM联合会议：欧洲软件工程会议与软件工程基础研讨会论文集*。
-    [https://doi.org/10.1145/3468264.3468537](https://doi.org/10.1145/3468264.3468537)
-- en: Gutbezahl, J. (2017, June 13). *5 types of statistical biases to avoid in your
-    analyses*. Business Insights Blog. [https://online.hbs.edu/blog/post/types-of-statistical-bias](https://online.hbs.edu/blog/post/types-of-statistical-bias)
+  zh: 在端点设计中描述的相同自动扩缩容能力可以用来扩缩此处描述的Triton服务器，但应考虑，模型越大，单台机器上放置的模型越多，扩缩容就越慢。这是因为每个新实例启动时不仅需要从s3下载1个模型工件，每次还需要下载所有3个模型，而在早期设计中，每个模型服务器可以独立扩缩容，每次只从s3下载单个模型。
+- en: Pros
   id: totrans-64
-  prefs: []
+  prefs:
+  - PREF_H3
   type: TYPE_NORMAL
-  zh: Gutbezahl, J. (2017, June 13). *在分析中避免的5种统计偏差*。商业洞察博客。 [https://online.hbs.edu/blog/post/types-of-statistical-bias](https://online.hbs.edu/blog/post/types-of-statistical-bias)
-- en: Heaven, W. D. (2023a, June 21). *Predictive policing algorithms are racist.
-    they need to be dismantled.* MIT Technology Review. [https://www.technologyreview.com/2020/07/17/1005396/predictive-policing-algorithms-racist-dismantled-machine-learning-bias-criminal-justice/](https://www.technologyreview.com/2020/07/17/1005396/predictive-policing-algorithms-racist-dismantled-machine-learning-bias-criminal-justice/)
+  zh: 优点
+- en: Optimized GPU support
   id: totrans-65
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: Heaven, W. D. (2023a, June 21). *预测性警务算法存在种族歧视，它们需要被拆除。* MIT科技评论。 [https://www.technologyreview.com/2020/07/17/1005396/predictive-policing-algorithms-racist-dismantled-machine-learning-bias-criminal-justice/](https://www.technologyreview.com/2020/07/17/1005396/predictive-policing-algorithms-racist-dismantled-machine-learning-bias-criminal-justice/)
-- en: Heaven, W. D. (2023b, June 21). *Predictive policing is still racist-whatever
-    data it uses*. MIT Technology Review. [https://www.technologyreview.com/2021/02/05/1017560/predictive-policing-racist-algorithmic-bias-data-crime-predpol/#:~:text=It%27s%20no%20secret%20that%20predictive,lessen%20bias%20has%20little%20effect.](https://www.technologyreview.com/2021/02/05/1017560/predictive-policing-racist-algorithmic-bias-data-crime-predpol/#:~:text=It%27s%20no%20secret%20that%20predictive,lessen%20bias%20has%20little%20effect.)
+  zh: 优化的GPU支持
+- en: Fastest inference out of the 3 options
   id: totrans-66
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: Heaven, W. D. (2023b, June 21). *预测性警务依然存在种族歧视——无论它使用何种数据*。MIT科技评论。 [https://www.technologyreview.com/2021/02/05/1017560/predictive-policing-racist-algorithmic-bias-data-crime-predpol/#:~:text=It%27s%20no%20secret%20that%20predictive,lessen%20bias%20has%20little%20effect.](https://www.technologyreview.com/2021/02/05/1017560/predictive-policing-racist-algorithmic-bias-data-crime-predpol/#:~:text=It%27s%20no%20secret%20that%20predictive,lessen%20bias%20has%20little%20effect.)
-- en: Hellström, T., Dignum, V., & Bensch, S. (2020, September 20). *Bias in machine
-    learning — what is it good for?*. arXiv.org. [https://arxiv.org/abs/2004.00686](https://arxiv.org/abs/2004.00686)
+  zh: 在3个选项中推理速度最快
+- en: Easier to run locally
   id: totrans-67
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: Hellström, T., Dignum, V., & Bensch, S. (2020, September 20). *机器学习中的偏见——它有什么用？*。arXiv.org。
-    [https://arxiv.org/abs/2004.00686](https://arxiv.org/abs/2004.00686)
-- en: '*Historical bias in AI systems*. The Australian Human Rights Commission. (2020,
-    November 24). [https://humanrights.gov.au/about/news/media-releases/historical-bias-ai-systems#:~:text=Historical%20bias%20arises%20when%20the,by%20women%20was%20even%20worse.](https://humanrights.gov.au/about/news/media-releases/historical-bias-ai-systems#:~:text=Historical%20bias%20arises%20when%20the,by%20women%20was%20even%20worse.)'
+  zh: 本地运行更简单
+- en: Cons
   id: totrans-68
-  prefs: []
+  prefs:
+  - PREF_H3
   type: TYPE_NORMAL
-  zh: '*人工智能系统中的历史偏见*。澳大利亚人权委员会。（2020年11月24日）。 [https://humanrights.gov.au/about/news/media-releases/historical-bias-ai-systems#:~:text=Historical%20bias%20arises%20when%20the,by%20women%20was%20even%20worse.](https://humanrights.gov.au/about/news/media-releases/historical-bias-ai-systems#:~:text=Historical%20bias%20arises%20when%20the,by%20women%20was%20even%20worse.)'
-- en: 'Memarian, B., & Doleck, T. (2023). Fairness, accountability, transparency,
-    and ethics (fate) in Artificial Intelligence (AI) and Higher Education: A systematic
-    review. *Computers and Education: Artificial Intelligence*, *5*, 100152\. [https://doi.org/10.1016/j.caeai.2023.100152](https://doi.org/10.1016/j.caeai.2023.100152)'
+  zh: 缺点
+- en: Most complex solution
   id: totrans-69
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: Memarian, B., & Doleck, T. (2023). 人工智能（AI）与高等教育中的公平、问责、透明度和伦理（FATE）：一项系统评审。*计算机与教育：人工智能*，*5*，100152\.
-    [https://doi.org/10.1016/j.caeai.2023.100152](https://doi.org/10.1016/j.caeai.2023.100152)
-- en: Obermeyer, Z., Powers, B., Vogeli, C., & Mullainathan, S. (2019). Dissecting
-    racial bias in an algorithm used to manage the health of populations. *Science*,
-    *366*(6464), 447–453\. [https://doi.org/10.1126/science.aax2342](https://doi.org/10.1126/science.aax2342)
+  zh: 最复杂的解决方案
+- en: Expensive (compared to CPUs)
   id: totrans-70
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: Obermeyer, Z., Powers, B., Vogeli, C., & Mullainathan, S. (2019). 解剖用于管理群体健康的算法中的种族偏见。*科学*，*366*（6464），447–453\.
-    [https://doi.org/10.1126/science.aax2342](https://doi.org/10.1126/science.aax2342)
-- en: 'O’Neil, C. (2017). *Weapons of math destruction: How big data increases inequality
-    and threatens democracy*. Penguin Random House.'
+  zh: （与CPU相比）成本较高
+- en: Slower scaling capabilities
   id: totrans-71
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: O'Neil, C. (2017). *数学毁灭武器：大数据如何加剧不平等并威胁民主*。企鹅兰登书屋。
-- en: Roselli, D., Matthews, J., & Talagala, N. (2019). Managing bias in AI. *Companion
-    Proceedings of The 2019 World Wide Web Conference*. [https://doi.org/10.1145/3308560.3317590](https://doi.org/10.1145/3308560.3317590)
+  zh: 扩缩容能力较慢
+- en: Conclusion
   id: totrans-72
-  prefs: []
+  prefs:
+  - PREF_H2
   type: TYPE_NORMAL
-  zh: Roselli, D., Matthews, J., & Talagala, N. (2019). 管理人工智能中的偏见。*2019年全球信息网大会的伴随论文集*。[https://doi.org/10.1145/3308560.3317590](https://doi.org/10.1145/3308560.3317590)
-- en: Suresh, H., & Guttag, J. (2021). A framework for understanding sources of harm
-    throughout the machine learning life cycle. *Equity and Access in Algorithms,
-    Mechanisms, and Optimization*. [https://doi.org/10.1145/3465416.3483305](https://doi.org/10.1145/3465416.3483305)
+  zh: 结论
+- en: This article has gone through three example architecture designs, that can be
+    used separately or in combination with each other, to build out a production-ready
+    OCR pipeline. While lambdas are winning in their ease of use, they quickly fail
+    to be a viable option when GPUs are needed or the cold-start issue does not meet
+    latency requirements. This is where SageMaker comes in to do a great job allowing
+    for more advanced infrastructure with GPU support – but it comes with the extra
+    cost of complexity. SageMaker gives both the option for real-time inference as
+    well as async inference while allowing for custom container images to be executed,
+    giving the engineers the power to heavily customize both the infrastructure and
+    environment in which the pipeline is executed. This allows the use of the much
+    matured NIVIDIA Triton environment that enables both local executions of the pipeline
+    while adding an extra layer of optimization on top of the hardware GPUs.
   id: totrans-73
   prefs: []
   type: TYPE_NORMAL
-  zh: Suresh, H., & Guttag, J. (2021). 理解机器学习生命周期中伤害来源的框架。*算法、机制与优化中的公平性与可访问性*。[https://doi.org/10.1145/3465416.3483305](https://doi.org/10.1145/3465416.3483305)
-- en: 'van Giffen, B., Herhausen, D., & Fahse, T. (2022). Overcoming the pitfalls
-    and perils of algorithms: A classification of machine learning biases and mitigation
-    methods. *Journal of Business Research*, *144*, 93–106\. [https://doi.org/10.1016/j.jbusres.2022.01.076](https://doi.org/10.1016/j.jbusres.2022.01.076)'
+  zh: 本文已经经历了三个示例架构设计，这些设计可以单独使用或相互组合，以构建一个生产就绪的OCR流水线。虽然Lambda在易用性方面占优势，但当需要GPU或冷启动问题无法满足延迟要求时，它们很快就会失去可行性。这正是SageMaker发挥作用的地方，它能够提供具有GPU支持的更高级基础设施——但这伴随着额外的复杂性成本。SageMaker提供了实时推理和异步推理的选项，同时允许执行自定义容器镜像，赋予工程师在执行流水线的基础设施和环境方面进行高度定制的权力。这允许使用成熟的NVIDIA
+    Triton环境，它不仅支持本地执行流水线，还在硬件GPU之上增加了额外的优化层。
+- en: None of these options is a silver bullet, but instead inspiration for a final
+    system design, that might involve parts of these patterns, in a mix between each
+    other or as a whole.
   id: totrans-74
   prefs: []
   type: TYPE_NORMAL
-  zh: van Giffen, B., Herhausen, D., & Fahse, T. (2022). 克服算法的陷阱与危机：机器学习偏见及其缓解方法的分类。*商业研究杂志*，*144*，93–106\.
-    [https://doi.org/10.1016/j.jbusres.2022.01.076](https://doi.org/10.1016/j.jbusres.2022.01.076)
-- en: Zhang, B. H., Lemoine, B., & Mitchell, M. (2018). Mitigating unwanted biases
-    with adversarial learning. *Proceedings of the 2018 AAAI/ACM Conference on AI,
-    Ethics, and Society*. [https://doi.org/10.1145/3278721.3278779](https://doi.org/10.1145/3278721.3278779)
+  zh: 这些选项中没有一个是万能的，但它们是最终系统设计的灵感来源，可能涉及这些模式的部分，在彼此之间或作为一个整体进行混合。
+- en: Enjoyed this article?
   id: totrans-75
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 喜欢这篇文章吗？
+- en: Drop a comment, share, clap or follow me along on my journey as a software engineer.
+  id: totrans-76
   prefs: []
   type: TYPE_NORMAL
-  zh: Zhang, B. H., Lemoine, B., & Mitchell, M. (2018). 通过对抗学习减轻不必要的偏见。*2018年AAAI/ACM人工智能、伦理与社会会议论文集*。[https://doi.org/10.1145/3278721.3278779](https://doi.org/10.1145/3278721.3278779)
+  zh: 留下评论，分享，点赞或跟随我作为软件工程师的旅程。

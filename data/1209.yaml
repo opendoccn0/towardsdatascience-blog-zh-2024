@@ -1,521 +1,1153 @@
-- en: Understanding Abstractions in Neural Networks
+- en: 'Understanding Positional Embeddings in Transformers: From Absolute to Rotary'
   id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
-  zh: 理解神经网络中的抽象
-- en: 原文：[https://towardsdatascience.com/understanding-abstractions-in-neural-networks-22cc2cd54597?source=collection_archive---------2-----------------------#2024-05-14](https://towardsdatascience.com/understanding-abstractions-in-neural-networks-22cc2cd54597?source=collection_archive---------2-----------------------#2024-05-14)
+  zh: 在Transformer中理解位置嵌入：从绝对到旋转
+- en: 原文：[https://towardsdatascience.com/understanding-positional-embeddings-in-transformers-from-absolute-to-rotary-31c082e16b26](https://towardsdatascience.com/understanding-positional-embeddings-in-transformers-from-absolute-to-rotary-31c082e16b26)
   id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
-  zh: 原文：[https://towardsdatascience.com/understanding-abstractions-in-neural-networks-22cc2cd54597?source=collection_archive---------2-----------------------#2024-05-14](https://towardsdatascience.com/understanding-abstractions-in-neural-networks-22cc2cd54597?source=collection_archive---------2-----------------------#2024-05-14)
-- en: How thinking machines implement one of the most important functions of cognition
+  zh: 原文：[https://towardsdatascience.com/understanding-positional-embeddings-in-transformers-from-absolute-to-rotary-31c082e16b26](https://towardsdatascience.com/understanding-positional-embeddings-in-transformers-from-absolute-to-rotary-31c082e16b26)
+- en: 'One of the key components of transformers are **positional embeddings**. You
+    may ask: why? Because the self-attention mechanism in transformers is permutation-invariant;
+    that means it computes the amount of `attention` each token in the input receives
+    from other tokens in the sequence, however it does not take the order of the tokens
+    into account. In fact, *attention mechanism treats the sequence as a bag of tokens*.
+    For this reason, we need to have another component called positional embedding
+    which accounts for the order of tokens and it influences token embeddings. But
+    what are the different types of positional embeddings and how are they implemented?'
   id: totrans-2
-  prefs:
-  - PREF_H2
+  prefs: []
   type: TYPE_NORMAL
-  zh: 思维机器如何实现认知中最重要的功能之一
-- en: '[](https://yujen-lin.medium.com/?source=post_page---byline--22cc2cd54597--------------------------------)[![林育任
-    (Yu-Jen Lin)](../Images/f25866ce1f8173a31ee769858156b564.png)](https://yujen-lin.medium.com/?source=post_page---byline--22cc2cd54597--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--22cc2cd54597--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--22cc2cd54597--------------------------------)
-    [林育任 (Yu-Jen Lin)](https://yujen-lin.medium.com/?source=post_page---byline--22cc2cd54597--------------------------------)'
+  zh: Transformer的关键组件之一是**位置嵌入**。你可能会问：为什么？因为Transformer中的自注意力机制是对称不变的；这意味着它计算输入序列中每个标记从其他标记接收到的注意力量，但它不考虑标记的顺序。事实上，*注意力机制将序列视为一个标记袋*。因此，我们需要另一个组件，称为位置嵌入，它考虑标记的顺序并影响标记嵌入。但不同的位置嵌入类型有哪些？它们是如何实现的？
+- en: In this post, we take a look at three major types of positional embeddings and
+    dive deep into their implementation.
   id: totrans-3
   prefs: []
   type: TYPE_NORMAL
-  zh: '[](https://yujen-lin.medium.com/?source=post_page---byline--22cc2cd54597--------------------------------)[![林育任
-    (Yu-Jen Lin)](../Images/f25866ce1f8173a31ee769858156b564.png)](https://yujen-lin.medium.com/?source=post_page---byline--22cc2cd54597--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--22cc2cd54597--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--22cc2cd54597--------------------------------)
-    [林育任 (Yu-Jen Lin)](https://yujen-lin.medium.com/?source=post_page---byline--22cc2cd54597--------------------------------)'
-- en: ·Published in [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--22cc2cd54597--------------------------------)
-    ·12 min read·May 14, 2024
+  zh: 在这篇文章中，我们探讨了三种主要类型的位置嵌入，并深入探讨了它们的实现。
+- en: '**Here is the table of content for this post:**'
   id: totrans-4
   prefs: []
   type: TYPE_NORMAL
-  zh: ·发表于 [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--22cc2cd54597--------------------------------)
-    ·阅读时间 12 分钟 ·2024年5月14日
-- en: --
+  zh: '**以下是本篇文章的目录：**'
+- en: Context and Background
   id: totrans-5
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: --
-- en: It has long been said that neural networks are capable of abstraction. As the
-    input features go through layers of neural networks, the input features are transformed
-    into increasingly abstract features. For example, a model processing images receives
-    only low-level pixel input, but the lower layers can learn to construct abstract
-    features encoding the presence of edges, and later layers can even encode faces
-    or objects. These claims have been proven with various works visualizing features
-    learned in convolution neural networks. However, in what precise sense are these
-    deep features “more abstract” than the shallow ones? In this article, I will provide
-    an understanding of abstraction that not only answers this question but also explains
-    how different components in the neural network contribute to abstraction. In the
-    process, I will also reveal an interesting duality between abstraction and generalization,
-    thus showing how crucial abstraction is, for both machines and us.
+  zh: 概述和背景
+- en: Absolute Positional Embedding
   id: totrans-6
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 长久以来，人们一直认为神经网络具备抽象能力。当输入特征经过神经网络的各层时，输入特征会转变为越来越抽象的特征。例如，一个处理图像的模型接收到的只是低层次的像素输入，但较低的层可以学习构建表示边缘存在的抽象特征，而更高的层甚至可以编码人脸或物体。这些说法已经通过各种研究成果，展示了在卷积神经网络中学习到的特征。然而，这些深层特征到底在何种意义上比浅层特征“更加抽象”呢？在本文中，我将提供一个关于抽象的理解，不仅回答这个问题，还将解释神经网络中不同组件如何促成抽象的形成。在这个过程中，我还将揭示抽象与泛化之间有趣的二元性，从而展示抽象对于机器和我们人类来说有多么重要。
-- en: '![](../Images/8a9b78e68c086c27897a5e97e2d994c4.png)'
+  zh: 绝对位置嵌入
+- en: 2.1 Learned Approach
   id: totrans-7
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/8a9b78e68c086c27897a5e97e2d994c4.png)'
-- en: '[Image](https://pixabay.com/illustrations/organization-chart-executive-staff-5957122/)
-    by [Gerd Altmann](https://pixabay.com/users/geralt-9301/?utm_source=link-attribution&utm_medium=referral&utm_campaign=image&utm_content=5957122)
-    from [Pixabay](https://pixabay.com//?utm_source=link-attribution&utm_medium=referral&utm_campaign=image&utm_content=5957122)'
-  id: totrans-8
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: '[图片](https://pixabay.com/illustrations/organization-chart-executive-staff-5957122/)
-    作者：[Gerd Altmann](https://pixabay.com/users/geralt-9301/?utm_source=link-attribution&utm_medium=referral&utm_campaign=image&utm_content=5957122)
-    来自 [Pixabay](https://pixabay.com//?utm_source=link-attribution&utm_medium=referral&utm_campaign=image&utm_content=5957122)'
-- en: Abstraction, Abstractly Defined
+  zh: 2.1 学习方法
+- en: 2.2 Fixed Approach (Sinusoidal)
+  id: totrans-8
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 2.2 固定方法（正弦波）
+- en: '2.3 Code Example: RoBERTa Implementation'
   id: totrans-9
   prefs:
-  - PREF_H1
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 抽象，抽象定义
-- en: I think abstraction, in its essence, is
+  zh: 2.3 代码示例：RoBERTa实现
+- en: Relative Positional Embedding
   id: totrans-10
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 我认为，抽象的本质是
-- en: “the act of ignoring irrelevant details and focusing on the relevant parts.”
+  zh: 相对位置嵌入
+- en: 3.1\. Layman’s Explanation
   id: totrans-11
   prefs:
-  - PREF_BQ
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: “忽略无关细节，专注于相关部分的行为。”
-- en: For example, when designing an algorithm, we only make a few abstract assumptions
-    about the input and do not mind other details of the input. More concretely, consider
-    a sorting algorithm. The sorting function typically only assumes that the input
-    is, say, an array of numbers, or even more abstractly, an array of objects with
-    a defined comparison. As for what the numbers or objects represent and what the
-    comparison operator compares, it is not the concern of the sorting algorithm.
+  zh: 3.1. 通俗解释
+- en: 3.2\. Technical Explanation
   id: totrans-12
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 例如，在设计一个算法时，我们只对输入做出少量抽象假设，而不关心输入的其他细节。更具体地说，考虑一个排序算法。排序函数通常仅假设输入是一个数字数组，或者更抽象地说，是一个具有定义比较规则的对象数组。至于这些数字或对象代表什么，或者比较操作符比较的内容，并不是排序算法关心的事情。
-- en: Besides programming, abstraction is also common in mathematics. In abstract
-    algebra, a mathematical structure counts as a group as long as it satisfies a
-    few requirements. Whether the mathematical structure possesses other properties
-    or operations is irrelevant. When proving a theorem, we only make crucial assumptions
-    about the discussed structure, and the other properties the structure might have
-    are not important. We do not even have to go to college-level math to spot abstraction,
-    for even the most basic objects studied in math are products of abstraction. Take
-    natural numbers for example, the process in which we transform a visual representation
-    of three apples placed on the table to a mathematical expression “3” involves
-    intricate abstractions. Our cognitive system is able to throw away all the irrelevant
-    details, such as the arrangement or ripeness of the apples, or the background
-    of the scene, and focus on the “threeness” of the current experience.
+  zh: 3.2. 技术解释
+- en: '3.3 Code Example: Transformer-XL Implementation'
   id: totrans-13
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 除了编程，抽象在数学中也很常见。在抽象代数中，只要满足几个要求，数学结构就可以被视为一个群。数学结构是否具备其他属性或操作并不重要。在证明一个定理时，我们只对讨论的结构做出关键假设，结构可能具有的其他属性并不重要。我们甚至不需要学习大学水平的数学就能发现抽象，因为即使是数学中最基本的对象也是抽象的产物。以自然数为例，我们将桌子上三只苹果的视觉表示转化为数学表达式“3”的过程，涉及了复杂的抽象。我们的认知系统能够丢弃所有无关的细节，如苹果的排列或成熟度，或者场景的背景，而专注于当前体验中的“数量感”。
-- en: There are also examples of abstraction in our daily life. In fact, it is likely
-    in every concept we use. Take the concept of “dog” for example. Despite we may
-    describe such a concept as concrete, it is nevertheless abstract in a complex
-    way. Somehow our cognitive system is able to throw away irrelevant details like
-    color and exact size, and focus on the defining characteristics like its snout,
-    ears, fur, tail, and barking to recognize something as a dog.
+  zh: 3.3 代码示例：Transformer-XL实现
+- en: Rotary Positional Embedding (RoPE)
   id: totrans-14
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 在我们的日常生活中也有抽象的例子。实际上，它几乎存在于我们使用的每一个概念中。以“狗”的概念为例。尽管我们可能将这种概念描述为具体的，但它在复杂的层面上仍然是抽象的。我们的认知系统能够丢弃无关的细节，如颜色和具体大小，而专注于定义性特征，如狗的嘴部、耳朵、毛发、尾巴和叫声，从而将某物识别为一只狗。
-- en: Duality of Abstraction and Generalization
+  zh: 旋转位置嵌入（RoPE）
+- en: 4.1\. Layman’s Explanation
   id: totrans-15
   prefs:
-  - PREF_H1
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 抽象与泛化的二重性
-- en: 'Whenever there is abstraction, there seems to be also generalization, and vice
-    versa. These two concepts are so connected that sometimes they are used almost
-    as synonyms. I think the interesting relation between these two concepts can be
-    summarized as follows:'
+  zh: 4.1. 通俗解释
+- en: 4.2\. Technical Explanation
   id: totrans-16
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 每当出现抽象时，似乎也会伴随泛化，反之亦然。这两个概念紧密相连，以至于有时它们几乎可以互换使用。我认为这两个概念之间有趣的关系可以总结如下：
-- en: the more abstract the assumption, interface, or requirement, the more general
-    and widely applicable the conclusion, procedure, or concept.
+  zh: 4.2. 技术解释
+- en: 4.3\. Mathematical Proof of Relativity
   id: totrans-17
   prefs:
-  - PREF_BQ
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 假设、接口或要求越抽象，结论、程序或概念就越普遍，适用范围越广。
-- en: This pattern can be demonstrated more clearly by revisiting the examples mentioned
-    before. Consider the first example of sorting algorithms. All the extra properties
-    numbers may have are irrelevant, only the property of being ordered matters for
-    our task. Therefore, we can further abstract numbers as “objects with comparison
-    defined”. By adopting a more abstract assumption, the function can be applied
-    to not just arrays of numbers but much more widely. Similarly, in mathematics,
-    the generality of a theorem depends on the abstractness of its assumption. A theorem
-    proved for normed spaces would be more widely applicable than a theorem proved
-    only for Euclidean spaces, which is a specific instance of the more abstract normed
-    space. Besides mathematical objects, our understanding of real-world objects also
-    exhibits different levels of abstraction. A good example is the taxonomy used
-    in biology. Dogs, as a concept, fall under the more general category of mammals,
-    which in turn is a subset of the even more general concept of animals. As we move
-    from the lowest level to the higher levels in the taxonomy, the categories are
-    defined with increasingly abstract properties, which allows the concept to be
-    applied to more instances.
+  zh: 4.3. 相对性的数学证明
+- en: 4.4 Rotation Matrix for Higher Dimension
   id: totrans-18
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 通过重新审视前面提到的例子，可以更清楚地展示这一模式。考虑排序算法的第一个例子。数字可能具有的所有额外属性都不相关，只有“有序”这一属性对我们的任务才重要。因此，我们可以进一步抽象数字为“定义了比较的对象”。通过采用更抽象的假设，这个函数不仅可以应用于数字数组，还可以更广泛地应用。类似地，在数学中，定理的普适性取决于其假设的抽象性。对于规范空间证明的定理，比仅针对欧几里得空间证明的定理更具有普适性，因为欧几里得空间是更抽象的规范空间的一个特定实例。除了数学对象，我们对现实世界对象的理解也表现出不同的抽象层次。一个很好的例子是生物学中使用的分类法。狗作为一个概念，属于更一般的哺乳动物类别，而哺乳动物又是更一般的动物概念的子集。当我们从分类法的最低层级向更高层级移动时，这些类别被定义为具有越来越抽象的属性，这使得该概念可以应用于更多实例。
-- en: This connection between abstraction and generalization hints at the necessity
-    of abstractions. As living beings, we must learn skills applicable to different
-    situations. Making decisions at an abstract level allows us to easily handle many
-    different situations that appear the same once the details are removed. In other
-    words, the skill generalizes over different situations.
+  zh: 4.4 高维旋转矩阵
+- en: '4.5 Code Snippet: Roformer Implementation'
   id: totrans-19
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 抽象与泛化之间的联系暗示了抽象的必要性。作为生物体，我们必须学习适用于不同情境的技能。在抽象层次做出决策使我们能够轻松应对许多在细节被去除后看起来相同的不同情境。换句话说，这项技能可以在不同情境中进行泛化。
-- en: Abstractions in Neural Networks
+  zh: 4.5 代码片段：Roformer实现
+- en: Conclusion
   id: totrans-20
   prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 神经网络中的抽象
-- en: 'We have defined abstraction and seen its importance in different aspects of
-    our lives. Now it is time for the main problem: how do neural networks implement
-    abstraction?'
-  id: totrans-21
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 我们已经定义了抽象并看到了它在我们生活中不同方面的重要性。现在是时候解决主要问题了：神经网络如何实现抽象？
-- en: First, we need to translate the definition of abstraction into mathematics.
-    Suppose a mathematical function implements “removal of details”, what property
-    should this function possess? The answer is **non-injectivity**, which means that
-    there exist different inputs that are mapped to the same output. Intuitively,
-    this is because some details differentiating between certain inputs are now discarded,
-    so that they are considered the same in the output space. Therefore, to find abstractions
-    in neural networks, we just have to look for non-injective mappings.
-  id: totrans-22
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 首先，我们需要将抽象的定义转化为数学。假设一个数学函数实现了“去除细节”的功能，那么这个函数应该具备什么性质呢？答案是**非单射性**，这意味着存在不同的输入被映射到相同的输出。直观地说，这是因为某些区分不同输入的细节现在被丢弃了，使得它们在输出空间中被视为相同。因此，要在神经网络中找到抽象，我们只需要寻找非单射映射。
-- en: 'Let us start by examining the simplest structure in neural networks, i.e.,
-    a single neuron in a linear layer. Suppose the input is a real vector *x* of dimension
-    *D*. The output of a neuron would be the dot product of its weight *w* and *x*,
-    added with a bias *b*, then followed by a non-linear activation function σ:'
-  id: totrans-23
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 让我们从检查神经网络中最简单的结构开始，即线性层中的单个神经元。假设输入是一个维度为*D*的实数向量*x*。神经元的输出将是其权重*w*与*x*的点积，再加上一个偏置*b*，然后通过一个非线性激活函数σ：
-- en: It is easy to see that the simplest way of throwing away irrelevant details
-    is to multiply the irrelevant features with zero weight, such that changes in
-    that feature do not affect the output. This, indeed, gives us a non-injective
-    function, since input vectors that differ in only that feature will have the same
-    output.
-  id: totrans-24
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 很容易看出，丢弃无关细节的最简单方法是将无关特征的权重设置为零，这样该特征的变化就不会影响输出。这实际上为我们提供了一个非单射函数，因为在该特征上仅有差异的输入向量将具有相同的输出。
-- en: Of course, the features often do not come in a form that simply dropping an
-    input feature gives us useful abstractions. For example, simply dropping a fixed
-    pixel from the input images is probably not useful. Thankfully, neural networks
-    are capable of building useful features and simultaneously dropping other irrelevant
-    details. Generally speaking, given any weight *w*, the input space can be separated
-    into a one-dimensional subspace parallel to the weight *w*, and the other (*D*−1)-dimensional
-    subspace orthogonal to *w*. The consequence is that any changes parallel to that
-    (*D*−1)-dimensional subspace do not affect the output, and thus are “abstracted
-    away”. For instance, a convolution filter detecting edges while ignoring uniform
-    changes in color or lighting may count as this form of abstraction.
-  id: totrans-25
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 当然，特征往往不是以简单丢弃输入特征的形式呈现的，这样我们才能得到有用的抽象。例如，简单地丢弃输入图像中的一个固定像素可能并没有用。幸运的是，神经网络能够构建有用的特征，同时丢弃其他无关细节。一般来说，给定任何权重*w*，输入空间可以被分成一个与权重*w*平行的一维子空间，以及一个与*w*正交的其他(*D*−1)维子空间。其结果是，平行于该(*D*−1)维子空间的任何变化都不会影响输出，因此会被“抽象掉”。例如，一个检测边缘的卷积滤波器，同时忽略颜色或光照的均匀变化，可能就算是这种形式的抽象。
-- en: Beside dot products, the activation functions may also play a role in abstraction,
-    since most of them are (or close to) non-injective. Take ReLU for example, all
-    negative input values are mapped to zero, which means those differences are ignored.
-    As for other soft activation functions like sigmoid or tanh, although technically
-    injective, the saturation region maps different inputs to very close values, achieving
-    similar effects.
-  id: totrans-26
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 除了点积，激活函数也可能在抽象中发挥作用，因为它们中的大多数都是（或接近）非单射的。以ReLU为例，所有负输入值都会被映射为零，这意味着这些差异被忽略了。至于其他软激活函数，如sigmoid或tanh，虽然在技术上是单射的，但饱和区域将不同的输入映射到非常接近的值，达到了类似的效果。
-- en: 'From the discussion above, we see that both the dot product and the activation
-    function can play a role in the abstraction performed by a single neuron. Nevertheless,
-    the information not captured in one neuron can still be captured by other neurons
-    in the same layer. To see if a piece of information is really ignored, we also
-    have to look at the design of the whole layer. For a linear layer, there is a
-    simple design that forces abstraction: lowering the dimension. The reason is similar
-    to that of the dot product, which is equivalent to projecting onto a one-dimensional
-    space. When a layer of *N* neurons receives *M* > *N* inputs from the previous
-    layer, it involves a matrix multiplication:'
-  id: totrans-27
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 从上面的讨论中，我们可以看到，点积和激活函数都可以在单个神经元执行的抽象中发挥作用。然而，单个神经元未捕捉到的信息仍然可以被同一层中的其他神经元捕捉到。为了判断某一信息是否真的被忽略，我们还必须查看整个层的设计。对于一个线性层，有一种简单的设计能够强制执行抽象：降低维度。其原因类似于点积，实际上相当于将数据投影到一维空间。当一层*N*个神经元从上一层接收*M*
-    > *N*个输入时，它涉及到矩阵乘法：
-- en: The input components in the row space get preserved and transformed to the new
-    space, while input components lying in the null space (at least *M*-*N* dimensional)
-    are all mapped to zero. In other words, any changes to the input vector parallel
-    to the null space are considered irrelevant and thus abstracted away.
-  id: totrans-28
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 行空间中的输入组件被保留并转换到新的空间，而位于零空间中的输入组件（至少是*M*−*N*维度的）则全部映射为零。换句话说，任何平行于零空间的输入向量的变化都被认为是无关的，因此会被抽象掉。
-- en: I have only analyzed a few basic components used in modern deep learning. Nevertheless,
-    with this characterization of abstraction, it should be easy to see that many
-    other components used in deep learning also allow it to filter and abstract away
-    irrelevant details.
-  id: totrans-29
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 我仅仅分析了现代深度学习中使用的一些基本组件。然而，通过对抽象的这种描述，我们应该能够很容易地看到，深度学习中使用的许多其他组件也允许它过滤并抽象掉无关细节。
-- en: Bringing in Information Theory
-  id: totrans-30
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 引入信息理论
-- en: With the explanation above, perhaps some of you are not yet fully convinced
-    that this is a valid understanding of neural networks’ working since it is quite
-    different from the usual narrative focusing on pattern matching, non-linear transformations,
-    and function approximation. Nevertheless, I think the fact that neural networks
-    throw away information is just the same story told from a different perspective.
-    Pattern matching, feature building, and abstracting away irrelevant features are
-    simultaneously happening in the network, and it is by combining these perspectives
-    that we can understand why it generalizes well. Let me bring in some studies of
-    neural networks based on information theory to strengthen my point.
-  id: totrans-31
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 如上所述，也许你们中的一些人尚未完全相信这是一种有效的神经网络工作理解方式，因为它与通常聚焦于模式匹配、非线性变换和函数逼近的叙述有所不同。然而，我认为神经网络丢弃信息这一事实其实是从不同角度讲述的同一个故事。模式匹配、特征构建以及抽象掉无关特征的过程在网络中同时发生，正是通过结合这些视角，我们才能理解为什么神经网络能很好地进行泛化。让我引入一些基于信息论的神经网络研究来强化我的观点。
-- en: First, let us translate the concept of abstraction into information-theoretic
-    terms. We can think of the input to the network as a random variable *X*. Then,
-    the network would sequentially process *X* with each layer to produce intermediate
-    representations *T*₁, *T*₂,…, and finally the prediction *Tₖ*.
-  id: totrans-32
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 首先，让我们将抽象的概念转化为信息论的术语。我们可以将网络的输入视为一个随机变量*X*。然后，网络会通过每一层依次处理*X*，以产生中间表示*T*₁、*T*₂，……，最后得到预测结果*T*ₖ。
-- en: Abstraction, as I have defined, involves throwing away irrelevant information
-    and preserving the relevant part. Throwing away details causes originally different
-    samples of *X* to map to equal values in the intermediate feature space. Thus,
-    this process corresponds to a lossy compression that decreases the entropy *H*(*Tᵢ*)
-    or the mutual information *I*(*X*;*Tᵢ*). What about preserving relevant information?
-    For this, we need to define a target task so that we can assess the relevance
-    of different pieces of information. For simplicity, let us assume that we are
-    training a classifier, where the ground truth is sampled from the random variable
-    *Y*. Then, preserving relevant information would be equivalent to preserving *I*(*Y*;*Tᵢ*)
-    throughout the layers, so that we can make a reliable prediction of *Y* at the
-    last layer. In summary, if a neural network is performing abstraction, we should
-    see a gradual decrease of *I*(*X*;*Tᵢ*), accompanied by an ideally fixed *I*(*Y*;*Tᵢ*),
-    as we go to deeper layers of a classifier.
-  id: totrans-33
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 如我所定义的，抽象包括丢弃无关信息并保留相关部分。丢弃细节导致原本不同的*X*样本在中间特征空间中映射到相同的值。因此，这一过程对应于一种有损压缩，它减少了熵*H*(*Tᵢ*)或互信息*I*(*X*;*Tᵢ*)。那么，保留相关信息又是怎样的呢？为此，我们需要定义一个目标任务，以便评估不同信息片段的相关性。为了简化，我们假设我们正在训练一个分类器，其中真实标签是从随机变量*Y*中采样的。那么，保留相关信息就等同于在各层中保持*I*(*Y*;*Tᵢ*)，从而在最后一层做出可靠的*Y*预测。总结一下，如果神经网络正在进行抽象处理，我们应该看到*I*(*X*;*Tᵢ*)逐渐减小，同时理想情况下保持*I*(*Y*;*Tᵢ*)不变，随着分类器的层次加深。
-- en: 'Interestingly, this is exactly what the information bottleneck principle [1]
-    is about. The principle argues that the optimal representation *T* of *X* with
-    respect to *Y* is one that minimizes *I*(*X*;*T*) while maintaining *I*(*Y*;*T*)=*I*(*Y*;*X*).
-    Although there are disputes about some of the claims from the original paper,
-    there is one thing consistent throughout many studies: as the data move from the
-    input layer to deeper layers, *I*(*X*;*T*) decreases while *I*(*Y*;*T*) is mostly
-    preserved [1,2,3,4], a sign of abstraction. Not only that, they also verify my
-    claim that saturation of activation function [2,3] and dimension reduction [3]
-    indeed play a role in this phenomenon.'
-  id: totrans-34
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 有趣的是，这正是信息瓶颈原理[1]的核心内容。该原理认为，相对于*Y*，*X*的最优表示*T*是通过最小化*I*(*X*;*T*)同时保持*I*(*Y*;*T*)
-    = *I*(*Y*;*X*)来实现的。尽管关于原始论文的一些观点存在争议，但许多研究中有一项共识：当数据从输入层流向更深的层时，*I*(*X*;*T*)减少，而*I*(*Y*;*T*)大多数情况下保持不变[1,2,3,4]，这表明存在抽象的过程。不仅如此，这些研究还验证了我的观点，即激活函数的饱和[2,3]和降维[3]确实在这一现象中发挥了作用。
-- en: A Unifying Perspective
-  id: totrans-35
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 一个统一的视角
-- en: 'Reading through the literature, I found that the phenomenon I termed abstraction
-    has appeared under different names, although all seem to describe the same phenomenon:
-    invariant features [5], increasingly tight clustering [3], and neural collapse
-    [6]. Here I show how the simple idea of abstraction unifies all these concepts
-    to provide an intuitive explanation.'
-  id: totrans-36
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 通过阅读文献，我发现我所称之为抽象的现象，以不同的名字出现在各种文献中，尽管它们似乎都在描述同一现象：不变特征 [5]、越来越紧密的聚类 [3]、以及神经崩塌
-    [6]。在这里，我展示了抽象这一简单概念如何统一这些不同的概念，并提供一个直观的解释。
-- en: As I mentioned before, the act of removing irrelevant information is implemented
-    with a non-injective mapping, which ignores differences occurring in parts of
-    the input space. The consequence of this is, of course, creating outputs that
-    are “invariant” to those irrelevant differences. When training a classifier, the
-    relevant information is those distinguishing between-class samples, instead of
-    those features distinguishing same-class samples. Therefore, as the network abstracts
-    away irrelevant details, we see that same-class samples cluster (collapse) together,
-    while between-class samples remain separated.
-  id: totrans-37
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 正如我之前提到的，去除无关信息的过程是通过非单射映射实现的，它忽略了输入空间中某些部分的差异。其结果，当然，就是产生对这些无关差异“具有不变性”的输出。当训练分类器时，相关信息是区分不同类别样本的特征，而不是区分同类别样本的特征。因此，当网络抽象掉无关细节时，我们看到同类别样本聚集（崩塌）在一起，而不同类别样本保持分离。
-- en: Besides unifying several observations from the literature, thinking of the neural
-    networks as abstracting away details at each layer also provides us clues about
-    how its predictions generalize in the input space. Consider a simplified example
-    where we have the input *X*, abstracted into an intermediate representation *T*,
-    which is then used to produce the prediction *P*. Suppose that a group of inputs
-    *x*₁,*x*₂,*x*₃,…∼*X* are all mapped to the same intermediate representation *t*.
-    Because the prediction *P* only depends on *T*, the prediction for *t* necessarily
-    applies to all samples *x*₁,*x*₂,*x*₃,…. In other words, the **direction of invariance
-    caused by abstraction is the direction in which the predictions generalize**.
-    This is analogous to the example of sorting algorithms I mentioned earlier. By
-    abstracting away details of the input, the algorithms naturally generalize to
-    a larger space of input. For a deep network of multiple layers, such abstraction
-    may happen at each of these layers. As a consequence, the final prediction also
-    generalizes across the input space in intricate ways.
-  id: totrans-38
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 除了统一文献中的几个观察结果外，将神经网络视为在每一层抽象掉细节，也为我们提供了有关其预测如何在输入空间中泛化的线索。考虑一个简化的例子，我们有输入 *X*，被抽象成一个中间表示
-    *T*，然后用这个表示来生成预测 *P*。假设一组输入 *x*₁, *x*₂, *x*₃, …∼*X* 都被映射到相同的中间表示 *t*。因为预测 *P*
-    仅依赖于 *T*，所以对于 *t* 的预测必然适用于所有样本 *x*₁, *x*₂, *x*₃, …。换句话说，**由抽象引起的不变性的方向就是预测泛化的方向**。这类似于我之前提到的排序算法的例子。通过抽象输入的细节，算法自然地泛化到更大的输入空间。对于一个多层的深度网络，这种抽象可能发生在每一层。因此，最终的预测也会在输入空间中以复杂的方式进行泛化。
-- en: The Core of Cognition
-  id: totrans-39
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 认知的核心
-- en: Years ago when I was writing my first article on abstraction, I saw it only
-    as an elegant way mathematics and programming solve a series of related problems.
-    However, it turns out I was missing the bigger picture. **Abstraction is in fact
-    everywhere, inside each of us**. **It is a core element of cognition**. Without
-    abstraction, we would be drowned in low-level details, incapable of understanding
-    anything. It is only by abstractions that we can reduce the incredibly detailed
-    world into manageable pieces, and it is only by abstraction that we can learn
-    anything general.
-  id: totrans-40
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 几年前，当我写第一篇关于抽象的文章时，我仅仅把它看作是数学和编程解决一系列相关问题的优雅方式。然而，事实证明，我错过了更大的图景。**抽象实际上无处不在，存在于我们每个人之内**。**它是认知的核心元素**。没有抽象，我们将淹没在低层次的细节中，无法理解任何事物。正是通过抽象，我们才能将这个极其细致的世界简化为可管理的部分，只有通过抽象，我们才能学到任何普遍的东西。
-- en: To see how crucial abstraction is, just try to come up with any word that does
-    not involve any abstraction. I bet you cannot, for a concept involving no abstractions
-    would be too specific to be useful. Even “concrete” concepts like apples, tables,
-    or walking, all involve complex abstractions. Apples and tables both come in different
-    shapes, sizes, and colors. They may appear as real objects or just pictures. Nevertheless,
-    our brain can see through all these differences and arrive at the shared essences
-    of things.
-  id: totrans-41
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 要理解抽象的关键性，只需尝试想出任何不涉及抽象的词语。我敢打赌你做不到，因为一个不涉及任何抽象的概念将过于具体而无法发挥作用。即使是“具体”的概念，如苹果、桌子或走路，也都涉及复杂的抽象。苹果和桌子都有不同的形状、大小和颜色。它们可能以真实物体的形式出现，也可能只是图片。然而，我们的大脑能够透过这些差异，捕捉事物的共同本质。
-- en: This necessity of abstraction resonates well with Douglas Hofstadter’s idea
-    that analogy sits at the core of cognition [7]. Indeed, I think they are essentially
-    two sides of the same coin. Whenever we perform abstraction, there would be low-level
-    representations mapped to the same high-level representations. The information
-    thrown away in this process is the irrelevant differences between these instances,
-    while the information left corresponds to the shared essences of them. If we group
-    the low-level representations mapping to the same output together, they would
-    form equivalence classes in the input space, or “bags of analogies”, as Hofstadter
-    termed it. Discovering the analogy between two instances of experiences can then
-    be done by simply comparing these high-level representations of them.
-  id: totrans-42
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 这种抽象的必要性与道格拉斯·霍夫施塔特（Douglas Hofstadter）关于类比是认知核心的观点相契合[7]。实际上，我认为它们本质上是同一枚硬币的两面。每当我们进行抽象时，都会有低层次的表示映射到相同的高层次表示。在这个过程中被丢弃的信息是这些实例之间不相关的差异，而留下的信息则对应于它们的共享本质。如果我们将映射到相同输出的低层次表示聚集在一起，它们就会在输入空间中形成等价类，或者霍夫施塔特所称的“类比包”。通过简单地比较这些高层次表示，我们就能发现两个经验实例之间的类比。
-- en: Of course, our ability to perform these abstractions and use analogies has to
-    be implemented computationally in the brain, and there is some good evidence that
-    our brain performs abstractions through hierarchical processing, similar to artificial
-    neural networks [8]. As the sensory signals go deeper into the brain, different
-    modalities are aggregated, details are ignored, and increasingly abstract and
-    invariant features are produced.
-  id: totrans-43
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 当然，我们进行这些抽象和使用类比的能力必须在大脑中通过计算实现，且有充分的证据表明，我们的大脑通过层次处理进行抽象，这与人工神经网络相似[8]。随着感官信号深入大脑，不同的模态被聚合，细节被忽略，产生了越来越抽象和不变的特征。
-- en: Conclusions
-  id: totrans-44
-  prefs:
-  - PREF_H1
+  - PREF_OL
   type: TYPE_NORMAL
   zh: 结论
-- en: In the literature, it is quite common to see claims that abstract features are
-    constructed in the deep layers of a neural network. However, the exact meaning
-    of “abstract” is often unclear. In this article, I gave a precise yet general
-    definition of abstraction, unifying perspectives from information theory and the
-    geometry of deep representations. With this characterization, we can see in detail
-    how many common components of artificial neural networks all contribute to their
-    ability to abstract. Commonly, we think of neural networks as detecting patterns
-    in each layer. This, of course, is correct. Nevertheless, I propose shifting our
-    attention to pieces of information ignored in this process. By doing this, we
-    can gain better insights into how it produces increasingly abstract and thus invariant
-    features in deep layers, as well as how its prediction generalizes in the input
-    space.
-  id: totrans-45
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 在文献中，我们经常看到关于深度神经网络的深层次构建抽象特征的说法。然而，“抽象”一词的确切含义往往不清楚。在本文中，我给出了一个精确而又通用的抽象定义，统一了信息理论和深度表示几何学的观点。通过这一表述，我们可以详细看到，人工神经网络中的许多常见组件都为其抽象能力做出了贡献。我们通常认为神经网络在每一层中检测模式，这当然是正确的。然而，我建议将注意力转向在这一过程中被忽略的信息片段。通过这样做，我们可以更好地理解它如何在深层次中生成越来越抽象、因此更加不变的特征，以及它如何在输入空间中实现预测的泛化。
-- en: With these explanations, I hope that it not only brings clarity to the meaning
-    of abstraction but more importantly, demonstrates its central role in cognition.
-  id: totrans-46
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 通过这些解释，我希望不仅能使抽象的意义更加清晰，而且更重要的是，展示它在认知中的核心作用。
 - en: References
-  id: totrans-47
+  id: totrans-21
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: 参考文献
+- en: 1\. Context and Background
+  id: totrans-22
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
-  zh: 参考文献
-- en: '[1] R. Shwartz-Ziv and N. Tishby, [Opening the Black Box of Deep Neural Networks
-    via Information](https://arxiv.org/abs/1703.00810) (2017). arXiv.'
-  id: totrans-48
+  zh: 1. 概述和背景
+- en: In Natural Language Processing (NLP), the order of words in a sequence is very
+    important to understand the meaning, just as it is to human. If the order is jumbled
+    up, the meaning completely changes. Consider *"Sam sits down on the mat"* and
+    *"The mat sits down on Sam"* where one re-ordering changes the meaning completely.
+  id: totrans-23
   prefs: []
   type: TYPE_NORMAL
-  zh: '[1] R. Shwartz-Ziv 和 N. Tishby, [通过信息开启深度神经网络的黑箱](https://arxiv.org/abs/1703.00810)（2017）。arXiv。'
-- en: '[2] A. M. Saxe et al., [On the information bottleneck theory of deep learning](https://iopscience.iop.org/article/10.1088/1742-5468/ab3985)
-    (2019), Journal of Statistical Mechanics: Theory and Experiment 12:124020'
+  zh: 在自然语言处理（NLP）中，序列中单词的顺序对于理解意义非常重要，就像对人类一样。如果顺序被打乱，意义就会完全改变。考虑 *"Sam sits down
+    on the mat"* 和 *"The mat sits down on Sam"*，其中一次重新排序会完全改变意义。
+- en: Transformers, which form the backbone of many modern NLP systems, process all
+    words in parallel. This parallel processing happens in the attention mechanism
+    where they compute the attention scores each token receives from other tokens
+    in the input context. While parallelism is inherently great for efficiency, it
+    causes the model to lose all notions of word orders. For this reason, transformers
+    have an additional component called positional embedding which creates vectors
+    containing notion of position or order of tokens in a sequence.
+  id: totrans-24
+  prefs: []
+  type: TYPE_NORMAL
+  zh: Transformer是许多现代自然语言处理（NLP）系统的核心，它们并行处理所有单词。这种并行处理发生在注意力机制中，它们计算每个标记从输入上下文中的其他标记接收到的注意力分数。虽然并行性在本质上对效率有很大帮助，但它导致模型失去了所有关于单词顺序的概念。因此，Transformer有一个额外的组件，称为位置嵌入，它创建包含标记在序列中位置或顺序概念的向量。
+- en: There are many different types of positional embeddings. The three major well-known
+    ones are absolute positional embedding, relative positional embedding and rotary
+    positional embeddings (RoPE).
+  id: totrans-25
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 存在着许多不同类型的位置嵌入。三种主要且广为人知的是绝对位置嵌入、相对位置嵌入和旋转位置嵌入（RoPE）。
+- en: 2\. Absolute Positional Embedding
+  id: totrans-26
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 2. 绝对位置嵌入
+- en: Absolute positional embedding is like giving each token in a sentence a unique
+    number. In practice, we create a vector for each position in the sequence. In
+    the simplest case, the positional embedding of each token is a one-hot vector
+    that is zero at all places except at the index which is position of the token.
+    We then add these positional embedding vectors to the token embeddings before
+    feeding them into the transformer.
+  id: totrans-27
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 绝对位置嵌入就像给句子中的每个标记分配一个唯一的数字。在实践中，我们为序列中的每个位置创建一个向量。在最简单的情况下，每个标记的位置嵌入是一个除了标记位置索引外其他位置为零的one-hot向量。然后我们在将它们输入到Transformer之前将这些位置嵌入向量添加到标记嵌入中。
+- en: For example, in the sentence *"I am a student"*, there are 4 tokens. Each token
+    gets a unique positional embedding vector. Let’s assume the embedding dimension
+    is 3\. Then the first token *"I"* will get the one-hot encoding of`[1, 0, 0]`,
+    the second gets`[0, 1, 0]`, and so on.
+  id: totrans-28
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 例如，在句子“我是一名学生”中，有4个标记。每个标记都得到一个唯一的位置嵌入向量。假设嵌入维度是3。那么第一个标记“我”将得到one-hot编码`[1,
+    0, 0]`，第二个得到`[0, 1, 0]`，依此类推。
+- en: While one-hot encoding is a straightforward approach to convey the idea of positional
+    embedding, in practice there are better ways to implement absolute positional
+    embedding. All different implementations are simple and effective, yet they can
+    struggle with very long sequences or sequences longer than what they were trained
+    on.
+  id: totrans-29
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 虽然one-hot编码是一种直接传达位置嵌入概念的方法，但在实践中，有更好的方法来实现绝对位置嵌入。所有不同的实现都简单有效，但它们可能难以处理非常长的序列或比它们训练的序列更长的序列。
+- en: Let’s look at these implementations.
+  id: totrans-30
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 让我们来看看这些实现。
+- en: 2.1 Implementation
+  id: totrans-31
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 2.1 实现方法
+- en: The implementation of absolute positional embeddings typically involves creating
+    a lookup table of size _vocabulary*embedding*dim*. That means for every token
+    in the vocabulary there is an entry in the lookup table and that entry is of dimension
+    _embedding*dim*.
+  id: totrans-32
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 绝对位置嵌入的实现通常涉及创建一个大小为“词汇*嵌入*维度”的查找表。这意味着对于词汇表中的每个标记，查找表中都有一个条目，并且该条目是“嵌入*维度”维度的。
+- en: 'There are two main types of absolute positional embeddings:'
+  id: totrans-33
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 存在两种主要的绝对位置嵌入类型：
+- en: '**Learned**: in the learned approach, embedding vectors are initialized randomly
+    and then trained during the training process. This method is employed in the original
+    transformer paper[5] and in popular models like BERT, GPT, and RoBERTa. Soon,
+    we will see an example of this approach in code. A disadvantage of this approach
+    is that it may not generalize well to sequences longer than those seen during
+    training, simply because for there exists no entry in the lookup table for those
+    positions .'
+  id: totrans-34
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '**学习得到的**：在学习方法中，嵌入向量是随机初始化的，然后在训练过程中进行训练。这种方法在原始的Transformer论文[5]以及BERT、GPT和RoBERTa等流行模型中得到了应用。很快，我们将在代码中看到一个这个方法的例子。这种方法的一个缺点是，它可能无法很好地泛化到训练过程中看到的序列长度之外，仅仅是因为查找表中没有这些位置条目。'
+- en: '**2\. Fixed**: this approach, also known as *sinusoidal positional encoding*,
+    was introduced in the seminal "Attention Is All You Need" paper[5]. This method
+    uses sine and cosine functions of different frequencies to create unique patterns
+    for each position. The formula for this encoding is as following:'
+  id: totrans-35
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**2. 固定**：这种方法，也称为**正弦位置编码**，在开创性的“Attention Is All You Need”论文[5]中提出。这种方法使用不同频率的正弦和余弦函数为每个位置创建独特的模式。这种编码的公式如下：'
+- en: '![Sinusoidal positional encoding - Image by author](../Images/1379f298e6bf75d5e0840ef04ab528a2.png)'
+  id: totrans-36
+  prefs: []
+  type: TYPE_IMG
+  zh: '![正弦位置编码 - 图像由作者提供](../Images/1379f298e6bf75d5e0840ef04ab528a2.png)'
+- en: Sinusoidal positional encoding – Image by author
+  id: totrans-37
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 正弦位置编码 – 图像由作者提供
+- en: In above formula, *PE* is the positional embedding, `d` is the dimension of
+    the model also known as the embedding dimension. Basically, the positional embedding
+    vector for the position of `pos` at even indices is governed by `sin` and at odd
+    indices is governed by `cos`.
+  id: totrans-38
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在上述公式中，*PE*是位置嵌入，`d`是模型的维度，也称为嵌入维度。基本上，位置嵌入向量对于偶数索引处的`pos`位置由`sin`控制，而对于奇数索引由`cos`控制。
+- en: A key advantage of this approach is its ability to extrapolate to sequence lengths
+    not encountered during training; this of course offers great flexibility in handling
+    varying input sizes.
+  id: totrans-39
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这种方法的一个关键优势是它能够外推到训练过程中未遇到的序列长度；这当然在处理不同大小的输入时提供了很大的灵活性。
+- en: 'Regardless of the type (learned or fixed), once absolute positional embeddings
+    are created, they are added to the token embeddings:'
+  id: totrans-40
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 无论类型（学习得到的或固定的），一旦创建了绝对位置嵌入，它们就会被添加到标记嵌入中：
+- en: '![Image by author](../Images/02fa17c5c12af089bebba031bd6f821d.png)'
+  id: totrans-41
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片由作者提供](../Images/02fa17c5c12af089bebba031bd6f821d.png)'
+- en: Image by author
+  id: totrans-42
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 图片由作者提供
+- en: Let’s see learned positional embedding from source code of RoBERTa model together.
+    The code is taken from HuggingFace code repository [here](https://github.com/huggingface/transformers/blob/main/src/transformers/models/roberta/modeling_roberta.py).
+  id: totrans-43
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 让我们一起看看 RoBERTa 模型源代码中的学习位置嵌入。代码取自 HuggingFace 代码仓库[这里](https://github.com/huggingface/transformers/blob/main/src/transformers/models/roberta/modeling_roberta.py)。
+- en: '[PRE0]'
+  id: totrans-44
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE0]'
+- en: 'Notice how the following line in the `__init__` method is initializing the
+    learned positional embeddings with random values:'
+  id: totrans-45
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 注意在 `__init__` 方法中的以下行是如何使用随机值初始化学习到的位置嵌入的：
+- en: '[PRE1]'
+  id: totrans-46
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE1]'
+- en: and then in the `forward` method, the positional embeddings is added to the
+    token embeddings
+  id: totrans-47
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 然后在 `forward` 方法中，将位置嵌入添加到标记嵌入中
+- en: '[PRE2]'
+  id: totrans-48
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE2]'
+- en: 'Let’s run the code together on a text input and see the result:'
   id: totrans-49
   prefs: []
   type: TYPE_NORMAL
-  zh: '[2] A. M. Saxe 等人, [深度学习的信息瓶颈理论](https://iopscience.iop.org/article/10.1088/1742-5468/ab3985)（2019年），《统计力学杂志：理论与实验》
-    12:124020'
-- en: '[3] Z. Goldfeld et al., [Estimating Information Flow in Deep Neural Networks](https://proceedings.mlr.press/v97/goldfeld19a.html)
-    (2019). in Proceedings of the 36th International Conference on Machine Learning,
-    PMLR 97:2299–2308'
+  zh: 让我们一起在一个文本输入上运行代码，看看结果：
+- en: '[PRE3]'
   id: totrans-50
   prefs: []
-  type: TYPE_NORMAL
-  zh: '[3] Z. Goldfeld 等人, [估计深度神经网络中的信息流](https://proceedings.mlr.press/v97/goldfeld19a.html)（2019年），收录于第36届国际机器学习大会论文集，PMLR
-    97:2299–2308'
-- en: '[4] K. Wickstrøm, S. Løkse, M. Kampffmeyer, S. Yu, J. Principe, and R. Jenssen,
-    [Information Plane Analysis of Deep Neural Networks via Matrix-Based Renyi’s Entropy
-    and Tensor Kernels](https://arxiv.org/abs/1909.11396) (2019). arXiv.'
+  type: TYPE_PRE
+  zh: '[PRE3]'
+- en: '[PRE4]'
   id: totrans-51
   prefs: []
-  type: TYPE_NORMAL
-  zh: '[4] K. Wickstrøm, S. Løkse, M. Kampffmeyer, S. Yu, J. Principe 和 R. Jenssen,
-    [通过基于矩阵的Renyi熵和张量核的深度神经网络信息平面分析](https://arxiv.org/abs/1909.11396)（2019年）。arXiv。'
-- en: '[5] A. Achille and S. Soatto, [Emergence of Invariance and Disentanglement
-    in Deep Representations](https://www.jmlr.org/papers/v19/17-646.html) (2018),
-    Journal of Machine Learning Research, 19(50):1−34.'
+  type: TYPE_PRE
+  zh: '[PRE4]'
+- en: 'As you see in the config parameter printed above, we have `"position_embedding_type":
+    "absolute",` and we see that context window is of `512` length:`"max_position_embeddings":
+    512` . Let’s get an object of `RobertaEmbedding` :'
   id: totrans-52
   prefs: []
   type: TYPE_NORMAL
-  zh: '[5] A. Achille 和 S. Soatto, [深度表示中的不变性与解缠的出现](https://www.jmlr.org/papers/v19/17-646.html)（2018年），《机器学习研究杂志》，19(50):1−34。'
-- en: '[6] A. Rangamani, M. Lindegaard, T. Galanti, and T. A. Poggio, [Feature learning
-    in deep classifiers through Intermediate Neural Collapse](https://proceedings.mlr.press/v202/rangamani23a.html)
-    (2023), in Proceedings of the 40th International Conference on Machine Learning,
-    PMLR 202:28729–28745.'
+  zh: '正如你在上面打印的配置参数中看到的，我们有 `"position_embedding_type": "absolute"`，我们看到上下文窗口长度为
+    `512`："max_position_embeddings": 512"。让我们获取一个 `RobertaEmbedding` 对象：'
+- en: '[PRE5]'
   id: totrans-53
   prefs: []
-  type: TYPE_NORMAL
-  zh: '[6] A. Rangamani, M. Lindegaard, T. Galanti 和 T. A. Poggio, [通过中间神经崩溃进行深度分类器的特征学习](https://proceedings.mlr.press/v202/rangamani23a.html)（2023年），收录于第40届国际机器学习大会论文集，PMLR
-    202:28729–28745。'
-- en: '[7] D. R. Hofstadter, [Epilogue: Analogy as the core of cognition.](https://mitpress.mit.edu/9780262571395/the-analogical-mind/)
-    (2001). The Analogical Mind. The MIT Press.'
+  type: TYPE_PRE
+  zh: '[PRE5]'
+- en: '[PRE6]'
   id: totrans-54
   prefs: []
-  type: TYPE_NORMAL
-  zh: '[7] D. R. Hofstadter, [尾声：类比作为认知的核心](https://mitpress.mit.edu/9780262571395/the-analogical-mind/)（2001年）。《类比心智》。麻省理工学院出版社。'
-- en: '[8] P. Taylor, J. N. Hobbs, J. Burroni, and H. T. Siegelmann, [The global landscape
-    of cognition: hierarchical aggregation as an organizational principle of human
-    cortical networks and functions](https://www.nature.com/articles/srep18112) (2015),
-    Sci Rep, vol. 5, no. 1, p. 18112.'
+  type: TYPE_PRE
+  zh: '[PRE6]'
+- en: 'And you see above that `RobertaEmbedding` layer, has one `(word_embeddings):
+    Embedding(50265, 768, padding_idx=1)` that is an embedding matrix initialized
+    at random of shape `50265*768`; it means the vocabulary size is `50265` and each
+    embedding vector if `768`-dimensional.'
   id: totrans-55
   prefs: []
   type: TYPE_NORMAL
-  zh: '[8] P. Taylor, J. N. Hobbs, J. Burroni 和 H. T. Siegelmann, [认知的全球景观：层次聚合作为人类皮层网络和功能的组织原则](https://www.nature.com/articles/srep18112)（2015年），《科学报告》，第5卷，第1期，文章编号18112。'
+  zh: '你在上面看到 `RobertaEmbedding` 层，有一个 `(word_embeddings): Embedding(50265, 768, padding_idx=1)`，这是一个形状为
+    `50265*768` 的随机初始化的嵌入矩阵；这意味着词汇量大小为 `50265`，每个嵌入向量是 `768` 维的。'
+- en: 'Then we see that `(position_embeddings): Embedding(512, 768, padding_idx=1)`
+    which is the positional embedding vectors which are again initialized at random
+    and they are `768`-dimensional vector. Note the size of this embedding matrix
+    is `512*768` which shows we will have positional embedding for only `512` positions.
+    As a result, if at inference time, a sequence larger than `512` tokens appear,
+    we wont have a learned positional embedding for it!! which is one of the caveats
+    of learned absolute positional embeddings which we discussed earlier.'
+  id: totrans-56
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '然后我们看到 `(position_embeddings): Embedding(512, 768, padding_idx=1)`，这是位置嵌入向量，它们再次随机初始化，并且是
+    `768` 维向量。注意这个嵌入矩阵的大小是 `512*768`，这表明我们将只有 `512` 个位置的位置嵌入。因此，如果在推理时出现超过 `512` 个标记的序列，我们就没有为其学习到的位置嵌入！！这是我们之前讨论过的学习绝对位置嵌入的一个注意事项。'
+- en: 'Let’s take a sequence and feed it to the embedding layer:'
+  id: totrans-57
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 让我们取一个序列并喂给嵌入层：
+- en: '[PRE7]'
+  id: totrans-58
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE7]'
+- en: 'It prints the following:'
+  id: totrans-59
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 它会打印以下内容：
+- en: '[PRE8]'
+  id: totrans-60
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE8]'
+- en: 'Note the sequence is of 12 tokens. We pass it to the embedding layer:'
+  id: totrans-61
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 注意序列有 12 个标记。我们将其传递到嵌入层：
+- en: '[PRE9]'
+  id: totrans-62
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE9]'
+- en: '[PRE10]'
+  id: totrans-63
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE10]'
+- en: The output tensor is the summation of token embedding and positional embedding
+    retrieved from their corresponding embedding matrices.
+  id: totrans-64
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 输出张量是标记嵌入和从相应的嵌入矩阵检索到的位置嵌入的和。
+- en: 3\. Relative Positional Embedding
+  id: totrans-65
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 3. 相对位置嵌入
+- en: Relative positional embeddings focus on how tokens in a sequence relate to each
+    other in terms of distance, and does not take into account the exact place of
+    the tokens.
+  id: totrans-66
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 相对位置嵌入关注序列中标记之间的距离关系，而不考虑标记的确切位置。
+- en: 3.1 Layman’s Explanation
+  id: totrans-67
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 3.1 普通解释
+- en: Consider the sentence *"I am a student"*. Exact position of *"I"* is 1, and
+    exact position of *"student"* is 4\. These are the absolute positions of the tokens.
+    The relative positional embedding do not take these into accounts, it only considers
+    that *"I"* is 3 distance away from *"student"* and 1 distance away from *"am"*.
+  id: totrans-68
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 考虑句子 *"我是一名学生"*. "我" 的确切位置是 1，"学生" 的确切位置是 4。这些都是标记的绝对位置。相对位置嵌入不考虑这些，它只考虑 "我"
+    与 "学生" 相距 3 个距离，与 "是" 相距 1 个距离。
+- en: Relative positional embeddings have an advantage when dealing with longer sequences
+    and generalize better to sequence lengths not seen during training. Soon we will
+    see how.
+  id: totrans-69
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 相对位置嵌入在处理较长的序列时具有优势，并且能更好地泛化到训练期间未见过的序列长度。我们很快就会看到。
+- en: Some notable models that use relative positional embeddings are Transformer-XL
+    [1], T5 (Text-To-Text Transfer Transformer)[2], DeBERTa (Decoding-enhanced BERT
+    with Disentangled Attention)[3] and BERT with Relative Position Embeddings [4].
+    Feel free to read any of these papers to get a feeling for how they have implemented
+    relative positional embeddings.
+  id: totrans-70
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 一些使用相对位置嵌入的显著模型包括 Transformer-XL [1]、T5（文本到文本迁移变换器）[2]、DeBERTa（解码增强的 BERT 与解耦注意力）[3]
+    以及带有相对位置嵌入的 BERT [4]。您可以随意阅读这些论文中的任何一篇，以了解它们是如何实现相对位置嵌入的。
+- en: 3.2 Technical Explanation
+  id: totrans-71
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 3.2 技术说明
+- en: First of all, as opposed to the absolute positional embedding which adds positional
+    embedding to the token embedding, **relative positional embeddings create matrices
+    that represent the relative distances between tokens.** For example, if token
+    *i* is at position 2 and token *j* is at position 5, the relative position is
+    *j−i=3*.
+  id: totrans-72
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 首先，与添加位置嵌入到标记嵌入的绝对位置嵌入不同，**相对位置嵌入创建表示标记之间相对距离的矩阵**。例如，如果标记 *i* 位于位置 2，而标记 *j*
+    位于位置 5，则相对位置是 *j−i=3*。
+- en: Then relative positional embeddings modify the attention scores to include information
+    about the relative positions. As you know, in the self-attention mechanism, attention
+    scores are computed between pairs of tokens. Therefore relative positional embedding
+    adds a bias term to the attention scores based on the relative position or by
+    incorporating a learnable embedding for each possible relative distance.
+  id: totrans-73
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 然后相对位置嵌入修改注意力分数，以包含关于相对位置的信息。正如您所知，在自注意力机制中，注意力分数是在成对的标记之间计算的。因此，相对位置嵌入根据相对位置或通过为每个可能的相对距离引入一个可学习的嵌入，向注意力分数中添加一个偏置项。
+- en: 'A common implementation of this method involves adding a relative position
+    bias to the attention scores. If *A* is the attention score matrix, a relative
+    position bias matrix *B* is added:'
+  id: totrans-74
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这种方法的常见实现是在注意力分数中添加一个相对位置偏置。如果 *A* 是注意力分数矩阵，则添加一个相对位置偏置矩阵 *B*：
+- en: '![Image by author](../Images/824322f5469b57296ef72ace354937dd.png)'
+  id: totrans-75
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片由作者提供](../Images/824322f5469b57296ef72ace354937dd.png)'
+- en: Image by author
+  id: totrans-76
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 图片由作者提供
+- en: Here, *Qi*​ and *Kj​* are the query and key vectors for tokens *i* and *j*,
+    and _d*k*​ is the dimensionality of the key vectors, and *Bij*​ is the bias term
+    based on the relative position *j−i*.
+  id: totrans-77
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在这里，*Qi* 和 *Kj* 分别是标记 *i* 和 *j* 的查询和键向量，_d*k* 是键向量的维度，而 *Bij* 是基于相对位置 *j−i*
+    的偏置项。
+- en: '3.3 Code Example: Transformer-XL Implementation'
+  id: totrans-78
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 3.3 代码示例：Transformer-XL 实现
+- en: Here’s a simple code of how relative positional embeddings can be implemented
+    in PyTorch. This implementation is close to how Transformer-XL has implemented
+    it. To check out their code repository, please see [here](https://github.com/kimiyoung/transformer-xl).
+  id: totrans-79
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 下面是一个简单的代码示例，说明如何在 PyTorch 中实现相对位置嵌入。这种实现接近 Transformer-XL 的实现。要查看他们的代码仓库，请参阅[这里](https://github.com/kimiyoung/transformer-xl)。
+- en: '[PRE11]'
+  id: totrans-80
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE11]'
+- en: 'We can call it using below parameters:'
+  id: totrans-81
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们可以使用以下参数来调用它：
+- en: '[PRE12]'
+  id: totrans-82
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE12]'
+- en: Notice that`seq_len` (sequence length) refers to the actual length of the input
+    sequence for a specific batch. `seq_len` varies for each batch.
+  id: totrans-83
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 注意，`seq_len`（序列长度）指的是特定批次输入序列的实际长度。`seq_len` 对于每个批次都是不同的。
+- en: However, `max_len` (maximum length) is a predefined value that represents the
+    maximum relative position distance the model will consider. This value determines
+    the range of relative positions for which the model will learn embeddings. If
+    `max_len` is set to 20, the model will have embeddings for relative positions
+    from `-19` to `19`.
+  id: totrans-84
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 然而，`max_len`（最大长度）是一个预定义的值，表示模型将考虑的最大相对位置距离。此值决定了模型将学习的相对位置的范围。如果 `max_len`
+    设置为 20，则模型将为从 `-19` 到 `19` 的相对位置提供嵌入。
+- en: Note that’s why `self.relative_embeddings = nn.Embedding(2 * max_len - 1, d_model)`
+    is set to this size to accommodate all possible relative positions within the
+    range defined by `max_len`.
+  id: totrans-85
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 注意，这就是为什么 `self.relative_embeddings = nn.Embedding(2 * max_len - 1, d_model)`
+    被设置为这个大小，以便容纳由 `max_len` 定义的范围内所有可能的相对位置。
+- en: '**Now, let’s explain the code:**'
+  id: totrans-86
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**现在，让我们解释一下代码：**'
+- en: The first class which is as following creates a learnable embedding matrix for
+    the size of `2 * max_len - 1` . In the forward function, for a given sequence,
+    it retrieves the corresponding embedding from the `relative_embeddings` matrix.
+  id: totrans-87
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 第一类模型如下创建一个大小为 `2 * max_len - 1` 的可学习嵌入矩阵。在正向函数中，对于给定的序列，它从 `relative_embeddings`
+    矩阵中检索相应的嵌入。
+- en: '[PRE13]'
+  id: totrans-88
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE13]'
+- en: The second class (which is the following), takes a sequence (which is `x`) and
+    computes Query, Key and Value matrices. Note that each attention head has its
+    own Q, K and V; which is why the shape of all these matrices are `(batch_size,
+    seq_len, self.num_heads, self.d_k)` .
+  id: totrans-89
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 第二类（即以下内容），接受一个序列（即 `x`）并计算查询、键和值矩阵。请注意，每个注意力头都有自己的Q、K和V；这就是为什么所有这些矩阵的形状都是 `(batch_size,
+    seq_len, self.num_heads, self.d_k)`。
+- en: '[PRE14]'
+  id: totrans-90
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE14]'
+- en: 'This line `scores = torch.einsum(''bhqd,bhkd->bhqk'', Q, K) / (self.d_k **
+    0.5)` is a powerful notation for specifying complex tensor operations concisely.
+    In this context, it is used to compute the dot-product between the query and key
+    vectors. The equation `''bhqd,bhkd->bhqk''` can be interpreted as follows:'
+  id: totrans-91
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这行代码 `scores = torch.einsum('bhqd,bhkd->bhqk', Q, K) / (self.d_k ** 0.5)` 是一种强大的简写方式，用于简洁地指定复杂的张量操作。在此上下文中，它用于计算查询向量和键向量之间的点积。方程
+    `'bhqd,bhkd->bhqk'` 可以解释如下：
+- en: '`b`: Batch size.'
+  id: totrans-92
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '`b`: 批处理大小。'
+- en: '`h`: Number of attention heads.'
+  id: totrans-93
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '`h`: 注意力头数。'
+- en: '`q`: Query sequence length.'
+  id: totrans-94
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '`q`: 查询序列长度。'
+- en: '`k`: Key sequence length (which is typically the same as the query sequence
+    length in self-attention).'
+  id: totrans-95
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '`k`: 键序列长度（通常与查询序列长度在自注意力中相同）。'
+- en: '`d`: Depth of each head (i.e., `self.d_k`).'
+  id: totrans-96
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '`d`: 每个头的深度（即 `self.d_k`）。'
+- en: The einsum notation `'bhqd,bhkd->bhqk'` specifies that the dot-product is computed
+    between the last dimension of `Q` and `K`, while preserving the other dimensions.
+  id: totrans-97
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '`einsum` 符号 `''bhqd,bhkd->bhqk''` 指定计算`Q`和`K`的最后一个维度的点积，同时保留其他维度。'
+- en: Next line, `rel_pos_embeddings = self.relative_pos_embedding(seq_len)` retrieves
+    relative positional embedding for all existing relative distances in the sequence;
+    that’s why its shape is `(seq_len, seq_len, d_k)` . We then transpose it to change
+    the shape into `(d_k, seq_len, seq_len)` . The next line `rel_scores = torch.einsum('bhqd,dqk->bhqk',
+    Q, rel_pos_embeddings)` computes the contribution of relative positional embeddings
+    to the attention scores in the self-attention mechanism. *This is the relative
+    positional bias matrix B in the equation we saw earlier above.*
+  id: totrans-98
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 下一个代码行，`rel_pos_embeddings = self.relative_pos_embedding(seq_len)` 获取序列中所有现有相对距离的相对位置嵌入；这就是为什么它的形状是
+    `(seq_len, seq_len, d_k)`。然后我们将其转置以改变形状为 `(d_k, seq_len, seq_len)`。下一行 `rel_scores
+    = torch.einsum('bhqd,dqk->bhqk', Q, rel_pos_embeddings)` 计算相对位置嵌入对自注意力机制中注意力分数的贡献。*这就是我们之前看到的方程中的相对位置偏置矩阵B。*
+- en: 'Finally, we add the matrix B to the original attention scores:'
+  id: totrans-99
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 最后，我们将矩阵B添加到原始注意力分数中：
+- en: '[PRE15]'
+  id: totrans-100
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE15]'
+- en: 'And multiply by values matrix *V* to get the output:'
+  id: totrans-101
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 然后乘以值矩阵 *V* 以获得输出：
+- en: '[PRE16]'
+  id: totrans-102
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE16]'
+- en: 4\. Rotary Positional Embedding
+  id: totrans-103
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 4. 旋转位置嵌入
+- en: Rotary positional embedding, often called RoPE (Rotary Position Embedding),
+    is a clever approach that combines some benefits of both absolute and relative
+    embeddings. This method was proposed in Roformer paper [6].
+  id: totrans-104
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 旋转位置嵌入，通常称为RoPE（旋转位置嵌入），是一种巧妙的方法，结合了绝对和相对嵌入的一些优点。这种方法在Roformer论文[6]中提出。
+- en: '4.1 Layman’s Explanation:'
+  id: totrans-105
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 4.1 普通解释：
+- en: The key idea behind RoPE is to encode position information by rotating word
+    vectors in a high-dimensional space. The amount of rotation depends on the position
+    of the word or token in the sequence.
+  id: totrans-106
+  prefs: []
+  type: TYPE_NORMAL
+  zh: RoPE背后的关键思想是通过在高维空间中旋转词向量来编码位置信息。旋转量取决于单词或标记在序列中的位置。
+- en: 'This rotation has a neat mathematical property: the relative position between
+    any two words can be easily computed by how much one word’s vector has rotated
+    compared to the other. So, while each word gets a unique rotation based on its
+    absolute position, the model can easily figure out relative positions too.'
+  id: totrans-107
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+  zh: 这种旋转有一个整洁的数学属性：任何两个单词之间的相对位置可以通过一个单词的向量相对于另一个单词旋转了多少来轻松计算。因此，虽然每个单词根据其绝对位置获得独特的旋转，但模型也可以轻松地确定相对位置。
+- en: 'RoPE has several advantages: It can handle longer sequences more effectively
+    than absolute positional embeddings. It naturally incorporates both absolute and
+    relative position information. And as we see later, it’s computationally efficient
+    and easy to implement.'
+  id: totrans-108
+  prefs: []
+  type: TYPE_NORMAL
+  zh: RoPE有几个优点：它比绝对位置嵌入更有效地处理更长的序列。它自然地结合了绝对和相对位置信息。并且，如我们稍后所见，它计算效率高且易于实现。
+- en: '4.2 Technical Explanation:'
+  id: totrans-109
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 4.2 技术解释：
+- en: 'Given a token embedding and the position of that token, absolute positional
+    embedding, computes a positional embedding and adds it to the token embedding:'
+  id: totrans-110
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 给定一个标记嵌入和该标记的位置，绝对位置嵌入计算一个位置嵌入并将其添加到标记嵌入中：
+- en: '![Image by author](../Images/0f61e8208094d96d4990044201064918.png)'
+  id: totrans-111
+  prefs: []
+  type: TYPE_IMG
+  zh: '![作者图片](../Images/0f61e8208094d96d4990044201064918.png)'
+- en: Image by author
+  id: totrans-112
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 作者图片
+- en: 'However, in rotary positional embedding, given a token embedding and its position,
+    it produces a new embedding which contains positional information in it:'
+  id: totrans-113
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 然而，在旋转位置嵌入中，给定一个标记嵌入及其位置，它产生了一个新的嵌入，其中包含位置信息：
+- en: '![Image by author](../Images/4a5512c3949bfc3e8f04c89964a83b5a.png)'
+  id: totrans-114
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片由作者](../Images/4a5512c3949bfc3e8f04c89964a83b5a.png)'
+- en: Image by author
+  id: totrans-115
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 图片由作者提供
+- en: 'Let’s see how this is computed. In a nutshell (and we expand on it soon):'
+  id: totrans-116
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 让我们看看这是如何计算的。简而言之（我们很快会展开讨论）：
+- en: Given a token, RoPE applies a rotation to its respective key and query vectors
+    based on its position in the sequence. This rotation is achieved by multiplying
+    the vectors with a *rotation matrix*. The rotated key and query vectors are then
+    used to compute the attention scores in the usual way (dot product followed by
+    softmax), and the rest of the computation in transformers happen as usual.
+  id: totrans-117
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+  zh: 给定一个标记，RoPE 根据其在序列中的位置对其相应的键和查询向量应用旋转。这种旋转是通过将向量与 *旋转矩阵* 相乘来实现的。然后，旋转后的键和查询向量被用来以通常的方式计算注意力分数（点积后跟
+    softmax），并且变压器中的其余计算如常进行。
+- en: Let’s see what is a rotation matrix and how it is applied to the query and key
+    vector.
+  id: totrans-118
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 让我们看看旋转矩阵是什么，以及它是如何应用于查询和键向量的。
+- en: '**Rotation Matrix:** A rotation matrix in 2D space (the simplest case) is as
+    following, where θ is an arbitrary angle:'
+  id: totrans-119
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**旋转矩阵**：二维空间中的旋转矩阵（最简单的情况）如下，其中 θ 是任意角度：'
+- en: '![Rotation matrix with angle θ - image by author](../Images/dd2c43cdac91bb4bba0fbb5310a3ba00.png)'
+  id: totrans-120
+  prefs: []
+  type: TYPE_IMG
+  zh: '![带有角度 θ 的旋转矩阵 - 图片由作者](../Images/dd2c43cdac91bb4bba0fbb5310a3ba00.png)'
+- en: Rotation matrix with angle θ – image by author
+  id: totrans-121
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 带有角度 θ 的旋转矩阵 – 图片由作者提供
+- en: If you multiply above matrix by a vector in 2D then it just changes the angle
+    of the vector and keep the length of the vector the same. Do you agree?
+  id: totrans-122
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如果你将上述矩阵与二维空间中的向量相乘，那么它只会改变向量的角度，并保持向量的长度不变。你同意吗？
+- en: '![product of rotation matrix and a vector x - Image by author](../Images/d12abc0229f3216486a4dc129817d16c.png)'
+  id: totrans-123
+  prefs: []
+  type: TYPE_IMG
+  zh: '![旋转矩阵和向量 x 的乘积 - 图片由作者](../Images/d12abc0229f3216486a4dc129817d16c.png)'
+- en: product of rotation matrix and a vector x – Image by author
+  id: totrans-124
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 旋转矩阵和向量 x 的乘积 – 图片由作者提供
+- en: 'And we see that the norm of the rotated vector is the same as the original
+    vector. Let’s do the math:'
+  id: totrans-125
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们可以看到旋转向量的范数与原始向量相同。让我们来做数学运算：
+- en: '![rotation matrix preserves vector norm - Image by author](../Images/3180310395ff7d20e5cb591116276ad4.png)'
+  id: totrans-126
+  prefs: []
+  type: TYPE_IMG
+  zh: '![旋转矩阵保持向量范数 - 图片由作者](../Images/3180310395ff7d20e5cb591116276ad4.png)'
+- en: rotation matrix preserves vector norm – Image by author
+  id: totrans-127
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 旋转矩阵保持向量范数 – 图片由作者提供
+- en: '**Now, how is it applied to the key and query vector?**'
+  id: totrans-128
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**现在，它是如何应用于键和查询向量的？**'
+- en: 'Notice that query vector is the multiplication of the query matrix and the
+    token embedding, i.e.:'
+  id: totrans-129
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 注意到查询向量是查询矩阵和标记嵌入的乘积，即：
+- en: '![query vector - Image by author](../Images/fd4fcb4b1eeb35b5738ca08831fe7170.png)'
+  id: totrans-130
+  prefs: []
+  type: TYPE_IMG
+  zh: '![查询向量 - 图片由作者](../Images/fd4fcb4b1eeb35b5738ca08831fe7170.png)'
+- en: query vector – Image by author
+  id: totrans-131
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 查询向量 – 图片由作者提供
+- en: Now if we apply the rotation matrix to it, we are rotating the query vector.
+  id: totrans-132
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 现在如果我们将其应用于旋转矩阵，我们就是在旋转查询向量。
+- en: '![product of rotation matrix and query vector - Image by author](../Images/c1fce2be3eb54fd4788ebe52cc95e2d3.png)'
+  id: totrans-133
+  prefs: []
+  type: TYPE_IMG
+  zh: '![旋转矩阵和查询向量的乘积 - 图片由作者](../Images/c1fce2be3eb54fd4788ebe52cc95e2d3.png)'
+- en: product of rotation matrix and query vector – Image by author
+  id: totrans-134
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 旋转矩阵和查询向量的乘积 – 图片由作者提供
+- en: '**But, how on earth it is including the position information?**'
+  id: totrans-135
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**但是，它究竟是如何包含位置信息的呢？**'
+- en: 'Great question. In all above math, we assumed the token *x* is happening at
+    position 1 ! If it is happening at an arbitrary position *m* then the rotation
+    matrix will contain *m* in it:'
+  id: totrans-136
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 伟大的问题。在上述所有数学中，我们都假设标记 *x* 发生在位置 1！如果它发生在任意位置 *m*，那么旋转矩阵将包含 *m*：
+- en: '![Image by author](../Images/8d43296f65025a63fdf715759e8e1469.png)'
+  id: totrans-137
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片由作者](../Images/8d43296f65025a63fdf715759e8e1469.png)'
+- en: Image by author
+  id: totrans-138
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 图片由作者提供
+- en: 4.3 Mathematical Proof of Relativity
+  id: totrans-139
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 4.3 相对性的数学证明
+- en: Now, **let’s prove that Rotary Positional Embedding (RoPE) is relative.** To
+    do so, we need to demonstrate that the attention score between two tokens depends
+    only on their relative positions, not their absolute positions.
+  id: totrans-140
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 现在，**让我们证明旋转位置嵌入（RoPE）是相对的**。为了做到这一点，我们需要证明两个标记之间的注意力分数只取决于它们的相对位置，而不是绝对位置。
+- en: '1.Let’s define ROPE operation as following:'
+  id: totrans-141
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 1.让我们定义 ROPE 操作如下：
+- en: '![ROPE function definition - Image by author](../Images/fb267e700f877d28dad9e8c81a50a2a2.png)'
+  id: totrans-142
+  prefs: []
+  type: TYPE_IMG
+  zh: '![ROPE 函数定义 - 图片由作者](../Images/fb267e700f877d28dad9e8c81a50a2a2.png)'
+- en: ROPE function definition – Image by author
+  id: totrans-143
+  prefs: []
+  type: TYPE_NORMAL
+  zh: ROPE 函数定义 – 图片由作者提供
+- en: '2.Consider two tokens at positions `m` and `n`:'
+  id: totrans-144
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 2.考虑位于位置 `m` 和 `n` 的两个标记：
+- en: '![Image by author](../Images/0b5ad5535a05faf758bc3203833f75e8.png)'
+  id: totrans-145
+  prefs: []
+  type: TYPE_IMG
+  zh: '![作者图片](../Images/0b5ad5535a05faf758bc3203833f75e8.png)'
+- en: Image by author
+  id: totrans-146
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 作者图片
+- en: '3.We calculate the attention score as their dot-product:'
+  id: totrans-147
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 3.我们计算注意力分数为它们的点积：
+- en: '![attention score - image by author](../Images/661a5a8428d0b92c4705db75777954bf.png)'
+  id: totrans-148
+  prefs: []
+  type: TYPE_IMG
+  zh: '![注意力分数 - 作者图片](../Images/661a5a8428d0b92c4705db75777954bf.png)'
+- en: attention score – image by author
+  id: totrans-149
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 注意力分数 – 作者图片
+- en: 'Let’s expand this as following:'
+  id: totrans-150
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 让我们将其展开如下：
+- en: '![attention score - image by author](../Images/ce37f504c3e0ce436f1c7fc21c89c12b.png)'
+  id: totrans-151
+  prefs: []
+  type: TYPE_IMG
+  zh: '![注意力分数 - 作者图片](../Images/ce37f504c3e0ce436f1c7fc21c89c12b.png)'
+- en: attention score – image by author
+  id: totrans-152
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 注意力分数 – 作者图片
+- en: 'Rotation matrices have this nice property that:'
+  id: totrans-153
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: 旋转矩阵具有以下美好的性质：
+- en: '![property of rotation matrices - image by author](../Images/f3d68810289fe7ef3adeefd2f7967ef3.png)'
+  id: totrans-154
+  prefs: []
+  type: TYPE_IMG
+  zh: '![旋转矩阵的性质 - 作者图片](../Images/f3d68810289fe7ef3adeefd2f7967ef3.png)'
+- en: property of rotation matrices – image by author
+  id: totrans-155
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 旋转矩阵的性质 – 作者图片
+- en: 'therefore the attention score becomes the following:'
+  id: totrans-156
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: 因此，注意力分数变为以下：
+- en: '![attention score - image by author](../Images/74574eaf31a9c4414ff49f04ab767c8b.png)'
+  id: totrans-157
+  prefs: []
+  type: TYPE_IMG
+  zh: '![注意力分数 - 作者图片](../Images/74574eaf31a9c4414ff49f04ab767c8b.png)'
+- en: attention score – image by author
+  id: totrans-158
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 注意力分数 – 作者图片
+- en: As you see, the score is a function of relative positions which is the difference
+    of positions between `m` and `n`.
+  id: totrans-159
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如你所见，分数是相对位置的函数，即位置 `m` 和 `n` 之间的位置差。
+- en: 4.4 Rotation Matrix for Higher Dimensions
+  id: totrans-160
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 4.4 高维度的旋转矩阵
+- en: 'More often than not, the embedding dimension of the model is not 2 🙂 It is
+    often much larger than 2\. So how would the rotation matrix change? The authors
+    in Roformer paper [6] suggested the following composition:'
+  id: totrans-161
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 更多的时候，模型的嵌入维度不是 2。它通常比 2 大得多。那么旋转矩阵会如何变化？Roformer 论文[6]中的作者提出了以下组合：
+- en: '![Rotation matrix in d dimension - Image by author](../Images/b41d3ab78adc11f8bc32366d14a1d1cb.png)'
+  id: totrans-162
+  prefs: []
+  type: TYPE_IMG
+  zh: '![d 维度的旋转矩阵 - 作者图片](../Images/b41d3ab78adc11f8bc32366d14a1d1cb.png)'
+- en: Rotation matrix in d dimension – Image by author
+  id: totrans-163
+  prefs: []
+  type: TYPE_NORMAL
+  zh: d 维度的旋转矩阵 – 作者图片
+- en: That is for position *m* and with embedding dimension *d,* the rotation matrix
+    is composed of *d/2* rotation matrices each 2-by-2\. The bonus point is that since
+    this construction is sparse, the authors [6]recommended a computationally efficient
+    way to compute its produce with a token embedding vector *x.*
+  id: totrans-164
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 也就是说，对于位置 *m* 和嵌入维度 *d*，旋转矩阵由 *d/2* 个 2x2 的旋转矩阵组成。额外的好处是，由于这种构造是稀疏的，作者[6]推荐了一种计算其与标记嵌入向量
+    *x* 的乘积的计算效率高的方法。
+- en: '![Efficient computation of the rotation matrix multiplied by vector x - Image
+    by author](../Images/29279bc86eefc386e7f83ad617eac80c.png)'
+  id: totrans-165
+  prefs: []
+  type: TYPE_IMG
+  zh: '![旋转矩阵乘以向量 x 的有效计算 - 作者图片](../Images/29279bc86eefc386e7f83ad617eac80c.png)'
+- en: Efficient computation of the rotation matrix multiplied by vector x – Image
+    by author
+  id: totrans-166
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 旋转矩阵乘以向量 x 的有效计算 – 作者图片
+- en: '4.5 Code Snippet: Roformer Implementation'
+  id: totrans-167
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 4.5 代码片段：Roformer 实现
+- en: 'The code implementation of rotary positional embedding (RoPE) is quite comprehensive.
+    For a detailed overview, please refer to the complete code repository [here](https://github.com/huggingface/transformers/blob/main/src/transformers/models/roformer/modeling_roformer.py#L308),
+    but I want to highlight the core functionality responsible for computing RoPE,
+    which is encapsulated in the following method:'
+  id: totrans-168
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 旋转位置嵌入（RoPE）的代码实现相当全面。对于详细概述，请参阅完整的代码仓库[这里](https://github.com/huggingface/transformers/blob/main/src/transformers/models/roformer/modeling_roformer.py#L308)，但我想要强调计算
+    RoPE 的核心功能，该功能封装在以下方法中：
+- en: '[PRE17]'
+  id: totrans-169
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE17]'
+- en: Note this line `query_layer = query_layer * cos_pos + rotate_half_query_layer
+    * sin_pos` is computing according to the efficient computation mentioned in previous
+    section.
+  id: totrans-170
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 注意这一行 `query_layer = query_layer * cos_pos + rotate_half_query_layer * sin_pos`
+    是根据前文提到的有效计算方法进行计算的。
+- en: 'Conclusion:'
+  id: totrans-171
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 结论：
+- en: 'In this post, we reviewed three major types of positional embeddings: Absolute,
+    Relative and Rotary. Absolute positional embeddings provide a straightforward
+    way to encode positional information, and comes in two approaches: Learned and
+    fixed. Relative positional embeddings focus on the relative distances between
+    tokens. This method is used in models like Transformer-XL and DeBERTa. Lastly,
+    the innovative Rotary Position Embedding (RoPE) combines the strengths of both
+    absolute and relative positional embeddings, offering a more efficient and scalable
+    solution for encoding positional information.'
+  id: totrans-172
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在这篇文章中，我们回顾了三种主要类型的位置嵌入：绝对位置嵌入、相对位置嵌入和旋转位置嵌入。绝对位置嵌入提供了一种直接编码位置信息的方法，并有两种方法：学习法和固定法。相对位置嵌入专注于标记之间的相对距离。这种方法在Transformer-XL和DeBERTa等模型中使用。最后，创新的旋转位置嵌入（RoPE）结合了绝对位置嵌入和相对位置嵌入的优点，为编码位置信息提供了一种更高效和可扩展的解决方案。
+- en: '* * *'
+  id: totrans-173
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '* * *'
+- en: Thank you for reading.
+  id: totrans-174
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 感谢阅读。
+- en: 'If you have any questions or suggestions, feel free to reach out to me: Email:
+    [[email protected]](/cdn-cgi/l/email-protection) LinkedIn: [https://www.linkedin.com/in/minaghashami/](https://www.linkedin.com/in/minaghashami/)'
+  id: totrans-175
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如果您有任何问题或建议，请随时联系我：邮箱：[[email protected]](/cdn-cgi/l/email-protection) 领英：[https://www.linkedin.com/in/minaghashami/](https://www.linkedin.com/in/minaghashami/)
+- en: '* * *'
+  id: totrans-176
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '* * *'
+- en: 'References:'
+  id: totrans-177
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 参考文献：
+- en: '["Transformer-XL: Attentive Language Models Beyond a Fixed-Length Context"
+    by Zihang Dai et al.](https://arxiv.org/abs/1901.02860)'
+  id: totrans-178
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '[《Transformer-XL: Attentive Language Models Beyond a Fixed-Length Context》由戴志航等著](https://arxiv.org/abs/1901.02860)'
+- en: '["Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer"
+    by Colin Raffel et al.](https://arxiv.org/abs/1910.10683)'
+  id: totrans-179
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '[《Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer》由Colin
+    Raffel等著](https://arxiv.org/abs/1910.10683)'
+- en: '["DeBERTa: Decoding-enhanced BERT with Disentangled Attention" by Pengcheng
+    He et al.](https://arxiv.org/abs/2006.03654)'
+  id: totrans-180
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '[《DeBERTa: Decoding-enhanced BERT with Disentangled Attention》由彭程等著](https://arxiv.org/abs/2006.03654)'
+- en: '["Enhancing Pre-trained Language Representations with Rich Supervision" by
+    Fangxiaoyu Feng et al.](https://aclanthology.org/P19-1226/)'
+  id: totrans-181
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '[《Enhancing Pre-trained Language Representations with Rich Supervision》由方晓宇等著](https://aclanthology.org/P19-1226/)'
+- en: '["Attention Is All You Need" by Ashish Vaswani et al.](https://arxiv.org/abs/1706.03762)'
+  id: totrans-182
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '[《Attention Is All You Need》由Ashish Vaswani等著](https://arxiv.org/abs/1706.03762)'
+- en: '[Roformer: Enhanced Transformer With Rotary Position Embedding](https://arxiv.org/pdf/2104.09864)'
+  id: totrans-183
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '[Roformer: Enhanced Transformer With Rotary Position Embedding](https://arxiv.org/pdf/2104.09864)'

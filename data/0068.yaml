@@ -1,402 +1,1106 @@
-- en: 'Understand Data Warehouse: Query Performance'
+- en: A Simple Strategy to Improve LLM Query Generation
   id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
-  zh: 了解数据仓库：查询性能
-- en: 原文：[https://towardsdatascience.com/understand-data-warehouse-query-performance-23f53a30cc9f?source=collection_archive---------7-----------------------#2024-01-08](https://towardsdatascience.com/understand-data-warehouse-query-performance-23f53a30cc9f?source=collection_archive---------7-----------------------#2024-01-08)
+  zh: 提高LLM查询生成的简单策略
+- en: 原文：[https://towardsdatascience.com/a-simple-strategy-to-improve-llm-query-generation-3178a7426c6f](https://towardsdatascience.com/a-simple-strategy-to-improve-llm-query-generation-3178a7426c6f)
   id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
-  zh: 原文：[https://towardsdatascience.com/understand-data-warehouse-query-performance-23f53a30cc9f?source=collection_archive---------7-----------------------#2024-01-08](https://towardsdatascience.com/understand-data-warehouse-query-performance-23f53a30cc9f?source=collection_archive---------7-----------------------#2024-01-08)
-- en: 'Deciphering SQL Query Performance: A Practical Analysis in Data Warehousing
-    and Database Management Systems'
+  zh: 原文：[https://towardsdatascience.com/a-simple-strategy-to-improve-llm-query-generation-3178a7426c6f](https://towardsdatascience.com/a-simple-strategy-to-improve-llm-query-generation-3178a7426c6f)
+- en: In March 2024, I wrote a [tutorial on Real Python](https://realpython.com/build-llm-rag-chatbot-with-langchain/)
+    detailing the steps to build a retrieval-augmented generation (RAG) chatbot using
+    [LangChain](https://www.langchain.com/). The chatbot, formally named the Hospital
+    System Chatbot, uses [Neo4j](https://neo4j.com/) to retrieve data from a synthetic
+    hospital system dataset with information about patients, patient reviews, hospital
+    locations, visits, insurance payers, and physicians.
   id: totrans-2
-  prefs:
-  - PREF_H2
+  prefs: []
   type: TYPE_NORMAL
-  zh: 解读SQL查询性能：数据仓库和数据库管理系统中的实用分析
-- en: '[](https://medium.com/@richard_79568?source=post_page---byline--23f53a30cc9f--------------------------------)[![Richard
-    Tang](../Images/0b9acf81a5ffa0ad3c215bfcfc9984d8.png)](https://medium.com/@richard_79568?source=post_page---byline--23f53a30cc9f--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--23f53a30cc9f--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--23f53a30cc9f--------------------------------)
-    [Richard Tang](https://medium.com/@richard_79568?source=post_page---byline--23f53a30cc9f--------------------------------)'
+  zh: 2024年3月，我在[Real Python](https://realpython.com/build-llm-rag-chatbot-with-langchain/)上撰写了一个教程，详细介绍了使用[LangChain](https://www.langchain.com/)构建检索增强生成（RAG）聊天机器人的步骤。该聊天机器人正式命名为医院系统聊天机器人，使用[Neo4j](https://neo4j.com/)从包含有关患者、患者评论、医院位置、访问、保险支付者和医生信息的合成医院系统数据集中检索数据。
+- en: 'The Hospital System Chatbot [agent](https://python.langchain.com/v0.1/docs/modules/agents/)
+    is hosted via FastAPI, and can be accessed through a [Streamlit](https://streamlit.io/)
+    app – all packaged up with Docker Compose:'
   id: totrans-3
   prefs: []
   type: TYPE_NORMAL
-  zh: '[](https://medium.com/@richard_79568?source=post_page---byline--23f53a30cc9f--------------------------------)[![Richard
-    Tang](../Images/0b9acf81a5ffa0ad3c215bfcfc9984d8.png)](https://medium.com/@richard_79568?source=post_page---byline--23f53a30cc9f--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--23f53a30cc9f--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--23f53a30cc9f--------------------------------)
-    [Richard Tang](https://medium.com/@richard_79568?source=post_page---byline--23f53a30cc9f--------------------------------)'
-- en: ·Published in [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--23f53a30cc9f--------------------------------)
-    ·7 min read·Jan 8, 2024
+  zh: 医院系统聊天机器人[代理](https://python.langchain.com/v0.1/docs/modules/agents/)通过FastAPI托管，可以通过[Streamlit](https://streamlit.io/)应用程序访问——所有内容都打包在Docker
+    Compose中：
+- en: '![A demo of the Hospital System Chatbot. Image by Author.](../Images/1b7e7d88f30ed82668f4b51ce4f75b5e.png)'
   id: totrans-4
   prefs: []
-  type: TYPE_NORMAL
-  zh: ·发布于[Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--23f53a30cc9f--------------------------------)
-    ·7分钟阅读·2024年1月8日
-- en: --
+  type: TYPE_IMG
+  zh: '![医院系统聊天机器人的演示。图片由作者提供。](../Images/1b7e7d88f30ed82668f4b51ce4f75b5e.png)'
+- en: A demo of the Hospital System Chatbot. Image by Author.
   id: totrans-5
   prefs: []
   type: TYPE_NORMAL
-  zh: --
-- en: '![](../Images/f62c15593db2326dafdaca72d280cb7f.png)'
+  zh: 医院系统聊天机器人的演示。图片由作者提供。
+- en: All code is available on [GitHub](https://github.com/hfhoffman1144/langchain_neo4j_rag_app),
+    and anyone can read about the project in detail on [Real Python](https://realpython.com/build-llm-rag-chatbot-with-langchain/).
   id: totrans-6
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/f62c15593db2326dafdaca72d280cb7f.png)'
-- en: Photo by [Manuel Geissinger](https://www.pexels.com/@artunchained/) on [Pexels](https://www.pexels.com/photo/black-server-racks-on-a-room-325229/)
-  id: totrans-7
-  prefs: []
   type: TYPE_NORMAL
-  zh: 图片来自[Manuel Geissinger](https://www.pexels.com/@artunchained/)在[Pexels](https://www.pexels.com/photo/black-server-racks-on-a-room-325229/)上的照片
-- en: Unlike Python and other imperative programming languages, which require the
-    explicit detailing of algorithms in a step-by-step manner to optimize, SQL is
-    a declarative programming language that focuses not on the sequence of operations,
-    but rather on expressing the logic of what you want to achieve. How a query is
-    executed in the database depends on the database system itself, particularly on
-    a component called the query planner (or optimizer) which decides the best way
-    to execute the query. That’s why an almost identical query can be executed very
-    differently in data warehouses compared to traditional DBMSs.
+  zh: 所有代码均可在[GitHub](https://github.com/hfhoffman1144/langchain_neo4j_rag_app)上找到，任何人都可以在[Real
+    Python](https://realpython.com/build-llm-rag-chatbot-with-langchain/)上详细了解该项目。
+- en: '[**GitHub – hfhoffman1144/langchain_neo4j_rag_app: A knowledge graph RAG app
+    using LangChain and…**](https://github.com/hfhoffman1144/langchain_neo4j_rag_app)'
+  id: totrans-7
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+  zh: '[**GitHub – hfhoffman1144/langchain_neo4j_rag_app: 使用LangChain和…的知识图谱RAG应用程序**](https://github.com/hfhoffman1144/langchain_neo4j_rag_app)'
+- en: Since writing the tutorial, I’ve maintained the project on GitHub to improve
+    the Hospital System Chatbot’s capabilities and make it more production-ready.
+    For instance, I’ve added unit tests, refactored code to correct for deprecated
+    features, created deployments with GitHub actions, and most recently integrated
+    dynamic few-shot prompting to improve Cypher query generation.
   id: totrans-8
   prefs: []
   type: TYPE_NORMAL
-  zh: 与Python和其他命令式编程语言不同，命令式编程语言需要按步骤详细说明算法以进行优化，SQL是一种声明式编程语言，关注的不是操作的顺序，而是表达你想要实现的逻辑。查询在数据库中的执行方式取决于数据库系统本身，尤其是一个名为查询计划器（或优化器）的组件，它决定了执行查询的最佳方式。这就是为什么几乎相同的查询在数据仓库与传统数据库管理系统中执行方式差异如此之大。
-- en: For most data workers, it’s usually not so important to be concerned about the
-    difference, as long as the query is able to retrieve the correct data. However,
-    this changes when creating interactive dashboards or machine learning pipelines.
-    In these cases, frequently run queries can significantly impact query efficiency
-    and cost. Well-designed queries can save users time in loading data and metrics,
-    and can also save the company thousands of dollars on BigQuery or Snowflake bills.
+  zh: 在撰写教程之后，我在GitHub上维护了该项目，以提高医院系统聊天机器人的功能并使其更适合生产环境。例如，我添加了单元测试，重构了代码以纠正已弃用的功能，创建了使用GitHub
+    actions的部署，最近还集成了动态的少样本提示来提高Cypher查询生成。
+- en: In this tutorial, we’ll focus on improving the Hospital System Chatbot’s ability
+    to generate (Cypher) queries through dynamic few-shot prompting. This technique
+    will take us closer to a more accurate, production-ready chatbot that we can seamlessly
+    update over time.
   id: totrans-9
   prefs: []
   type: TYPE_NORMAL
-  zh: 对于大多数数据工作者来说，通常不需要过于关注这种差异，只要查询能够检索到正确的数据即可。然而，当创建交互式仪表盘或机器学习管道时，情况就不同了。在这些情况下，频繁执行的查询会显著影响查询效率和成本。设计良好的查询不仅能节省用户加载数据和指标的时间，还能为公司节省数千美元的BigQuery或Snowflake账单费用。
-- en: 'Today, we will focus on a common use case: comparing multiple query syntaxes
-    and databases. We’ll see and understand the differences between how these databases
-    approach retrieving and calculating data.'
+  zh: 在本教程中，我们将专注于通过动态的少样本提示来提高医院系统聊天机器人生成（Cypher）查询的能力。这项技术将使我们更接近一个更准确、适用于生产的聊天机器人，我们可以无缝地随着时间的推移对其进行更新。
+- en: Chatbot Overview
   id: totrans-10
-  prefs: []
+  prefs:
+  - PREF_H2
   type: TYPE_NORMAL
-  zh: 今天，我们将专注于一个常见的使用案例：比较多种查询语法和数据库。我们将看到并理解这些数据库在获取和计算数据时的不同处理方式。
-- en: 'Here’s a common question: Finding out active doctors last year? Suppose there
-    is a ‘doctors’ table that records doctors’ information, and a ‘patient admissions’
-    table that records instances of patients being admitted by doctors. The goal is
-    to filter out those doctors who had at least one patient admission in the last
-    year (this could be a dynamic time period in machine learning pipelines or interactive
-    dashboards).'
+  zh: 聊天机器人概述
+- en: Let’s start with a brief overview of the Hospital System Chatbot. For a deep
+    dive into the chatbot or a primer on Neo4j and LangChain, see the original [Real
+    Python tutorial](https://realpython.com/build-llm-rag-chatbot-with-langchain/).
   id: totrans-11
   prefs: []
   type: TYPE_NORMAL
-  zh: 这里有一个常见的问题：如何查找去年活跃的医生？假设有一个“医生”表记录了医生的信息，还有一个“病人入院”表记录了患者被医生接收的情况。目标是筛选出在过去一年中至少有一次患者入院的医生（这可以是机器学习管道或互动仪表板中的动态时间段）。
-- en: 'Practically, there’s three common ways to write this query: EXIST, IN, and
-    JOIN. We will analyze them and run experiments on Bigquery and PostgreSQL, to
-    validate our analysis.'
+  zh: 让我们从医院系统聊天机器人的简要概述开始。要深入了解聊天机器人或了解Neo4j和LangChain的基础知识，请参阅原始的[Real Python教程](https://realpython.com/build-llm-rag-chatbot-with-langchain/)。
+- en: 'At its core, the Hospital System Chatbot is a [LangChain agent](https://python.langchain.com/v0.1/docs/modules/agents/)
+    with access to multiple tools to help it answer questions about a synthetic hospital
+    system dataset, originally derived from a popular [health care dataset](https://www.kaggle.com/datasets/prasad22/healthcare-dataset)
+    on Kaggle. Here’s a summary of the project’s current features:'
   id: totrans-12
   prefs: []
   type: TYPE_NORMAL
-  zh: 实际上，写这个查询有三种常见的方法：EXISTS、IN 和 JOIN。我们将对它们进行分析，并在 Bigquery 和 PostgreSQL 上运行实验，以验证我们的分析。
-- en: 'First approach: IN'
+  zh: 在其核心，医院系统聊天机器人是一个[LangChain代理](https://python.langchain.com/v0.1/docs/modules/agents/)，可以访问多个工具来帮助它回答有关合成医院系统数据集的问题，该数据集最初来源于Kaggle上流行的[医疗保健数据集](https://www.kaggle.com/datasets/prasad22/healthcare-dataset)。以下是项目当前功能的总结：
+- en: '**Tool calling:** The chatbot agent uses multiple [tools](https://python.langchain.com/v0.1/docs/modules/tools/)
+    such as LangChain [chains](https://python.langchain.com/v0.1/docs/modules/chains/)
+    for [RAG](https://python.langchain.com/v0.2/docs/tutorials/rag/) and (simulated)
+    API calls.'
   id: totrans-13
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 第一种方法：IN
-- en: For Python users, the IN operator might be the most intuitive approach. This
-    involves first filtering out the admission records from the last year, and then
-    checking if the doctors are listed in those records. We’ll also test out whether
-    adding a DISTINCT will increase performance.
+  zh: '**工具调用：** 聊天机器人代理使用多个[工具](https://python.langchain.com/v0.1/docs/modules/tools/)，例如LangChain
+    [链](https://python.langchain.com/v0.1/docs/modules/chains/)用于[RAG](https://python.langchain.com/v0.2/docs/tutorials/rag/)和(模拟)API调用。'
+- en: '**RAG over unstructured data:** The chatbot can answer questions about patient
+    experiences based on their reviews. Patient reviews are embedded using [OpenAI
+    embedding models](https://platform.openai.com/docs/guides/embeddings/what-are-embeddings)
+    and stored in a [Neo4j vector index.](https://neo4j.com/labs/genai-ecosystem/vector-search/?gad_source=1&gclid=CjwKCAjwqre1BhAqEiwA7g9Qhoe4G13k_iVZ4UPSzLeunhZnE6ZRvNJmH5X3ooyPP3w0_6JjtXvEsRoCSysQAvD_BwE)
+    Currently, the RAG over unstructured data is bare-bones and doesn’t implement
+    advanced RAG techniques like reranking or query transformation.'
   id: totrans-14
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 对于 Python 用户来说，IN 操作符可能是最直观的方法。这种方法首先筛选出去年入院的记录，然后检查医生是否出现在这些记录中。我们还将测试添加 DISTINCT
-    是否能提高性能。
-- en: '[PRE0]'
+  zh: '**在非结构化数据上执行RAG：** 聊天机器人可以根据患者的评论回答有关患者体验的问题。患者评论使用[OpenAI嵌入模型](https://platform.openai.com/docs/guides/embeddings/what-are-embeddings)嵌入并存储在[Neo4j向量索引](https://neo4j.com/labs/genai-ecosystem/vector-search/?gad_source=1&gclid=CjwKCAjwqre1BhAqEiwA7g9Qhoe4G13k_iVZ4UPSzLeunhZnE6ZRvNJmH5X3ooyPP3w0_6JjtXvEsRoCSysQAvD_BwE)中。目前，非结构化数据上的RAG是基础版本，没有实现像重排序或查询转换这样的高级RAG技术。'
+- en: '**RAG over structured data ([Text-to-Cypher](https://bratanic-tomaz.medium.com/)):**
+    The chatbot can answer questions about structured hospital system data stored
+    in a Neo4j graph database. If the chatbot agent thinks it can respond to an input
+    natural language query by querying the Neo4j graph, it will *try to generate*
+    and run a Cypher query.'
   id: totrans-15
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE0]'
-- en: 'Second approach EXISTS:'
-  id: totrans-16
-  prefs: []
+  prefs:
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 第二种方法 EXISTS：
-- en: Another approach involves using the EXISTS operator, which filters the results
-    to include only those for which the subquery returns at least one record. EXISTS
-    operates on the concept of a ‘Semi JOIN,’ meaning that it doesn’t actually perform
-    a join on the right-hand side; instead, it merely checks if a join would yield
-    results for any given tuple. When it finds one it stops. This could offer some
-    performance advantages.
+  zh: '**在结构化数据上执行RAG ([Text-to-Cypher](https://bratanic-tomaz.medium.com/))：** 聊天机器人可以回答有关存储在Neo4j图数据库中的结构化医院系统数据的问题。如果聊天机器人代理认为可以通过查询Neo4j图来响应用户的自然语言查询，它将*尝试生成*并运行一个Cypher查询。'
+- en: '**Serving via FastAPI and Streamlit:** The chatbot agent is hosted via an asynchronous
+    FastAPI endpoint and accessible through a Streamlit app.'
+  id: totrans-16
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '**通过FastAPI和Streamlit提供服务：** 聊天机器人代理通过异步FastAPI端点托管，并通过Streamlit应用程序访问。'
+- en: Everything is packaged up and orchestrated with Docker Compose- more details
+    about how to run the chatbot are in the README.
   id: totrans-17
   prefs: []
   type: TYPE_NORMAL
-  zh: 另一种方法是使用 EXISTS 操作符，它会筛选结果，仅包含那些子查询返回至少一条记录的结果。EXISTS 操作基于“半连接”的概念，这意味着它实际上并不会对右侧执行连接；相反，它仅检查连接是否会为任何给定元组产生结果。当找到一个匹配时，它会停止。这可能会带来一些性能优势。
-- en: '[PRE1]'
+  zh: 所有的东西都通过Docker Compose打包和编排——有关如何运行聊天机器人的更多详细信息请参阅README。
+- en: '[**langchain_neo4j_rag_app/README.md at main · hfhoffman1144/langchain_neo4j_rag_app**](https://github.com/hfhoffman1144/langchain_neo4j_rag_app/blob/main/README.md)'
   id: totrans-18
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE1]'
-- en: 'Third approach:'
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+  zh: '[**langchain_neo4j_rag_app/README.md at main · hfhoffman1144/langchain_neo4j_rag_app**](https://github.com/hfhoffman1144/langchain_neo4j_rag_app/blob/main/README.md)'
+- en: 'In this tutorial, we’ll focus on improving **RAG over structured data.** To
+    see an example, suppose we ask the chatbot the following question:'
   id: totrans-19
   prefs: []
   type: TYPE_NORMAL
-  zh: 第三种方法：
-- en: The third approach involves using JOIN, which is the most classic method in
-    relational database philosophy. There are some frequent disputes in forums about
-    when to filter and whether to use a subquery or a Common Table Expression (CTE).
-    We have included these considerations in our experiment as well.
+  zh: 在这个教程中，我们将专注于改进**在结构化数据上执行RAG**。为了查看示例，假设我们向聊天机器人提出以下问题：
+- en: '![The Hospital System Chatbot answering a question. Image by Author.](../Images/e89f4f73288dbf9ad898043eceb92aa2.png)'
   id: totrans-20
   prefs: []
-  type: TYPE_NORMAL
-  zh: 第三种方法涉及使用 JOIN，这是关系型数据库哲学中最经典的方法。论坛中经常有关于何时过滤以及是否使用子查询或公共表表达式（CTE）的争论。我们也将这些考虑因素纳入了实验。
-- en: JOIN after filter in subquery
+  type: TYPE_IMG
+  zh: '![医院系统聊天机器人回答问题的截图。图片由作者提供](../Images/e89f4f73288dbf9ad898043eceb92aa2.png)'
+- en: The Hospital System Chatbot answering a question. Image by Author.
   id: totrans-21
   prefs: []
   type: TYPE_NORMAL
-  zh: 在子查询中进行过滤后再执行 JOIN
-- en: '[PRE2]'
+  zh: 医院系统聊天机器人回答问题。图片由作者提供。
+- en: 'To answer the question *how many hospitals are in the hospital system?*, the
+    underlying LangChain agent has to first invoke the query generation tool. Here’s
+    what that looks like in the API logs:'
   id: totrans-22
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE2]'
-- en: Filter and GROUP BY after JOIN
+  type: TYPE_NORMAL
+  zh: 要回答“医院系统中有多少家医院？”这个问题，底层的LangChain代理首先需要调用查询生成工具。以下是API日志中的样子：
+- en: '![The Hospital System Chatbot invoking a tool. Image by Author.](../Images/914d242f6d6f5b864c3d465e9fd09133.png)'
   id: totrans-23
   prefs: []
-  type: TYPE_NORMAL
-  zh: 在 JOIN 后进行过滤和 GROUP BY
-- en: '[PRE3]'
+  type: TYPE_IMG
+  zh: '![医院系统聊天机器人调用工具的截图。图片由作者提供](../Images/914d242f6d6f5b864c3d465e9fd09133.png)'
+- en: The Hospital System Chatbot invoking a tool. Image by Author.
   id: totrans-24
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE3]'
-- en: CTE filter before JOIN
+  type: TYPE_NORMAL
+  zh: 医院系统聊天机器人调用工具。图片由作者提供。
+- en: In this case, the agent invoked the `explore_hospital_database` tool which is
+    a LangChain chain that generates Cypher queries and runs them on a Neo4j database.
   id: totrans-25
   prefs: []
   type: TYPE_NORMAL
-  zh: CTE 过滤器在 JOIN 之前
-- en: '[PRE4]'
+  zh: 在这种情况下，代理调用了`explore_hospital_database`工具，这是一个LangChain链，它生成Cypher查询并在Neo4j数据库上运行。
+- en: 'To correctly answer our question, the `explore_hospital_database` has to generate
+    and run a Cypher query like this:'
   id: totrans-26
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE4]'
-- en: Now we have six queries to test. They all get the same result from the database
-    but have slight differences in logic or syntax.
+  type: TYPE_NORMAL
+  zh: 为了正确回答我们的问题，`explore_hospital_database`必须生成并运行一个像这样的Cypher查询：
+- en: '[PRE0]'
   id: totrans-27
   prefs: []
-  type: TYPE_NORMAL
-  zh: 现在我们有六个查询要测试。它们都从数据库中获取相同的结果，但在逻辑或语法上有些微差异。
-- en: 'Q1: IN'
+  type: TYPE_PRE
+  zh: '[PRE0]'
+- en: This simple Cypher query counts the number of hospital nodes in the Neo4j database.
+    If the tool can successfully generate and run this query in the database, the
+    results are returned to the agent and displayed to the user.
   id: totrans-28
   prefs: []
   type: TYPE_NORMAL
-  zh: 'Q1: IN'
-- en: 'Q2: IN with DISTINCT in subquery'
+  zh: 这个简单的Cypher查询计算Neo4j数据库中医院节点的数量。如果工具可以在数据库中成功生成并运行此查询，结果将返回给代理并显示给用户。
+- en: For anyone interested in diving deeper into Text-To-Cypher, or exploring how
+    to integrate LLMs with Neo4j, I highly recommend reading [Tomaz Bratanic’s](https://bratanic-tomaz.medium.com/)
+    articles.
   id: totrans-29
-  prefs: []
+  prefs:
+  - PREF_BQ
   type: TYPE_NORMAL
-  zh: 'Q2: 在子查询中使用 DISTINCT 的 IN'
-- en: 'Q3: EXISTS'
+  zh: 对于任何想要深入了解 Text-To-Cypher 或探索如何将 LLM 与 Neo4j 集成的读者，我强烈推荐阅读 [Tomaz Bratanic 的文章](https://bratanic-tomaz.medium.com/)。
+- en: In remainder of this tutorial, we’ll focus on improving the agent’s ability
+    to generate Cypher queries through dynamic few-shot prompting. To motivate why
+    we need this, let’s first explore some major limitations of database query generation.
   id: totrans-30
   prefs: []
   type: TYPE_NORMAL
-  zh: 'Q3: EXISTS'
-- en: 'Q4: JOIN with a subquery that filters the time range'
+  zh: 在本教程的剩余部分，我们将专注于通过动态的少样本提示来提高代理生成 Cypher 查询的能力。为了说明为什么我们需要这样做，让我们首先探讨一些数据库查询生成的主要局限性。
+- en: The Problem With Query Generation
   id: totrans-31
-  prefs: []
+  prefs:
+  - PREF_H2
   type: TYPE_NORMAL
-  zh: 'Q4: 使用子查询进行 JOIN，并过滤时间范围'
-- en: 'Q5: JOIN before any filter, then use GROUP BY to deduplicate'
+  zh: 查询生成的问题
+- en: LLM query generation tasks like Text-To-SQL and Text-To-Cypher are popular because
+    of their potential to abstract away complex query logic. For non-technical stakeholders,
+    LLM query generation can help answer critical questions without needing to understand
+    a query language, request a report from an analyst, or wait for someone to build
+    a dashboard. Instead, the stakeholder prompts a chatbot with a natural language
+    query, and the results are returned in a digestible text summary.
   id: totrans-32
   prefs: []
   type: TYPE_NORMAL
-  zh: 'Q5: 在任何过滤之前执行 JOIN，然后使用 GROUP BY 去重'
-- en: 'Q6: JOIN with a CTE that filters the time range'
+  zh: LLM 查询生成任务，如 Text-To-SQL 和 Text-To-Cypher，因其能够抽象复杂的查询逻辑而受到欢迎。对于非技术利益相关者来说，LLM
+    查询生成可以帮助回答关键问题，而无需理解查询语言、请求分析师的报告或等待有人构建仪表板。相反，利益相关者可以通过自然语言查询提示聊天机器人，并将结果以可消化的文本摘要形式返回。
+- en: 'At a high level, a database query generation workflow looks something like
+    this:'
   id: totrans-33
   prefs: []
   type: TYPE_NORMAL
-  zh: 'Q6: 使用 CTE 进行 JOIN，并过滤时间范围'
-- en: 'Experiment result:'
+  zh: 从高层次来看，数据库查询生成工作流程看起来大致如下：
+- en: '![LLM database query generation workflow. Image by Author.](../Images/379b5bb7478096141ceac41c90d68a29.png)'
   id: totrans-34
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 实验结果：
-- en: '![](../Images/2f84ee5d52b3aa8a5873585d4f6fcbd9.png)'
-  id: totrans-35
   prefs: []
   type: TYPE_IMG
-  zh: '![](../Images/2f84ee5d52b3aa8a5873585d4f6fcbd9.png)'
-- en: '*Image by author*'
+  zh: '![LLM 数据库查询生成工作流程。图片由作者提供](../Images/379b5bb7478096141ceac41c90d68a29.png)'
+- en: LLM database query generation workflow. Image by Author.
+  id: totrans-35
+  prefs: []
+  type: TYPE_NORMAL
+  zh: LLM 数据库查询生成工作流程。图片由作者提供。
+- en: 'Here’s a breakdown of the steps:'
   id: totrans-36
   prefs: []
   type: TYPE_NORMAL
-  zh: '*作者提供的图片*'
-- en: 'We executed each query 10 times in a generated test dataset, shifting the time
-    range by 1 day for each test. By using BigQuery execution details and the EXPLAIN
-    ANALYZE command in PostgreSQL, we obtained detailed information on execution times
-    and plans. The test results are clear. If this is for a real-world use case, we
-    can simply select the best-performing option and move on. However, in this blog,
-    we will dig a bit deeper and ask: Why?'
+  zh: 下面是步骤的分解：
+- en: '**Natural Language Query:** The user first enters a natural language query,
+    like *Show me the average billing amount by state,* into an interface like a chatbot.'
   id: totrans-37
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 我们在生成的测试数据集上执行了每个查询 10 次，每次测试时将时间范围向前推移 1 天。通过使用 BigQuery 执行详情和 PostgreSQL 中的
-    EXPLAIN ANALYZE 命令，我们获得了关于执行时间和计划的详细信息。测试结果非常明确。如果这是一个真实世界的用例，我们可以简单地选择性能最佳的选项，然后继续。不过，在这篇博客中，我们将深入探讨并提出一个问题：为什么？
-- en: 'Dig into Planner:'
+  zh: '**自然语言查询**：用户首先将一个自然语言查询，如“Show me the average billing amount by state”（显示按州平均的账单金额），输入到一个界面，如聊天机器人。'
+- en: '**Prompt:** The user’s natural language query is injected into a prompt that
+    tells the LLM to generate a database query to answer the natural language query.
+    The prompt needs to include information about the database such as schema definitions,
+    column definitions, and example queries.'
   id: totrans-38
   prefs:
-  - PREF_H1
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 深入分析查询计划：
-- en: The answer could be found in the execution plan, which reveals the true approach
-    the database engine is calculating the query.
+  zh: '**提示**：用户的自然语言查询被注入到一个提示中，告诉大型语言模型（LLM）生成一个数据库查询来回答自然语言查询。提示需要包含有关数据库的信息，例如模式定义、列定义和示例查询。'
+- en: '**LLM:** The prompt is given to an LLM that attempts to generate and run a
+    query in the database.'
   id: totrans-39
-  prefs: []
+  prefs:
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 答案可以在执行计划中找到，它揭示了数据库引擎实际计算查询的方式。
-- en: 'Bigquery:'
+  zh: '**LLM**：将提示提供给 LLM，它试图在数据库中生成并运行一个查询。'
+- en: '**Summarized Response:** If the query executes, the LLM returns the results
+    to the user in a digestible text summary.'
   id: totrans-40
   prefs:
-  - PREF_H2
+  - PREF_OL
   type: TYPE_NORMAL
-  zh: 'Bigquery:'
-- en: 'The execution plans for Q1 ‘IN’ and Q3 ‘EXISTS’ are exactly the same. The two-step
-    execution first filtered in the subquery, then used a SEMI JOIN to identify doctors
-    with at least one patient admission. This was a perfect example of what we mentioned
-    earlier: SQL is a declarative language that describes what you need, and BigQuery
-    figures out how to execute it. Even if the SQL logic differed in its approach
-    to the problem, BigQuery recognized that they required the same result and decided
-    to use the same execution approach to optimize them.'
+  zh: '**总结性回复**：如果查询执行成功，LLM 将以可消化的文本摘要形式将结果返回给用户。'
+- en: The main issue with this approach is that the prompt must contain enough information
+    about the database to generate an accurate query. This task is challenging because
+    most real-world databases have complex designs. For example, transactional databases
+    and data warehouses often store hundreds or thousands of interconnected tables,
+    while a graph database can have hundreds of node and relationship types.
   id: totrans-41
   prefs: []
   type: TYPE_NORMAL
-  zh: Q1 'IN' 和 Q3 'EXISTS' 的执行计划完全相同。两步执行首先在子查询中进行了筛选，然后使用 SEMI JOIN 来识别至少有一个病人入院的医生。这正好是我们之前提到的一个完美例子：SQL
-    是一种声明式语言，它描述了你需要什么，而 BigQuery 会决定如何执行。即使 SQL 逻辑在解决问题的方式上有所不同，BigQuery 也意识到它们需要相同的结果，并决定使用相同的执行方式进行优化。
-- en: '![](../Images/4b57d9f23f01a9f9afccccd7b2980a19.png)'
+  zh: 这种方法的主要问题是提示必须包含足够关于数据库的信息，以便生成准确的查询。这项任务具有挑战性，因为大多数现实世界的数据库都有复杂的设计。例如，事务数据库和数据仓库通常存储数百或数千个相互关联的表，而图数据库可以有数百种节点和关系类型。
+- en: Because of this, it’s challenging, if not impossible, for a static prompt to
+    contain enough information about the database and example queries for the LLM
+    to consistently generate accurate queries. Even if we can fit a complete database
+    description within the LLM’s context window, it might still struggle from a lack
+    of relevant query examples.
   id: totrans-42
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/4b57d9f23f01a9f9afccccd7b2980a19.png)'
-- en: '*Image by author*'
+  type: TYPE_NORMAL
+  zh: 由于这个原因，如果静态提示包含足够关于数据库和示例查询的信息，对于 LLM 来说，要持续生成准确的查询是有挑战性的，甚至可能是不可能的。即使我们可以在
+    LLM 的上下文窗口中放入完整的数据库描述，它可能仍然会因缺乏相关的查询示例而遇到困难。
+- en: 'To see this shortcoming, consider the Neo4j schema for the hospital system
+    dataset:'
   id: totrans-43
   prefs: []
   type: TYPE_NORMAL
-  zh: '*图片由作者提供*'
-- en: Adding DISTINCT in the IN subquery resulted in a much worse performance. It
-    was quite interesting to observe that adding a single DISTINCT could have such
-    a significant impact on the query running speed. When we looked into the query
-    execution plan, we could see that a single DISTINCT causes two additional steps
-    in the query execution. This led to more temporary tables being saved in the process,
-    resulting in a significantly slower execution time.
+  zh: 为了看到这个不足之处，考虑 Neo4j 为医院系统数据集创建的模式：
+- en: '![The Hospital System graph database schema. Image by Author](../Images/dd66ff90ffa18d2142fd3a3704ff8dbf.png)'
   id: totrans-44
   prefs: []
-  type: TYPE_NORMAL
-  zh: 在 IN 子查询中添加 DISTINCT 导致性能大幅下降。观察到添加一个 DISTINCT 会对查询运行速度产生如此显著的影响，实在是令人很感兴趣。当我们查看查询执行计划时，可以看到单个
-    DISTINCT 会导致查询执行中多出两步。这导致在过程中保存了更多的临时表，进而导致执行时间显著变慢。
-- en: Among the three JOIN methods, it was surprising that Q5 ‘JOIN before filter’
-    demonstrates the best performance, while the two other approaches trying to optimize
-    filter and JOIN sequence, Q4 ‘JOIN with subquery’ and Q6 ‘JOIN with CTE’, exhibit
-    poor performance. Upon examining the planner, it appeared that BigQuery actually
-    recognized that executing the filter before the JOIN can optimize efficiency.
-    However, when we tried to manually control the sequence by forcing the filter
-    to occur before the JOIN, it resulted in more steps in the execution plan and
-    significantly slower execution times. Interestingly, the subquery and the CTE
-    approaches had the exact same execution plan, which is also very similar to the
-    Q2 ‘IN with DISTINCT’ plan. The only difference was that in the final step, it
-    used an INNER JOIN instead of a SEMI JOIN.
+  type: TYPE_IMG
+  zh: '![医院系统图数据库模式。图片由作者提供](../Images/dd66ff90ffa18d2142fd3a3704ff8dbf.png)'
+- en: The Hospital System graph database schema. Image by Author
   id: totrans-45
   prefs: []
   type: TYPE_NORMAL
-  zh: 在三种 JOIN 方法中，令人惊讶的是 Q5 'JOIN before filter' 展现了最佳性能，而试图优化筛选和 JOIN 顺序的两种方法，Q4
-    'JOIN with subquery' 和 Q6 'JOIN with CTE'，表现较差。检查规划器时，似乎 BigQuery 实际上识别出在 JOIN
-    之前执行筛选可以优化效率。然而，当我们尝试通过强制筛选先于 JOIN 来手动控制顺序时，执行计划中出现了更多的步骤，导致执行时间显著变慢。有趣的是，子查询和
-    CTE 方法拥有完全相同的执行计划，这也与 Q2 'IN with DISTINCT' 的计划非常相似。唯一的区别是，在最后一步，它使用了 INNER JOIN
-    而不是 SEMI JOIN。
-- en: 'PostgreSQL:'
+  zh: 医院系统图数据库模式。图片由作者提供
+- en: 'Each node and relationship can also have properties. For instance, the `Visit`
+    node has the following properties:'
   id: totrans-46
-  prefs:
-  - PREF_H2
-  type: TYPE_NORMAL
-  zh: PostgreSQL：
-- en: Regarding Postgres, the difference in query time among the six queries we analyzed
-    was relatively minor. This could be because the testing dataset was not large
-    enough to significantly highlight the differences. As the dataset increases in
-    size, the performance differences between the approaches are likely to become
-    more substantial.
-  id: totrans-47
   prefs: []
   type: TYPE_NORMAL
-  zh: 关于 Postgres，我们分析的六个查询之间的查询时间差异相对较小。这可能是因为测试数据集的规模不足以显著突出差异。随着数据集规模的增大，方法之间的性能差异可能会变得更加明显。
-- en: Our analysis was based on results from ‘EXPLAIN ANALYZE.’ This tool is invaluable
-    for understanding the performance characteristics of a PostgreSQL query. ‘EXPLAIN’
-    provides the execution plan that the PostgreSQL query planner generates for a
-    given statement, while the ‘ANALYZE’ option actually executes the statement, allowing
-    for a more accurate assessment of performance.
+  zh: 每个节点和关系也可以有属性。例如，`Visit` 节点有以下属性：
+- en: '![Visit node properties. Image by Author.](../Images/dc92369d196bc7d9770ffc06cfacc1e3.png)'
+  id: totrans-47
+  prefs: []
+  type: TYPE_IMG
+  zh: '![访问节点属性。图片由作者提供。](../Images/dc92369d196bc7d9770ffc06cfacc1e3.png)'
+- en: Visit node properties. Image by Author.
   id: totrans-48
   prefs: []
   type: TYPE_NORMAL
-  zh: 我们的分析基于 'EXPLAIN ANALYZE' 的结果。这个工具对于理解 PostgreSQL 查询的性能特征非常宝贵。'EXPLAIN' 提供了
-    PostgreSQL 查询规划器为给定语句生成的执行计划，而 'ANALYZE' 选项则实际执行语句，从而允许更准确地评估性能。
-- en: Q1 ‘IN’ and Q3 ‘EXISTS’ had the same execution plan with the lowest cost. Similar
-    to BigQuery, PostgreSQL also recognized that the two queries required the same
-    data and optimized for them.
+  zh: 访问节点属性。图片由作者提供。
+- en: This Neo4j database is relatively simple with six distinct node and relationship
+    types. Although you can still write complex queries on this schema, a real-world
+    database will be much more intricate and require more complex queries. Given the
+    schema information and a few examples, we might expect an LLM to perform well
+    at generating queries for this database.
   id: totrans-49
   prefs: []
   type: TYPE_NORMAL
-  zh: Q1 'IN' 和 Q3 'EXISTS' 拥有相同的执行计划，并且是最低成本的。与 BigQuery 类似，PostgreSQL 也识别出这两个查询需要相同的数据，并为它们进行了优化。
-- en: 'Q2, Q4, and Q6 all have the exact same execution plan with a slightly higher
-    cost. Despite the queries are different in logic or syntax, the Postgres planner
-    decided to run the same execution: Filter -> Group by(DISTINCT) -> JOIN,'
+  zh: 这个Neo4j数据库相对简单，有六个不同的节点和关系类型。尽管你仍然可以在这种模式上编写复杂的查询，但现实世界的数据库将更加复杂，需要更复杂的查询。考虑到模式信息和一些示例，我们可能期望LLM在生成此数据库的查询方面表现良好。
+- en: 'Now suppose we create the following prompt for the LLM that generates Cypher
+    queries for this data:'
   id: totrans-50
   prefs: []
   type: TYPE_NORMAL
-  zh: Q2、Q4和Q6的执行计划完全相同，只是成本略高。尽管这些查询在逻辑或语法上有所不同，但Postgres的查询计划器决定执行相同的操作：过滤 -> 按(DISTINCT)分组
-    -> JOIN。
-- en: '![](../Images/f7326db08785b9e7a709edf06dcd43d2.png)'
+  zh: 现在假设我们为生成Cypher查询的LLM创建以下提示：
+- en: '[PRE1]'
   id: totrans-51
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/f7326db08785b9e7a709edf06dcd43d2.png)'
-- en: '*Image by author*'
+  type: TYPE_PRE
+  zh: '[PRE1]'
+- en: This prompt has two parameters – `schema` and `question`. The `schema` parameter
+    should contain all of the node and relationship definitions in the graph, and
+    the `question` parameter is the user’s natural language query. As you can see,
+    there are no examples of queries in this prompt.
   id: totrans-52
   prefs: []
   type: TYPE_NORMAL
-  zh: '*图片来源：作者*'
-- en: Q5 ‘JOIN before filter’ had the highest-cost execution plan. Although the PostgreSQL
-    planner still managed to apply the filter before the JOIN, the deduplication process
-    was applied to the larger table, resulting in a higher cost.
+  zh: 这个提示有两个参数 - `schema` 和 `question`。`schema` 参数应包含图中所有节点和关系的定义，而 `question` 参数是用户的自然语言查询。正如你所看到的，这个提示中没有查询的示例。
+- en: 'With this prompt, we can ask the chatbot basic questions about the hospital:'
   id: totrans-53
   prefs: []
   type: TYPE_NORMAL
-  zh: Q5 ‘JOIN before filter’有着成本最高的执行计划。尽管PostgreSQL的查询计划器仍然设法在JOIN之前应用了过滤器，但去重过程是应用到较大的表上，导致了更高的成本。
-- en: 'Conclusion:'
+  zh: 使用这个提示，我们可以向聊天机器人询问有关医院的基本问题：
+- en: '![Asking the Hospital System Chatbot a query-generation question. Image by
+    Author.](../Images/7a8d6a7b29b9a5c076017904a2a8ea8c.png)'
   id: totrans-54
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 结论：
-- en: In our experiment, approaches such as forcing a filter before a JOIN or adding
-    the DISTINCT option for the IN operator did not increase our query performance;
-    instead, they made it slower. Comparing BigQuery to Postgres, it’s evident that
-    they each have their own niches and strengths. Their planners are also optimized
-    for different goals using different approaches.
+  prefs: []
+  type: TYPE_IMG
+  zh: '![向医院系统聊天机器人提出一个查询生成问题。图片由作者提供。](../Images/7a8d6a7b29b9a5c076017904a2a8ea8c.png)'
+- en: Asking the Hospital System Chatbot a query-generation question. Image by Author.
   id: totrans-55
   prefs: []
   type: TYPE_NORMAL
-  zh: 在我们的实验中，像是在JOIN之前强制加上过滤器或为IN操作符添加DISTINCT选项的做法并没有提高我们的查询性能；相反，它们使查询变得更慢。将BigQuery与Postgres进行比较，可以明显看出它们各自有自己的优势和特点。它们的查询计划器也针对不同的目标进行了优化，采用了不同的策略。
-- en: That’s being said, optimizing efficiency in a declarative language like SQL
-    is not solely determined by your query. Equally important is how the database
-    engine interprets, plans, and executes it. This process can greatly depend on
-    the database’s design, as well as the structure and indexing of your data.
+  zh: 向医院系统聊天机器人提出一个查询生成问题。图片由作者提供。
+- en: 'The chatbot successfully generated a query to count the number of hospitals
+    in the system using only the above prompt. Now, let’s see what happens when we
+    ask the chatbot a slightly more complicated question:'
   id: totrans-56
   prefs: []
   type: TYPE_NORMAL
-  zh: 话虽如此，在像SQL这样的声明式语言中优化效率不仅仅取决于你的查询本身。数据库引擎如何解释、规划和执行查询同样重要。这个过程在很大程度上取决于数据库的设计，以及数据的结构和索引。
-- en: The experiment we conducted for the blog is specific to certain use cases and
-    datasets. The most effective way to understand performance is to run your own
-    queries, examine the query execution plan, and see what it’s going to do. Do Not
-    to over-optimize based on theoretical assumptions. Practical testing and observation
-    should always be your guiding principles in query optimization.
+  zh: 聊天机器人成功地使用上述提示生成了一个查询，以计算系统中医院的数量。现在，让我们看看当我们向聊天机器人提出一个稍微复杂一点的问题时会发生什么：
+- en: '![Asking the Hospital System Chatbot a query-generation question that it can''t
+    answer. Image by Author.](../Images/8c598c13818fb5d24469a8b175674c69.png)'
   id: totrans-57
   prefs: []
+  type: TYPE_IMG
+  zh: '![向医院系统聊天机器人提出一个它无法回答的查询生成问题。图片由作者提供。](../Images/8c598c13818fb5d24469a8b175674c69.png)'
+- en: Asking the Hospital System Chatbot a query-generation question that it can’t
+    answer. Image by Author.
+  id: totrans-58
+  prefs: []
   type: TYPE_NORMAL
-  zh: 我们为博客进行的实验特定于某些特定的用例和数据集。了解性能的最有效方式是运行你自己的查询，检查查询执行计划，并查看它将如何执行。不要基于理论假设过度优化。实际的测试和观察应该始终是查询优化的指导原则。
+  zh: 向医院系统聊天机器人提出一个它无法回答的查询生成问题。图片由作者提供。
+- en: 'In response to this question, the Cypher generation chain generated and attempted
+    to execute this Cypher query:'
+  id: totrans-59
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 针对这个问题的回答，Cypher生成链生成了并尝试执行以下Cypher查询：
+- en: '[PRE2]'
+  id: totrans-60
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE2]'
+- en: 'There are two issues with this query:'
+  id: totrans-61
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这个查询有两个问题：
+- en: 'The LLM ignored the information in the prompt stating that `Visit statuses
+    are one of: ''OPEN'', ''DISCHARGED''`. Instead, it tried to filter the visit status
+    to `closed`.'
+  id: totrans-62
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: LLM忽略了提示中关于“访问状态是以下之一：'OPEN', 'DISCHARGED'”的信息。相反，它试图将访问状态过滤为“closed”。
+- en: The LLM tried to use a function called `between()` which doesn’t exist in Neo4j.
+  id: totrans-63
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: LLM试图使用一个名为 `between()` 的函数，但这个函数在Neo4j中不存在。
+- en: 'These results are quite concerning, and this isn’t an isolated example. Without
+    any Cypher examples in the prompt, the Cypher generation chain has no chance of
+    generating accurate queries in many scenarios:'
+  id: totrans-64
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这些结果非常令人担忧，这不是一个孤立例子。在没有Cypher示例的提示中，Cypher生成链在许多场景中生成准确查询的机会为零：
+- en: '![The Cypher generation chain, and subsequently the Hospital System Chabot,
+    struggling to generation Cypher queries for various question. Image by Author.](../Images/179f5b7a6af34c850e48727083b561f2.png)'
+  id: totrans-65
+  prefs: []
+  type: TYPE_IMG
+  zh: '![Cypher生成链，以及随后的医院系统聊天机器人，努力为各种问题生成Cypher查询。图片由作者提供。](../Images/179f5b7a6af34c850e48727083b561f2.png)'
+- en: The Cypher generation chain, and subsequently the Hospital System Chabot, struggling
+    to generation Cypher queries for various question. Image by Author.
+  id: totrans-66
+  prefs: []
+  type: TYPE_NORMAL
+  zh: Cypher生成链，以及随后的医院系统聊天机器人，努力为各种问题生成Cypher查询。图片由作者提供。
+- en: 'We can improve the Cypher chain’s query generation accuracy by including example
+    questions and corresponding Cypher queries in the prompt. Here’s an updated version
+    of the prompt:'
+  id: totrans-67
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们可以通过在提示中包含示例问题和相应的Cypher查询来提高Cypher链的查询生成准确性。以下是提示的更新版本：
+- en: '[PRE3]'
+  id: totrans-68
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE3]'
+- en: 'This new prompt includes four example questions along with their corresponding
+    Cypher statements. Let’s see how this improves answers to the previous questions:'
+  id: totrans-69
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这个新的提示包括四个示例问题及其相应的Cypher语句。让我们看看这如何改善对先前问题的回答：
+- en: '![Asking the Hospital System Chatbot the same questions as before but with
+    a new Cypher generation prompt. Image by Author.](../Images/500b0c3e618b1f170268dc7587f419ea.png)'
+  id: totrans-70
+  prefs: []
+  type: TYPE_IMG
+  zh: '![像之前一样向医院系统聊天机器人提问，但使用新的Cypher生成提示。图片由作者提供。](../Images/500b0c3e618b1f170268dc7587f419ea.png)'
+- en: Asking the Hospital System Chatbot the same questions as before but with a new
+    Cypher generation prompt. Image by Author.
+  id: totrans-71
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 像之前一样向医院系统聊天机器人提问，但使用新的Cypher生成提示。图片由作者提供。
+- en: 'And the other two questions:'
+  id: totrans-72
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 以及其他两个问题：
+- en: '![Asking the Hospital System Chatbot the same questions as before but with
+    a new Cypher generation prompt. Image by Author.](../Images/cda6299cac9ce1e56659da6378abbc34.png)'
+  id: totrans-73
+  prefs: []
+  type: TYPE_IMG
+  zh: '![像之前一样向医院系统聊天机器人提问，但使用新的Cypher生成提示。图片由作者提供。](../Images/cda6299cac9ce1e56659da6378abbc34.png)'
+- en: Asking the Hospital System Chatbot the same questions as before but with a new
+    Cypher generation prompt. Image by Author.
+  id: totrans-74
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 像之前一样向医院系统聊天机器人提问，但使用新的Cypher生成提示。图片由作者提供。
+- en: While the examples in the updated prompt helped the Cypher generation chain
+    answer a few more questions, it still struggles to answer questions.
+  id: totrans-75
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 虽然更新提示中的示例有助于Cypher生成链回答更多问题，但它仍然难以回答问题。
+- en: 'We could continue adding more example questions to the prompt, but there are
+    two fundamental flaws with fixed prompts for query generation:'
+  id: totrans-76
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们可以继续向提示中添加更多示例问题，但固定提示查询生成有两个基本缺陷：
+- en: Many of the example queries included in the prompt are not relevant to the current
+    natural language query given by the user.
+  id: totrans-77
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: 提示中包含的许多示例查询与用户给出的当前自然语言查询不相关。
+- en: If we continue to add example queries to the prompt, we’ll incur more costs
+    and eventually surpass the LLM’s context window.
+  id: totrans-78
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: 如果我们继续向提示中添加示例查询，我们将承担更多成本，并最终超过LLM的上下文窗口。
+- en: If we want the LLM to generate reliable quieres, we need a better strategy –
+    this is where dynamic few-shot prompting comes in.
+  id: totrans-79
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如果我们希望LLM生成可靠的查询，我们需要更好的策略——这就是动态少量提示的用武之地。
+- en: Dynamic Few-Shot Prompting
+  id: totrans-80
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 动态少量提示
+- en: 'In database query generation, dynamic few-shot prompting is a technique that
+    updates the prompt with example database queries relevant to the user’s current
+    natural language query. The following diagram illustrates the general workflow
+    for dynamic few-shot prompting in query generation:'
+  id: totrans-81
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在数据库查询生成中，动态少量提示是一种技术，它通过更新提示以包含与用户当前自然语言查询相关的示例数据库查询。以下图表说明了查询生成中动态少量提示的一般工作流程：
+- en: '![Dynamic few-shot prompting for database query generation. Image by Author.](../Images/b1d8a1d28669ae35e064c01fd64db6c2.png)'
+  id: totrans-82
+  prefs: []
+  type: TYPE_IMG
+  zh: '![数据库查询生成的动态少量提示。图片由作者提供。](../Images/b1d8a1d28669ae35e064c01fd64db6c2.png)'
+- en: Dynamic few-shot prompting for database query generation. Image by Author.
+  id: totrans-83
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 数据库查询生成的动态少量提示。图片由作者提供。
+- en: 'Dynamic few-shot prompting adds a few additional steps on top of the original
+    query generation workflow:'
+  id: totrans-84
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 动态少量提示在原始查询生成工作流程之上增加了几个额外的步骤：
+- en: '**Example Database Queries:** Natural language queries are embedded and stored
+    along with database queries as metadata in a vector index, allowing us to search
+    for semantically relevant natural language queries and extract their corresponding
+    database query.'
+  id: totrans-85
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '**示例数据库查询**：自然语言查询被嵌入并存储在向量索引中，与数据库查询一起作为元数据，使我们能够搜索与语义相关的自然语言查询并提取其对应的数据库查询。'
+- en: '**Vector Index:** At inference time, we run the user’s natural language query
+    through the vector index to extract semantically similar natural language queries
+    and their respective database queries. Ideally, this gives us a set of example
+    database queries relevant to answering the current natural language query.'
+  id: totrans-86
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '**向量索引**：在推理时间，我们将用户的自然语言查询通过向量索引运行以提取语义相似的自然语言查询及其相应的数据库查询。理想情况下，这为我们提供了一组与回答当前自然语言查询相关的示例数据库查询。'
+- en: '**Prompt:** We inject the natural language query and relevant example database
+    queries into the prompt, creating a prompt that changes with the user’s natural
+    language query.'
+  id: totrans-87
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '**提示**：我们将自然语言查询和相关的示例数据库查询注入到提示中，创建一个随着用户的自然语言查询而变化的提示。'
+- en: When done correctly, dynamic few-shot prompting overcomes the limitations of
+    our original query generation strategy. Namely, we don’t have to store hundreds
+    or thousands of static (and potentially irrelevant) example database queries in
+    the prompt. Instead, the examples are updated based on the current natural language
+    query.
+  id: totrans-88
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如果操作正确，动态少量提示克服了我们原始查询生成策略的限制。具体来说，我们不需要在提示中存储数百或数千个静态（可能不相关）的示例数据库查询。相反，示例将根据当前的自然语言查询进行更新。
+- en: '**Dynamic Few-Shot Prompting:** a prompting technique that dynamically selects
+    examples based on an input and formats them into a final prompt for a model.'
+  id: totrans-89
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+  zh: '**动态少量提示**：一种根据输入动态选择示例并将其格式化为模型最终提示的提示技术。'
+- en: Moreover, this strategy allows us to iteratively improve our chatbot’s query
+    generation accuracy. If the chatbot generates an incorrect database query for
+    a given natural language query, and we know the correct database query, we can
+    add the example to our vector index.
+  id: totrans-90
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 此外，这种策略使我们能够迭代地提高我们聊天机器人的查询生成准确性。如果聊天机器人对一个给定的自然语言查询生成了一个错误的数据库查询，而我们知道正确的数据库查询，我们可以将示例添加到我们的向量索引中。
+- en: To see how this works in more detail, let’s look at the code changes made to
+    the Hospital System Chatbot to implement dynamic few-shot prompting.
+  id: totrans-91
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 为了更详细地了解其工作原理，让我们看看对医院系统聊天机器人进行代码更改以实现动态少量提示的情况。
+- en: Implementation
+  id: totrans-92
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 实现
+- en: Let’s walk through the main code updates to the Hospital System Chatbot – the
+    complete code is available on [GitHub](https://github.com/hfhoffman1144/langchain_neo4j_rag_app/tree/main).
+  id: totrans-93
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 让我们回顾一下对医院系统聊天机器人主要代码的更新——完整的代码可在 [GitHub](https://github.com/hfhoffman1144/langchain_neo4j_rag_app/tree/main)
+    上找到。
+- en: 'Out of the box, LangChain does not support dynamic few-shot prompting for Cypher
+    query generation, so we have to modify the `[[GraphCypherQAChain](https://python.langchain.com/v0.2/docs/integrations/graphs/neo4j_cypher/)](https://python.langchain.com/v0.2/docs/integrations/graphs/neo4j_cypher/)`
+    class – a class that creates a Text-To-Cypher chain. We first need to add a retriever
+    attribute to `GraphCypherQAChain` that will retrieve example database queries
+    to inject into the prompt:'
+  id: totrans-94
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 默认情况下，LangChain 不支持 Cypher 查询生成的动态少量提示，因此我们必须修改用于创建 Text-To-Cypher 链的 `[[GraphCypherQAChain](https://python.langchain.com/v0.2/docs/integrations/graphs/neo4j_cypher/)](https://python.langchain.com/v0.2/docs/integrations/graphs/neo4j_cypher/)`
+    类。我们首先需要向 `GraphCypherQAChain` 添加一个检索器属性，该属性将检索要注入提示中的示例数据库查询：
+- en: '[PRE4]'
+  id: totrans-95
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE4]'
+- en: Here, we’ve added a `cypher_example_retriever` attribute that is an optional
+    LangChain `[VectorStoreRetriever](https://python.langchain.com/v0.1/docs/modules/data_connection/retrievers/)`.
+    We’ll use `cypher_example_retriever` to inject semantically-relevant Cypher queries
+    into our prompt.
+  id: totrans-96
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在这里，我们添加了一个可选的 LangChain `[VectorStoreRetriever](https://python.langchain.com/v0.1/docs/modules/data_connection/retrievers/)`
+    的 `cypher_example_retriever` 属性。我们将使用 `cypher_example_retriever` 将语义相关的 Cypher
+    查询注入到我们的提示中。
+- en: 'Next, we need to modify the `.from_llm()` classmethod that we’ll use to instantiate
+    `GraphCypherQAChain`:'
+  id: totrans-97
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 接下来，我们需要修改我们将用于实例化 `GraphCypherQAChain` 的 `.from_llm()` 类方法：
+- en: '[PRE5]'
+  id: totrans-98
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE5]'
+- en: The primary change to`.from_llm()` is that we create a different `cypher_generation_chain`
+    if the user specifies a `cypher_example_retriever` attribute. This chain passes
+    the `question` input through `cypher_example_retriever` to extract relevant example
+    Cypher queries from the vector index. We format the example queries with a utility
+    function called `format_retrieved_documents()`, and pass the `schema`, `question`,
+    and `example_queries` into the prompt.
+  id: totrans-99
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '`.from_llm()` 的主要更改是我们根据用户指定的 `cypher_example_retriever` 属性创建不同的 `cypher_generation_chain`。这个链将
+    `question` 输入通过 `cypher_example_retriever` 传递，以从向量索引中提取相关的示例 Cypher 查询。我们使用名为
+    `format_retrieved_documents()` 的实用函数格式化示例查询，并将 `schema`、`question` 和 `example_queries`
+    传递到提示中。'
+- en: If the code that creates `cypher_generation_chain` looks unfamiliar, check out
+    the LangChain docs on the [LangChain Expression Language (LCEL).](https://python.langchain.com/v0.1/docs/expression_language/)
+  id: totrans-100
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+  zh: 如果创建 `cypher_generation_chain` 的代码看起来不熟悉，请查看 LangChain 关于 [LangChain 表达式语言 (LCEL)](https://python.langchain.com/v0.1/docs/expression_language/)
+    的文档。
+- en: 'These are the primary changes to `GraphCypherQAChain` needed to implement dynamic
+    few-shot prompting. Next, we create an instance of `GraphCypherQAChain` to use
+    as a tool for the hospital agent:'
+  id: totrans-101
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这些是实施动态少量提示所需的对 `GraphCypherQAChain` 的主要更改。接下来，我们创建一个 `GraphCypherQAChain` 的实例，将其用作医院代理的工具：
+- en: '[PRE6]'
+  id: totrans-102
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE6]'
+- en: After importing dependencies and loading environment variables, we instantiate
+    a `Neo4jGraph` object that connects to our Neo4j database. We then define `cypher_example_index`
+    – a `Neo4jVector` object that connects to the vector index that stores example
+    Cypher queries.
+  id: totrans-103
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在导入依赖项和加载环境变量之后，我们实例化了一个`Neo4jGraph`对象，该对象连接到我们的Neo4j数据库。然后我们定义`cypher_example_index`
+    – 一个连接到存储示例Cypher查询的向量索引的`Neo4jVector`对象。
+- en: 'Here’s a description of each argument to `.from_existing_graph()`:'
+  id: totrans-104
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 下面是`.from_existing_graph()`的每个参数的描述：
+- en: '`embedding` – The embedding model used to embed our example natural language
+    queries. We’ll use `OpenAIEmbedding()`.'
+  id: totrans-105
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '`embedding` – 用于嵌入我们的示例自然语言查询的嵌入模型。我们将使用`OpenAIEmbedding()`。'
+- en: '`url`, `username`, `password` – Credentials needed to connect to the Neo4j
+    database.'
+  id: totrans-106
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '`url`、`username`、`password` – 连接到Neo4j数据库所需的凭据。'
+- en: '`index_name` – The name of the vector index. We’ll name our index *questions.*'
+  id: totrans-107
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '`index_name` – 向量索引的名称。我们将我们的索引命名为*questions*。'
+- en: '`node_label` – The name to give the nodes that store example queries. We’ll
+    name these nodes *Question.*'
+  id: totrans-108
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '`node_label` – 分配给存储示例查询的节点的名称。我们将这些节点命名为*问题*。'
+- en: '`text_node_property`—The name of the node property to give to the natural language
+    query/question. We’ll use *question.*'
+  id: totrans-109
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '`text_node_property`—分配给自然语言查询/问题的节点属性名称。我们将使用*问题*。'
+- en: '`embedding_node_property` – The name of the property that stores the embedded
+    question.'
+  id: totrans-110
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '`embedding_node_property` – 存储嵌入问题的属性名称。'
+- en: If the `index_name` doesn’t already exist in the graph, `.from_existing_graph()`
+    creates a new one. Otherwise, it references the existing index.
+  id: totrans-111
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如果`index_name`在图中不存在，`.from_existing_graph()`将创建一个新的索引。否则，它将引用现有的索引。
+- en: 'We then create a retriever object, `cypher_example_retriever`, from `cypher_example_index`
+    that we’ll use to search for semantically-relevant questions. By passing `search_kwargs={"k":
+    8}` to `.as_retriever()`, we instantiate a retriever that fetches the top 8 most
+    similar questions to the input. The `k` parameter can be tuned to optimize query
+    generation performance.'
+  id: totrans-112
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '然后，我们创建了一个检索器对象`cypher_example_retriever`，从`cypher_example_index`中创建，我们将使用它来搜索语义相关的问题。通过将`search_kwargs={"k":
+    8}`传递给`.as_retriever()`，我们实例化了一个检索器，它检索与输入最相似的8个问题。`k`参数可以调整以优化查询生成性能。'
+- en: 'After this, we define the prompt used by the Cypher generation LLM:'
+  id: totrans-113
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在此之后，我们定义了Cypher生成LLM使用的提示：
+- en: '[PRE7]'
+  id: totrans-114
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE7]'
+- en: The only difference between this prompt and the original is that we’ve included
+    a parameter, `example_queries`, that we’ll use to store the example Cypher queries
+    retrieved from the vector index. We also need to define a prompt to summarize
+    the Cypher query results as an answer to the user’s question, but we won’t cover
+    that here since it’s the same as in the original chain.
+  id: totrans-115
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 与原始提示的唯一区别是，我们包含了一个参数`example_queries`，我们将使用它来存储从向量索引检索到的示例Cypher查询。我们还需要定义一个提示来总结Cypher查询结果作为对用户问题的答案，但在这里我们不涉及，因为它与原始链中的相同。
+- en: 'Next, we instantiate the Cypher generation chain:'
+  id: totrans-116
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 接下来，我们实例化Cypher生成链：
+- en: '[PRE8]'
+  id: totrans-117
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE8]'
+- en: Here, we’ve instantiated a `GraphCypherQAChain` object and passed in the `cypher_example_retriever`
+    to retrieve semantically relevant Cypher query examples and inject them into the
+    prompt.
+  id: totrans-118
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在这里，我们实例化了一个`GraphCypherQAChain`对象，并将`cypher_example_retriever`传递给它以检索语义相关的Cypher查询示例并将它们注入到提示中。
+- en: Lastly, we include `hospital_cypher_chain` as a tool for the final chatbot agent.
+  id: totrans-119
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 最后，我们将`hospital_cypher_chain`作为工具包含在最终的聊天机器人代理中。
+- en: '[PRE9]'
+  id: totrans-120
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE9]'
+- en: Our chatbot agent can now call the `explore_hospital_database` tool with dynamic-few
+    shot prompting to answer questions requiring Cypher queries.
+  id: totrans-121
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们的聊天机器人代理现在可以使用动态的少样本提示调用`explore_hospital_database`工具来回答需要Cypher查询的问题。
+- en: Adding Cypher Examples
+  id: totrans-122
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 添加Cypher示例
+- en: 'To add Cypher examples to the `questions` index, we can use the retriever’s
+    `.add_texts()` method:'
+  id: totrans-123
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 要将Cypher示例添加到`questions`索引中，我们可以使用检索器的`.add_texts()`方法：
+- en: '[PRE10]'
+  id: totrans-124
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE10]'
+- en: Here, we connect to our Neo4j Cypher example index using `Neo4jVector.from_existing_graph()`.
+    We then add an example question and its corresponding Cypher query using `.add_texts()`.
+    The `texts` argument specifies the property we want to embed – the user’s natural
+    language question/query in this case. We also need to store the Cypher query as
+    metadata so that when searching for semantically similar questions, we extract
+    their corresponding Cypher queries.
+  id: totrans-125
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在这里，我们使用`Neo4jVector.from_existing_graph()`连接到我们的Neo4j Cypher示例索引。然后我们使用`.add_texts()`添加一个示例问题和相应的Cypher查询。`texts`参数指定了我们想要嵌入的属性——在这种情况下是用户的自然语言问题/查询。我们还需要将Cypher查询作为元数据存储，以便在搜索语义相似的问题时，我们可以提取它们对应的Cypher查询。
+- en: 'After running this, we should see a new `Question` node in the Neo4j database:'
+  id: totrans-126
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 运行此操作后，我们应该在 Neo4j 数据库中看到一个新的 `Question` 节点：
+- en: '![A Question node in the Neo4j database. Image by Author.](../Images/9c691de298680924277d59eb1920e67b.png)'
+  id: totrans-127
+  prefs: []
+  type: TYPE_IMG
+  zh: '![Neo4j 数据库中的问题节点。图片由作者提供。](../Images/9c691de298680924277d59eb1920e67b.png)'
+- en: A `Question node in the Neo4j database. Image by Author.`
+  id: totrans-128
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '`Neo4j 数据库中的问题节点。图片由作者提供。`'
+- en: This `Question` node has properties `id`, `question`, `cypher`, and `embedding`.
+    The `embedding` property is the vectorized version of the `question`, and it’s
+    what we search over when looking for relevant questions to the user’s input query.
+  id: totrans-129
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这个 `Question` 节点具有 `id`、`question`、`cypher` 和 `embedding` 属性。`embedding` 属性是
+    `question` 的向量版本，这是我们搜索与用户输入查询相关的相关问题时所使用的。
+- en: Now that we’ve built a Cypher generation chain that leverages dynamic few-shot
+    prompting, we need an easy way to provide it with examples – that’s what we’ll
+    cover next.
+  id: totrans-130
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 现在我们已经构建了一个利用动态少量提示的 Cypher 生成链，我们需要一种简单的方法来提供示例——这就是我们接下来要讨论的内容。
+- en: The Self-Service Portal
+  id: totrans-131
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 自助服务门户
+- en: Now that we’ve built a Cypher generation chain that leverages dynamic few-shot
+    prompting, we need an easy way to provide it with examples. Of course, we could
+    load a predefined dataset of example queries, but we also want to build a system
+    that allows us to correct query generation errors as they happen without having
+    to run or change any code. We can accomplish this with a self-service portal.
+  id: totrans-132
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 现在我们已经构建了一个利用动态少量提示的 Cypher 生成链，我们需要一种简单的方法来提供示例。当然，我们可以加载一个预定义的示例查询数据集，但我们还希望构建一个系统，允许我们在不运行或更改任何代码的情况下，随时纠正查询生成错误。我们可以通过自助门户来实现这一点。
+- en: '[**langchain_neo4j_rag_app/cypher_example_portal at main · hfhoffman1144/langchain_neo4j_rag_app**](https://github.com/hfhoffman1144/langchain_neo4j_rag_app/tree/main/cypher_example_portal)'
+  id: totrans-133
+  prefs:
+  - PREF_BQ
+  type: TYPE_NORMAL
+  zh: '[**langchain_neo4j_rag_app/cypher_example_portal at main · hfhoffman1144/langchain_neo4j_rag_app**](https://github.com/hfhoffman1144/langchain_neo4j_rag_app/tree/main/cypher_example_portal)'
+- en: 'The self-service portal is a UI that allows us to upload Cypher queries to
+    the vector index. To see how this might work, let’s ask the chatbot a question
+    that it currently can’t answer:'
+  id: totrans-134
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 自助服务门户是一个 UI，允许我们上传 Cypher 查询到向量索引。为了了解这可能如何工作，让我们向聊天机器人提问一个它目前无法回答的问题：
+- en: '![Asking the Hospital System Chatbot a question it can''t answer. Image by
+    Author.](../Images/05f6516863dff25693e4b6ea46bbe332.png)'
+  id: totrans-135
+  prefs: []
+  type: TYPE_IMG
+  zh: '![向医院系统聊天机器人提问它无法回答的问题。图片由作者提供。](../Images/05f6516863dff25693e4b6ea46bbe332.png)'
+- en: Asking the Hospital System Chatbot a question it can’t answer. Image by Author.
+  id: totrans-136
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 向医院系统聊天机器人提问它无法回答的问题。图片由作者提供。
+- en: 'If we know how to answer this question, we can use the self-service portal
+    to update the Cypher example vector index:'
+  id: totrans-137
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如果我们知道如何回答这个问题，我们可以使用自助服务门户来更新 Cypher 示例向量索引：
+- en: '![The Cypher Example Self-Service Portal. Image by Author.](../Images/550a9ef254039e052e8c3ed396ae97bb.png)'
+  id: totrans-138
+  prefs: []
+  type: TYPE_IMG
+  zh: '![Cypher 示例自助服务门户。图片由作者提供。](../Images/550a9ef254039e052e8c3ed396ae97bb.png)'
+- en: The Cypher Example Self-Service Portal. Image by Author.
+  id: totrans-139
+  prefs: []
+  type: TYPE_NORMAL
+  zh: Cypher 示例自助服务门户。图片由作者提供。
+- en: In this first input box, we enter the question the chatbot can’t generate a
+    correct Cypher query. To show that the LLM isn’t just copying example queries,
+    we’ve slightly changed the question.
+  id: totrans-140
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在这个第一个输入框中，我们输入聊天机器人无法生成正确 Cypher 查询的问题。为了表明 LLM 并不仅仅是复制示例查询，我们稍微改变了问题的内容。
+- en: 'In the second input box, we enter the Cypher query that helps the LLM answer
+    this question. Next, we press the *Validate* button to execute input checks:'
+  id: totrans-141
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在第二个输入框中，我们输入帮助 LLM 回答这个问题的 Cypher 查询。然后，我们按下 *验证* 按钮以执行输入检查：
+- en: '![Cypher Example Self-Service Portal input checks. Image by Author.](../Images/0733deac18d2363f16075d4ca4175044.png)'
+  id: totrans-142
+  prefs: []
+  type: TYPE_IMG
+  zh: '![Cypher 示例自助门户输入检查。图片由作者提供。](../Images/0733deac18d2363f16075d4ca4175044.png)'
+- en: Cypher Example Self-Service Portal input checks. Image by Author.
+  id: totrans-143
+  prefs: []
+  type: TYPE_NORMAL
+  zh: Cypher 示例自助门户输入检查。图片由作者提供。
+- en: The first input check informs us that the example question doesn’t exist in
+    the vector index, so we’re not adding a duplicate. The self-service portal then
+    executes the query to ensure it’s valid. Lastly, the portal displays an existing
+    example question that has the highest semantic similarity to the example question
+    we want to upload. This allows us to verify that we’re not uploading an example
+    question with the same semantic meaning as an existing question.
+  id: totrans-144
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 第一个输入检查通知我们示例问题不存在于向量索引中，因此我们不会添加重复项。然后，自助服务门户执行查询以确保其有效性。最后，门户显示与我们要上传的示例问题具有最高语义相似性的现有示例问题。这允许我们验证我们不会上传与现有问题具有相同语义意义的示例问题。
+- en: 'After we press the *Upload* button, the example question is added to the index:'
+  id: totrans-145
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在我们按下 *上传* 按钮后，示例问题被添加到索引中：
+- en: '![Cypher Example Self-Service Portal submitted question. Image by Author.](../Images/91f5535d483da692ad9b008fa9366fe0.png)'
+  id: totrans-146
+  prefs: []
+  type: TYPE_IMG
+  zh: '![Cypher 示例自助门户提交的问题。图片由作者提供。](../Images/91f5535d483da692ad9b008fa9366fe0.png)'
+- en: Cypher Example Self-Service Portal submitted question. Image by Author.
+  id: totrans-147
+  prefs: []
+  type: TYPE_NORMAL
+  zh: Cypher 示例自助门户提交的问题。图片由作者提供。
+- en: 'Now we can go back to the chatbot and ask the same question it previously wasn’t
+    able to answer:'
+  id: totrans-148
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 现在，我们可以回到聊天机器人，询问它之前无法回答的相同问题：
+- en: '![This Hospital System Chatbot successfully answering a question because of
+    dynamic few-shot prompting. Image by Author.](../Images/eea6df5764c87446520f88e7fcaa786f.png)'
+  id: totrans-149
+  prefs: []
+  type: TYPE_IMG
+  zh: '![这家医院系统聊天机器人成功回答一个问题，归功于动态的少样本提示。图片由作者提供。](../Images/eea6df5764c87446520f88e7fcaa786f.png)'
+- en: This Hospital System Chatbot successfully answering a question because of dynamic
+    few-shot prompting. Image by Author.
+  id: totrans-150
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这家医院系统聊天机器人成功回答一个问题，归功于动态的少样本提示。图片由作者提供。
+- en: 'Nice! The Cypher example retriever successfully extracted and injected our
+    new example into the prompt, allowing the Cypher generation chain to generate
+    the correct query. We can also ask slight variations of the example question to
+    see how the chatbot responds:'
+  id: totrans-151
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 太棒了！Cypher 示例检索器成功提取并注入了我们的新示例到提示中，允许 Cypher 生成链生成正确的查询。我们还可以询问示例问题的微小变化，以查看聊天机器人的响应：
+- en: '![This Hospital System Chatbot successfully answering questions because of
+    dynamic few-shot prompting. Image by Author.](../Images/6ded1fefa4a030b56698b15f504fceed.png)'
+  id: totrans-152
+  prefs: []
+  type: TYPE_IMG
+  zh: '![这家医院系统聊天机器人成功回答问题，归功于动态的少样本提示。图片由作者提供。](../Images/6ded1fefa4a030b56698b15f504fceed.png)'
+- en: This Hospital System Chatbot successfully answering questions because of dynamic
+    few-shot prompting. Image by Author.
+  id: totrans-153
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这家医院系统聊天机器人成功回答问题，归功于动态的少样本提示。图片由作者提供。
+- en: By adding one example to the index, we’ve enabled the chatbot to correctly respond
+    to a new class of questions. Imagine how much we could improve the performance
+    by adding more examples!
+  id: totrans-154
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 通过向索引中添加一个示例，我们已经使聊天机器人能够正确地回答一类新的问题。想象一下，如果我们添加更多示例，我们能够提高多少性能！
+- en: Considerations and Closing Remarks
+  id: totrans-155
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 考虑事项和结束语
+- en: In this tutorial, we improved the Hospital System Chatbot by implementing dynamic
+    few-shot prompting for Cypher query generation. This enhancement allows the chatbot
+    to generate more accurate and relevant Cypher queries by dynamically selecting
+    and injecting example queries into the prompt based on the user’s current natural
+    language query.
+  id: totrans-156
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在本教程中，我们通过为 Cypher 查询生成实现动态的少样本提示，改进了医院系统聊天机器人。这一改进允许聊天机器人通过根据用户的当前自然语言查询动态选择和注入示例查询到提示中，从而生成更准确和相关的
+    Cypher 查询。
+- en: 'Key Considerations:'
+  id: totrans-157
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 关键考虑事项：
+- en: '**Context Window Limitations**: While dynamic few-shot prompting helps alleviate
+    the issue of context window limitations by only including relevant examples, it’s
+    still essential to monitor and manage the size of the prompt to ensure it remains
+    within the LLM’s context window.'
+  id: totrans-158
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '**上下文窗口限制**：虽然动态的少样本提示通过仅包括相关示例有助于缓解上下文窗口限制的问题，但仍然非常重要的是监控和管理提示的大小，以确保它保持在
+    LLM 的上下文窗口内。'
+- en: '**Quality of Examples**: The accuracy of query generation heavily relies on
+    the quality and relevance of the example queries stored in the vector index. Continuously
+    curating and updating the example set is crucial for maintaining and improving
+    performance.'
+  id: totrans-159
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '**示例质量**：查询生成的准确性严重依赖于存储在向量索引中的示例查询的质量和相关性。持续地整理和更新示例集对于维持和改进性能至关重要。'
+- en: '**Security**: Ensure that the database connection used by the chatbot has narrowly-scoped
+    credentials to prevent any unauthorized data access or modifications. Implementing
+    robust security measures is essential for protecting sensitive data.'
+  id: totrans-160
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '**安全性**：确保聊天机器人使用的数据库连接具有狭窄范围的凭证，以防止任何未经授权的数据访问或修改。实施强大的安全措施对于保护敏感数据至关重要。'
+- en: '**User Feedback Loop**: Implementing a self-service portal allows users to
+    provide feedback and correct errors in query generation, creating a continuous
+    improvement loop that enhances the chatbot’s capabilities over time.'
+  id: totrans-161
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '**用户反馈循环**：实施自助门户允许用户提供反馈并纠正查询生成中的错误，创建一个持续改进的循环，随着时间的推移增强聊天机器人的能力。'
+- en: '**Performance Monitoring**: Implementing monitoring tools to track the performance
+    and accuracy of the query generation process can help identify areas for improvement
+    and ensure the chatbot meets user expectations.'
+  id: totrans-162
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '**性能监控**：实施监控工具以跟踪查询生成过程的表现和准确性，有助于识别改进领域并确保聊天机器人满足用户期望。'
+- en: By implementing dynamic few-shot prompting and continuously iterating on the
+    system, we can build a more accurate, reliable, and production-ready Hospital
+    System Chatbot. This approach not only enhances the chatbot’s current performance
+    but also provides a framework for ongoing improvement and scalability.
+  id: totrans-163
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 通过实现动态的少样本提示并持续迭代系统，我们可以构建一个更准确、更可靠且适用于生产的医院系统聊天机器人。这种方法不仅提升了聊天机器人的当前性能，还提供了一个持续改进和可扩展性的框架。
+- en: References
+  id: totrans-164
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 参考文献
+- en: '*Build an LLM RAG Chatbot With LangChain –* [https://realpython.com/build-llm-rag-chatbot-with-langchain/](https://realpython.com/build-llm-rag-chatbot-with-langchain/)'
+  id: totrans-165
+  prefs:
+  - PREF_OL
+  type: TYPE_NORMAL
+  zh: '*使用LangChain构建LLM RAG聊天机器人 –* [https://realpython.com/build-llm-rag-chatbot-with-langchain/](https://realpython.com/build-llm-rag-chatbot-with-langchain/)'

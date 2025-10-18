@@ -1,751 +1,893 @@
-- en: Improving the Analysis of Object (or Cell) Counts with Lots of Zeros
+- en: 'Temporal-Difference Learning: Combining Dynamic Programming and Monte Carlo
+    Methods for Reinforcement Learning'
   id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
-  zh: 改善含有大量零值的对象（或细胞）计数分析
-- en: 原文：[https://towardsdatascience.com/improving-the-analysis-of-object-or-cells-counts-with-lots-of-zeros-f343d1430637?source=collection_archive---------6-----------------------#2024-04-27](https://towardsdatascience.com/improving-the-analysis-of-object-or-cells-counts-with-lots-of-zeros-f343d1430637?source=collection_archive---------6-----------------------#2024-04-27)
+  zh: 时间差分学习：结合动态规划和蒙特卡洛方法进行强化学习
+- en: 原文：[https://towardsdatascience.com/temporal-difference-learning-combining-dynamic-programming-and-monte-carlo-methods-for-e0c2f0829a51](https://towardsdatascience.com/temporal-difference-learning-combining-dynamic-programming-and-monte-carlo-methods-for-e0c2f0829a51)
   id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
-  zh: 原文：[https://towardsdatascience.com/improving-the-analysis-of-object-or-cells-counts-with-lots-of-zeros-f343d1430637?source=collection_archive---------6-----------------------#2024-04-27](https://towardsdatascience.com/improving-the-analysis-of-object-or-cells-counts-with-lots-of-zeros-f343d1430637?source=collection_archive---------6-----------------------#2024-04-27)
-- en: An approach using hurdle and zero-inflated models with brms
+  zh: 原文：[https://towardsdatascience.com/temporal-difference-learning-combining-dynamic-programming-and-monte-carlo-methods-for-e0c2f0829a51](https://towardsdatascience.com/temporal-difference-learning-combining-dynamic-programming-and-monte-carlo-methods-for-e0c2f0829a51)
+- en: 'We continue our deep dive of Sutton’s book "Reinforcement Learning: An Introduction"
+    [1], and in this post introduce Temporal-Difference (TD) Learning, which is Chapter
+    6 of said work.'
   id: totrans-2
-  prefs:
-  - PREF_H2
+  prefs: []
   type: TYPE_NORMAL
-  zh: 使用brms的障碍模型和零膨胀模型方法
-- en: '[](https://medium.com/@damanrique?source=post_page---byline--f343d1430637--------------------------------)[![Daniel
-    Manrique-Castano](../Images/06f857ae6e82688113f1089c7f03be88.png)](https://medium.com/@damanrique?source=post_page---byline--f343d1430637--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--f343d1430637--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--f343d1430637--------------------------------)
-    [Daniel Manrique-Castano](https://medium.com/@damanrique?source=post_page---byline--f343d1430637--------------------------------)'
+  zh: 我们继续深入探讨Sutton的书籍《强化学习：入门》[1]，并在本文中介绍时间差分（TD）学习，这是该书的第6章。
+- en: 'TD learning can be viewed as a combination of [Dynamic Programming (DP)](https://towardsdatascience.com/introducing-markov-decision-processes-setting-up-gymnasium-environments-and-solving-them-via-e806c36dc04f)
+    and [Monte Carlo (MC) methods](https://towardsdatascience.com/monte-carlo-methods-for-solving-reinforcement-learning-problems-ff8389d46a3e),
+    which we introduced in the previous two posts, and marks an important milestone
+    in the field of Reinforcement Learning (RL) – combining the strength of aforementioned
+    methods: TD learning does not need a model and learns from experience alone, similar
+    to MC, but also "bootstraps" – uses previously established estimates – similar
+    to DP.'
   id: totrans-3
   prefs: []
   type: TYPE_NORMAL
-  zh: '[](https://medium.com/@damanrique?source=post_page---byline--f343d1430637--------------------------------)[![Daniel
-    Manrique-Castano](../Images/06f857ae6e82688113f1089c7f03be88.png)](https://medium.com/@damanrique?source=post_page---byline--f343d1430637--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--f343d1430637--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--f343d1430637--------------------------------)
-    [Daniel Manrique-Castano](https://medium.com/@damanrique?source=post_page---byline--f343d1430637--------------------------------)'
-- en: ·Published in [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--f343d1430637--------------------------------)
-    ·13 min read·Apr 27, 2024
+  zh: TD学习可以看作是[动态规划（DP）](https://towardsdatascience.com/introducing-markov-decision-processes-setting-up-gymnasium-environments-and-solving-them-via-e806c36dc04f)和[蒙特卡洛（MC）方法](https://towardsdatascience.com/monte-carlo-methods-for-solving-reinforcement-learning-problems-ff8389d46a3e)的结合，这些方法我们在前两篇文章中已经介绍过，并在强化学习（RL）领域标记了一个重要的里程碑——结合上述方法的优势：TD学习不需要模型，仅从经验中学习，类似于MC，但也“自举”——使用先前建立的估计，类似于DP。
+- en: '![Photo by Brooke Campbell on Unsplash](../Images/eb52f35560f6ca7920f5aa29ea850512.png)'
   id: totrans-4
   prefs: []
-  type: TYPE_NORMAL
-  zh: ·发表于[Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--f343d1430637--------------------------------)
-    ·13分钟阅读·2024年4月27日
-- en: --
+  type: TYPE_IMG
+  zh: '![由Brooke Campbell在Unsplash上的照片](../Images/eb52f35560f6ca7920f5aa29ea850512.png)'
+- en: Photo by [Brooke Campbell](https://unsplash.com/@bcampbell?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
+    on [Unsplash](https://unsplash.com/photos/brass-colored-analog-clock-Rw2-Y0nSIKQ?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)
   id: totrans-5
   prefs: []
   type: TYPE_NORMAL
-  zh: --
-- en: '![](../Images/7ca3306348a80ac2c32c3bb56be3f0cd.png)'
+  zh: 由[Brooke Campbell](https://unsplash.com/@bcampbell?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)在[Unsplash](https://unsplash.com/photos/brass-colored-analog-clock-Rw2-Y0nSIKQ?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash)上的照片
+- en: Here, we will introduce this family of methods, both from a theoretical standpoint
+    but also showing relevant practical algorithms, such as Q-learning – accompanied
+    with Python code. As usual, all code can be found on [GitHub](https://github.com/hermanmichaels/rl_book).
   id: totrans-6
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/7ca3306348a80ac2c32c3bb56be3f0cd.png)'
-- en: NeuN and GFAP staining in a mouse brain following cerebral ischemia. [Manrique-Castano
-    et al](https://www.biorxiv.org/content/10.1101/2023.10.04.560910v1). (2024) (CC-BY).
+  type: TYPE_NORMAL
+  zh: 在这里，我们将从理论角度介绍这一系列方法，同时展示相关的实际算法，例如Q学习——附带Python代码。像往常一样，所有代码都可以在[GitHub](https://github.com/hermanmichaels/rl_book)上找到。
+- en: 'We begin with an introduction and motivation, and then start with the prediction
+    problem – similar to the previous posts. Then, we dive deeper in the theory and
+    discuss which solution TD learning finds. Following that, we move to the control
+    problem, and present a sequence of fundamental algorithms: Sarsa, Q-learning,
+    Expected Sarsa and Double Q-learning. We conclude the post with some practical
+    tips.'
   id: totrans-7
   prefs: []
   type: TYPE_NORMAL
-  zh: 小鼠大脑中，脑缺血后NeuN和GFAP的染色。[Manrique-Castano et al](https://www.biorxiv.org/content/10.1101/2023.10.04.560910v1)。
-    (2024) (CC-BY)。
-- en: Counting is a fundamental task in biomedical research, particularly when analyzing
-    cell populations. Imagine staring at countless cells within a tiny brain region
-    — sometimes numbering in the hundreds or thousands. Yet, in other areas, these
-    numbers may dwindle to few or even none.
+  zh: 我们从介绍和动机开始，然后从预测问题开始——类似于之前的文章。然后，我们深入理论，讨论TD学习找到的解决方案。随后，我们转向控制问题，并展示了一系列基本算法：Sarsa、Q学习、期望Sarsa和双Q学习。我们以一些实用技巧结束本文。
+- en: Introduction to Temporal-Difference Learning
   id: totrans-8
-  prefs: []
+  prefs:
+  - PREF_H2
   type: TYPE_NORMAL
-  zh: 计数是生物医学研究中的一项基本任务，特别是在分析细胞群体时。试想一下，凝视在一个微小的大脑区域内数不清的细胞——有时其数量达到数百甚至数千。然而，在其他区域，这些数量可能会减少到几乎没有。
-- en: The challenge arises in how we analyze these counts. For large numbers, linear
-    models, which assume a normal distribution, often serve as a reasonable approximation.
-    Though not optimal, they provide a logical framework for initial analysis. However,
-    the scenario shifts dramatically when cell counts are low or predominantly zeros.
-    Here, traditional linear models (like those t-tests we run in GraphPad) falter,
-    losing their effectiveness and relevance.
+  zh: 时间差分学习简介
+- en: 'As already stated, TD methods can be viewed as a combination of DP and MC.
+    Let’s quickly recap these: **DP methods** require a model, and iteratively aim
+    to improve their estimate of the value function. For this, they turn the Bellman
+    equation into an update rule, and compute:'
   id: totrans-9
   prefs: []
   type: TYPE_NORMAL
-  zh: 挑战出现在我们如何分析这些计数值上。对于大数值，假设正态分布的线性模型通常可以作为合理的近似。虽然不是最优的，它们为初步分析提供了一个逻辑框架。然而，当细胞计数较低或主要为零时，情况会发生显著变化。在这种情况下，传统的线性模型（例如我们在GraphPad中运行的t检验）会失效，失去其有效性和相关性。
-- en: As researchers, we must strive for better, going beyond t-tests and ANOVAs.
-    This post aims to explore alternative statistical methods that more accurately
-    reflect the realities of our data, especially when dealing with low or zero counts.
-    By embracing more fitted approaches, we can enhance the precision of our findings
-    and deepen our understanding of our cell populations.
+  zh: 如前所述，TD方法可以看作是DP和MC的结合。让我们快速回顾一下：**DP方法**需要一个模型，并迭代地试图改进其对价值函数的估计。为此，他们将Bellman方程转化为一个更新规则，并计算：
+- en: '![Image from [1]](../Images/8b029d64664ae42498d64f5c0eec4d14.png)'
   id: totrans-10
   prefs: []
-  type: TYPE_NORMAL
-  zh: 作为研究人员，我们必须追求更好的方法，超越t检验和方差分析（ANOVA）。本文旨在探索更准确反映我们数据现实的替代统计方法，特别是在处理低计数或零计数时。通过采用更适合的方法，我们可以提高研究结果的精确度，深化对细胞群体的理解。
-- en: First, let’s load the necessary libraries and create a visual theme for our
-    plots.
+  type: TYPE_IMG
+  zh: '![来自[1]的图片](../Images/8b029d64664ae42498d64f5c0eec4d14.png)'
+- en: Image from [1]
   id: totrans-11
   prefs: []
   type: TYPE_NORMAL
-  zh: 首先，让我们加载必要的库，并为我们的图表创建一个视觉主题。
-- en: '[PRE0]'
+  zh: 来自[1]的图片
+- en: That is, they use the previously estimated value function as a starting point
+    for an updated estimate – averaging over all actions and the corresponding returns
+    plus the previous value estimate – they *bootstrap*.
   id: totrans-12
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE0]'
-- en: What is the issue with counting zeros?
-  id: totrans-13
-  prefs:
-  - PREF_H1
   type: TYPE_NORMAL
-  zh: 计数零值有什么问题？
-- en: In many studies, like the one shown in the graph by ([*1*](#ref-baraibar2020)),
-    we encounter the challenge of low cell counts, particularly where one group —
-    marked here in black — appears to be dominated by zero counts. This scenario is
-    not uncommon in biomedical literature, where straightforward linear models are
-    frequently applied to analyze such data.
+  zh: 也就是说，他们使用先前估计的价值函数作为更新估计的起点——对所有动作及其相应的回报以及先前价值估计进行平均——他们进行“自举”。
+- en: 'Conversely, **MC methods** can learn from experience alone, which is a stunning
+    realization. To do so, they play out full episodes, and then estimate a value
+    function by "simply" averaging the observed returns:'
+  id: totrans-13
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 相反，**MC方法**可以仅从经验中学习，这是一个惊人的认识。为了做到这一点，它们会播放完整的剧集，然后通过“简单地”平均观察到的回报来估计一个价值函数：
+- en: '![Image from [1]](../Images/e42e0ed2365f05c906db240ff18655c1.png)'
   id: totrans-14
   prefs: []
-  type: TYPE_NORMAL
-  zh: 在许多研究中，比如图表中显示的（[*1*](#ref-baraibar2020)），我们会遇到低细胞计数的挑战，特别是在其中一个组——这里标为黑色——似乎被零计数所主导。这种情况在生物医学文献中并不罕见，简单的线性模型通常被用来分析这些数据。
-- en: '![](../Images/03b18f75422dabf28c42ebb43ddf279f.png)'
+  type: TYPE_IMG
+  zh: 图片来自[1]
+- en: Image from [1]
   id: totrans-15
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/03b18f75422dabf28c42ebb43ddf279f.png)'
-- en: 'Figure 1: CD3+ cells by Baraibar et. al (2020) (CC-BY)'
+  type: TYPE_NORMAL
+  zh: 图片来自[1]
+- en: 'TD methods kind of combine the best of both worlds: they bootstrap, i.e. can
+    be implemented fully incremental – but do not need a model of the environment
+    and learn from experience alone, too. A simple update rule could be:'
   id: totrans-16
   prefs: []
   type: TYPE_NORMAL
-  zh: 图1：CD3+细胞，Baraibar等人（2020）（CC-BY）
-- en: However, the use of these models in cases of low or zero counts can be problematic.
-    Without access to the original datasets — which researchers often do not share
-    — it’s difficult to evaluate the efficacy of the analysis fully. To better understand
-    this issue, let’s consider a separate dataset from my own research. Several years
-    ago, I undertook the task of counting BrdU+ cells following an ischemic event
-    in a specific brain area called the subventricular zone (SVZ). This particular
-    experience inclined me to evaluate more suitable statistical approaches.
+  zh: TD方法似乎结合了两个世界的优点：它们自举，即可以完全增量实现——但不需要环境模型，也可以仅从经验中学习。一个简单的更新规则可以是：
+- en: '![Image from [1]](../Images/7c754ef40919009eef8fde5bd03eaf5e.png)'
   id: totrans-17
   prefs: []
-  type: TYPE_NORMAL
-  zh: 然而，在低计数或零计数的情况下使用这些模型可能会存在问题。如果没有访问原始数据集——这也是研究人员通常不分享的——就很难全面评估分析的有效性。为了更好地理解这个问题，我们来看一下我自己研究中的一个独立数据集。几年前，我承担了在一个名为室管区（SVZ）的特定脑区内进行缺血事件后BrdU+细胞计数的任务。这一经历让我倾向于评估更合适的统计方法。
-- en: 'These are the data:'
+  type: TYPE_IMG
+  zh: '![图片来自[1]](../Images/7c754ef40919009eef8fde5bd03eaf5e.png)'
+- en: Image from [1]
   id: totrans-18
   prefs: []
   type: TYPE_NORMAL
-  zh: 这些是数据：
-- en: '[PRE1]'
+  zh: 图片来自[1]
+- en: 'For this, we could sample episodes following some policy, and after every observed
+    return we would update our value estimate as a weighted sum of the previous estimate
+    and the value we now believe to be more accurate: the observed reward plus the
+    estimated value of the next state.'
   id: totrans-19
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE1]'
-- en: '![](../Images/fc557806dbde71b37b57f919be9b7ea2.png)'
+  type: TYPE_NORMAL
+  zh: 为了做到这一点，我们可以采样遵循某些策略的剧集，并在每次观察到的回报后，将我们的价值估计更新为先前估计和我们现在认为更准确的价值的加权总和：观察到的奖励加上下一个状态的估计价值。
+- en: 'We will encounter the quantity on the right multiple times from here on, it
+    is the *TD error*:'
   id: totrans-20
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/fc557806dbde71b37b57f919be9b7ea2.png)'
-- en: 'We can visualize that the contralateral hemisphere has a lot of null cell counts.
-    We can have a better angle if we use a boxplot:'
+  type: TYPE_NORMAL
+  zh: 从现在开始，我们将多次遇到右边的这个量，它是*TD误差*：
+- en: '![Image from [1]](../Images/315bae78e659fba9255e8d9264bfe88c.png)'
   id: totrans-21
   prefs: []
-  type: TYPE_NORMAL
-  zh: 我们可以通过可视化看到，对侧半球有大量的零细胞计数。如果我们使用箱型图，可以获得更清晰的角度：
-- en: '[PRE2]'
+  type: TYPE_IMG
+  zh: '![图片来自[1]](../Images/315bae78e659fba9255e8d9264bfe88c.png)'
+- en: Image from [1]
   id: totrans-22
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE2]'
-- en: '![](../Images/1f2ef5bb688bbce545181496a6029bc4.png)'
+  type: TYPE_NORMAL
+  zh: 图片来自[1]
+- en: TD Prediction
   id: totrans-23
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/1f2ef5bb688bbce545181496a6029bc4.png)'
-- en: 'Figure 2: Cell counts by hemisphere'
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: TD预测
+- en: 'Let’s put this together to a first prediction algorithm, dubbed *TD(0)*:'
   id: totrans-24
   prefs: []
   type: TYPE_NORMAL
-  zh: 图2：按半球划分的细胞计数
-- en: '[Figure 2](#fig-EDA) vividly illustrates the substantial disparities in cell
-    counts across hemispheres. To examine what happens when we apply a typical (and
-    horrific) linear model to such data, we’ll proceed with a practical demonstration
-    using the `brms`. This will help us understand the effects of these variations
-    when analyzed under a traditional framework predicated on normal distribution
-    assumptions.'
+  zh: 让我们将这些组合成一个初步的预测算法，称为*TD(0)*：
+- en: '![Image from [1]](../Images/f03dbeed21afd205e2944e847084ad70.png)'
   id: totrans-25
   prefs: []
-  type: TYPE_NORMAL
-  zh: '[图2](#fig-EDA)生动地展示了半球之间在细胞计数上的显著差异。为了研究当我们将典型（而可怕的）线性模型应用于此类数据时会发生什么，我们将通过使用`brms`进行实践演示。这将帮助我们理解在传统框架下，基于正态分布假设对这些变异进行分析时的影响。'
-- en: 'In this example, I’ll fit a linear model where the factor variable “hemisphere”
-    is the sole predictor of the cell counts:'
+  type: TYPE_IMG
+  zh: 图片来自[1]
+- en: Image from [1]
   id: totrans-26
   prefs: []
   type: TYPE_NORMAL
-  zh: 在这个示例中，我将拟合一个线性模型，其中因子变量“hemisphere”是唯一的细胞计数预测变量：
-- en: '[PRE3]'
+  zh: 图片来自[1]
+- en: 'This should formalize what we introduced in the previous paragraph: goal is
+    estimating the value function for a policy π. To do so, we generate episodes following
+    this policy, and update the value estimate with the formula introduced above –
+    until we are satisfied with the accuracy of the estimate (e.g. until convergence).'
   id: totrans-27
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE3]'
-- en: 'Are you willing to bet on what the results will be? Let’s find out:'
+  type: TYPE_NORMAL
+  zh: 这应该正式化我们在上一段中介绍的内容：目标是估计策略π的价值函数。为此，我们生成遵循此策略的剧集，并使用上面介绍的计算公式更新价值估计——直到我们对估计的准确性满意（例如，直到收敛）。
+- en: Above method is called TD(0) – or one-step TD – because we do one step in the
+    environment and immediately update our value estimate. Later in the book Sutton
+    introduces *n-step TD* and *TD(λ)*, which seamlessly unify DP and MC methods.
   id: totrans-28
   prefs: []
   type: TYPE_NORMAL
-  zh: 你敢打赌结果会是什么吗？我们来看看：
-- en: '![](../Images/ef819bf385242f34194a1aac4ad0180e.png)'
+  zh: 上述方法被称为TD(0)——或一步TD——因为我们只进行了一步的环境操作，并立即更新我们的价值估计。在本书的后面，Sutton介绍了*n步TD*和*TD(λ)*，它们无缝地统一了DP和MC方法。
+- en: To conclude this section, let’s re-iterate why TD methods are advantageous.
+    First, assuming access to a (complete) model of the environment, as is required
+    by DP, is a strong assumption. Thus, learning from experience alone is great.
+    However, waiting for full episodes to finish, as is done by MC – is another heavy
+    burden on the algorithm. Just think of some long games, such as Go – playing out
+    each game termination is (near) infeasible – which explains the advantage of bootstrapping.
   id: totrans-29
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/ef819bf385242f34194a1aac4ad0180e.png)'
-- en: If you like, you can fit a frequentist (OLS) model with `lm` and you will certainly
-    get the same results. In these results, the intercept represents an estimate of
-    cell counts for the contralateral hemisphere, which serves as our reference group.
-    However, a significant inconsistency arises when employing a normal distribution
-    for data that includes numerous zero counts or values close to zero. In such cases,
-    the model is inappropriately “forced” to predict that cell counts in our hemisphere
-    could be negative, such as -1 to -2 cells, with a confidence interval ranging
-    from -1.5 to 3.7\. This prediction is fundamentally flawed because it disregards
-    the intrinsic nature of cells as entities that can only assume non-negative integer
-    values.
-  id: totrans-30
-  prefs: []
   type: TYPE_NORMAL
-  zh: 如果你愿意，你可以使用`lm`拟合一个频率学派（OLS）模型，肯定会得到相同的结果。在这些结果中，截距代表对侧半球的细胞计数估计，作为我们的参考组。然而，当使用正态分布处理包含大量零计数或接近零值的数据时，会出现显著的不一致性。在这种情况下，模型会“不恰当地”预测我们半球的细胞计数可能是负值，例如-1到-2个细胞，并且置信区间范围为-1.5到3.7。这种预测是根本性错误的，因为它忽视了细胞作为只能取非负整数值的实体的固有性质。
-- en: This issue stems from the fact that our model, in its current form, does not
-    comprehend the true characteristics of the data it’s handling. Instead, it merely
-    follows our directives — albeit incorrectly — to fit the data to a linear model.
-    This common oversight often leads researchers to further exacerbate the problem
-    by applying t-tests and ANOVAs, thereby superimposing additional analysis onto
-    a model that is fundamentally unsound. It is imperative that we, as researchers,
-    recognize and harness our capabilities and tools to develop and utilize more appropriate
-    and logically sound modeling methods that respect the inherent properties of our
-    data.
+  zh: 为了总结本节，让我们重申TD方法的优势。首先，假设可以访问环境的（完整）模型，这是DP所要求的，这是一个强烈的假设。因此，仅从经验中学习是很好的。然而，像MC那样等待完整剧集完成，对算法来说是一个沉重的负担。想想一些长游戏，比如围棋——完成每一场比赛的结束几乎是不可能的——这解释了自举的优势。
+- en: Convergence of TD(0)
+  id: totrans-30
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: TD(0)的收敛性
+- en: 'Let’s now analyze TD a bit closer – and especially answer the questions: does
+    it converge? And if yes, to which solution? The first question we won’t answer
+    in detail here, but instead just give the answer: yes – TD methods converge, and
+    they converge to a satisfying solution. A solution we will now describe. Surprisingly,
+    the found solution is different to what for example MC methods find.'
   id: totrans-31
   prefs: []
   type: TYPE_NORMAL
-  zh: 这个问题源于我们的模型在当前形式下无法理解它所处理的数据的真实特征。相反，它仅仅按照我们的指令——尽管是错误的——将数据拟合到线性模型中。这种常见的疏忽常常导致研究人员通过应用t检验和方差分析（ANOVA）进一步加剧问题，从而在一个本质上不合理的模型上叠加额外的分析。作为研究人员，我们必须认识到并利用我们的能力和工具，开发和使用更合适、逻辑上更合理的建模方法，尊重数据的固有特性。
-- en: Let’s plot the results using the great `TidyBayes` package ([*2*](#ref-tidybayes))
-    by the great [Matthew Kay](https://www.mjskay.com/)
+  zh: 现在我们更详细地分析一下TD——特别是回答以下问题：它是否收敛？如果是，收敛到哪个解？第一个问题我们不会在这里详细回答，而是直接给出答案：是的——TD方法收敛，并且它们收敛到一个令人满意的解。我们将现在描述这个解。令人惊讶的是，找到的解与例如MC方法找到的解不同。
+- en: For this, assume we have some fixed dataset of episodes we sample from – and
+    we iteratively feed these in batches to our algorithm until convergence – we call
+    this a "batched" setup (for non-batched TD(0), the solution is not exactly the
+    same – but we optimize towards the same direction).
   id: totrans-32
   prefs: []
   type: TYPE_NORMAL
-  zh: 让我们使用伟大的`TidyBayes`包（[*2*](#ref-tidybayes)）绘制结果，作者是伟大的[Matthew Kay](https://www.mjskay.com/)
-- en: '[PRE4]'
+  zh: 对于这一点，假设我们有一些固定的数据集，我们从这些数据集中采样——然后我们迭代地将这些数据批量输入到我们的算法中，直到收敛——我们称这种设置为“批量设置”（对于非批量的TD(0)，解决方案并不完全相同——但我们优化的是相同的方向）。
+- en: 'We will deduce this using the example given in [1]. Assume, you observe the
+    following episodes from some (unknown) MDP:'
   id: totrans-33
   prefs: []
-  type: TYPE_PRE
-  zh: '[PRE4]'
-- en: '![](../Images/c06d291722fd2e60a45af8adc86ee81b.png)'
+  type: TYPE_NORMAL
+  zh: 我们将使用[1]中给出的例子来推导这一点。假设，你观察到了以下来自某个（未知）MDP的场景：
+- en: '![Image from [1]](../Images/a33d8cfb01261cbdf3693f90f852680f.png)'
   id: totrans-34
   prefs: []
   type: TYPE_IMG
-  zh: '![](../Images/c06d291722fd2e60a45af8adc86ee81b.png)'
-- en: 'Figure 3: Posterior distribution for cell counts by hemisphere'
+  zh: '![图像来自[1]](../Images/a33d8cfb01261cbdf3693f90f852680f.png)'
+- en: Image from [1]
   id: totrans-35
   prefs: []
   type: TYPE_NORMAL
-  zh: 图 3：按半球划分的细胞计数的后验分布
-- en: 'We can also see this inconsistency if we perform `pp_check` to compare the
-    observations with the model predictions:'
+  zh: 图像来自[1]
+- en: The sequences are written as state – reward pairs, i.e. the first episode starts
+    in state A, transitioned to B with a reward of 0, and then terminates in B with
+    a reward of 0\. What would be the state estimate for A following a MC method?
+    We have observed A only once, with a reward of 0 – ergo, the value estimate will
+    be 0.
   id: totrans-36
   prefs: []
   type: TYPE_NORMAL
-  zh: 如果我们执行`pp_check`来比较观测值与模型预测，我们也可以看到这种不一致性：
-- en: '![](../Images/2ba8710d00422226c3c7c6fd1a7278fc.png)'
+  zh: 这些序列被写成状态-奖励对，即第一个场景从状态A开始，经过奖励为0的转换到B，然后以奖励为0结束。使用MC方法后，A的状态估计会是什么？我们只观察到A一次，奖励为0——因此，值估计将是0。
+- en: 'However, would you also come to this conclusion? Maybe not. You might have
+    built the following diagram, the imagined MDP, in your mind:'
   id: totrans-37
   prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/2ba8710d00422226c3c7c6fd1a7278fc.png)'
-- en: 'Figure 4: Posterior predictive checks gaussian model'
+  type: TYPE_NORMAL
+  zh: 然而，你也会得出这个结论吗？也许不会。你可能已经在你的脑海中构建了以下图表，想象中的MDP：
+- en: '![Image from [1]](../Images/9b4e4e9d7a8b38d3ba08f52bc85506eb.png)'
   id: totrans-38
   prefs: []
-  type: TYPE_NORMAL
-  zh: 图 4：后验预测检查高斯模型
-- en: Once again, we encounter irrational predictions of cell counts falling below
-    zero. As scientists, it’s crucial to reflect on the suitability of our models
-    in relation to the data they are intended to explain. This consideration guides
-    us toward **generative models**, which are build under the premise that they could
-    plausibly have generated the observed data. Clearly, the linear model currently
-    in use falls short of this criterion. It predicts impossible negative values for
-    cell counts. Let’s try to find out a better model.
+  type: TYPE_IMG
+  zh: '![图像来自[1]](../Images/9b4e4e9d7a8b38d3ba08f52bc85506eb.png)'
+- en: Image from [1]
   id: totrans-39
   prefs: []
   type: TYPE_NORMAL
-  zh: 我们再次遇到细胞计数预测低于零的非理性结果。作为科学家，反思我们的模型是否适合用来解释它们所要解释的数据至关重要。这个思考引导我们走向**生成模型**，这些模型的建立前提是它们能够合理地生成观察到的数据。显然，目前使用的线性模型未能满足这一标准。它预测了细胞计数不可能出现的负值。让我们尝试找到一个更好的模型。
-- en: Working with lots of zeros
+  zh: 图像来自[1]
+- en: From the data we have seen, A always precedes B. And since B’s estimated value
+    is 3/4 (6/8), ignoring discounting we should also estimate 3/4 for A. This is
+    exactly what TD(0) does.
   id: totrans-40
-  prefs:
-  - PREF_H1
+  prefs: []
   type: TYPE_NORMAL
-  zh: 处理大量零值
-- en: 'A zero-inflated model effectively captures the nuances of datasets characterized
-    by a preponderance of zeros. It operates by distinguishing between two distinct
-    processes: 1) Determining whether the result is zero, and 2) predicting the values
-    for non-zero results. This dual approach is particularly apt for asking questions
-    like, “Are there any cells present, and if so, how many?”'
+  zh: 从我们看到的数据来看，A总是先于B。而且，由于B的估计值为3/4（6/8），不考虑折现，我们也应该估计A的值为3/4。这正是TD(0)所做的事情。
+- en: The reason for this is that MC finds that solution which minimizes the (squared)
+    error on the train set – and predicting 0 for A is the best we can do given this
+    metric and data. On the other hand, TD learning finds the [maximum likelihood
+    estimate](https://towardsdatascience.com/full-explanation-of-mle-map-and-bayesian-inference-1db9a7fb1d2b)
+    for the parameters of the Markov process most likely generating this data – and
+    that is above diagram. This might also explain why TD(0) (usually) converges faster,
+    and can find better solutions.
   id: totrans-41
   prefs: []
   type: TYPE_NORMAL
-  zh: 零膨胀模型有效地捕捉了以零为主的数据集的细微差别。它通过区分两个不同的过程来运作：1）确定结果是否为零，2）预测非零结果的值。这种双重方法特别适用于提出类似“是否存在细胞，如果有，多少个？”的问题。
-- en: For handling datasets with an abundance of zeros, we employ models such as `hurdle_poisson()`
-    and `Zero_inflated_poisson`, both designed for scenarios where standard count
-    models like the Poisson or negative binomial models prove inadequate ([*3*](#ref-feng2021a)).Loosely
-    speaking, a key difference between `hurdle_poisson()` and `Zero_inflated_poisson`
-    is that the latter incorporates an additional probability component specifically
-    for zeros, enhancing their ability to handle datasets where zeros are not merely
-    common but significant. We’ll see the impact these features have in our modeling
-    strategy using `brms`.
+  zh: 原因是MC找到的解决方案是在训练集上最小化（平方）误差的解决方案——并且对于A预测0是给定这个指标和数据我们能做的最好的。另一方面，TD学习找到最可能生成这些数据的马尔可夫过程参数的最大似然估计——那就是上面的图表。这也可能解释了为什么TD(0)（通常）收敛得更快，并且能找到更好的解决方案。
+- en: TD Control
   id: totrans-42
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 对于处理具有大量零的数据集，我们采用如`hurdle_poisson()`和`Zero_inflated_poisson`等模型，这些模型专为标准计数模型（如泊松模型或负二项模型）无法有效应用的场景设计（[*3*](#ref-feng2021a)）。宽泛地说，`hurdle_poisson()`和`Zero_inflated_poisson`之间的一个关键区别在于，后者引入了一个额外的概率成分，专门用于处理零值，从而增强了它们处理零不仅仅是常见而且是显著的情况的能力。我们将在使用`brms`的建模策略中看到这些特性带来的影响。
-- en: Fitting a hurdle_poisson model
-  id: totrans-43
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
-  zh: 拟合 `hurdle_poisson` 模型
-- en: 'Let’s start by using the `hurdle_poisson()` distribution in our modeling scheme:'
+  zh: TD控制
+- en: After reading about the basics of TD learning and some theoretical properties
+    (of the prediction problem), let’s come to the control problem, i.e. actually
+    finding a policy using these methods. In this section we will introduce four methods
+    for this, among others the famous Q-learning algorithm.
+  id: totrans-43
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在阅读了TD学习的基础知识以及一些理论性质（预测问题）之后，让我们转向控制问题，即实际上使用这些方法找到策略。在本节中，我们将介绍四种方法，其中包括著名的Q学习算法。
+- en: 'Before we start, some general remarks though – which are shared between our
+    discussion of MC methods, and were introduced more lengthily in the [previous
+    post](https://medium.com/towards-data-science/monte-carlo-methods-for-solving-reinforcement-learning-problems-ff8389d46a3e):'
   id: totrans-44
   prefs: []
   type: TYPE_NORMAL
-  zh: 让我们首先在我们的建模方案中使用`hurdle_poisson()`分布：
-- en: '[PRE5]'
+  zh: 在我们开始之前，有一些一般性的评论——这些评论在我们对MC方法的讨论中是共通的，并且在之前的文章[上一篇文章](https://medium.com/towards-data-science/monte-carlo-methods-for-solving-reinforcement-learning-problems-ff8389d46a3e)中更详细地介绍过：
+- en: For the following algorithms, instead of estimating value functions we instead
+    switch to estimating values for state-action pairs, which define the action-value
+    function.
   id: totrans-45
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE5]'
-- en: Let’s see the results using the standard summary function.
-  id: totrans-46
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 让我们使用标准总结函数来看结果。
-- en: '[PRE6]'
-  id: totrans-47
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE6]'
-- en: '![](../Images/0d23609c27931943a7d384c039567cf6.png)'
-  id: totrans-48
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/0d23609c27931943a7d384c039567cf6.png)'
-- en: Given this family distribution, the estimates are shown in the log scale (mu
-    = log). In practical terms, this means that the number of cells in the contralateral
-    subventricular zone (SVZ) can be expressed as exp(1.11) = 3.03\. Similarly, the
-    ipsilateral hemisphere is estimated to have exp(1.07) = 2.91 times the number
-    of cells. These results align well with our expectations and offer a coherent
-    interpretation of the cell distribution between the two hemispheres.
-  id: totrans-49
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 鉴于这种家族分布，估计值以对数尺度显示（mu = log）。从实际角度看，这意味着对侧脑室下区（SVZ）的细胞数量可以表示为exp(1.11) = 3.03。同样，同侧半球的细胞数量预计为exp(1.07)
-    = 2.91倍。这些结果与我们的预期非常一致，并为两侧半球之间的细胞分布提供了连贯的解释。
-- en: Additionally, the `hu` parameter within the “Family Specific Parameters” sheds
-    light on the likelihood of observing zero cell counts. It indicates a 38% probability
-    of zero occurrences. This probability highlights the need for a zero-inflated
-    model approach and justifies its use in our analysis.
-  id: totrans-50
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 此外，“家庭特定参数”中的`hu`参数揭示了观察到零细胞计数的可能性。它表明零发生的概率为38%。这个概率突出了零膨胀模型方法的必要性，并证明了在我们的分析中使用这一方法的合理性。
-- en: To better visualize the implications of these findings, we can leverage the
-    `conditional_effects` function. This tool in the `brms` package allows us to plot
-    the estimated effects of different predictors on the response variable, providing
-    a clear graphical representation of how the predictors influence the expected
-    cell counts.
-  id: totrans-51
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 为了更好地可视化这些发现的意义，我们可以利用`conditional_effects`函数。`brms`包中的这个工具允许我们绘制不同预测变量对响应变量的估计效应，提供清晰的图形表示，展示预测变量如何影响预期的细胞计数。
-- en: '[PRE7]'
-  id: totrans-52
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE7]'
-- en: '![](../Images/0dc34c66ed8f38f315e0fdf6d7f771f7.png)'
-  id: totrans-53
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/0dc34c66ed8f38f315e0fdf6d7f771f7.png)'
-- en: 'Figure 5: Conditional effects for the hurdle fit'
-  id: totrans-54
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 图5：障碍拟合的条件效应
-- en: 'These plots draw a more logical picture than our first model. The graph on
-    the left shows the two parts of the model (“mu” and “hu”). Also, if this model
-    is suitable, we should see more aligned predictions when using `pp_check`:'
-  id: totrans-55
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 这些图表比我们的第一个模型更合乎逻辑。左侧的图展示了模型的两部分（“mu”和“hu”）。此外，如果该模型合适，我们应该能看到在使用`pp_check`时，预测结果更加一致：
-- en: '[PRE8]'
-  id: totrans-56
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE8]'
-- en: '![](../Images/2121effaca5730a4b7207ef53287e026.png)'
-  id: totrans-57
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/2121effaca5730a4b7207ef53287e026.png)'
-- en: 'Figure 6: Posterior predictive checks hurdle model'
-  id: totrans-58
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 图6：后验预测检查障碍模型
-- en: As expected, our model predictions have a lower boundary at 0.
-  id: totrans-59
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 正如预期的那样，我们的模型预测在0处有一个下边界。
-- en: Modeling the dispersion of the data
-  id: totrans-60
-  prefs:
-  - PREF_H2
-  type: TYPE_NORMAL
-  zh: 建模数据的离散性
-- en: Observing the data presented in the right graph of [Figure 5](#fig-HurdleCE)
-    reveals a discrepancy between our empirical findings and our theoretical understanding
-    of the subject. Based on established knowledge, we expect a higher probability
-    of non-zero cell counts in the subventricular zone (SVZ) of the ipsilateral hemisphere,
-    especially following an injury. This is because the ipsilateral SVZ typically
-    becomes a hub of cellular activity, with significant cell proliferation post-injury.
-    Our data, indicating prevalent non-zero counts in this region, supports this biological
-    expectation.
-  id: totrans-61
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 从[图5](#fig-HurdleCE)右侧图表中观察数据，揭示了我们的实证发现与我们对该主题的理论理解之间的差异。根据已有的知识，我们期望在同侧大脑半球的脑室下区（SVZ）中，非零细胞计数的概率更高，特别是在受伤后。这是因为同侧SVZ通常会成为细胞活动的中心，受伤后会有显著的细胞增殖。我们的数据表明该区域普遍存在非零计数，支持这一生物学预期。
-- en: However, the current model predictions do not fully align with these insights.
-    This divergence underscores the importance of incorporating scientific understanding
-    into our statistical modeling. Relying solely on standard tests without contextual
-    adaptation can lead to misleading conclusions.
-  id: totrans-62
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 然而，当前模型的预测并未完全与这些见解相符。这种偏差凸显了在统计建模中融入科学理解的重要性。仅仅依赖标准测试而不进行情境适配，可能会导致误导性的结论。
-- en: 'To address this, we can refine our model by specifically adjusting the `hu`
-    parameter, which represents the probability of zero occurrences. This allows us
-    to more accurately reflect the expected biological activity in the ipsilateral
-    hemisphere’s SVZ. We build then a second hurdle model:'
-  id: totrans-63
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 为了解决这个问题，我们可以通过专门调整`hu`参数来优化模型，`hu`代表零发生的概率。这样可以更准确地反映同侧大脑半球SVZ（脑室下区）的预期生物学活动。然后我们建立了第二个障碍模型：
-- en: '[PRE9]'
-  id: totrans-64
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE9]'
-- en: 'Let’s see first if the results graph aligns with our hypothesis:'
-  id: totrans-65
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 首先让我们看看结果图是否符合我们的假设：
-- en: '[PRE10]'
-  id: totrans-66
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE10]'
-- en: '![](../Images/1abbbbecb854b57c1c450cfd57e7d50c.png)'
-  id: totrans-67
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/1abbbbecb854b57c1c450cfd57e7d50c.png)'
-- en: 'Figure 7: Conditional effects for the hurdle fit 2'
-  id: totrans-68
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 图7：障碍拟合的条件效应2
-- en: This revised modeling approach seems to be a substantial improvement. By specifically
-    accounting for the higher probability of zero counts (~75%) in the contralateral
-    hemisphere, the model now aligns more closely with both the observed data and
-    our scientific knowledge. This adjustment not only reflects the expected lower
-    cell activity in this region but also enhances the precision of our estimates.
-    With these changes, the model now offers a more nuanced interpretation of cellular
-    dynamics post-injury. Let’s see the summary and the TRANSFORMATION FOR THE `hu`
-    parameters (do not look at the others) to visualize them in a probability scale
-    using the `logit2prob` [function](https://sebastiansauer.github.io/convert_logit2prob/)
-    we created at the beginning.
-  id: totrans-69
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 这种修订后的建模方法似乎是一个实质性的改进。通过专门考虑对侧半球零计数的更高概率（约75%），该模型现在与观测数据和我们的科学知识更为一致。这一调整不仅反映了该区域预期的较低细胞活动，还提高了我们估计的精确度。通过这些变化，模型现在能更细致地解释受伤后细胞动态。让我们查看总结以及`hu`参数的变换（不要看其他的），以便通过我们在开始时创建的`logit2prob`
-    [函数](https://sebastiansauer.github.io/convert_logit2prob/)将其可视化为概率尺度。
-- en: '[PRE11]'
-  id: totrans-70
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE11]'
-- en: '![](../Images/eab8d96043a26084cf01440fb870ea1e.png)'
-  id: totrans-71
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/eab8d96043a26084cf01440fb870ea1e.png)'
-- en: 'Although the estimates for the number of cells are similar, the `hu` parameters
-    (in the logit scale) tells us that the probability for seeing zeros in the contralateral
-    hemisphere is:'
-  id: totrans-72
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 尽管细胞数量的估计值相似，`hu`参数（在logit尺度上）告诉我们，在对侧半球观察零计数的概率是：
-- en: '![](../Images/64254e6b3d45eb207beacb2df19b24aa.png)'
-  id: totrans-73
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/64254e6b3d45eb207beacb2df19b24aa.png)'
-- en: 'Conversely:'
-  id: totrans-74
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 相反：
-- en: '![](../Images/835e1ce50dbb7ba0c7e6563d5a4cf441.png)'
-  id: totrans-75
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/835e1ce50dbb7ba0c7e6563d5a4cf441.png)'
-- en: Depicts a drastic reduction to about 0.23% probability of observing zero cell
-    counts in the injured (ipsilateral) hemisphere. This is a remarkable change in
-    our estimates.
-  id: totrans-76
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 显示受损（同侧）半球观察到零细胞计数的概率大幅下降至约0.23%。这是我们估计的一个显著变化。
-- en: Now, let’s explore if a `zero_inflated_poisson()` distribution family changes
-    these insights.
-  id: totrans-77
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 现在，让我们探讨一下`zero_inflated_poisson()`分布家族是否改变了这些见解。
-- en: Fitting a zero-inflated Poisson model
-  id: totrans-78
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 拟合零膨胀泊松模型
-- en: As we modeled the broad variations in cell counts between the ipsilateral and
-    contralateral hemispheres using the `hu` parameter, we’ll fit as well these two
-    parts of the model in our `zero_inflated_poisson()`. Here, the count part of the
-    model uses a “log” link, and the excess of zeros is modeled with a “logit” link.
-    These are linked functions associated to the distribution family that we’ll not
-    discuss here.
-  id: totrans-79
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 由于我们使用`hu`参数建模同侧和对侧半球之间细胞计数的广泛变化，我们也将在`zero_inflated_poisson()`模型中拟合这两个部分。这里，模型的计数部分使用“log”链接，而零膨胀部分则使用“logit”链接。这些是与分布家族相关的链接函数，我们将在此不讨论。
-- en: '[PRE12]'
-  id: totrans-80
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE12]'
-- en: Before we look at the results, let’s do some basic diagnostics to compare the
-    observations and the model predictions.
-  id: totrans-81
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 在查看结果之前，让我们做一些基本的诊断，以比较观测值和模型预测。
-- en: '[PRE13]'
-  id: totrans-82
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE13]'
-- en: '![](../Images/48058f3c848ad77b1ad76deb3726e23a.png)'
-  id: totrans-83
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/48058f3c848ad77b1ad76deb3726e23a.png)'
-- en: 'Figure 8: Model diagnostics for the zero-inflated regression'
-  id: totrans-84
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 图8：零膨胀回归的模型诊断
-- en: From [Figure 8](#fig-ZeroInflatedDiag1), we can see that the predictions deviate
-    from the observed data in a similar way to the hurdle model. So, we have no major
-    changes up to this point.
-  id: totrans-85
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 从[图8](#fig-ZeroInflatedDiag1)中，我们可以看到，预测结果与观测数据的偏差与障碍模型类似。因此，到目前为止，我们没有重大的变化。
-- en: 'Let’s see the numerical results:'
-  id: totrans-86
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 让我们查看数值结果：
-- en: '[PRE14]'
-  id: totrans-87
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE14]'
-- en: 'Here, we do see tiny changes in the estimates. The estimate for the number
-    of cells is similar with small changes in the credible intervals. Otherwise, the
-    parameter for the number of zeros seems to experience a larger shift. Let’s see
-    if this has any effect on our conclusions:'
-  id: totrans-88
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 在这里，我们确实看到估计值有微小变化。细胞数量的估计相似，可信区间有小幅变化。否则，零数量的参数似乎经历了更大的变化。让我们看看这是否会影响我们的结论：
-- en: '![](../Images/b0441637655fcc4cf8ea62529c43f93c.png)'
-  id: totrans-89
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/b0441637655fcc4cf8ea62529c43f93c.png)'
-- en: 'Indicates that there is approximately a 77% probability of observing zero counts
-    in the reference hemisphere. Now, for the injured hemisphere, we have:'
-  id: totrans-90
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 表示在参考半球观察到零计数的概率大约为77%。现在，对于受损半球，我们有：
-- en: '![](../Images/933eaff53d574b13b9cc95a322868a03.png)'
-  id: totrans-91
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/933eaff53d574b13b9cc95a322868a03.png)'
-- en: 'Again, this signals a drastic reduction in observing zero cell counts in the
-    injured (ipsilateral) hemisphere. Evaluating the results using scientific knowledge,
-    I would say that both models provide similarly sound predictions. The graphical
-    results for our `zero_inflated_poisson` model are as follows:'
-  id: totrans-92
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 再次，这表明在受伤（同侧）半球观察到零细胞计数的情况大幅减少。根据科学知识来评估结果，我认为这两个模型提供了类似合理的预测。我们的`zero_inflated_poisson`模型的图形结果如下：
-- en: '[PRE15]'
-  id: totrans-93
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE15]'
-- en: '![](../Images/c63a4acd4ca85e86eed8b6ebb4db3f29.png)'
-  id: totrans-94
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/c63a4acd4ca85e86eed8b6ebb4db3f29.png)'
-- en: 'Figure 9: Conditional effects for the Inflated fit'
-  id: totrans-95
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 图9：膨胀拟合的条件效应
-- en: The results seem analogous to those of the hurdle model. However, we can observe
-    that the estimates for the probability of 0 in the contralateral hemisphere is
-    more restrictive for the `zero_inflated_poisson`. The reason is, as I explained
-    at the beginning, that the zero-inflated model locates a larger probability of
-    zeros than the `hurdle_poisson` distribution. Let’s compare the models to finish
-    this post.
-  id: totrans-96
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 结果似乎与hurdle模型相似。然而，我们可以观察到，对侧半球为零的概率估计在`zero_inflated_poisson`模型中更为严格。原因正如我一开始所解释的，零膨胀模型比`hurdle_poisson`分布定位了更多的零的概率。让我们比较一下这些模型，结束这篇文章。
-- en: Model comparison
-  id: totrans-97
-  prefs:
-  - PREF_H1
-  type: TYPE_NORMAL
-  zh: 模型比较
-- en: We carry out leave-one-out cross-validation using the the `loo` package ([*4*](#ref-loo),
-    [*5*](#ref-vehtari2016)). WAIC ([*6*](#ref-gelman2013)) is another approach you
-    can explore in [this](https://medium.com/towards-data-science/do-not-over-think-about-outliers-use-a-student-t-distribution-instead-b6c584b91d5c)
-    post.
-  id: totrans-98
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 我们使用`loo`包执行留一交叉验证（[*4*](#ref-loo)，[*5*](#ref-vehtari2016)）。WAIC（[*6*](#ref-gelman2013)）是你可以在[这篇文章](https://medium.com/towards-data-science/do-not-over-think-about-outliers-use-a-student-t-distribution-instead-b6c584b91d5c)中探索的另一种方法。
-- en: '[PRE16]'
-  id: totrans-99
-  prefs: []
-  type: TYPE_PRE
-  zh: '[PRE16]'
-- en: '![](../Images/f76a5e8c28e127995d0b6817b7b7c593.png)'
-  id: totrans-100
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/f76a5e8c28e127995d0b6817b7b7c593.png)'
-- en: Even though if our model predictions are alike, the “pareto-k-diagnostic” indicates
-    that the `hurdle_poisson` model has 1 `very bad` value, whereas this value shifts
-    to `bad` in the `zero_inflated_poisson()`. I judge that this “bad and very bad”
-    value may be a product of the extreme observation that we see as a black dot in
-    the contralateral count in [Figure 2](#fig-EDA). We could fit another model excluding
-    this value and re-evaluate the results. However, this procedure would only aim
-    to evaluate the effect of this extreme observation and inform the audience of
-    a possible bias in the estimates (which should be fully reported). This is a thorough
-    and transparent way to interpret the data. I wrote another [post](https://medium.com/towards-data-science/do-not-over-think-about-outliers-use-a-student-t-distribution-instead-b6c584b91d5c)
-    concerning extreme values that may be of interest to you.
-  id: totrans-101
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 即使我们的模型预测相似，"pareto-k-diagnostic"也表明`hurdle_poisson`模型有一个`非常差`的值，而这个值在`zero_inflated_poisson()`模型中转变为`差`。我判断这个“差和非常差”值可能是我们在[图2](#fig-EDA)中看到的对侧计数的极端观测值所导致的黑点。我们可以拟合另一个不包括该值的模型并重新评估结果。然而，这个程序的目标只是评估这个极端观测值的影响，并告知观众估计结果中可能存在的偏差（应该完全报告）。这是对数据进行透彻且透明解读的方式。我还写了一篇关于极端值的[文章](https://medium.com/towards-data-science/do-not-over-think-about-outliers-use-a-student-t-distribution-instead-b6c584b91d5c)，可能对你有兴趣。
-- en: I conclude that the modeling performed in this post is a more appropriate approach
-    than a naive linear model based on a Gaussian distribution. It is an ethical and
-    professional responsibility of scientists to use the most appropriate statistical
-    modeling tools available. Fortunately, `brms` exists!
-  id: totrans-102
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 我得出结论，这篇文章中执行的建模方法比基于高斯分布的简单线性模型更合适。科学家有责任使用最合适的统计建模工具，这是道德和专业的责任。幸运的是，`brms`是存在的！
-- en: I would appreciate your comments or feedback letting me know if this journey
-    was useful to you. If you want more quality content on data science and other
-    topics, you might consider becoming a [medium member](https://medium.com/membership).
-  id: totrans-103
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 我非常感谢你的评论或反馈，告诉我这段旅程是否对你有帮助。如果你想获得更多关于数据科学及其他主题的优质内容，你可以考虑成为[medium会员](https://medium.com/membership)。
-- en: In the future, you can find an updated version of this post on my [GitHub site](https://github.com/daniel-manrique/MediumBlog/blob/main/2024-04-19_CountsZeroInflated.qmd).
-  id: totrans-104
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 将来，你可以在我的[GitHub网站](https://github.com/daniel-manrique/MediumBlog/blob/main/2024-04-19_CountsZeroInflated.qmd)找到这篇文章的更新版本。
-- en: All images, unless otherwise stated, were generated using the displayed R code.
-  id: totrans-105
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
-  zh: 除非另有说明，否则所有图像均是使用所展示的R代码生成的。
-- en: References
-  id: totrans-106
+  zh: 对于以下算法，我们不是估计值函数，而是转向估计状态-动作对的价值，这些定义了动作值函数。
+- en: For methods involving sampling it is crucial, that all state-action pairs keep
+    on being visited. To do so, we can e.g. work with ε-greedy policies for on-policy
+    methods, or use off-policy methods in which the behavior policy keeps exploring.
+  id: totrans-46
   prefs:
-  - PREF_H1
+  - PREF_UL
   type: TYPE_NORMAL
-  zh: 参考文献
-- en: 1.I. Baraibar, M. Roman, M. Rodríguez-Remírez, I. López, A. Vilalta, E. Guruceaga,
-    M. Ecay, M. Collantes, T. Lozano, D. Alignani, A. Puyalto, A. Oliver, S. Ortiz-Espinosa,
-    H. Moreno, M. Torregrosa, C. Rolfo, C. Caglevic, D. García-Ros, M. Villalba-Esparza,
-    C. De Andrea, S. Vicent, R. Pío, J. J. Lasarte, A. Calvo, D. Ajona, I. Gil-Bazo,
-    [Id1 and PD-1 Combined Blockade Impairs Tumor Growth and Survival of KRAS-mutant
-    Lung Cancer by Stimulating PD-L1 Expression and Tumor Infiltrating CD8+ T Cells](https://doi.org/10.3390/cancers12113169).
-    *Cancers*. **12**, 3169 (2020).
+  zh: 对于涉及采样的方法，至关重要的是，所有状态-动作对都要持续访问。为此，我们可以例如使用ε-greedy策略来处理策略方法，或者使用行为策略持续探索的离策略方法。
+- en: Sarsa
+  id: totrans-47
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: Sarsa
+- en: The first on-policy method we look at is Sarsa, a relatively famous and fundamental
+    algorithm in the space. Similar to MC methods, we play full episodes – but now
+    instead update the value estimate after every timestep (TD learning), instead
+    of only after every episode.
+  id: totrans-48
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们首先考虑的是Sarsa，这是在这个领域相对著名且基础的一个算法。与MC方法类似，我们玩完整的场景——但现在我们在每个时间步更新值估计（TD学习），而不是只在每个场景后更新。
+- en: 'As mentioned, we don’t work with the value function though, but with the action-value
+    function. Thus above stated update rule translates to:'
+  id: totrans-49
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如前所述，我们并不处理值函数，而是处理动作值函数。因此，上述更新规则可以转化为：
+- en: '![Image from [1]](../Images/1f8ddce9ce73f196a625dad93c6ed92b.png)'
+  id: totrans-50
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图像来自[1]](../Images/1f8ddce9ce73f196a625dad93c6ed92b.png)'
+- en: Image from [1]
+  id: totrans-51
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 图像来自[1]
+- en: 'The name of this algorithm stems from the quintuple which describes two consecutive
+    timesteps:'
+  id: totrans-52
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这个算法的名字来源于描述两个连续时间步的 quintuple：
+- en: '![Image from [1]](../Images/a5654e9b0c8c1a0d0bccf9f2dd1f017e.png)'
+  id: totrans-53
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片来自[1]](../Images/a5654e9b0c8c1a0d0bccf9f2dd1f017e.png)'
+- en: Image from [1]
+  id: totrans-54
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 图片来自[1]
+- en: All of these values are used in the update step.
+  id: totrans-55
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 所有这些值都在更新步骤中使用。
+- en: 'Let’s have a look at the pseudocode:'
+  id: totrans-56
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 让我们看看伪代码：
+- en: '![Image from [1]](../Images/4b2737232ddb77dbd6ba5c90b97ed00e.png)'
+  id: totrans-57
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片来自[1]](../Images/4b2737232ddb77dbd6ba5c90b97ed00e.png)'
+- en: Image from [1]
+  id: totrans-58
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 图片来自[1]
+- en: 'It should read pretty natural after above introduction, and also translates
+    to Python code in a straight-forward manner:'
+  id: totrans-59
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在上述介绍之后，它应该读起来很自然，并且也可以直接翻译成Python代码：
+- en: '[PRE0]'
+  id: totrans-60
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE0]'
+- en: 'There are just a few things we need to talk about (and some we will discuss
+    in more details in the "Advanced" section towards the end):'
+  id: totrans-61
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们只需要讨论几件事情（有些我们将在文章末尾的“高级”部分更详细地讨论）：
+- en: Similar as in the post about MC methods, we initialize the Q table to zeros,
+    and then randomly break ties in `get_eps_greedy_action`. Sutton do so randomly,
+    but require Q to be set to 0 for terminal states. Further, in the update step
+    we set the Q value of terminal states to 0.
+  id: totrans-62
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 与关于MC方法的帖子类似，我们初始化Q表为零，然后在`get_eps_greedy_action`中随机打破平局。Sutton这样做是随机的，但要求终端状态Q设置为0。此外，在更新步骤中，我们将终端状态的Q值设置为0。
+- en: 'And similar to the previous post, we can run this algorithm within the framework
+    defined there:'
+  id: totrans-63
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 并且与之前的帖子类似，我们可以在那里定义的框架中运行这个算法：
+- en: '[PRE1]'
+  id: totrans-64
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE1]'
+- en: This will spawn a grid world environment and use Sarsa to find a way through
+    it.
+  id: totrans-65
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这将生成一个网格世界环境，并使用Sarsa找到通过它的方法。
+- en: Q-Learning
+  id: totrans-66
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: Q-Learning
+- en: Next we come to Q-learning, which truly can be considered a breakthrough in
+    the field of RL. It is an off-policy algorithm, which simplified the analysis
+    and convergence proofs – and also lead to groundbreaking results for applying
+    RL algorithms to "real-world" problems with deep neural networks [2].
+  id: totrans-67
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 接下来我们来看Q-learning，这真正可以被认为是RL领域的一个突破。它是一个离策略算法，简化了分析和收敛证明，并且也导致了将RL算法应用于具有深度神经网络的“现实世界”问题的突破性成果[2]。
+- en: 'Let’s take a look at the update rule:'
+  id: totrans-68
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 让我们看看更新规则：
+- en: '![Image from [1]](../Images/a18da2f8df1753479e860f66fce34dc9.png)'
+  id: totrans-69
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片来自[1]](../Images/a18da2f8df1753479e860f66fce34dc9.png)'
+- en: Image from [1]
+  id: totrans-70
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 图片来自[1]
+- en: 'When comparing this to Sarsa, we see that now instead of taking the actually
+    executed transition, we use the maximum Q value of the successor state. That is:
+    we use a different policy for updating our estimates (a greedy policy taking the
+    max. action) than for generating episodes (which is our default ε-greedy policy)
+    (explaining why Q-learning is considered off-policy, and answering Excercise 6.11
+    in Sutton’s book).'
+  id: totrans-71
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 当将此与Sarsa进行比较时，我们发现现在我们不再采取实际执行的转换，而是使用后续状态的最大的Q值。也就是说：我们使用不同的策略来更新我们的估计（一个采取最大动作的贪婪策略）而不是生成剧集（这是我们默认的ε-贪婪策略），这解释了为什么Q-learning被认为是离策略的，并回答了Sutton书中练习6.11的问题。
+- en: 'Regarding pseudo-code, there is no big different to Sarsa:'
+  id: totrans-72
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 关于伪代码，与Sarsa没有太大区别：
+- en: '![Image from [1]](../Images/09b54e9ebd301724daddd4695918d7f8.png)'
+  id: totrans-73
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片来自[1]](../Images/09b54e9ebd301724daddd4695918d7f8.png)'
+- en: Image from [1]
+  id: totrans-74
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 图片来自[1]
+- en: 'Same for the Python implementation:'
+  id: totrans-75
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 对于Python实现也是一样：
+- en: '[PRE2]'
+  id: totrans-76
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE2]'
+- en: 'Before moving on, let’s take a moment to compare Sarsa and Q-learning – and
+    do so following an interesting example Sutton presents. Goal is finding a path
+    through the following grid world environment (quite similar to our toy problem):'
+  id: totrans-77
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在继续之前，让我们花一点时间比较Sarsa和Q-learning，并按照Sutton提出的有趣例子来做。目标是找到以下网格世界环境中的路径（与我们的玩具问题非常相似）：
+- en: '![Image from [1]](../Images/ce6049ec503cdbbb07ad8c9875e31f84.png)'
+  id: totrans-78
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片来自[1]](../Images/ce6049ec503cdbbb07ad8c9875e31f84.png)'
+- en: Image from [1]
+  id: totrans-79
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 图片来自[1]
+- en: 'We have to go from (S)tart to (G)goal as fast as possible while not falling
+    off the cliff. Q-learning uses a max-operation in the update – thus the learned
+    Q function prefers the direct, optimal path. However, our action selection is
+    [ε](https://www.ascii-code.com/character/%CE%B5)-greedy – meaning if such a random
+    action is chosen, we could fall off the cliff. In contrast, Sarsa considers this
+    action selection implicitly due to using its own policy to update the value estimates.
+    And indeed, the collected rewards by Sarsa are higher than those collected by
+    Q-learning:'
+  id: totrans-80
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们必须尽可能快地从（S）开始到（G）目标，同时不跌落悬崖。Q-learning在更新时使用最大操作，因此学习的Q函数更喜欢直接、最优的路径。然而，我们的动作选择是[ε](https://www.ascii-code.com/character/%CE%B5)-贪婪，这意味着如果选择了这样的随机动作，我们可能会跌落悬崖。相比之下，Sarsa由于使用自己的策略来更新价值估计，隐式地考虑了这种动作选择。确实，Sarsa收集到的奖励高于Q-learning收集到的奖励：
+- en: '![Image from [1]](../Images/019c17eef7eab05e083deaf3275d648d.png)'
+  id: totrans-81
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片来自[1]](../Images/019c17eef7eab05e083deaf3275d648d.png)'
+- en: Image from [1]
+  id: totrans-82
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 图片来自[1]
+- en: It should be noted though, that in general Q-learning is much more widely used,
+    and unlikely Sarsa was successfully deployed to hard real-world problems – the
+    promises and advantages of off-policy learning just seem to be too good.
+  id: totrans-83
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 但是需要注意的是，总的来说，Q-learning的使用范围更广，而且Sarsa不太可能成功部署到硬真实世界问题中——离线学习的承诺和优势似乎太好了。
+- en: Next, we will consider two more, slightly advanced, algorithms, building upon
+    the previously introduced ones.
+  id: totrans-84
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 接下来，我们将考虑两个更高级的算法，这些算法基于之前介绍过的算法。
+- en: Expected Sarsa
+  id: totrans-85
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 预期Sarsa
+- en: 'Expected Sarsa basically extends Sarsa with an expectation. Let’s recall Sarsa’s
+    update rule:'
+  id: totrans-86
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 预期Sarsa基本上是在Sarsa的基础上增加了一个期望值。让我们回顾一下Sarsa的更新规则：
+- en: '![Image from [1]](../Images/1f8ddce9ce73f196a625dad93c6ed92b.png)'
+  id: totrans-87
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片来自[1]](../Images/1f8ddce9ce73f196a625dad93c6ed92b.png)'
+- en: Image from [1]
+  id: totrans-88
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 图片来自[1]
+- en: 'Now, we re-write the Q-value of step + 1 to account for the current policy,
+    and form an expectation over that:'
+  id: totrans-89
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 现在，我们将步骤+1的Q值重写以考虑当前策略，并形成对该期望的估计：
+- en: '![Image from [1]](../Images/0630cd7dc282e5d61ead838266a268c9.png)'
+  id: totrans-90
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片来自[1]](../Images/0630cd7dc282e5d61ead838266a268c9.png)'
+- en: Image from [1]
+  id: totrans-91
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 图片来自[1]
+- en: That is, instead of simply taking states `S_ {t+1}` and action `A_{t+1}`, as
+    they were observed in the episode, we vary `A_{t+1}` and weigh the resulting outcome
+    by how likely it is under the current policy (a softmax instead of an argmax).
+  id: totrans-92
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 也就是说，我们不是简单地取状态`S_{t+1}`和动作`A_{t+1}`，就像它们在剧集中所观察到的，我们改变`A_{t+1}`，并按照当前策略下结果的可能性来权衡结果（使用softmax而不是argmax）。
+- en: 'Sutton don’t list any pseudocode, so let’s directly go into the Python version:'
+  id: totrans-93
+  prefs: []
+  type: TYPE_NORMAL
+  zh: Sutton没有列出任何伪代码，所以我们直接进入Python版本：
+- en: '[PRE3]'
+  id: totrans-94
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE3]'
+- en: Expected Sarsa removes the variance in Sarsa stemming from the action selection
+    in the second timestep, and in fact given the same experience usually performs
+    better than Sarsa. But to be honest, I’m not sure how widely used and known (expected)
+    Sarsa is, with Q-learning being much more popular and widespread – as mentioned
+    above.
+  id: totrans-95
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 预期Sarsa消除了Sarsa中来自第二个时间步动作选择的方差，并且实际上在给定的相同经验下通常比Sarsa表现更好。但说实话，我不确定（预期）Sarsa的使用范围和知名度有多广，因为Q-learning更受欢迎和普及——如上所述。
+- en: Double Q-Learning
+  id: totrans-96
+  prefs:
+  - PREF_H3
+  type: TYPE_NORMAL
+  zh: 双重Q-Learning
+- en: 'But now we come to another fundamental algorithm / a fundamental concept in
+    all of RL: *Double Q-learning*, which addresses the problem of *maximization bias*.'
+  id: totrans-97
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 但现在我们来到了另一个基本算法/RL中的基本概念：*双重Q-learning*，它解决了*最大化偏差*的问题。
+- en: Many RL algorithms use some sort of maximization – e.g. in the previously introduced
+    Q-learning for the update step we use a max-operation over Q values – and in particular,
+    use a maximum of expected values as an estimate for the maximum value – which
+    can lead to significant positive bias.
+  id: totrans-98
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 许多强化学习算法使用某种最大化方法——例如，在之前介绍的Q-learning的更新步骤中，我们使用Q值的最大运算——并且特别地，使用期望值的最大值作为最大值的估计——这可能导致显著的正面偏差。
+- en: 'Sutton give some nice intuition and example why this is the case: imagine there
+    are several actions, whose true values `q(s, a)` are all 0 – but our expectations
+    `Q(s, a)` are taken from some distribution with mean 0, exhibiting positive and
+    negative values. Thus, the estimated maximum will always be above 0\. Let’s demonstrate
+    this with a practical example. Consider the following MDP:'
+  id: totrans-99
+  prefs: []
+  type: TYPE_NORMAL
+  zh: Sutton给出了一些很好的直觉和例子来说明为什么是这样：想象有几个动作，它们的真实值`q(s, a)`都是0——但我们的期望`Q(s, a)`是从具有均值0的分布中取出的，表现出正负值。因此，估计的最大值总是大于0。让我们用一个实际例子来演示这一点。考虑以下MDP：
+- en: '![Image from [1]](../Images/8ed47de4045a5833dfab2294a62f12d8.png)'
+  id: totrans-100
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片来自[1]](../Images/8ed47de4045a5833dfab2294a62f12d8.png)'
+- en: Image from [1]
+  id: totrans-101
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 图片来自[1]
+- en: 'We always start in state A, and can either go right with reward 0 to a terminal
+    state, or go left to B. From B we can only continue left to another terminal state,
+    but can do so by choosing one of several actions. Their corresponding reward is
+    normally distributed with negative mean and variance 1 – i.e.: we will run into
+    the maximization bias problem. And indeed, we can observe this by deploying Q-learning
+    to this problem:'
+  id: totrans-102
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们总是从状态A开始，可以选择向右移动获得奖励0到终端状态，或者向左移动到B。从B我们可以继续向左移动到另一个终端状态，但可以通过选择几个动作之一来实现。它们对应的奖励是具有负均值和方差1的正态分布——即：我们将遇到最大化偏差问题。实际上，我们可以通过将Q-learning部署到这个问题来观察到这一点：
+- en: '![Image from [1]](../Images/7a3ded481faa39d8e010e940337cf96b.png)'
+  id: totrans-103
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片来自[1]](../Images/7a3ded481faa39d8e010e940337cf96b.png)'
+- en: Image from [1]
+  id: totrans-104
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 图片来自[1]
+- en: The best action would always be go right, because on average, this gets the
+    least negative reward. However, as we can see from the graph, as long as the value
+    estimates have not converged well yet, Q-learning tends to go left due to the
+    maximization bias.
+  id: totrans-105
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 最好的行动总是向右走，因为平均来看，这能得到最少的负面奖励。然而，正如我们从图中可以看到的，只要价值估计还没有很好地收敛，Q-learning往往会因为最大化偏差而向左走。
+- en: The graph actually also shows a second algorithm, Double Q-learning – the one
+    we will introduce in this section – and as we can see, this algorithm fares significantly
+    better.
+  id: totrans-106
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 图表实际上还显示了一个第二种算法，双重Q-learning——我们将在本节中介绍的这个算法——正如我们所看到的，这个算法的表现显著更好。
+- en: So let|s come to how to solve this problem – and in particular introduce aforementioned
+    double-Q-learning algorithm. The issue comes from the fact that we use the same
+    estimator for estimating our metric of interest (the value function), as well
+    as choosing the maximum of this. If we could partition our dataset, learn two
+    estimators – and obtain the value estimate from one, and use the other for the
+    max-operation – the correlation would be reduced, and the problem mitigated. This
+    is the concept of *double learning*, and exactly what double-Q-learning does.
   id: totrans-107
   prefs: []
   type: TYPE_NORMAL
-  zh: 1.I. Baraibar, M. Roman, M. Rodríguez-Remírez, I. López, A. Vilalta, E. Guruceaga,
-    M. Ecay, M. Collantes, T. Lozano, D. Alignani, A. Puyalto, A. Oliver, S. Ortiz-Espinosa,
-    H. Moreno, M. Torregrosa, C. Rolfo, C. Caglevic, D. García-Ros, M. Villalba-Esparza,
-    C. De Andrea, S. Vicent, R. Pío, J. J. Lasarte, A. Calvo, D. Ajona, I. Gil-Bazo,
-    [Id1与PD-1联合阻断通过刺激PD-L1表达和肿瘤浸润的CD8+ T细胞抑制KRAS突变型肺癌的肿瘤生长和存活](https://doi.org/10.3390/cancers12113169)。*癌症*。**12**，3169（2020）。
-- en: '2\. M. Kay, *tidybayes: Tidy data and geoms for Bayesian models* (2023; [http://mjskay.github.io/tidybayes/](http://mjskay.github.io/tidybayes/)).'
+  zh: 所以让我们来解决这个问题——特别是介绍上述双重Q-learning算法。问题源于我们使用相同的估计器来估计我们感兴趣的度量（价值函数），以及选择这个度量的最大值。如果我们能够划分我们的数据集，学习两个估计器——并从其中一个获得价值估计，而使用另一个进行最大操作——相关性就会降低，问题就会得到缓解。这就是“双重学习”的概念，这正是双重Q-learning所做的事情。
+- en: 'The update rule looks as follows:'
   id: totrans-108
   prefs: []
   type: TYPE_NORMAL
-  zh: '2\. M. Kay, *tidybayes: 适用于贝叶斯模型的整洁数据和几何图形*（2023；[http://mjskay.github.io/tidybayes/](http://mjskay.github.io/tidybayes/)）。'
-- en: 3\. C. X. Feng, A comparison of zero-inflated and hurdle models for modeling
-    zero-inflated count data. *Journal of Statistical Distributions and Applications*.
-    **8** (2021), doi:[10.1186/s40488–021–00121–4](https://doi.org/10.1186/s40488-021-00121-4).
+  zh: 更新规则如下：
+- en: '![Image from [1]](../Images/664bdae0487d13320ff41da0a34f0878.png)'
   id: totrans-109
   prefs: []
-  type: TYPE_NORMAL
-  zh: 3\. C. X. Feng, 零膨胀计数数据建模的零膨胀模型与障碍模型比较。*统计分布与应用杂志*。**8**（2021），doi：[10.1186/s40488–021–00121–4](https://doi.org/10.1186/s40488-021-00121-4)。
-- en: '4\. A. Vehtari, J. Gabry, M. Magnusson, Y. Yao, P.-C. Bürkner, T. Paananen,
-    A. Gelman, Loo: Efficient leave-one-out cross-validation and WAIC for bayesian
-    models (2022) (available at [https://mc-stan.org/loo/](https://mc-stan.org/loo/)).'
+  type: TYPE_IMG
+  zh: '![Image from [1]](../Images/664bdae0487d13320ff41da0a34f0878.png)'
+- en: Image from [1]
   id: totrans-110
   prefs: []
   type: TYPE_NORMAL
-  zh: 4\. A. Vehtari, J. Gabry, M. Magnusson, Y. Yao, P.-C. Bürkner, T. Paananen,
-    A. Gelman, Loo：高效的留一法交叉验证和WAIC用于贝叶斯模型（2022）（可在[https://mc-stan.org/loo/](https://mc-stan.org/loo/)获取）。
-- en: 5\. A. Vehtari, A. Gelman, J. Gabry, [Practical Bayesian model evaluation using
-    leave-one-out cross-validation and WAIC](https://doi.org/10.1007/s11222-016-9696-4).
-    *Statistics and Computing*. **27**, 1413–1432 (2016).
+  zh: Image from [1]
+- en: 'Let’s compare this to standard Q-learning:'
   id: totrans-111
   prefs: []
   type: TYPE_NORMAL
-  zh: 5\. A. Vehtari, A. Gelman, J. Gabry, [使用留一法交叉验证和WAIC进行贝叶斯模型的实用评估](https://doi.org/10.1007/s11222-016-9696-4)。*统计与计算*。**27**，1413–1432（2016）。
-- en: 6\. A. Gelman, J. Hwang, A. Vehtari, [Understanding predictive information criteria
-    for Bayesian models](https://doi.org/10.1007/s11222-013-9416-2). *Statistics and
-    Computing*. **24**, 997–1016 (2013).
+  zh: 让我们比较一下标准的Q-learning：
+- en: '![Image from [1]](../Images/a18da2f8df1753479e860f66fce34dc9.png)'
   id: totrans-112
   prefs: []
+  type: TYPE_IMG
+  zh: '![Image from [1]](../Images/a18da2f8df1753479e860f66fce34dc9.png)'
+- en: Image from [1]
+  id: totrans-113
+  prefs: []
   type: TYPE_NORMAL
-  zh: 6\. A. Gelman, J. Hwang, A. Vehtari, [理解贝叶斯模型的预测信息准则](https://doi.org/10.1007/s11222-013-9416-2)。*统计与计算*。**24**，997–1016（2013）。
+  zh: Image from [1]
+- en: As we can see, we introduce a second Q-value estimator, and use it’s estimated
+    Q value as the update target, while the value-maximizing action is taken from
+    the first Q-value estimator.
+  id: totrans-114
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 正如我们所看到的，我们引入了一个第二个Q值估计器，并使用它的估计Q值作为更新目标，而价值最大化的行动则来自第一个Q值估计器。
+- en: How do we train this? Well, in every step we simply flip a coin, and update
+    `Q_1` or `Q_2` depending on the outcome. For deployment, we can then either use
+    `Q_1` or `Q_2`, or a combination of both.
+  id: totrans-115
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们如何训练这个？嗯，在每一步我们只是简单地抛硬币，并根据结果更新`Q_1`或`Q_2`。对于部署，我们然后可以使用`Q_1`或`Q_2`，或者两者的组合。
+- en: 'Sutton list the following pseudocode:'
+  id: totrans-116
+  prefs: []
+  type: TYPE_NORMAL
+  zh: Sutton列出了以下伪代码：
+- en: '![Image from [1]](../Images/d2f178a7cc142fd546294153313831ea.png)'
+  id: totrans-117
+  prefs: []
+  type: TYPE_IMG
+  zh: '![Image from [1]](../Images/d2f178a7cc142fd546294153313831ea.png)'
+- en: Image from [1]
+  id: totrans-118
+  prefs: []
+  type: TYPE_NORMAL
+  zh: Image from [1]
+- en: 'And in Python this looks as follows – there shouldn’t be any surprises:'
+  id: totrans-119
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在Python中，这看起来如下——不应该有任何惊喜：
+- en: '[PRE4]'
+  id: totrans-120
+  prefs: []
+  type: TYPE_PRE
+  zh: '[PRE4]'
+- en: Discussion and Advanced Techniques
+  id: totrans-121
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 讨论和高级技术
+- en: Let’s end this post with a discussion on general tips for implementing RL algorithms.
+    In this post series, we mainly strive for introducing the basic algorithms, and
+    not clutter them too much with "fancy" tricks optimizing their performance – that’s
+    why they are omitted above, but discussed here.
+  id: totrans-122
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 让我们以关于实现RL算法的一般技巧的讨论来结束这篇文章。在这个帖子系列中，我们主要致力于介绍基本算法，而不是用太多“花哨”的技巧来优化它们的性能——这就是为什么它们在上文中被省略，但在这里进行了讨论。
+- en: 'The first one is [[[ε](https://www.ascii-code.com/character/%CE%B5)](https://www.ascii-code.com/character/%CE%B5)](https://www.ascii-code.com/character/%CE%B5)-decay:
+    in our experiments we have kept ε constant throughout the runtime of our algorithm
+    – whereas in practice, one would usually employ a strategy of decaying ε over
+    time. This way, initially we explore more, while later on we converge to the optimal
+    policy (who wants to use a robot who tries out random actions with 5% probability?).'
+  id: totrans-123
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 第一个是 [[[ε](https://www.ascii-code.com/character/%CE%B5)](https://www.ascii-code.com/character/%CE%B5)](https://www.ascii-code.com/character/%CE%B5)-decay]：在我们的实验中，我们一直在算法运行期间保持ε为常数——而在实践中，人们通常会采用一种随着时间的推移衰减ε的策略。这样，最初我们会进行更多的探索，而后来我们会收敛到最优策略（谁会想要使用一个有5%概率尝试随机动作的机器人呢？）。
+- en: Next, I’d like to discuss the initialization of the Q estimates. Sutton suggests
+    a random implementation, but setting `Q(s, :)` to 0 for terminal states `s`. The
+    latter part seems like a pretty strong assumption, knowing about terminal states
+    – and to be honest I’m not sure how this is done. Further, I often see an initialization
+    to 0 or small values as recommend – just to not overestimate bad states. This
+    was also confirmed by my experiments on the simple environment grid world, where
+    random initialization would not give good results, or require many more steps.
+    I thus opted for the zero initialization, as done already in the post about MC
+    methods. Note this requires randomly breaking ties in the action selection – when
+    initially all Q estimates are 0, the argmax would always return the same (the
+    first) element – thus in this case we return a random action.
+  id: totrans-124
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 接下来，我想讨论Q估计的初始化。Sutton建议随机实现，但对于终端状态`s`，将`Q(s, :)`设为0。后一部分似乎是一个相当强的假设，考虑到对终端状态的了解——而且说实话，我不确定这是如何实现的。此外，我经常看到初始化为0或小值作为推荐——只是为了不过度估计坏状态。这也得到了我在简单环境网格世界上的实验的证实，其中随机初始化不会给出好的结果，或者需要更多的步骤。因此，我选择了零初始化，就像在关于MC方法的帖子中已经做的那样。请注意，这需要在动作选择中随机打破平局——当初始所有Q估计都是0时，argmax总是会返回相同的（第一个）元素——因此在这种情况下，我们返回一个随机动作。
+- en: However, it should be noted that RL can very much feel like an empirical science
+    with no right or wrong – there is usually huge variance in experiments, and one
+    needs to find out what works well and what doesn’t.
+  id: totrans-125
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 然而，应该注意的是，RL在很大程度上可以感觉像是一门没有对错的经验科学——实验通常有很大的变异性，需要找出什么有效，什么无效。
+- en: Finally, in the first introduced algorithm, Sarsa, I mentioned setting Q values
+    of terminal states to 0 in the update step (i.e. a similar intention as by Sutton,
+    discussed above, but during a different time – during the update). This is also
+    a recommended practice, which does not appear in the pseudocode. I introduced
+    it when debugging Sarsa (it can be easy to make mistakes), hoping for performance
+    improvements due to this. Eventually, the error was elsewhere, and for this simple
+    environment this was not needed – thus I omitted it from the following algorithms.
+  id: totrans-126
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 最后，在第一个介绍的算法Sarsa中，我提到了在更新步骤中将终端状态的Q值设为0（即与上面讨论的Sutton有相似意图，但时间不同——在更新期间）。这也是一种推荐的做法，但在伪代码中并未体现。我在调试Sarsa时引入了它（容易出错），希望因此提高性能。最终，错误在其他地方，对于这个简单的环境来说这并不需要——因此我在后续的算法中省略了它。
+- en: Conclusion
+  id: totrans-127
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 结论
+- en: 'In this post we introduced Temporal Difference (TD) learning, which can be
+    viewed as a mix of Dynamic Programming (DP) and Monte Carlo methods (MC) – combining
+    the strengths of both: TD methods do not require a model, but still are able to
+    bootstrap without having to wait for full episodes to finish.'
+  id: totrans-128
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '在这篇帖子中，我们介绍了时间差分（TD）学习，它可以被视为动态规划（DP）和蒙特卡洛方法（MC）的结合——结合两者的优点：TD方法不需要模型，但仍然能够在不需要等待完整剧集完成的情况下进行自举。 '
+- en: We started with a theoretical introduction and the prediction problem, showing
+    against which solution TD learning converges (learning the underlying MDP and
+    minimizing the error induced by this), as opposed to the solution found by MC
+    methods (minimizing the empirical error on the given datasets of rollouts).
+  id: totrans-129
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 我们从理论介绍和预测问题开始，展示了TD学习（学习底层MDP并最小化由此产生的误差）相对于MC方法找到的解决方案（在给定的rollouts数据集上最小化经验误差）的收敛性。
+- en: 'Then, we dove into the control problem and introduced four algorithms: Sarsa,
+    Q-learning, expected Sarsa and double Q-learning. Q-learning might be one of the
+    most influential algorithms in the history of RL, and double Q-learning builds
+    on top of this to avoid the common maximization bias.'
+  id: totrans-130
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 然后，我们深入探讨了控制问题，并介绍了四种算法：Sarsa、Q-learning、预期Sarsa和双Q-learning。Q-learning可能是RL历史上最具影响力的算法之一，而双Q-learning则在此基础上避免了常见的最大化偏差。
+- en: For all methods we showed pseudocode as well as complete Python code, all of
+    which one can find on [GitHub](https://github.com/hermanmichaels/rl_book).
+  id: totrans-131
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 对于所有方法，我们都展示了伪代码以及完整的Python代码，所有这些都可以在[GitHub](https://github.com/hermanmichaels/rl_book)上找到。
+- en: Thanks for reading! And if you liked this post, I would greatly appreciate some
+    claps and a follow!
+  id: totrans-132
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 感谢阅读！如果您喜欢这篇帖子，我将非常感激一些点赞和关注！
+- en: '**Other Posts in this Series**'
+  id: totrans-133
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**本系列的其他文章**'
+- en: 'Part 1: [Introduction to Reinforcement Learning and Solving the Multi-armed
+    Bandit Problem](https://medium.com/towards-data-science/introduction-to-reinforcement-learning-and-solving-the-multi-armed-bandit-problem-e4ae74904e77)'
+  id: totrans-134
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 第一部分：[强化学习简介及解决多臂老虎机问题](https://medium.com/towards-data-science/introduction-to-reinforcement-learning-and-solving-the-multi-armed-bandit-problem-e4ae74904e77)
+- en: 'Part 2: [Introducing Markov Decision Processes, Setting up Gymnasium Environments
+    and Solving them via Dynamic Programming Methods](https://towardsdatascience.com/introducing-markov-decision-processes-setting-up-gymnasium-environments-and-solving-them-via-e806c36dc04f)'
+  id: totrans-135
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 第二部分：[介绍马尔可夫决策过程、设置Gymnasium环境和通过动态规划方法解决它们](https://towardsdatascience.com/introducing-markov-decision-processes-setting-up-gymnasium-environments-and-solving-them-via-e806c36dc04f)
+- en: 'Part 3: [Monte Carlo Methods for Solving Reinforcement Learning Problems](https://towardsdatascience.com/monte-carlo-methods-for-solving-reinforcement-learning-problems-ff8389d46a3e)'
+  id: totrans-136
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 第三部分：[解决强化学习问题的蒙特卡洛方法](https://towardsdatascience.com/monte-carlo-methods-for-solving-reinforcement-learning-problems-ff8389d46a3e)
+- en: '**References**'
+  id: totrans-137
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**参考文献**'
+- en: '[1] [http://incompleteideas.net/book/RLbook2020.pdf](http://incompleteideas.net/book/RLbook2020.pdf)'
+  id: totrans-138
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '[1] [http://incompleteideas.net/book/RLbook2020.pdf](http://incompleteideas.net/book/RLbook2020.pdf)'
+- en: '[2] [https://arxiv.org/abs/1312.5602](https://arxiv.org/abs/1312.5602)'
+  id: totrans-139
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '[2] [https://arxiv.org/abs/1312.5602](https://arxiv.org/abs/1312.5602)'

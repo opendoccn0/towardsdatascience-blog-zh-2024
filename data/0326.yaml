@@ -1,91 +1,749 @@
-- en: 'Beneath the Surface: A Closer Look at 4 Airflow Internals'
+- en: Demystifying the Correlation Matrix in Data Science
   id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
-  zh: 深入探索：更详细地了解 4 个 Airflow 内部细节
-- en: 原文：[https://towardsdatascience.com/airflow-internals-851f4a440028?source=collection_archive---------7-----------------------#2024-02-03](https://towardsdatascience.com/airflow-internals-851f4a440028?source=collection_archive---------7-----------------------#2024-02-03)
+  zh: 数据科学中相关矩阵的神秘面纱
+- en: 原文：[https://towardsdatascience.com/demystifying-the-correlation-matrix-in-data-science-6b8a4482b6e2](https://towardsdatascience.com/demystifying-the-correlation-matrix-in-data-science-6b8a4482b6e2)
   id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
-  zh: 原文：[https://towardsdatascience.com/airflow-internals-851f4a440028?source=collection_archive---------7-----------------------#2024-02-03](https://towardsdatascience.com/airflow-internals-851f4a440028?source=collection_archive---------7-----------------------#2024-02-03)
-- en: Four Apache Airflow internals you might have missed
+  zh: 原文：[https://towardsdatascience.com/demystifying-the-correlation-matrix-in-data-science-6b8a4482b6e2](https://towardsdatascience.com/demystifying-the-correlation-matrix-in-data-science-6b8a4482b6e2)
+- en: Data analysis is primarily used to identify and quantify correlations and patterns
+    between variables so that they can be used for future predictions and corresponding
+    models can be trained. The correlation matrix is a crucial method that helps to
+    graphically represent the correlation, i.e. the dependency, between two variables
+    in a dataset.
   id: totrans-2
-  prefs:
-  - PREF_H2
+  prefs: []
   type: TYPE_NORMAL
-  zh: 你可能错过的四个 Apache Airflow 内部细节
-- en: '[](https://gmyrianthous.medium.com/?source=post_page---byline--851f4a440028--------------------------------)[![Giorgos
-    Myrianthous](../Images/ff4b116e4fb9a095ce45eb064fde5af3.png)](https://gmyrianthous.medium.com/?source=post_page---byline--851f4a440028--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--851f4a440028--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--851f4a440028--------------------------------)
-    [Giorgos Myrianthous](https://gmyrianthous.medium.com/?source=post_page---byline--851f4a440028--------------------------------)'
+  zh: 数据分析主要用于识别和量化变量之间的相关性和模式，以便它们可以用于未来的预测，并训练相应的模型。相关矩阵是帮助图形化表示数据集中两个变量之间相关性的关键方法，即依赖性。
+- en: In this article, we take an in-depth look at the concept of correlation and
+    how the correlation matrix helps to show the dependencies between variables. This
+    includes, for example, looking at the calculation and interpretation of the correlation
+    matrix in detail and explaining how such a matrix can be created in Python. A
+    comprehensive picture also includes showing the limitations of this method so
+    that its use and significance can be correctly assessed.
   id: totrans-3
   prefs: []
   type: TYPE_NORMAL
-  zh: '[](https://gmyrianthous.medium.com/?source=post_page---byline--851f4a440028--------------------------------)[![Giorgos
-    Myrianthous](../Images/ff4b116e4fb9a095ce45eb064fde5af3.png)](https://gmyrianthous.medium.com/?source=post_page---byline--851f4a440028--------------------------------)[](https://towardsdatascience.com/?source=post_page---byline--851f4a440028--------------------------------)[![Towards
-    Data Science](../Images/a6ff2676ffcc0c7aad8aaf1d79379785.png)](https://towardsdatascience.com/?source=post_page---byline--851f4a440028--------------------------------)
-    [Giorgos Myrianthous](https://gmyrianthous.medium.com/?source=post_page---byline--851f4a440028--------------------------------)'
-- en: ·Published in [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--851f4a440028--------------------------------)
-    ·6 min read·Feb 3, 2024
+  zh: 在这篇文章中，我们深入探讨相关性的概念以及相关矩阵如何帮助展示变量之间的依赖关系。这包括例如详细查看相关矩阵的计算和解释，并解释如何在Python中创建这样的矩阵。全面的图景还包括展示此方法的局限性，以便可以正确评估其使用和重要性。
+- en: What is a Correlation Matrix?
   id: totrans-4
-  prefs: []
-  type: TYPE_NORMAL
-  zh: ·发布于 [Towards Data Science](https://towardsdatascience.com/?source=post_page---byline--851f4a440028--------------------------------)
-    ·6分钟阅读·2024年2月3日
-- en: --
-  id: totrans-5
-  prefs: []
-  type: TYPE_NORMAL
-  zh: --
-- en: '![](../Images/1269d9de6e00493515bf3f1a54dd25ab.png)'
-  id: totrans-6
-  prefs: []
-  type: TYPE_IMG
-  zh: '![](../Images/1269d9de6e00493515bf3f1a54dd25ab.png)'
-- en: Image generated via DALL-E
-  id: totrans-7
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 通过 DALL-E 生成的图像
-- en: I have been working with Airflow for more than three years now and overall,
-    I am quite confident with it. It’s a powerful orchestrator that helps me build
-    data pipelines quickly and in a scalable fashion while for most things I am looking
-    to implement it comes with batteries included.
-  id: totrans-8
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 我已经与 Airflow 一起工作了超过三年，总体上我对它非常有信心。它是一个强大的调度器，帮助我快速并且可扩展地构建数据管道，而在我打算实现的大多数功能中，它自带了许多工具。
-- en: Recently, and while preparing myself to get a certification for Airflow, I’ve
-    come across many different things I had literally no clue about. And this was
-    essentially my motivation to write this article and share with you a few Airflow
-    internals that have totally blown my mind!
-  id: totrans-9
-  prefs: []
-  type: TYPE_NORMAL
-  zh: 最近，在准备 Airflow 认证考试时，我遇到了许多我完全不知道的事情。这也是我写这篇文章并与大家分享一些令我大开眼界的 Airflow 内部细节的动力！
-- en: 1\. Scheduler only parses files containing certain keywords
-  id: totrans-10
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
-  zh: 1\. 调度器只解析包含特定关键词的文件
-- en: '**The Airflow Scheduler will parse only files containing** `**airflow**` **or**
-    `**dag**` **in the code!** Yes, you’ve heard this right! If a file under the DAG
-    folder does not contain at least one of these two keywords, it will simply not
-    be parsed by the scheduler.'
+  zh: 什么是相关矩阵？
+- en: The correlation matrix is a statistical method for quantifying and comparing
+    the relationships between different variables in a dataset. The pairwise correlations
+    between all combinations of two variables are shown in a tabular structure. Each
+    cell in the matrix contains the so-called correlation coefficient between the
+    two variables defined in the column and the row.
+  id: totrans-5
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 相关矩阵是一种统计方法，用于量化并比较数据集中不同变量之间的关系。所有两个变量组合的成对相关性以表格结构显示。矩阵中的每个单元格包含列和行中定义的两个变量之间的所谓相关系数。
+- en: This value can be between -1 and 1 and provides information on how the two variables
+    relate to each other. A positive value indicates a positive correlation, meaning
+    that an increase in one variable leads to an increase in the other variable. The
+    exact value of the correlation coefficient provides information on how strongly
+    the variables move about each other. With a negative correlation coefficient,
+    the variables move in opposite directions, meaning that an increase in one variable
+    leads to a decrease in the other variable. Finally, a coefficient of 0 indicates
+    that there is no correlation.
+  id: totrans-6
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 此值介于-1和1之间，并提供了关于两个变量如何相互关联的信息。正值表示正相关，即一个变量的增加导致另一个变量的增加。相关系数的确切值提供了关于变量如何相互移动的信息。负的相关系数表示变量朝相反方向移动，即一个变量的增加导致另一个变量的减少。最后，系数为0表示没有相关性。
+- en: A correlation matrix therefore fulfills the purpose of presenting the correlations
+    in a dataset in a quick and easy-to-understand way and thus forms the basis for
+    subsequent steps, such as [model selection](https://databasecamp.de/en/ml/model-selection-en).
+    This makes it possible, for example, to recognize multicollinearity, which can
+    cause problems with regression models, as the parameters to be learned are distorted.
+  id: totrans-7
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 因此，相关矩阵旨在以快速和易于理解的方式展示数据集中的相关性，从而为后续步骤，如[模型选择](https://databasecamp.de/en/ml/model-selection-en)奠定基础。这使得识别多重共线性成为可能，多重共线性可能导致回归模型出现问题，因为要学习的参数被扭曲。
+- en: What is a Correlation?
+  id: totrans-8
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 什么是相关性？
+- en: '[Correlation](https://databasecamp.de/en/statistics/correlation-and-causation)
+    refers to the relationship between two statistical variables and evaluates the
+    strength and direction of the linear or non-linear relationship between the two
+    variables. It therefore quantifies how the change in one variable affects the
+    other.'
+  id: totrans-9
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '[相关性](https://databasecamp.de/en/statistics/correlation-and-causation)指的是两个统计变量之间的关系，并评估两个变量之间线性或非线性关系的强度和方向。因此，它量化了一个变量的变化如何影响另一个变量。'
+- en: A positive correlation between two variables means that an increase in A also
+    leads to an increase in B. The dependency is non-directional. The dependency is
+    undirected. The reverse is also true and an increase in variable B also increases
+    A.
+  id: totrans-10
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 两个变量之间的正相关意味着A的增加也会导致B的增加。这种依赖关系是非方向的。依赖关系是无方向的。反之亦然，B的增加也会增加A。
+- en: 'In general, there are two ways in which the correlation can be assessed:'
   id: totrans-11
   prefs: []
   type: TYPE_NORMAL
-  zh: '**Airflow 调度器只会解析包含** `**airflow**` **或** `**dag**` **关键词的文件！** 是的，你没听错！如果
-    DAG 文件夹下的某个文件没有包含这两个关键词中的至少一个，它将不会被调度器解析。'
-- en: If you want to modify this rule such that this is no longer a requirement for
-    the scheduler, you can simply set `DAG_DISCOVERY_SAFE_MODE` configuration setting
-    to `False`. In that case, the scheduler will parse all files under your DAG folder
-    (`/dags`).
+  zh: 通常，有三种评估相关性的方法：
+- en: '**Linear or non-linear**: The dependencies are linear if the changes in variable
+    A always trigger a change with a constant factor in variable B. If this is not
+    the case, the correlation is said to be linear. If this is not the case, it is
+    referred to as a non-linear dependency. For example, there is a linear correlation
+    between height and body weight. For every centimeter of height you gain, you will
+    most likely also gain a fixed amount of body weight, as long as your stature does
+    not change. In contrast, there is a non-linear relationship between the development
+    of turnover and the development of a company’s share price. If turnover increases
+    by 30 %, the share price may rise by 10 %, but if turnover increases by the following
+    30 %, the share price may only rise by 5 %.'
   id: totrans-12
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '**线性或非线性**：如果变量A的变化总是触发变量B中一个恒定因子的变化，那么这些依赖关系是线性的。如果不是这种情况，则称相关性为线性。如果不是这种情况，则称为非线性依赖。例如，身高和体重之间存在线性相关性。每增加一厘米身高，你很可能会增加固定数量的体重，只要你的身高没有变化。相比之下，营业额的增长与公司股价的增长之间存在非线性关系。如果营业额增加30%，股价可能上涨10%，但如果营业额再增加下一个30%，股价可能只上涨5%。'
+- en: '**Positive or negative**: If the increase in variable A leads to an increase
+    in variable B, then there is a positive correlation. If, on the other hand, the
+    increase in A leads to a decrease in B, then the correlation is negative. Finally,
+    if a change in A leads to no change in B, then there is no correlation and the
+    correlation coefficient is 0.'
+  id: totrans-13
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '**正或负**：如果变量A的增加导致变量B的增加，那么存在正相关。相反，如果A的增加导致B的减少，那么相关性是负的。最后，如果A的变化导致B没有变化，那么没有相关性，相关系数为0。'
+- en: '![Examples of positive & negative correlations | Source: Author](../Images/b2e54975cdd317e319e2b834ca1d5fa8.png)'
+  id: totrans-14
+  prefs: []
+  type: TYPE_IMG
+  zh: '![正负相关性的示例 | 来源：作者](../Images/b2e54975cdd317e319e2b834ca1d5fa8.png)'
+- en: 'Examples of positive & negative correlations | Source: Author'
+  id: totrans-15
   prefs: []
   type: TYPE_NORMAL
-  zh: 如果你想修改这个规则，使得调度器不再需要这个要求，你可以简单地将 `DAG_DISCOVERY_SAFE_MODE` 配置设置为 `False`。在这种情况下，调度器将解析你
-    DAG 文件夹下的所有文件（`/dags`）。
+  zh: 正负相关性的示例 | 来源：作者
+- en: The so-called correlation coefficient is used to calculate specific values for
+    the correlation. Various coefficients should be selected depending on the dataset
+    and the type of correlation.
+  id: totrans-16
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 所说的相关系数是用来计算相关性的具体值的。应根据数据集和相关性类型选择不同的系数。
+- en: What Correlation Coefficients are there?
+  id: totrans-17
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 有哪些相关系数？
+- en: Correlation is a fundamental concept in statistics that measures and quantifies
+    the relationship between two variables. It not only shows the direction of the
+    relationship but also determines the factor of how strongly the change in one
+    variable leads to a change in the other variable. Depending on the relationship
+    between the variables, there are various ways of calculating the specific correlation
+    coefficient. In this section, we will take a closer look at the three widely used
+    methods for calculating the correlation.
+  id: totrans-18
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 相关性是统计学中的一个基本概念，它衡量和量化两个变量之间的关系。它不仅显示了关系的方向，还确定了变量变化导致另一个变量变化的强度因子。根据变量之间的关系，有各种计算特定相关系数的方法。在本节中，我们将更详细地探讨计算相关性的三种广泛使用的方法。
+- en: '**Pearson correlation**'
+  id: totrans-19
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**皮尔逊相关系数**'
+- en: The Pearson correlation is most commonly used to quantify the strength of the
+    linear relationship between two variables. However, it can only be used if it
+    is assumed that the two variables are linearly dependent on each other and are
+    also metrically scaled, i.e. have numerical values.
+  id: totrans-20
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 皮尔逊相关系数最常用于量化两个变量之间线性关系的强度。然而，只有在假设两个变量相互线性依赖并且是度量缩放，即具有数值时，才能使用它。
+- en: 'If these assumptions are made, the Pearson correlation can be calculated using
+    this formula:'
+  id: totrans-21
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如果做出这些假设，可以使用以下公式计算皮尔逊相关系数：
+- en: '![](../Images/cb36fc676ab6ea284e3a1246013f6e3d.png)'
+  id: totrans-22
+  prefs: []
+  type: TYPE_IMG
+  zh: '![](../Images/cb36fc676ab6ea284e3a1246013f6e3d.png)'
+- en: 'Here, Xi and Yi are the values of the two variables X̅ and Y̅are the mean values
+    of the variables. In addition, this formula can also be rewritten so that it uses
+    the [standard deviation](https://databasecamp.de/en/statistics/standard-deviation)
+    in the denominator:'
+  id: totrans-23
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在这里，Xi 和 Yi 是两个变量的值，X̅ 和 Y̅ 是变量的平均值。此外，此公式还可以重写，使其使用分母中的 [标准差](https://databasecamp.de/en/statistics/standard-deviation)：
+- en: '![](../Images/a561161e9d92ba84b9c85e2aca824de9.png)'
+  id: totrans-24
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片](../Images/a561161e9d92ba84b9c85e2aca824de9.png)'
+- en: The resulting values are then between -1 and 1, with positive values indicating
+    a positive correlation and negative values indicating a negative correlation.
+  id: totrans-25
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 结果值介于 -1 和 1 之间，正值表示正相关，负值表示负相关。
+- en: '**Spearman correlation**'
+  id: totrans-26
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**斯皮尔曼相关系数**'
+- en: The Spearman correlation extends the assumptions of the Pearson correlation
+    and generally examines the monotonic relationship between two variables without
+    assuming a linear relationship. More generally, it examines whether a change in
+    one variable leads to a change in the other variable, even if this relationship
+    does not have to be linear. This makes it suitable not only for datasets with
+    non-linear dependencies, but also so-called ordinal data, i.e. datasets in which
+    only the order of the data points plays an important role, but not the exact distance.
+  id: totrans-27
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 斯皮尔曼相关系数扩展了皮尔逊相关系数的假设，通常检查两个变量之间的单调关系，而不假设线性关系。更普遍地说，它检查一个变量的变化是否会导致另一个变量的变化，即使这种关系不必是线性的。这使得它不仅适用于具有非线性依赖的数据集，也适用于所谓的序数数据，即只关注数据点顺序的数据集，而不关注数据点的确切距离。
+- en: 'The formula for the Spearman correlation is also largely based on this ranking.
+    The datasets are first sorted according to the first variable and then according
+    to the second variable. For both rankings, the ranks are numbered consecutively
+    starting with 1 for the lowest value. The difference between the rank for the
+    first variable and the rank for the second variable is then calculated for each
+    data point:'
+  id: totrans-28
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 斯皮尔曼相关系数的公式也主要基于这种排名。数据集首先根据第一个变量排序，然后根据第二个变量排序。对于这两个排名，排名都是连续编号的，从最低值开始编号为
+    1。然后，对于每个数据点，计算第一个变量的排名与第二个变量的排名之间的差异：
+- en: '![](../Images/e5f131e641be17ac5361aa6bb92e8e87.png)'
+  id: totrans-29
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片](../Images/e5f131e641be17ac5361aa6bb92e8e87.png)'
+- en: The Spearman correlation coefficient is then calculated using the following
+    formula, where *d* is the declared sum for each data point and *n* is the number
+    of data points in the dataset.
+  id: totrans-30
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 斯皮尔曼相关系数随后使用以下公式计算，其中 *d* 是每个数据点的声明总和，而 *n* 是数据集中的数据点数量。
+- en: '![](../Images/923482669508daedb4abdefa12358b46.png)'
+  id: totrans-31
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片](../Images/923482669508daedb4abdefa12358b46.png)'
+- en: '**Kendall-Tau correlation**'
+  id: totrans-32
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**肯德尔-tau相关系数**'
+- en: The Kendall tau correlation is another method for determining a correlation
+    coefficient. Similar to the Spearman correlation, it can quantify non-linear relationships
+    between the data and works on the ordinal relationships between the data. Compared
+    to the Spearman correlation, it is particularly suitable for smaller datasets
+    and captures the strength of the relationship somewhat more accurately.
+  id: totrans-33
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 肯德尔tau相关系数是确定相关系数的另一种方法。与斯皮尔曼相关系数类似，它可以量化数据之间的非线性关系，并在数据之间的序数关系上工作。与斯皮尔曼相关系数相比，它特别适用于较小的数据集，并且能够更准确地捕捉关系的强度。
+- en: The Kendall tau correlation always looks at pairs of data points and distinguishes
+    between concordant and discordant pairs. A concordant pair of data points is given
+    if a pair of observations (xᵢ, yᵢ) and (x_j, y_j) match in the ranking of both
+    variables. It must therefore apply that if x_i > y_i, then x_j > y_j also applies.
+    If, on the other hand, the ranking does not match, the pair is considered discordant.
+  id: totrans-34
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 肯德尔tau相关系数始终关注数据点的成对，并区分一致对和不一致对。如果一对观测值 (xᵢ, yᵢ) 和 (x_j, y_j) 在两个变量的排名中都匹配，则给出一致对的数据点。因此，如果
+    x_i > y_i，则 x_j > y_j 也适用。另一方面，如果排名不匹配，则该对被视为不一致。
+- en: 'The formula for calculating the Kendall-Tau correlation is then obtained using
+    the following formula:'
+  id: totrans-35
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 计算肯德尔-tau相关性的公式随后通过以下公式获得：
+- en: '![](../Images/1803aabc44dd4b3dcaaa6516cc693fa4.png)'
+  id: totrans-36
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片](../Images/1803aabc44dd4b3dcaaa6516cc693fa4.png)'
+- en: Correlation vs. Causality
+  id: totrans-37
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 相关性 vs. 因果性
+- en: '**Correlation** refers to the relationship between two statistical variables
+    and evaluates the strength and direction of the linear or non-linear relationship
+    between the two variables. It therefore quantifies how the change in one variable
+    affects the other.'
+  id: totrans-38
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**相关系数**指的是两个统计变量之间的关系，并评估这两个变量之间线性或非线性关系的强度和方向。因此，它量化了一个变量的变化如何影响另一个变量。'
+- en: '**Causality**, on the other hand, describes a cause-and-effect relationship
+    between two variables. Causality between A and B therefore means that the increase
+    in A is also the cause of the increase in B.'
+  id: totrans-39
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 另一方面，**因果关系**描述了两个变量之间的因果关系。因此，A 和 B 之间的因果关系意味着 A 的增加也是 B 增加的原因。
+- en: The difference quickly becomes clear with a simple example. A study could very
+    likely find a positive correlation between a person’s risk of skin cancer and
+    the number of visits to the outdoor pool. So if a person frequently visits the
+    outdoor pool, their risk of developing skin cancer also increases. A clear positive
+    correlation. But is there also a causal relationship between visits to the outdoor
+    pool and skin cancer? Probably not, because that would mean that outdoor pool
+    visits alone are the cause of the increased risk of skin cancer.
+  id: totrans-40
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 通过一个简单的例子，差异很快就会变得明显。一项研究可能会发现，一个人的皮肤癌风险与户外游泳池访问次数之间存在正相关。因此，如果一个人经常去户外游泳池，他们患皮肤癌的风险也会增加。这是一个明显的正相关。但是，户外游泳池访问和皮肤癌之间也存在因果关系吗？可能不是，因为这意味着仅户外游泳池访问就是皮肤癌风险增加的原因。
+- en: People who spend more time in outdoor pools are exposed to significantly more
+    sunlight. If they do not take sufficient precautions with sun cream or similar,
+    this can lead to more sunburns and increase the risk of skin cancer. It is clear
+    to see that the correlation between visits to outdoor swimming pools and the risk
+    of skin cancer is not a causal relationship.
+  id: totrans-41
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在户外游泳池花更多时间的人会暴露在更多的阳光下。如果他们没有采取足够的防晒霜或其他措施，这可能会导致更多的晒伤并增加患皮肤癌的风险。很明显，户外游泳池访问和皮肤癌风险之间的相关性不是一个因果关系。
+- en: A large number of curious correlations, which very probably do not show causality,
+    can be found on [tylervigen.com](http://tylervigen.com/).
+  id: totrans-42
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在 [tylervigen.com](http://tylervigen.com/) 上可以找到大量可能并不显示因果关系的有趣相关性。
+- en: How do you calculate a Correlation Matrix?
+  id: totrans-43
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 如何计算相关矩阵？
+- en: The correlation matrix is a tabular structure in which the pairwise correlations
+    between different variables in a dataset are mapped. Each cell in this matrix
+    describes how strongly these two variables from the row and column index are related
+    to each other. This relationship is quantified using the correlation coefficient
+    rᵢⱼ, which measures the relationship between the variable Xᵢ **** and Xⱼ.
+  id: totrans-44
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 相关矩阵是一种表格结构，其中映射了数据集中不同变量之间的成对相关系数。该矩阵中的每个单元格都描述了行和列索引中的这两个变量之间关系的强度。这种关系是通过相关系数
+    rᵢⱼ 来量化的，它衡量了变量 Xᵢ **** 和 Xⱼ 之间的关系。
+- en: The general structure of the matrix is then as follows
+  id: totrans-45
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 矩阵的一般结构如下
+- en: '![](../Images/4d70ff4dbb50839d543007f4fea2065e.png)'
+  id: totrans-46
+  prefs: []
+  type: TYPE_IMG
+  zh: '![图片](../Images/4d70ff4dbb50839d543007f4fea2065e.png)'
+- en: 'Here are:'
+  id: totrans-47
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 这里是：
+- en: '*K* is the desired correlation matrix.'
+  id: totrans-48
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '*K* 是期望的相关矩阵。'
+- en: rᵢⱼ is the correlation coefficient for the variables Xᵢ **** and Xⱼ.
+  id: totrans-49
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: rᵢⱼ 是变量 Xᵢ **** 和 Xⱼ 的相关系数。
+- en: '*n* is the number of variables in the dataset.'
+  id: totrans-50
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '*n* 是数据集中变量的数量。'
+- en: 'For example, the various methods presented in the previous section can be used
+    for the correlation coefficient. Various programs can be used to create this matrix
+    so that it does not have to be filled in manually:'
+  id: totrans-51
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 例如，上一节中提出的各种方法都可以用于相关系数。可以使用各种程序来创建这个矩阵，因此不需要手动填写：
+- en: In Excel, there is an integrated correlation function in the data analysis section.
+  id: totrans-52
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 在 Excel 中，数据分析部分中有一个内置的相关系数函数。
+- en: Python offers various calculation options. In [Pandas](https://databasecamp.de/en/python-coding/pandas-introduction-1),
+    for example, you can create the correlation matrix directly from a [DataFrame](https://databasecamp.de/en/python-coding/pandas-dataframe-basics).
+    A similar option is also available in [NumPy](https://databasecamp.de/en/python-coding/numpy-en).
+  id: totrans-53
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: Python 提供了各种计算选项。例如，在 [Pandas](https://databasecamp.de/en/python-coding/pandas-introduction-1)
+    中，你可以直接从 [DataFrame](https://databasecamp.de/en/python-coding/pandas-dataframe-basics)
+    创建相关矩阵。在 [NumPy](https://databasecamp.de/en/python-coding/numpy-en) 中也有类似的选项。
+- en: In the R programming language, the whole thing can be achieved using the `cor()`
+    function.
+  id: totrans-54
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 在 R 编程语言中，所有这些都可以通过 `cor()` 函数实现。
+- en: Matlab also offers the functionality to create a correlation matrix.
+  id: totrans-55
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: Matlab 还提供了创建相关矩阵的功能。
+- en: Before creating the matrix, it is also important that the dataset has been sufficiently
+    cleaned of missing values and outliers, as these can otherwise hurt the correlation
+    results.
+  id: totrans-56
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在创建矩阵之前，数据集已经足够清洁，没有缺失值和异常值，这也是非常重要的，因为这些否则可能会损害相关性结果。
+- en: How do you interpret a correlation matrix?
+  id: totrans-57
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 你如何解释相关矩阵？
+- en: The correlation matrix is a compact representation to illustrate the dependencies
+    between different variables in a dataset. Each number in the matrix indicates
+    the correlation coefficient between two variables. Various characteristic values
+    provide information about the underlying correlations.
+  id: totrans-58
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 相关矩阵是对数据集中不同变量之间依赖关系的紧凑表示。矩阵中的每个数字都表示两个变量之间的相关系数。各种特征值提供了关于潜在相关性的信息。
+- en: '**The direction of the correlation**'
+  id: totrans-59
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**相关性的方向**'
+- en: The direction of the correlation indicates how the variables relate to each
+    other. A positive correlation, for example, rᵢⱼ = 0.8), means that the two variables
+    are positively correlated. This means that an increase in one variable also leads
+    to an increase in the other variable and vice versa. For example, there could
+    be a positive correlation between the number of sales employees and the turnover
+    of a company, meaning that an increase in the number of sales employees also leads
+    to an increase in turnover.
+  id: totrans-60
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 相关系性的方向表明变量如何相互关联。例如，正相关（rᵢⱼ = 0.8）意味着两个变量是正相关的。这意味着一个变量的增加也会导致另一个变量的增加，反之亦然。例如，销售人员的数量与公司的营业额之间可能存在正相关，这意味着销售人员数量的增加也会导致营业额的增加。
+- en: A negative correlation, for example, rᵢⱼ = 0.7, exists if the increase in one
+    variable leads to a decrease in the other variable. For example, there is a negative
+    correlation between unemployment and economic growth. If unemployment rises, economic
+    growth usually falls, and vice versa.
+  id: totrans-61
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 例如，如果某个变量的增加导致另一个变量的减少，则存在负相关，例如 rᵢⱼ = 0.7。例如，失业与经济增长之间存在负相关。如果失业率上升，经济增长通常下降，反之亦然。
+- en: '**Strength of the correlation**'
+  id: totrans-62
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**相关性的强度**'
+- en: In addition to the sign of the correlation coefficient, the absolute value also
+    provides important information about the correlation. Values close to the endpoints
+    -1 and 1 indicate a strong correlation between the variables, while values close
+    to 0 indicate no or only a very weak correlation.
+  id: totrans-63
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 除了相关系数的符号外，绝对值也提供了关于相关性的重要信息。接近端点 -1 和 1 的值表示变量之间存在强相关性，而接近 0 的值表示没有或只有非常弱的相关性。
+- en: '**Symmetry of the matrix**'
+  id: totrans-64
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**矩阵的对称性**'
+- en: An important property of the correlation matrix is its symmetry. This means
+    that all elements above the so-called main diagonal are identical to the values
+    below the main diagonal. This simplifies the interpretation of the matrix, as
+    only half of the values need to be examined.
+  id: totrans-65
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 相关矩阵的一个重要特性是其对称性。这意味着主对角线以上的所有元素都与主对角线以下的值相同。这简化了矩阵的解释，因为只需要检查一半的值。
+- en: Simply put, the symmetry of the correlation matrix results from the property
+    that the correlation coefficient between Xᵢ and Xⱼ) is identical to the correlation
+    coefficient between Xⱼ and Xᵢ, i.e. rᵢⱼ = rⱼᵢ**.**
+  id: totrans-66
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 简而言之，相关矩阵的对称性源于 Xᵢ 和 Xⱼ 之间的相关系数与 Xⱼ 和 Xᵢ 之间的相关系数相同这一性质，即 rᵢⱼ = rⱼᵢ**。**
+- en: '**Pattern**'
+  id: totrans-67
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**模式**'
+- en: When looking at the matrix, you should also pay attention to whether patterns
+    can be recognized that help to further simplify the dataset. For example, you
+    should examine whether several variables have a high correlation with one variable.
+    These can be grouped into a cluster, as they measure similar characteristics.
+    For example, the variables "Physical activity in hours per week" and "Maximum
+    number of push-ups" could both have a high correlation with low body weight, as
+    both variables can be grouped as physical fitness.
+  id: totrans-68
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在查看矩阵时，还应注意是否存在可识别的模式，有助于进一步简化数据集。例如，应检查是否有几个变量与一个变量具有高度相关性。这些可以分组为一个簇，因为它们测量相似的特征。例如，“每周小时数”和“最大俯卧撑次数”这两个变量都可能具有与低体重高度相关，因为这两个变量都可以被分组为身体健康。
+- en: '**Multicollinearity**'
+  id: totrans-69
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**多重共线性**'
+- en: When interpreting the correlation matrix, it is important to take a closer look
+    at the values with high correlations. These can indicate so-called multicollinearity,
+    which means that two or more variables correlate strongly with each other. This
+    property is problematic in various statistical models, such as regressions, and
+    should be eliminated before model training. If this is not done, it can lead to
+    distorted results in parameter estimation.
+  id: totrans-70
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在解释相关矩阵时，重要的是要仔细查看高相关性的值。这些可能表明所谓的多重共线性，即两个或多个变量之间高度相关。这种属性在多种统计模型中（如回归）中是问题性的，应该在模型训练之前消除。如果不这样做，可能会导致参数估计结果失真。
+- en: What options are there for visualizing the Correlation Matrix?
+  id: totrans-71
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 有哪些可视化相关矩阵的选项？
+- en: The visualization of a correlation matrix should help to get a quick and easy
+    overview of the correlations between variables. This is particularly important
+    for large datasets to obtain a rough overview. In this section, we present various
+    methods that can be used for this purpose.
+  id: totrans-72
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 相关矩阵的可视化应该有助于快速轻松地了解变量之间的相关性。这对于大型数据集来说尤为重要，以便获得一个大致的概览。在本节中，我们介绍了可用于此目的的各种方法。
+- en: '**Heatmaps**'
+  id: totrans-73
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**热图**'
+- en: A heat map is most commonly used to visualize the values of a correlation matrix.
+    All variables in the dataset are displayed as a row and column. The background
+    color of the individual fields is then determined by the correlation between the
+    variable in the row and the variable in the column. Normally, the stronger the
+    correlation, the darker the values, and the lighter the values, the weaker the
+    correlation between the variables.
+  id: totrans-74
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 热图最常用于可视化相关矩阵的值。数据集中的所有变量都显示为行和列。然后，单个字段的背景颜色由行变量和列变量之间的相关性决定。通常，相关性越强，值越暗，相关性越弱，值越亮。
+- en: '![](../Images/4a62a0119d082150a2e51357f3e2ef59.png)'
+  id: totrans-75
+  prefs: []
+  type: TYPE_IMG
+  zh: '![](../Images/4a62a0119d082150a2e51357f3e2ef59.png)'
+- en: In addition to the colors, the actual values are also displayed. On the main
+    diagonal of the matrix, all values are one, as these are the fields where the
+    row and column variables are identical. By combining values and colors, heat maps
+    offer a simple way to make correlations quickly understandable, making it easier
+    to identify patterns and anomalies.
+  id: totrans-76
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 除了颜色，实际值也会显示出来。在矩阵的主对角线上，所有值都是一，因为这些是行变量和列变量相同的位置。通过结合值和颜色，热图提供了一种简单的方法来快速理解相关性，使得识别模式和异常变得更容易。
+- en: '**Cluster Analysis**'
+  id: totrans-77
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**聚类分析**'
+- en: Cluster analysis can be used to group highly correlated variables. Variables
+    with similar correlations can be grouped in clusters and visualized. This makes
+    it easier to identify variables with similar behavior and recognize correlations.
+  id: totrans-78
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 聚类分析可以用来分组高度相关的变量。具有相似相关性的变量可以被分组并可视化。这使得识别具有相似行为的变量和识别相关性变得更容易。
+- en: '![](../Images/930960cb20f2925826d148f3b39641b2.png)'
+  id: totrans-79
+  prefs: []
+  type: TYPE_IMG
+  zh: '![](../Images/930960cb20f2925826d148f3b39641b2.png)'
+- en: Cluster analysis offers an additional visualization option, especially for larger
+    and more complex datasets, if simple heat maps are not sufficient.
+  id: totrans-80
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 聚类分析为可视化提供了额外的选项，特别是对于更大、更复杂的数据集，如果简单的热图不足以满足需求。
+- en: '**Scatterplot**'
+  id: totrans-81
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '**散点图**'
+- en: In addition to the correlation matrix, scatterplots can also be used to visualize
+    the dependencies between two variables. This allows you to see how the two values
+    move about each other and to find out whether the relationship is linear or non-linear.
+    By combining different scatterplots, these dependencies can also be visualized
+    for a complete dataset.
+  id: totrans-82
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 除了相关矩阵，散点图也可以用来可视化两个变量之间的依赖关系。这让你可以看到两个值是如何相互移动的，以及找出它们之间的关系是线性的还是非线性的。通过组合不同的散点图，这些依赖关系也可以在完整的数据集中进行可视化。
+- en: '![](../Images/279d7be88327f3cdea054558a5c122c7.png)'
+  id: totrans-83
+  prefs: []
+  type: TYPE_IMG
+  zh: '![](../Images/279d7be88327f3cdea054558a5c122c7.png)'
+- en: How can a Correlation Matrix be visualized in Python?
+  id: totrans-84
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 如何在Python中可视化相关矩阵？
+- en: In Python, a correlation matrix can be easily calculated using Pandas and then
+    visualized as a heatmap using Seaborn. To illustrate this, we randomly generate
+    data using NumPy and store it in a DataFrame. As soon as the data is stored in
+    a DataFrame, the correlation matrix can be created using the `corr()` function.
+  id: totrans-85
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 在Python中，可以使用Pandas轻松计算相关矩阵，然后使用Seaborn将其可视化。为了说明这一点，我们使用NumPy随机生成数据并将其存储在DataFrame中。一旦数据存储在DataFrame中，就可以使用`corr()`函数创建相关矩阵。
+- en: If no parameters are defined within the function, the Pearson coefficient is
+    used by default to calculate the correlation matrix. Otherwise, you can also define
+    a different correlation coefficient using the method parameter.
+  id: totrans-86
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 如果在函数内没有定义参数，则默认使用皮尔逊系数来计算相关矩阵。否则，也可以使用方法参数定义不同的相关系数。
+- en: '[https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%3A443%2Fa7070c44-61b9-4249-b55a-9e3862d2609e%2F0f3b4f5d8de84cb58019370174dc2c75%2Fc846cd5165474f0a8d5639c6d283fe9b%3Fheight%3D785.3333435058594&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%3A443%2Fa7070c44-61b9-4249-b55a-9e3862d2609e%2F0f3b4f5d8de84cb58019370174dc2c75%2Fc846cd5165474f0a8d5639c6d283fe9b%3Fheight%3D785.3333435058594&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote](https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%3A443%2Fa7070c44-61b9-4249-b55a-9e3862d2609e%2F0f3b4f5d8de84cb58019370174dc2c75%2Fc846cd5165474f0a8d5639c6d283fe9b%3Fheight%3D785.3333435058594&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%3A443%2Fa7070c44-61b9-4249-b55a-9e3862d2609e%2F0f3b4f5d8de84cb58019370174dc2c75%2Fc846cd5165474f0a8d5639c6d283fe9b%3Fheight%3D785.3333435058594&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote)'
+  id: totrans-87
+  prefs: []
+  type: TYPE_NORMAL
+  zh: '[Deepnote](https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fembed.deepnote.com%3A443%2Fa7070c44-61b9-4249-b55a-9e3862d2609e%2F0f3b4f5d8de84cb58019370174dc2c75%2Fc846cd5165474f0a8d5639c6d283fe9b%3Fheight%3D785.3333435058594&display_name=Deepnote&url=https%3A%2F%2Fembed.deepnote.com%3A443%2Fa7070c44-61b9-4249-b55a-9e3862d2609e%2F0f3b4f5d8de84cb58019370174dc2c75%2Fc846cd5165474f0a8d5639c6d283fe9b%3Fheight%3D785.3333435058594&image=https%3A%2F%2Fdeepnote.com%2Fstatic%2Fthumbnails%2Fmain.png&key=a19fcc184b9711e1b4764040d3dc5c07&type=text%2Fhtml&schema=deepnote)'
+- en: Finally, the heatmap is visualized using seaborn. To do this, the `heatmap()`
+    function is called and the correlation matrix is passed. Among other things, the
+    parameters can be used to determine whether the labels should be added and the
+    color palette can be specified. The diagram is then displayed with the help of
+    matplolib.
+  id: totrans-88
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 最后，使用 seaborn 进行热力图的可视化。为此，调用 `heatmap()` 函数并将相关矩阵传递给它。除此之外，可以使用参数来决定是否添加标签以及指定颜色调色板。然后，借助
+    matplotlib 显示图表。
+- en: What are the limits of the Correlation Matrix?
+  id: totrans-89
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 相关矩阵的局限性是什么？
+- en: 'The correlation matrix is a very useful tool for identifying and visualizing
+    relationships and correlations between variables in a dataset. However, this method
+    also has its limitations and the following points should be considered when interpreting
+    the results:'
+  id: totrans-90
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 相关矩阵是识别和可视化数据集中变量之间关系和相关性的一种非常有用的工具。然而，这种方法也有其局限性，在解释结果时应考虑以下几点：
+- en: '**Causality vs. correlation**: As we highlighted in a previous section, a correlation
+    is merely an indicator of possible causality. A high correlation simply means
+    that two variables are related. To prove causality, however, complex experiments
+    must be carried out and their results examined.'
+  id: totrans-91
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '**因果关系与相关性**：正如我们在前面的章节中指出的，相关性仅仅是可能因果关系的指标。高度的相关性仅仅意味着两个变量之间存在关系。然而，要证明因果关系，必须进行复杂的实验并检查其结果。'
+- en: '**Outlier & non-linear relationships**: For the results of the correlation
+    matrix to be meaningful, the choice of correlation coefficient must be carefully
+    considered. The standard Pearson coefficient is susceptible to outliers and can
+    therefore be easily distorted. It also assumes linear relationships between the
+    variables and can therefore greatly distort the correlation in the case of non-linear
+    relationships between the variables.'
+  id: totrans-92
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '**异常值与非线性关系**：为了使相关矩阵的结果有意义，必须仔细考虑相关系数的选择。标准的皮尔逊系数容易受到异常值的影响，因此容易被扭曲。它还假设变量之间存在线性关系，因此在变量之间存在非线性关系的情况下，可能会极大地扭曲相关性。'
+- en: '**Data scaling**: You should also be careful when working with data that operates
+    on different scales or is measured in different units. In such cases, the calculation
+    of the correlation may be impaired. You should therefore standardize or normalize
+    the data so that all data is on a comparable scale. For example, the [MinMax scaler](https://databasecamp.de/en/ml/minmax-scaler-en)
+    can be used for this or the [z-score](https://databasecamp.de/en/statistics/z-score-en)
+    can be calculated.'
+  id: totrans-93
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '**数据缩放**：当处理不同尺度或以不同单位测量的数据时，你也应该小心。在这种情况下，相关性的计算可能会受到影响。因此，你应该标准化或归一化数据，以便所有数据都在可比较的尺度上。例如，可以使用[MinMax缩放器](https://databasecamp.de/en/ml/minmax-scaler-en)或计算[z分数](https://databasecamp.de/en/statistics/z-score-en)。'
+- en: '**Multicollinearity**: Another challenge when dealing with the correlation
+    matrix is the problem of multicollinearity. This occurs when two or more variables
+    correlate with each other in a [multivariate analysis](https://databasecamp.de/en/statistics/multivariate-analysis).
+    This can lead to distorted parameter estimates in regression analyses, for example.'
+  id: totrans-94
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: '**多重共线性**：处理相关矩阵时，另一个挑战是多重共线性的问题。这发生在两个或多个变量在[多元分析](https://databasecamp.de/en/statistics/multivariate-analysis)中相互关联时。这可能导致回归分析中的参数估计扭曲。'
+- en: The correlation matrix is a powerful tool in data analysis. However, you should
+    be aware of the limitations and weaknesses of this method to use it correctly
+    and obtain reliable results.
+  id: totrans-95
+  prefs: []
+  type: TYPE_NORMAL
+  zh: 相关矩阵是数据分析中的一个强大工具。然而，你应该了解这种方法局限性和弱点，以便正确使用并获取可靠的结果。
+- en: This is what you should take with you
+  id: totrans-96
+  prefs:
+  - PREF_H2
+  type: TYPE_NORMAL
+  zh: 这是你应该带走的内容
+- en: The correlation matrix is used in data analysis to visualize correlations between
+    the variables in a dataset.
+  id: totrans-97
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 相关矩阵在数据分析中用于可视化数据集中变量之间的相关性。
+- en: The correlation is calculated pairwise between the variables and then mapped
+    in a square matrix.
+  id: totrans-98
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 相关性是在变量之间成对计算，然后在一个方阵中映射。
+- en: In addition to the Pearson coefficient, other correlation coefficients can also
+    be used, which are better suited to non-linear relationships, for example.
+  id: totrans-99
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 除了皮尔逊相关系数外，还可以使用其他相关系数，它们更适合非线性关系，例如。
+- en: In most cases, the results of the matrix are displayed using a heat map. Darker
+    fields often indicate a higher correlation and lighter fields indicate a weaker
+    correlation.
+  id: totrans-100
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 在大多数情况下，矩阵的结果会使用热图来显示。较暗的区域通常表示更高的相关性，而较亮的区域表示较弱的相关性。
+- en: In Python, the correlation matrix can be easily calculated from a DataFrame
+    and visualized using seaborn.
+  id: totrans-101
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 在Python中，可以从DataFrame轻松计算相关矩阵，并使用seaborn进行可视化。
+- en: Despite the strengths of the correlation matrix, you should be aware of the
+    limitations of this method. These include, for example, the sensitivity to outliers
+    or the problems associated with different scales.
+  id: totrans-102
+  prefs:
+  - PREF_UL
+  type: TYPE_NORMAL
+  zh: 尽管相关矩阵具有优势，但你应当意识到这种方法存在的局限性。例如，它对异常值敏感，或者与不同尺度相关的问题。
