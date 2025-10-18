@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Automating Your Containerised Model Deployments</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Automating Your Containerised Model Deployments</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/automating-your-containerised-model-deployments-75a080922c5b">https://towardsdatascience.com/automating-your-containerised-model-deployments-75a080922c5b</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="eeeeee" data-has-transparency="false" style="--dominant-color: #eeeeee;" decoding="async" width="952" height="367" src="../Images/c4b10997df06c502d617dfbb85bcb874.png" alt="We will be touching on a portion of &quot;Serving Infrastructure&quot; and &quot;Process Management&quot; in this post. Image adapted from Figure 1 in Sculley et al. (2015) [1]" class="wp-image-161826 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1oxeuej0T2T32lwILEdWZYA.png 952w, https://towardsdatascience.com/wp-content/uploads/2024/04/1oxeuej0T2T32lwILEdWZYA-300x116.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1oxeuej0T2T32lwILEdWZYA-768x296.png 768w" sizes="(max-width: 952px) 100vw, 952px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1oxeuej0T2T32lwILEdWZYA.png"/><figcaption class="wp-element-caption">We will be touching on a portion of "Serving Infrastructure" and "Process Management" in this post. Image adapted from Figure 1 in Sculley et al. (2015) <em>[1]</em></figcaption></figure>
+<p class="wp-block-paragraph">The term MLOps, or Machine Learning Operations is a loaded term that comprises a complex of tasks, processes and infrastructure to set up, automate and monitor. An early 2015 paper by Google, before this term was even coined, describes this well, with ML code encompassing a small fraction of the overall real-world machine learning systems [1].</p>
+<p class="wp-block-paragraph">In this article, I will share a component of MLOps, which shows the process of deploying a containerised workload or model to a serving infrastructure, taking into consideration automation, security and feedback loops.</p>
+<p class="wp-block-paragraph">There are many different platforms and software that you can choose for deployments, and what I will be showing is just one of them. While AWS, Terraform, GitLab, and Ansible used here are widely adopted in the real world, they have their popular alternatives. However, the methodologies and processes are agnostic and may also serve as insights on how to implement in other platforms you may use.</p>
+<h2 class="wp-block-heading">Contents</h2>
+<p class="wp-block-paragraph"><a href="#6fe3">Architecture Overview</a>
+<a href="#94f5">Create an Ansible Playbook</a>
+<a href="#7a78">Provision Cloud Resources</a><a href="#94f5">
+Build a GitLab-CI Pipeline</a></p>
+<p class="wp-block-paragraph"><em>While I will attempt to provide context and details, it would benefit if you already have a basic understanding of AWS, Ansible, Terraform and Gitlab-CI. There is also an assumption that you already know Docker, docker-compose and how to build a model API.</em></p>
+<h2 class="wp-block-heading">Architecture Overview</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f7f3" data-has-transparency="true" style="--dominant-color: #f8f7f3;" decoding="async" width="773" height="413" class="wp-image-460724 has-transparency" src="../Images/e4f94aeeff674c06f7daa3c210d86adf.png" alt="A high-level diagram of what we want to achieve. (Image by author)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1ep7qqUbOTIek05zy4QCEqA.png 773w, https://towardsdatascience.com/wp-content/uploads/2024/04/1ep7qqUbOTIek05zy4QCEqA-300x160.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1ep7qqUbOTIek05zy4QCEqA-768x410.png 768w" sizes="(max-width: 773px) 100vw, 773px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1ep7qqUbOTIek05zy4QCEqA.png"/><figcaption class="wp-element-caption">A high-level diagram of what we want to achieve. (Image by author)</figcaption></figure>
+<p class="wp-block-paragraph">From a high level, this is a simple task, which consists of three components. First, the Continuous Integration and Continuous Deployment (CICD) platform will build the image of the model API and push it to a container registry. Second, it will then instruct the server to pull the image from the registry and deploy the container API. Last, the status of the job will be retrieved on completion.</p>
+<p class="wp-block-paragraph">The exact steps for this tutorial are more complex. Below is a sequence diagram showing the communication flows between the various resources.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f5f3" data-has-transparency="true" style="--dominant-color: #f8f5f3;" loading="lazy" decoding="async" width="2280" height="1180" class="wp-image-460728 has-transparency" src="../Images/c6c60ca7cdba19d2808d0f1f842e5e82.png" alt="Sequence diagram showing the communications from GitLab-CI to the various AWS resources. (Image by author)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1m_MIvW0rrxS2L6OdFOWZ-w.png 2280w, https://towardsdatascience.com/wp-content/uploads/2024/04/1m_MIvW0rrxS2L6OdFOWZ-w-300x155.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1m_MIvW0rrxS2L6OdFOWZ-w-1024x530.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/1m_MIvW0rrxS2L6OdFOWZ-w-768x397.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/04/1m_MIvW0rrxS2L6OdFOWZ-w-1536x795.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/04/1m_MIvW0rrxS2L6OdFOWZ-w-2048x1060.png 2048w" sizes="auto, (max-width: 2280px) 100vw, 2280px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1m_MIvW0rrxS2L6OdFOWZ-w.png"/><figcaption class="wp-element-caption">Sequence diagram showing the communications from GitLab-CI to the various AWS resources. (Image by author)</figcaption></figure>
+<ol class="wp-block-list">
+<li><strong>GitLab-CI</strong> is the CICD platform I will be using. It is a popular and mature Git repository and DevSecOps platform.</li>
+<li>The first CICD job is to build the docker image and push it to the AWS <strong>Elastic Container Registry</strong> (ECR).</li>
+<li>The second CICD job for deployment involves a more intricate sequence of steps. While we can communicate directly to a server via SSH, this has severe security complications. Imagine a malicious party having access to it. Instead, we can use an intermediary service in AWS called a <strong>Run Command</strong> in AWS’s <strong>System Manager</strong> (SSM). This allows us to run commands securely within the specified host servers. In some aspects, SSM Run Command acts like a traditional bastion or jump host but is easier to use with zero maintenance required.</li>
+<li>In this example, SSM will download an <strong>Ansible playbook</strong> from an <strong>S3 bucket</strong> (storage server). This playbook contains all the instructions which pull the image from ECR and deploy it as a container.</li>
+<li>After the job is completed, the logs are stored in the AWS’s logging service called <strong>Cloudwatch Log Group</strong>.</li>
+<li>An AWS command is continuously sent to poll for the status of the SSM Run Command job. If it detects that the job completes with failure, it will grab the logs from Cloudwatch and print them in the Gitlab-CI job console so that it can be debugged easily.</li>
+</ol>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Create an Ansible Playbook</h2>
+<p class="wp-block-paragraph">Ansible is one of the three most popular configuration management tools, the other two being Chef and Puppet. It is an open-source tool developed in Python. Instructions can be sent using Ansible to be executed in an instance by placing the scripts in an <strong>Ansible playbook</strong>, which is a set of instructions coded in a YAML file.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-yaml">---
+- hosts: all
+  become: true
+
+vars:
+    home_dir: /home/ubuntu
+
+  tasks:
+  - name: login ECR
+    shell: |
+      AWS_ACCOUNT=$(curl -s http://169.254.169.254/latest/dynamic/instance-identity/document | jq -r .accountId)
+      AWS_REGION=$(curl -s http://169.254.169.254/latest/meta-data/placement/region)
+      aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin ${AWS_ACCOUNT}.dkr.ecr.${AWS_REGION}.amazonaws.com
+    when: ansible_os_family == "Debian"
+
+  - name: download docker-compose
+    command: aws s3 cp s3://{{COMPOSE_PATH}}/docker-compose.yml {{home_dir}}/docker-compose.yml
+  - name: prune docker
+    command: docker system prune -f
+  - name: pull docker images
+    command: docker compose -f {{home_dir}}/docker-compose.yml pull
+  - name: deploy docker images
+    command: docker compose -f {{home_dir}}/docker-compose.yml up -d --remove-orphans</code></pre>
+<p class="wp-block-paragraph">The above script contains the following instructions.</p>
+<ul class="wp-block-list">
+<li>Define the<code>home_dir</code> variable to Ubuntu’s default path.</li>
+<li>Inform Docker to log in to ECR. It includes an additional two lines of code to get the AWS region and account number which is by default contained within the instance as metadata, and these are used as part of the information to log in to ECR.</li>
+<li>Then, it will download the <code>docker-compose.yml</code> file, with a variable name of the path as <code>COMPOSE_PATH</code> which we will input in the Run Command later.</li>
+<li>The last three commands are to delete (prune) any obsolete images, containers and storage to save space, pull the image from ECR and then launch the model container from the image.</li>
+</ul>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Provision Cloud Resources</h2>
+<p class="wp-block-paragraph">To set up an entire infrastructure to support a machine learning workload is not trivial and requires more than one article to explain all the working components.</p>
+<p class="wp-block-paragraph">However, I have provided a <a href="https://www.terraform.io">Terraform</a> repository to provision all the necessary resources [2]. Terraform is the most dominant Infrastructure-as-Code (IaC) tool right now because it is free, cloud-agnostic, and simple to use. A few simple commands and you have everything up and running!</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-graphql"># add your AWS credentials for terraform to use
+aws configure
+
+# initialise the terraform scripts
+terraform init
+# verify and deploy the infrastructure
+terraform apply</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="faf5f4" data-has-transparency="true" style="--dominant-color: #faf5f4;" loading="lazy" decoding="async" width="1620" height="1320" class="wp-image-460731 has-transparency" src="../Images/ad36c868c9b62bfaca7f726072b8ec3d.png" alt="AWS infrastructure to support the stated deployment process. (Image by author)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1y-x4SAloHTIjsNzyZf0_CA.png 1620w, https://towardsdatascience.com/wp-content/uploads/2024/04/1y-x4SAloHTIjsNzyZf0_CA-300x244.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1y-x4SAloHTIjsNzyZf0_CA-1024x834.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/1y-x4SAloHTIjsNzyZf0_CA-768x626.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/04/1y-x4SAloHTIjsNzyZf0_CA-1536x1252.png 1536w" sizes="auto, (max-width: 1620px) 100vw, 1620px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1y-x4SAloHTIjsNzyZf0_CA.png"/><figcaption class="wp-element-caption">AWS infrastructure to support the stated deployment process. (Image by author)</figcaption></figure>
+<p class="wp-block-paragraph">After provisioning it, you should have an architecture as shown above. This comprises of the:</p>
+<ul class="wp-block-list">
+<li><strong>Resources</strong> – EC2 instance, ECR repository, S3 bucket and CloudWatch Log Group</li>
+<li><strong>Permissions</strong> – i.e., instance profile, which allows the instance to have access to the various resources</li>
+<li><strong>Installations</strong> – a user data [3] with the required docker, ansible and AWS CLI installations scripts will install in the instance when it is created</li>
+<li><strong>S3 objects</strong> – namely an example <code>docker-compose.yml</code> file which pulls a dummy model server API built using Flask, and an Ansible Playbook which contains the instructions for deployment.</li>
+</ul>
+<p class="wp-block-paragraph">You will also need to create an AWS IAM user and create an access key for use in GitLab-CI later. You may want to use the policy in the repository at <code>user/policy.json</code>.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="edeeee" data-has-transparency="true" style="--dominant-color: #edeeee;" loading="lazy" decoding="async" width="1492" height="508" class="wp-image-460732 has-transparency" src="../Images/463158e272136005ce3540714d5b7754.png" alt="Retrieving an AWS access key for use in the CI pipeline later. (Screenshot by author)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1HfYK_ZMQxjmknDuKaYwv1Q.png 1492w, https://towardsdatascience.com/wp-content/uploads/2024/04/1HfYK_ZMQxjmknDuKaYwv1Q-300x102.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1HfYK_ZMQxjmknDuKaYwv1Q-1024x349.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/1HfYK_ZMQxjmknDuKaYwv1Q-768x261.png 768w" sizes="auto, (max-width: 1492px) 100vw, 1492px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1HfYK_ZMQxjmknDuKaYwv1Q.png"/><figcaption class="wp-element-caption">Retrieving an AWS access key for use in the CI pipeline later. (Screenshot by author)</figcaption></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Build a GitLab-CI Pipeline</h2>
+<h3 class="wp-block-heading">Save Global Variables and Secrets</h3>
+<p class="wp-block-paragraph">After creating your AWS user and retrieving its access keys, save them into your GitLab repository.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="28272e" data-has-transparency="true" style="--dominant-color: #28272e;" loading="lazy" decoding="async" width="2704" height="1570" class="wp-image-460733 has-transparency" src="../Images/cde43d4778ff02fa0281c1a412dc3942.png" alt="Adding your AWS credentials into GitLab's CI variables (Screenshot by author)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1J1U566Mehi81LhE38qptJA.png 2704w, https://towardsdatascience.com/wp-content/uploads/2024/04/1J1U566Mehi81LhE38qptJA-300x174.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1J1U566Mehi81LhE38qptJA-1024x595.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/1J1U566Mehi81LhE38qptJA-768x446.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/04/1J1U566Mehi81LhE38qptJA-1536x892.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/04/1J1U566Mehi81LhE38qptJA-2048x1189.png 2048w" sizes="auto, (max-width: 2704px) 100vw, 2704px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1J1U566Mehi81LhE38qptJA.png"/><figcaption class="wp-element-caption">Adding your AWS credentials into GitLab’s CI variables (Screenshot by author)</figcaption></figure>
+<p class="wp-block-paragraph">They are located under <em>Settings</em>, <em>CI/CD</em>, <em>Variables</em>, and click the <em>Add variable</em> button. Remember that for the secrets, it is important to click the check the option <em>Masked</em>, so that they will be masked within your CI console logs to prevent exposure. Two other variables are stored here, including your AWS account number and the region where your AWS services are hosted.</p>
+<h3 class="wp-block-heading">Building the Pipeline</h3>
+<p class="wp-block-paragraph">A GitLab pipeline is built using a YAML file called <code>.gitlab-ci.yml</code> saved at the root of a repository.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-yaml">stages:
+  - build
+  - deploy
+
+build-image:
+  stage: build
+  image: registry.gitlab.com/gitlab-org/cloud-deploy/aws-base:latest
+  variables:
+    TAG: "latest"
+    IMAGE: "ecr-ml-inference"
+  before_script:
+    - REGISTRY=${AWS_ACCOUNT}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com
+    - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $REGISTRY
+  script:
+    - docker build -t ${REGISTRY}/${IMAGE}:${TAG} .
+    - docker push ${REGISTRY}/${IMAGE}:${TAG}</code></pre>
+<p class="wp-block-paragraph">As mentioned earlier, there are two jobs in this pipeline. The first is to build our image and push it to ECR. It can be built simply with the above script as shown. Note that a default AWS docker image hosted by GitLab is used, which already includes the AWS CLI tool installed.</p>
+<p class="wp-block-paragraph">The second is to send an SSM run command to deploy the model. This consists of several AWS commands.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="faf3f3" data-has-transparency="true" style="--dominant-color: #faf3f3;" loading="lazy" decoding="async" width="1280" height="1500" class="wp-image-460746 has-transparency" src="../Images/7f6022408d7e98591601c6222e4501dc.png" alt="Flow chart showing how to use AWS commands for deployment. (Created by author)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/17BwJm55-4mxPeiboOkG4Eg.png 1280w, https://towardsdatascience.com/wp-content/uploads/2024/04/17BwJm55-4mxPeiboOkG4Eg-256x300.png 256w, https://towardsdatascience.com/wp-content/uploads/2024/04/17BwJm55-4mxPeiboOkG4Eg-874x1024.png 874w, https://towardsdatascience.com/wp-content/uploads/2024/04/17BwJm55-4mxPeiboOkG4Eg-768x900.png 768w" sizes="auto, (max-width: 1280px) 100vw, 1280px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/17BwJm55-4mxPeiboOkG4Eg.png"/><figcaption class="wp-element-caption">Flow chart showing how to use AWS commands for deployment. (Created by author)</figcaption></figure>
+<p class="wp-block-paragraph">As seen from the flow chart above, we will first get the instance unique ID by querying the instance name with <code>aws ec2 describe-instances</code>. This is important as the instance name will likely stay the same, while the ID can change due to the need to remove the particular instance because of the need to apply changes in the span of a project.</p>
+<p class="wp-block-paragraph">Next, we will send the SSM Run Command with <code>aws ssm send-command</code> to System Manager to instruct the instance to download the Ansible Playbook and trigger the deployment. The run command unique ID will be captured here.</p>
+<p class="wp-block-paragraph">With the ID, we can then use <code>aws ssm get-command-invocation</code> to continuously poll for the status every X seconds till we obtain one unless it times out. If the job status completes with failure, <code>aws logs get-logs-events</code> are used to grab the failure logs that are saved in CloudWatch.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-yaml">
+deploy-ec2:
+  stage: deploy
+  image: registry.gitlab.com/gitlab-org/cloud-deploy/aws-base:latest
+  variables:
+    INSTALL_DEP: "False"
+    PLAYBOOK: "deployment"
+    INSTANCE_NAME: "model-server"
+    AWS_S3_BUCKET: "s3://s3-autodeploy-storage"
+    AWS_CLOUDWATCH: "/aws/ssm/runcommand/logs"
+  script:
+    # get instance ID
+    - echo "[INFO] Getting INSTANCE_ID from tags"
+    - INSTANCE_ID=$(aws ec2 describe-instances --filters "Name=tag:Name,Values=${INSTANCE_NAME}" "Name=instance-state-name,Values=pending,running,stopping,stopped" --query "Reservations[*].Instances[*].InstanceId" --output text)
+    # send SSM run command to deploy
+    # ------------------------------
+    - COMPOSE_PATH=$AWS_S3_BUCKET
+    - |
+      result=`aws ssm send-command 
+              --document-name "AWS-ApplyAnsiblePlaybooks" 
+              --document-version "1" 
+              --targets '[{"Key":"InstanceIds","Values":["'${INSTANCE_ID}'"]}]' 
+              --parameters '{"SourceType":["S3"],"SourceInfo":["{"path": "https://'${AWS_S3_BUCKET}'.s3.'${AWS_DEFAULT_REGION}'.amazonaws.com/'${PLAYBOOK}'.yml"}"],"InstallDependencies":["'${INSTALL_DEP}'"],"PlaybookFile":["'${PLAYBOOK}'.yml"],"ExtraVariables":["COMPOSE_PATH='${COMPOSE_PATH}'"],"Check":["False"],"Verbose":["-v"],"TimeoutSeconds":["3600"]}' 
+              --timeout-seconds 600 
+              --max-concurrency "50" 
+              --max-errors "0" 
+              --cloud-watch-output-config '{"CloudWatchOutputEnabled":true,"CloudWatchLogGroupName":"'${AWS_CLOUDWATCH}'"}'`
+    - id=$(echo $result | jq -r .Command.CommandId)
+    # poll status, 15mins (90 * 10sec) timeout
+    # refer to status types here: https://docs.aws.amazon.com/systems-manager/latest/userguide/monitor-commands.html
+    # ------------------------------
+    - |
+      count=90
+      for i in $(seq $count); do
+        checkstatus=`aws ssm get-command-invocation --command-id $id --instance-id $INSTANCE_ID`;
+        getstatus=$(echo $checkstatus | jq -r .StatusDetails);
+        if [[ $getstatus == "Pending" ]]; then
+          echo "[INFO] pending... please wait"
+          sleep 10
+        elif [[ $getstatus == "InProgress" ]]; then
+          echo "[INFO] in progress... please wait"
+          sleep 10
+        elif [[ $getstatus == "Success" ]]; then
+          echo "[INFO] Success! Images deployed to EC2"
+          break
+        elif [[ $getstatus == "Failed" ]]; then
+     # retrieve logs from cloudwatch if deployment fails
+     # ------------------------------
+          getloggroup=$(echo $checkstatus | jq -r .CloudWatchOutputConfig.CloudWatchLogGroupName)
+          aws logs get-log-events 
+              --log-group-name $getloggroup 
+              --log-stream-name "$id/$INSTANCE_ID/runShellScript/stdout" 
+              --query events[*].message 
+              --output text
+          echo "[ERROR] deployment failed, please check SSM logs above"
+          exit 1
+        fi;
+      done;
+    - echo "[INFO] Final Status:" $getstatus
+    - |
+      if [[ $getstatus == "InProgress" ]]; then
+          echo "[ERROR] Timeout, consider increase checktime"
+          exit 1;
+      fi;</code></pre>
+<p class="wp-block-paragraph">In script form, it is translated above as another GitLab-CI job. It should be self-explanatory if you break it down with reference to the earlier chart.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="161e17" data-has-transparency="true" style="--dominant-color: #161e17;" loading="lazy" decoding="async" width="1452" height="846" class="wp-image-460748 has-transparency" src="../Images/250e4d492b36581cf81bd0deebaa7f0e.png" alt="GitLab-CI console log. (Screenshot by author)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1YsKeluqCSSOvWNoUfYxEtQ.png 1452w, https://towardsdatascience.com/wp-content/uploads/2024/04/1YsKeluqCSSOvWNoUfYxEtQ-300x175.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1YsKeluqCSSOvWNoUfYxEtQ-1024x597.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/1YsKeluqCSSOvWNoUfYxEtQ-768x447.png 768w" sizes="auto, (max-width: 1452px) 100vw, 1452px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1YsKeluqCSSOvWNoUfYxEtQ.png"/><figcaption class="wp-element-caption">GitLab-CI console log. (Screenshot by author)</figcaption></figure>
+<p class="wp-block-paragraph">If all goes well, you should see in the GitLab-CI job’s console log like the above.</p>
+<h2 class="wp-block-heading">Summary</h2>
+<p class="wp-block-paragraph">I have shown how you can set up a deployment pipeline for your containerised ML workloads using the various popular technologies of GitLab, AWS, Terraform and Ansible.</p>
+<p class="wp-block-paragraph">While this is work usually carried out by MLOps or DevOps engineers, it is also helpful for data scientists to understand the overarching machine learning framework and process to work together smoothly as a team.</p>
+<p class="wp-block-paragraph">For those who have little experience in these platforms and tools, it will take some patience and time to understand and implement. However, it will surely serve as an insight into how this can be done on your own. Once you figure things out, these processes and scripts can be templatised and reused.</p>
+<h2 class="wp-block-heading">References</h2>
+<ul class="wp-block-list">
+<li>[1] Sculley D. et al. (2015) Hidden technical debt in machine learning systems. <em>Advances in Neural Information Processing Systems.</em></li>
+<li>[2] Terraform repository to provision the infrastructure stated in this article. [<a href="https://github.com/mapattacker/Terraform-Auto-Deploy/tree/master">Link</a>]</li>
+<li>[3] My previous article on setting up user data. [<a href="https://medium.com/towards-data-science/structuring-your-cloud-instances-startup-scripts-2ce981825b8d">Link</a>]</li>
+</ul>    
+</body>
+</html>

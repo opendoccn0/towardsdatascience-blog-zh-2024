@@ -1,0 +1,307 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Process Pandas DataFrames with a Large Language Model</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Process Pandas DataFrames with a Large Language Model</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/process-pandas-dataframes-with-a-large-language-model-8362468aca47">https://towardsdatascience.com/process-pandas-dataframes-with-a-large-language-model-8362468aca47</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="5f6458" data-has-transparency="true" style="--dominant-color: #5f6458;" decoding="async" width="1730" height="1470" src="../Images/c5683923ea6dc32244734ee781231858.png" alt="Pandas, Image by Stone Wang, Unsplash" class="wp-image-123140 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1sjXQ99VtIzfllZY6bG527g.png 1730w, https://towardsdatascience.com/wp-content/uploads/2024/03/1sjXQ99VtIzfllZY6bG527g-300x255.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1sjXQ99VtIzfllZY6bG527g-1024x870.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1sjXQ99VtIzfllZY6bG527g-768x653.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/03/1sjXQ99VtIzfllZY6bG527g-1536x1305.png 1536w" sizes="(max-width: 1730px) 100vw, 1730px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1sjXQ99VtIzfllZY6bG527g.png"/><figcaption class="wp-element-caption">Pandas, Image by <a href="https://unsplash.com/@stonewyq">Stone Wang</a>, Unsplash</figcaption></figure>
+<p class="wp-block-paragraph">Nowadays, it is easy to use different large language models (LLMs) via the web interface or the public API. But can we seamlessly integrate LLM into the data analysis process and use the model directly from Python or Jupyter Notebook? Indeed, we can, and in this article, I will show three different ways to do it. As usual, all components used in the article are available for free.</p>
+<p class="wp-block-paragraph">Let’s get into it!</p>
+<h3 class="wp-block-heading">1. Pandas AI</h3>
+<p class="wp-block-paragraph">The first Python library I am going to test is <a href="https://github.com/Sinaptik-AI/pandas-ai">Pandas AI</a>. It allows us to ask questions about our Pandas dataframe in natural language. As a toy example, I created a small dataframe with all EU countries and their populations:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import pandas as pd
+
+df = pd.DataFrame({
+    "Country": ['Austria', 'Belgium', 'Bulgaria', 'Croatia', 'Cyprus', 'Czech Republic', 'Denmark', 'Estonia', 'Finland',
+                'France', 'Germany', 'Greece', 'Hungary', 'Iceland', 'Ireland', 'Italy', 'Latvia', 'Liechtenstein', 'Lithuania',
+                'Luxembourg', 'Malta', 'Monaco', 'Montenegro', 'Netherlands', 'Norway', 'Poland', 'Portugal', 'Romania', 'Serbia',
+                'Slovakia', 'Slovenia', 'Spain', 'Sweden', 'Switzerland'],
+    "Population": [8_205000, 10_403000, 7_148785, 4_491000, 1_102677, 10_476000, 5_484000, 1_291170, 5_244000,
+                   64_768389, 82_369000, 11_000000, 9_930000, 308910, 4_622917, 58_145000, 2_217969, 35000, 3_565000,
+                   497538, 403000, 32965, 666730, 16_645000, 4_907000, 38_500000, 10_676000, 21_959278, 7_344847,
+                   5_455000, 2_007000, 46_505963, 9_045000, 7_581000]
+})
+df.to_csv('data.csv', index=False)</code></pre>
+<p class="wp-block-paragraph">Before using Pandas AI, let’s create the LLM instance:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from pandasai.llm.local_llm import LocalLLM
+from pandasai.llm import OpenAI
+
+# Local LLM
+pandas_llm = LocalLLM(api_base="http://localhost:8000/v1")
+OR
+# OpenAI
+pandas_llm = OpenAI(api_token="...")</code></pre>
+<p class="wp-block-paragraph">Here, we have two choices. Those readers who have an <a href="https://github.com/Sinaptik-AI/pandas-ai/blob/main/pandasai/llm/openai.py">OpenAI</a> API key can use the OpenAI class. It will provide better and faster results, but this API is obviously not free. Another option is to use a <a href="https://github.com/Sinaptik-AI/pandas-ai/blob/main/pandasai/llm/local_llm.py">LocalLLM</a> instance, which uses the OpenAI-compatible server under the hood (a <a href="https://llama-cpp-python.readthedocs.io/en/latest/server/">Llama-CPP server</a> is a good option for it). For my test, I will run a <a href="https://huggingface.co/TheBloke/CodeLlama-13B-Instruct-GGUF">CodeLlama-13B-Instruct</a> model locally on my PC.</p>
+<p class="wp-block-paragraph">Now, we are ready to ask the LLM a question about the dataframe. First, let’s try <strong>a simple way</strong>:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import logging
+from pandasai import SmartDataframe
+
+logging.basicConfig(level=logging.DEBUG,
+                    format="[%(levelname)s] [%(asctime)-15s] %(message)s")
+
+sdf = SmartDataframe(df, config={"llm": pandas_llm})
+sdf.chat("Find a country with a highest population.")</code></pre>
+<p class="wp-block-paragraph">Here, I enabled logging to see what’s going on "under the hood." The log output shows that the library made a pretty complex prompt that looks like this:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">{'messages': 
+  [{'role': 'user', 'content': 'Find a country with a highest population.'},
+   {'role': 'user', 'content': 'dfs[0]:n  name: nulln  description: nulln  type: pd.DataFramen  rows: 34n  columns: 2n
+      schema:n    fields:n    - name: Countryn      type: objectn
+      samples:n
+      - Austrian      - Serbian      - Switzerlandn
+      - name: Populationn      type: int64n
+      samples:n      - 1102677n      - 10676000n      - 4907000nnnnn
+    Update this initial code:n
+    ```pythonn# TODO: import the required dependenciesnimport pandas as pdnn
+    # Write code herenn# Declare result var: ntype (possible values "string", "number", "dataframe", "plot"). 
+    Examples: { "type": "string", "value": f"The highest salary is {highest_salary}." }
+    or { "type": "number", "value": 125 } or { "type": "dataframe", "value": pd.DataFrame({...}) }
+    or { "type": "plot", "value": "temp_chart.png" }nn```nnnn
+    ### QUERYn Find a country with a highest population.nn
+    Variable `dfs: list[pd.DataFrame]` is already declared.nn
+    At the end, declare "result" variable as a dictionary of type and value.nn
+    If you are asked to plot a chart, use "matplotlib" for charts, save as png.nnn
+    Generate python code and return full updated code:'}], 
+'model': ''}}</code></pre>
+<p class="wp-block-paragraph">As we can see, the prompt asks a model to generate Python code, and it also gives the model the first samples of the dataframe.</p>
+<p class="wp-block-paragraph">I ran the code with my local LLM, and… nothing happened. I got only this: "<em>No code found in the response</em>".</p>
+<p class="wp-block-paragraph">This prompt works well with the "real" OpenAI API, but it is too complicated for a 13B model. Let’s use the <strong>advanced way</strong> and specify more parameters with an <a href="https://docs.pandas-ai.com/en/latest/getting-started/#agent">Agent</a> class:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">agent = Agent(
+    [df],
+    config={"llm": pandas_llm},
+    description="&lt;s&gt;[INST]Create a Python code and help user to answer
+                the question.[/INST]"
+)
+
+query = """You have a dataframe with fields "Country" and "Population",
+           saved in "data.csv". Find the country with a highest population
+           in the dataframe using Pandas."""
+code = agent.generate_code(query)
+agent.execute_code(code)</code></pre>
+<p class="wp-block-paragraph">Here, I created a prompt that better helps the model understand what to do. First, it turned out that the 13B model did not grasp the idea of having the local variable "dfs" (mentioned in the original prompt) but was able to load a dataframe from the file. Second, I specified the "INST" section of the prompt, required for a "CodeLlama-13B-Instruct" model. Practically, a generated prompt looks like this:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">{'messages': 
+  [{'role': 'system', 'content': '&lt;s&gt;[INST]Create a Python code and help user to answer the question.[/INST]'},
+   {'role': 'user', 'content': 'You have a dataframe with fields "Country" and "Population",
+                                saved in "data.csv". Find the country with a highest population in the dataframe using Pandas.'},
+   {'role': 'user', 'content': 'dfs[0]:n  name ...
+  ...
+'model': ''}}</code></pre>
+<p class="wp-block-paragraph">As we can see, the first "system" section with an "INST" text was successfully added.</p>
+<p class="wp-block-paragraph">After running the code, I got the result:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dbe8f1" data-has-transparency="true" style="--dominant-color: #dbe8f1;" decoding="async" width="1501" height="776" class="wp-image-502378 has-transparency" src="../Images/f116a68d33c5f9bce9960cf66d62b5ff.png" alt="Output in Python Notebook, Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1OhbLW0h_lxAomx-q-WsDoA.png 1501w, https://towardsdatascience.com/wp-content/uploads/2024/03/1OhbLW0h_lxAomx-q-WsDoA-300x155.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1OhbLW0h_lxAomx-q-WsDoA-1024x529.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1OhbLW0h_lxAomx-q-WsDoA-768x397.png 768w" sizes="(max-width: 1501px) 100vw, 1501px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1OhbLW0h_lxAomx-q-WsDoA.png"/><figcaption class="wp-element-caption">Output in Python Notebook, Image by author</figcaption></figure>
+<p class="wp-block-paragraph">To do this, CodeLlama generated this code "under the hood" (because of the LLM’s randomness, your result would probably be different):</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import matplotlib.pyplot as plt
+
+# load the data
+df = pd.read_csv("data.csv")
+
+# create a bar plot of the top 10 most populous countries
+df_top10 = df.sort_values("Population", ascending=False).head(10)
+ax = df_top10.plot(kind="barh", x="Country", y="Population", figsize=(10, 6))
+ax.set_title("Top 10 Most Populous Countries")
+ax.set_xlabel("Country")
+ax.set_ylabel("Population")
+plt.show()</code></pre>
+<p class="wp-block-paragraph">Interestingly, I only asked the model to "find the country with the highest population" and did not ask to draw the graph. Apparently, "matplotlib" was mentioned in the prompt, and the model used it as a "hint" of what to do. This prompt (see example above) is probably still too complex for a 13B model. But technically, the model answered my question correctly, and we can see that this approach works.</p>
+<h3 class="wp-block-heading">2. LangChain</h3>
+<p class="wp-block-paragraph">A popular LangChain library also has a special <a href="https://python.langchain.com/docs/integrations/toolkits/pandas">Pandas Dataframe</a> agent that can do similar tasks.</p>
+<p class="wp-block-paragraph">First, we need to create a language model instance. In the same way as before, I will be using a local CodeLlama 13B model for the requests):</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from langchain_openai import OpenAI as LangChainOpenAI
+
+llm = LangChainOpenAI(openai_api_key="12345678",
+                      openai_api_base="http://localhost:8000/v1",
+                      verbose=True)</code></pre>
+<p class="wp-block-paragraph">Now we are ready to create the agent:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from langchain.agents.agent_types import AgentType
+from langchain_experimental.agents.agent_toolkits import create_pandas_dataframe_agent
+from langchain_core.callbacks import StdOutCallbackHandler, BaseCallbackManager
+
+prefix = """&lt;s&gt;[INST]You are a Python expert. Create a Python code and help user to answer the question.[/INST].
+
+You have the following tool:"""
+
+handlers = [StdOutCallbackHandler()]
+callback_manager = BaseCallbackManager(handlers)
+
+agent = create_pandas_dataframe_agent(llm,
+                                      df,
+                                      verbose=True,
+                                      agent_executor_kwargs={"handle_parsing_errors": True},
+                                      agent_type=AgentType.ZERO_SHOT_REACT_DESCRIPTION,
+                                      callback_manager=callback_manager,
+                                      prefix=prefix)</code></pre>
+<p class="wp-block-paragraph">Here, I also added the "INST" section, which is required for CodeLlama.</p>
+<p class="wp-block-paragraph">Everything is ready, it’s time to ask the model a question about our dataframe:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">agent.invoke("Write the Python code to calculate total population of all countries.")</code></pre>
+<p class="wp-block-paragraph">We can enable logging and see that LangChain generated this prompt:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-">&lt;s&gt;[INST]You are a Python expert.
+Create a Python code and help user to answer the question.[/INST].
+You have the following tool:
+python_repl_ast: A Python shell. 
+Use this to execute python commands. Input should be a valid python 
+command. When using this tool, sometimes output is abbreviated - make sure 
+it does not look abbreviated before using it in your answer.
+
+Use the following format:
+
+Question: the input question you must answer
+Thought: you should always think about what to do
+Action: the action to take, should be one of [python_repl_ast]
+Action Input: the input to the action
+Observation: the result of the action
+... (this Thought/Action/Action Input/Observation can repeat N times)
+Thought: I now know the final answer
+Final Answer: the final answer to the original input question
+
+This is the result of `print(df.head())`:
+|    | Country   |   Population |
+|---:|:----------|-------------:|
+|  0 | Austria   |      8205000 |
+|  1 | Belgium   |     10403000 |
+|  2 | Bulgaria  |      7148785 |
+|  3 | Croatia   |      4491000 |
+|  4 | Cyprus    |      1102677 |
+
+Begin!
+Question: Write the Python code to calculate total population of all
+countries.</code></pre>
+<p class="wp-block-paragraph">A "create_pandas_dataframe_agent" method uses <a href="https://api.python.langchain.com/en/latest/tools/langchain_experimental.tools.python.tool.PythonAstREPLTool.html">PythonAstREPLTool</a>, and as we can see from the prompt, we ask the model to generate a Python code and put it into the "Action Input" section. The prompt itself is pretty complex, but surprisingly, a 13B model was able to understand it and generate this answer:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">#&gt; Action: python_repl_ast
+#&gt; Action Input: df['Population'].sum()
+463034138</code></pre>
+<p class="wp-block-paragraph">Still, this prompt is complex for a 13B model, and when I ran the code several times, sometimes the answer was incorrect:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">#&gt; Thought: I will use Pandas to calculate the total population of all countries.
+#&gt; Action: I will use `df['Population'].sum()` to calculate the total population of all countries.
+#&gt; Action Input: df['Population'].sum()
+Unknown action</code></pre>
+<p class="wp-block-paragraph">Funny enough, I also tried a CodeLlama 34B model, and it did not work for a simple reason: a prompt says "_action: the action to take, should be one of [python_repl<em>ast]."</em> A model got this example "as is" and made this answer:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">Thought: I need to sum up all population values in the dataframe.
+Action: [python_repl_ast]
+Action Input:  df['Population'].sum()</code></pre>
+<p class="wp-block-paragraph">In my opinion, the answer is good, and the model did what it was asked, but the LangChain library was not able to parse a "[python_repl_ast]" string, it was expected only "python_repl_ast" without brackets. Anyway, the LangChain prompt is likely optimized for the OpenAI API, and the result with other models is just not guaranteed.</p>
+<h3 class="wp-block-heading">3. Text Processing</h3>
+<p class="wp-block-paragraph">In the first two examples, we tested the possibility of using agents and generated Python code with LLM. But we can also use LLM "natively" for the tasks in which LLMs are good – for natural language processing (NLP).</p>
+<p class="wp-block-paragraph">As a second toy example, let’s create a dataframe with the list of goods for the "lost and found" department:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">df_goods = pd.DataFrame({
+    "Item": ["Toshiba laptop", "iPhone 12", "iPhone 14", "Old bicycle",
+             "Public Transport card", "Pair of gloves", "Kids Helmet",
+             "Samsung Smartphone", "iPhone 14", "Cap", "Shawl"],
+})
+display(df_goods)</code></pre>
+<p class="wp-block-paragraph">In Jupyter, it looks like this:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fbfbfb" data-has-transparency="false" style="--dominant-color: #fbfbfb;" loading="lazy" decoding="async" width="987" height="438" class="wp-image-502379 not-transparent" src="../Images/2a6617a5000f4e0a794afdab0895ca49.png" alt="Sample dataframe, Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1yMxqbqTcexNsnaEYuA5q9A.png 987w, https://towardsdatascience.com/wp-content/uploads/2024/03/1yMxqbqTcexNsnaEYuA5q9A-300x133.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1yMxqbqTcexNsnaEYuA5q9A-768x341.png 768w" sizes="auto, (max-width: 987px) 100vw, 987px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1yMxqbqTcexNsnaEYuA5q9A.png"/><figcaption class="wp-element-caption">Sample dataframe, Image by author</figcaption></figure>
+<p class="wp-block-paragraph">Let’s say we want to use a Pandas "map-style" function to perform an NLP task. Let’s group all items into four categories: "Electronics," "Clothes," "Documents," and "Other," and put the result in a new column. An "old-school" approach is to code some rules or regular expressions, but we can just ask LLM to do the job!</p>
+<p class="wp-block-paragraph">First, let’s load a Llama 13B model:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from llama_cpp import Llama
+
+llm = Llama(
+      model_path="llama-2-13b-chat.Q4_K_M.gguf",
+      n_gpu_layers=-1,
+      n_ctx=2048,
+      verbose=True
+)</code></pre>
+<p class="wp-block-paragraph">This is a request for the model:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">question = "You are a sales expert. You have a list of categories:
+            Electronics, Clothes, Documents, and Other.
+            Write a category for each item."</code></pre>
+<p class="wp-block-paragraph">Now, let’s create a prompt:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">prompt = f"""&lt;s&gt;[INST]{question}
+I will give you a list of items in comma-separated format.
+Write the output in JSON format {{NAME}}: {{RESULT}}.
+Here is the list: {items_csv}.
+Now write the answer.
+[/INST]"""</code></pre>
+<p class="wp-block-paragraph">The prompt is made as universal as possible, so we can reuse it for different questions. It also turned out that even a free 13B model has a good understanding of the JSON format. In my case, it produced this output:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-json">Sure! Here is the list of items with their corresponding categories:
+
+{
+"Toshiba laptop": "Electronics",
+"iPhone 12": "Electronics",
+"iPhone 14": "Electronics",
+"Old bicycle": "Other",
+"Public Transport card": "Documents",
+"Pair of gloves": "Clothes",
+"Kids Helmet": "Clothes",
+"Samsung Smartphone": "Electronics",
+"Cap": "Clothes",
+"Shawl": "Clothes"
+}
+
+Let me know if you need anything else!</code></pre>
+<p class="wp-block-paragraph">The output looks good enough, and we are ready to make a universal solution using it. First, let’s create a helper method to extract JSON from text:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import json
+import re
+
+def extract_json(output_str: str) -&gt; dict:
+    """ Extract JSON from a given string """
+    try:
+        json_str = re.search(r"{(?:[^{}])*}", output_str).group(0)
+        data = json.loads(json_str)
+        return data
+    except Exception as exp:
+        print(f"Cannot extract data from {output_str}: {exp}")
+        return None</code></pre>
+<p class="wp-block-paragraph">Now, let’s create a method to generate the prompt:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def make_prompt(question: str, items: List) -&gt; str:
+    """ Generate a prompt for the LLM """
+    items_csv = ",".join(items)
+    return f"""&lt;s&gt;[INST]{question}
+               I will give you a list of items in comma-separated format.
+               Write the output in the JSON format {{NAME}}: {{RESULT}}.
+               Here is the list: {items_csv}.
+               Now write the answer.
+               [/INST]"""</code></pre>
+<p class="wp-block-paragraph">Finally, we are ready to process the Pandas column using LLM:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def llm_map(model: Any, df_column: pd.Series, question: str, batch_size: int=64) -&gt; pd.Series:
+    """ Create a new Pandas.Series object based on existing column and question """
+    items = df_column.unique()
+    chunks = [items[i * batch_size:(i + 1) * batch_size] for i in range((len(items) + batch_size - 1) // batch_size)] 
+    results = {}
+    for chunk in chunks:
+        prompt = make_prompt(question, chunk)
+        res = model(prompt, max_tokens=1024, stream=False)
+        output_text = res["choices"][0]["text"]
+        data = extract_json(output_text)
+        if data is not None:
+            results.update(data)
+
+    return df_column.map(lambda item_name: results.get(item_name, None))</code></pre>
+<p class="wp-block-paragraph">Here, I first created a list of unique items in the column – there is no need to ask the model the same question several times. I also added a "batch_size" parameter – if the dataframe is too large, we can send data in chunks. It also turned out that sometimes the LLM gives an incorrect JSON. Then, the "extract_json" function returns None, and it makes sense to repeat the question again 1–2 times (for clarity reasons, this is not implemented in the code).</p>
+<p class="wp-block-paragraph">Now, we are ready to apply a "map" to the Pandas dataframe in a single line of code:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">question = "You are a sales expert. You have a list of categories:
+            Electronics, Clothes, Documents, and Other.
+            Write a category for each item."
+
+df_goods["Category"] = llm_map(llm, df_goods["Item"], question)
+display(df_goods)</code></pre>
+<p class="wp-block-paragraph">The output looks good and accurate:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f8f8" data-has-transparency="false" style="--dominant-color: #f8f8f8;" loading="lazy" decoding="async" width="987" height="438" class="wp-image-502380 not-transparent" src="../Images/ef7834727c1211b551e3e543281b4e23.png" alt="Processing result, Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1s6yaqbhQqb1xXaSO9tRYIg.png 987w, https://towardsdatascience.com/wp-content/uploads/2024/03/1s6yaqbhQqb1xXaSO9tRYIg-300x133.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1s6yaqbhQqb1xXaSO9tRYIg-768x341.png 768w" sizes="auto, (max-width: 987px) 100vw, 987px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1s6yaqbhQqb1xXaSO9tRYIg.png"/><figcaption class="wp-element-caption">Processing result, Image by author</figcaption></figure>
+<p class="wp-block-paragraph">Our solution is universal, and we can use "llm_map" with different questions:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">question = "You are a sales expert. Write an estimated USD price for each item."
+
+df_goods["Price"] = llm_map(llm, df_goods["Item"], question)
+display(df_goods)</code></pre>
+<p class="wp-block-paragraph">The output looks like this:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f6f6" data-has-transparency="false" style="--dominant-color: #f6f6f6;" loading="lazy" decoding="async" width="987" height="438" class="wp-image-502381 not-transparent" src="../Images/b6bae10f0b43e3fcd6a45793f62788ac.png" alt="Processing result, Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1cY7GENQLmELuKT7aNENnDg.png 987w, https://towardsdatascience.com/wp-content/uploads/2024/03/1cY7GENQLmELuKT7aNENnDg-300x133.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1cY7GENQLmELuKT7aNENnDg-768x341.png 768w" sizes="auto, (max-width: 987px) 100vw, 987px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1cY7GENQLmELuKT7aNENnDg.png"/><figcaption class="wp-element-caption">Processing result, Image by author</figcaption></figure>
+<p class="wp-block-paragraph">Naturally, the processing using a 13B model is relatively slow. Readers can change the local model call in the "llm_map" method to an OpenAI API; it will be faster but not free.</p>
+<p class="wp-block-paragraph">The "batch_size" is also an interesting parameter. In theory, free LLMs like Google Gemma have a pretty large context window (8192 tokens for Gemma and 2048 for LLaMA). It allows us to process a large number of items in a single request, but I got a feeling that (at least for the 7B and 13B models) results for long prompts are less accurate.</p>
+<h3 class="wp-block-heading">Conclusion</h3>
+<p class="wp-block-paragraph">In this article, we were able to process Pandas dataframes with large language models in two different ways.</p>
+<p class="wp-block-paragraph">The first way utilizes the concept of tools and agents: we ask a model to write Python code, and then this code is executed using a local agent. This approach is beneficial for data analysis. First, as we know, LLMs are not good at math. For example, we can ask the model to calculate the mean, but the result will likely be incorrect. Second, a large dataset will just not fit the LLM prompt size limit. Asking the model to write the Python code eliminates these disadvantages. It also allows us to reuse the generated code later (calling a model every time to do the same processing would be slow and expensive).</p>
+<p class="wp-block-paragraph">The second way utilizes the "natural" ability of the LLM to process the text. This can be beneficial when we need to process a lot of unstructured text data.</p>
+<p class="wp-block-paragraph">As a final thought, I like the idea of the "seamless" integration of the software libraries with LLMs – I can try different questions and see the code and processing results directly in the IDE. Alas, a local model is often slow (it takes about 3 minutes to process a prompt with a 34B CodeLlama on my PC), and the results are not always perfect. But in the future, AI assistants like this will definitely be a helpful tool for developers and data analysts.</p>
+<p class="wp-block-paragraph">Thanks for reading. If you enjoyed this story, feel free <a href="https://medium.com/@dmitryelj/membership">to subscribe</a> to Medium, and you will get notifications when my new articles will be published, as well as full access to thousands of stories from other authors. You are also welcome to connect via <a href="https://www.linkedin.com/in/dmitrii-eliuseev/">LinkedIn</a>. If you want to get the full source code for this and other posts, feel free to visit my <a href="https://www.patreon.com/deliuseev">Patreon page</a>.</p>
+<p class="wp-block-paragraph">Those who are interested in using language models and natural language processing are also welcome to read other articles:</p>
+<ul class="wp-block-list">
+<li><a href="https://towardsdatascience.com/gpt-model-how-does-it-work-74bbcc2e97d1">GPT Model: How Does it Work?</a></li>
+<li><a href="https://towardsdatascience.com/16-8-and-4-bit-floating-point-formats-how-does-it-work-d157a31ef2ef">16, 8, and 4-bit Floating Point Formats – How Does it Work?</a></li>
+<li><a href="https://towardsdatascience.com/a-weekend-ai-project-running-speech-recognition-and-a-llama-2-gpt-on-a-raspberry-pi-5298d6edf812">A Weekend AI Project (Part 1): Running Speech Recognition and a LLaMA-2 GPT on a Raspberry Pi</a></li>
+<li><a href="https://towardsdatascience.com/a-weekend-ai-project-using-speech-recognition-ptt-and-a-large-action-model-on-a-raspberry-pi-ac8d839d078a">A Weekend AI Project (Part 2): Using Speech Recognition, PTT, and a Large Action Model on a Raspberry Pi</a></li>
+<li><a href="https://towardsdatascience.com/a-weekend-ai-project-making-a-visual-assistant-for-people-with-vision-impairments-df0b9f0b8c23">A Weekend AI Project (Part 3): Making a Visual Assistant for People with Vision Impairments</a></li>
+</ul>    
+</body>
+</html>

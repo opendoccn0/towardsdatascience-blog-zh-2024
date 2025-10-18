@@ -1,0 +1,308 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Synthetic Control Sample for Before and After A/B Test</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Synthetic Control Sample for Before and After A/B Test</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/synthetic-control-sample-for-before-and-after-a-b-test-683bac36ffc1">https://towardsdatascience.com/synthetic-control-sample-for-before-and-after-a-b-test-683bac36ffc1</a></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Introduction</h2>
+<p class="wp-block-paragraph">A/B Testing is very powerful. I like this kind of experiment because it gives us the power to compare outcomes and determine if something is performing better than another.</p>
+<p class="wp-block-paragraph">A/B Testing has a specific type that adds the <em>time</em> component, which is the <strong>Before and After A/B Test</strong>. On that test, the comparison is between the situation of a given subject before and after an intervention.</p>
+<p class="wp-block-paragraph">Let us translate that previous sentence to a real-world example.</p>
+<p class="wp-block-paragraph">A company wants to know if an advertising would drive sales increase, so they can show that ad to a treatment group and compare the results to a control group that did not see the ad. The difference before and after the ad would indicate whether the intervention was effective or not.</p>
+<p class="wp-block-paragraph">Now, sometimes it is not possible to plan ahead and make that split of control and treatment groups before the intervention.</p>
+<p class="wp-block-paragraph">That is when the Synthetic Control sample will be useful. Using some statistics and machine learning, it is possible to simulate what would have happened with a sample if the intervention didn’t happen.</p>
+<p class="wp-block-paragraph">This is what we are going to learn in this post.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph"><em>You can learn more about</em> A/B <em>testing in this post linked next.</em></p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/my-easy-guide-to-pre-vs-post-treatment-tests-0206f56f83a4"><strong>My Easy Guide to Pre vs. Post Treatment Tests</strong></a></p></blockquote>
+<h2 class="wp-block-heading">Problem Description</h2>
+<p class="wp-block-paragraph">We are working with a dataset from a retail chain of stores. To generate it, I used the <a href="https://www.kaggle.com/competitions/rossmann-store-sales">Rossmann Stores dataset from Kaggle</a> as my baseline to get a sense of sales distribution by store, so it would be closer to reality. Additionally, I selected control stores that are similar to the tested store. Therefore, the data was completely recreated and modified and has different store numbers and sales numbers.</p>
+<p class="wp-block-paragraph">The variables are:</p>
+<ul class="wp-block-list">
+<li><code>Store</code> : numbered from 1 to 10. The test store is the <strong>#10</strong>.</li>
+<li><code>Date</code> : daily dates from 2013 to 2015.</li>
+<li><code>Sales</code> : Amount of sales on that date in dollars.</li>
+</ul>
+<p class="wp-block-paragraph">Intervention:</p>
+<ul class="wp-block-list">
+<li>A competitor opened a new store next to our <strong>Store #10, in March of 2014</strong>.</li>
+<li>The control stores (1–9) don’t have a competitor around.</li>
+</ul>
+<p class="wp-block-paragraph">We intend to understand the impact caused by this competitor on Store #10’s sales to take any necessary actions and fight the competition, if applicable.</p>
+<p class="wp-block-paragraph">Plotting the sales trends from control and treatment stores, we get the next figure.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ececf1" data-has-transparency="true" style="--dominant-color: #ececf1;" decoding="async" width="1461" height="423" src="../Images/b4948144978953f513261cd49842828f.png" alt="Control stores sales vs. Treatment Store sales. Image by the author." class="wp-image-380006 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/18icoW81357FUUjl4xbmXPw.png 1461w, https://towardsdatascience.com/wp-content/uploads/2024/12/18icoW81357FUUjl4xbmXPw-300x87.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/18icoW81357FUUjl4xbmXPw-1024x296.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/12/18icoW81357FUUjl4xbmXPw-768x222.png 768w" sizes="(max-width: 1461px) 100vw, 1461px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/18icoW81357FUUjl4xbmXPw.png"/><figcaption class="wp-element-caption">Control stores sales vs. Treatment Store sales. Image by the author.</figcaption></figure>
+<p class="wp-block-paragraph">Notice that the <em>control stores</em> keep following a steady pattern, with a slight growth even. On the other hand, the <em>treatment store</em> has declined considerably after the opening of the competitor.</p>
+<p class="wp-block-paragraph">Could this be related to the competition? Let’s keep digging.</p>
+<h2 class="wp-block-heading">Synthetic Control Sample</h2>
+<p class="wp-block-paragraph">We just saw that there was a considerable decrease in sales for test Store #10 after the treatment event (the opening of a competitor in March 2014).</p>
+<p class="wp-block-paragraph">If we get the data and calculate the mean sales by week before the intervention date it was 68,199.28. After the intervention, 51,283.35. <strong>The average reduction is ~25%.</strong></p>
+<p class="wp-block-paragraph">Now we could get the control stores and compare their performance against the test store like a regular Before and After A/B Test. After all, I pre-selected similar control and test stores when I was creating this data frame.</p>
+<p class="wp-block-paragraph">However, our intention is to compare the current performance of Store #10 with a hypothetical performance of Store #10 <strong>if no competition had been opened</strong>. To accomplish that, we need to simulate a performance without competition, thus we use the data from the control stores.</p>
+<p class="wp-block-paragraph">Let’s think for a minute:</p>
+<ul class="wp-block-list">
+<li>The control stores don’t have competition around, so the assumption is that Store #10 would have a similar behavior after March 2014 without competition.</li>
+<li>The Before versus After A/B Test is a comparison of two points in time of the same subject. Group A Before versus Group A after. Group B before versus Group B after.</li>
+<li>We have Group B before and after, which is the test Store #10 as is, with competition.</li>
+<li>We need a simulation of the behavior of Store #10 without competition opening.</li>
+</ul>
+<p class="wp-block-paragraph">So, here is what we are going to do:</p>
+<ul class="wp-block-list">
+<li>Use Linear Regression to create a synthetic sales series for Store #10 without competition around.</li>
+<li>That synthetic sample is fitted on the control stores – and that is the reason why the control stores must be similar to whatever we are willing to simulate.</li>
+</ul>
+<p class="wp-block-paragraph">Let’s do that.</p>
+<h3 class="wp-block-heading">Code</h3>
+<p class="wp-block-paragraph">The libraries and modules used in this exercise.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Data manipulation
+import pandas as pd
+import numpy as np
+
+# DataViz
+import matplotlib.pyplot as plt
+import seaborn as sns
+sns.set()
+
+# Stats
+import scipy.stats as scs
+import pingouin as pg
+
+# Modeling
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_percentage_error</code></pre>
+<p class="wp-block-paragraph">We start separating control and test stores.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Select the control group
+control = df2.query('Store != "10"')
+
+# Treatment Group
+treat = df2.query('Store == "10"')</code></pre>
+<p class="wp-block-paragraph">Next, we must resample our <code>control</code> data from daily sales to weekly sales (sum every 7 days). Here, we can already get the series of sales by date for the test store – <code>y_sales</code>, given that it is a single store.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Create dataset of control stores sales resampled from daily to weekly (7 days) sales
+unit_control = control.pivot(index='Date', columns='Store', values='Sales').resample('7D').sum()
+
+# Agregating sales for Store #10 by each 7 days
+y_sales = treat.set_index('Date')['Sales'].resample('7D').sum()</code></pre>
+<p class="wp-block-paragraph">Then we will filter the control stores’ dates on the same dates we have available for the test store, aligning both datasets. If any value is <code>NA</code>, we fill it with the median, and then we take the mean value of all the control stores, transforming the data on a series of sales indexed by date.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Filter the control sample with only the dates contained in the treatment dataset
+aligned_dates = unit_control.index.intersection(y_sales.index)
+
+# Get the control data filtered with dates from the treatment series
+X_sales = unit_control.loc[aligned_dates].fillna(unit_control.median())
+
+# Transform the control data into a single series aggregated as the mean of sales by week
+X_sales_mean = X_sales.mean(axis=1)</code></pre>
+<p class="wp-block-paragraph">Here is a view of the <code>X_sales_mean</code> data.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="454545" data-has-transparency="true" style="--dominant-color: #454545;" decoding="async" width="289" height="197" src="../Images/11180ce1c8957344ba471cfcc1a13e26.png" alt="Series of control stores sales indexed by date. Image by the author." class="wp-image-380009 has-transparency" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1udjDnENDOiuOhE41Mhc3jw.png"/><figcaption class="wp-element-caption">Series of control stores sales indexed by date. Image by the author.</figcaption></figure>
+<p class="wp-block-paragraph">Let’s plot both series <code>y_sales</code> and <code>X_sales_mean</code>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Set Date of the intervention
+intervention_date = pd.to_datetime("2014-03-01")
+
+# Plot
+plt.figure(figsize=(12, 6))
+plt.plot(y_sales.index, y_sales, label="Store 10", color='green', lw=2)
+plt.plot(X_sales_mean.index, X_sales_mean, label="No Comp Stores", color='gray', linestyle='--')
+plt.axvline(x=intervention_date, color="red", linestyle=":", lw=2, label="Opened Competitor for Store 10 ")
+plt.xlabel("D A T E")
+plt.ylabel("S A L E S")
+plt.title("Sales GAP Store 10 vs Stores W/o Competition")
+plt.legend()
+plt.show()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="e5e8eb" data-has-transparency="true" style="--dominant-color: #e5e8eb;" loading="lazy" decoding="async" width="929" height="494" src="../Images/145e260c18c0ccb5c5b94e33c0b314f6.png" alt="STORE #10 versus the mean of the control stores (no competition). Image by the author." class="wp-image-380011 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1zJrJ2fvvBgSsZHUrZTUFRw.png 929w, https://towardsdatascience.com/wp-content/uploads/2024/12/1zJrJ2fvvBgSsZHUrZTUFRw-300x160.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/1zJrJ2fvvBgSsZHUrZTUFRw-768x408.png 768w" sizes="auto, (max-width: 929px) 100vw, 929px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1zJrJ2fvvBgSsZHUrZTUFRw.png"/><figcaption class="wp-element-caption">STORE #10 versus the mean of the control stores (no competition). Image by the author.</figcaption></figure>
+<p class="wp-block-paragraph">We can observe that the results of Store #10 are consistently higher than the average of the control stores before competition. But once the competitor opened, sales became consistently under the average of the control stores.</p>
+<p class="wp-block-paragraph">Now we should fit the regression model to create the synthetic Store #10 without competition.</p>
+<ul class="wp-block-list">
+<li><code>X</code>: The sales of the control stores will be the predictor variables</li>
+<li><code>y</code> : The sales of the test store will be the target.</li>
+<li><code>X_before</code> and <code>y_before</code> are the training sets.</li>
+<li><code>X_after</code> and <code>y_after</code> are the test sets.</li>
+</ul>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># X &amp;amp; y sets
+X_before = X_sales[:intervention_date]
+X_after = X_sales[intervention_date:]
+y_before = y_sales[:intervention_date]
+y_after = y_sales[intervention_date:]
+
+# Linear Regression fit
+lm = LinearRegression(fit_intercept=False)
+lm.fit(X_before, y_before)
+
+# Predictions before and after intervention
+preds_before = lm.predict(X_before)
+preds_after = lm.predict(X_after)
+
+# Synthetic Control Series
+synthetic_series = pd.Series(
+    np.concatenate([preds_before, preds_after]),
+    index= X_sales.index
+)</code></pre>
+<p class="wp-block-paragraph">If we plot again both series, we are comparing Store #10 with competition versus Store #10 without competition (synthetic sample).</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Plot Synthetic (No competition) vs 10
+plt.figure(figsize=(12, 6))
+plt.plot(y_sales.index, y_sales, label="Store 10", color='green', lw=2)
+plt.plot(synthetic_series.index, synthetic_series, label="10 W/O Competition", color='gray', linestyle='--')
+plt.axvline(x=intervention_date, color="red", linestyle=":", lw=2, label="Opened Competitor for Store 10 ")
+plt.xlabel("D A T E")
+plt.ylabel("S  A  L  E  S")
+plt.title("Comparison: Store 10 vs Synthetic 10 No Comp")
+plt.legend()
+plt.show()</code></pre>
+<p class="wp-block-paragraph">Here’s the graphic.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e5e8eb" data-has-transparency="true" style="--dominant-color: #e5e8eb;" loading="lazy" decoding="async" width="929" height="492" src="../Images/b56008487155f5a442c81fc498e12c09.png" alt="STORE #10 actuals versus synthetic STORE #10 w/o competition. Image by the author." class="wp-image-380015 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1En3PcVvaf-0E85N59YGWaA.png 929w, https://towardsdatascience.com/wp-content/uploads/2024/12/1En3PcVvaf-0E85N59YGWaA-300x159.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/1En3PcVvaf-0E85N59YGWaA-768x407.png 768w" sizes="auto, (max-width: 929px) 100vw, 929px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1En3PcVvaf-0E85N59YGWaA.png"/><figcaption class="wp-element-caption">STORE #10 actuals versus synthetic STORE #10 w/o competition. Image by the author.</figcaption></figure>
+<p class="wp-block-paragraph">We can notice that the fit is pretty good for the initial part of the series, before the intervention date, then the lines open a considerable gap, where <strong>the actual Store #10 underperforms the synthetic pair,</strong> <strong>leading us to conclude that the cause of the drop in performance is, in fact, due to the opening of the competition.</strong></p>
+<p class="wp-block-paragraph">To quantify this gap, let’s calculate the Mean Average Percentage Error (MAPE) of the predictions versus the real data.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># MAPE Store 10 versus Synthetic Store 10
+mape_after = mean_absolute_percentage_error(y_after, preds_after)
+print(f'MAPE after intervention: {mape_after:.2f}')
+
+--------- OUT -----------
+MAPE after intervention: 0.32</code></pre>
+<p class="wp-block-paragraph">The calculation points to a drop of 32% in Store #10 sales after the opening of the competitor.</p>
+<p class="wp-block-paragraph">Let’s go one step further and perform a Before vs. After A/B Test using the actual values for the control and test stores, so we can check if the results are consistent.</p>
+<h2 class="wp-block-heading">Before and After A/B Test</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="98a1a4" data-has-transparency="false" style="--dominant-color: #98a1a4;" loading="lazy" decoding="async" width="1280" height="1280" src="../Images/be43ad345531d6efc473823e79f8a3bc.png" alt="A/B Test | Image generated by AI. Meta Llama, 2024. https://meta.ai" class="wp-image-380017 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1Npcbe83O4gT2J3M_du-I7g.jpeg 1280w, https://towardsdatascience.com/wp-content/uploads/2024/12/1Npcbe83O4gT2J3M_du-I7g-300x300.jpeg 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/1Npcbe83O4gT2J3M_du-I7g-1024x1024.jpeg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/12/1Npcbe83O4gT2J3M_du-I7g-150x150.jpeg 150w, https://towardsdatascience.com/wp-content/uploads/2024/12/1Npcbe83O4gT2J3M_du-I7g-768x768.jpeg 768w" sizes="auto, (max-width: 1280px) 100vw, 1280px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1Npcbe83O4gT2J3M_du-I7g.jpeg"/><figcaption class="wp-element-caption">A/B Test | Image generated by AI. Meta Llama, 2024. <a href="https://meta.ai">https://meta.ai</a></figcaption></figure>
+<p class="wp-block-paragraph">The Before and After Test compares the performance of the control stores against the performance of the test store pre and post-intervention, which is the opening of a competitor around store 10.</p>
+<p class="wp-block-paragraph">Let’s set the intervention date for the test.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Intervention date
+intervention_date = pd.to_datetime("2014-03-01")</code></pre>
+<p class="wp-block-paragraph">Next, we must resample our data from daily sales to sales aggregated by 7 days.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">df_sales7d = (
+    df2
+    .pivot(index='Date', columns='Store', values='Sales') #pivot for resampling
+    .resample('7D') #aggregate sales by 7 days
+    .sum() #sum sales
+    .reset_index() #reset to make Date as column again
+    .melt(id_vars='Date', var_name='Store', value_name='Sales') # unpivot
+    .assign(after= lambda x: np.select([x.Date &lt;= intervention_date, x.Date &gt; intervention_date],
+                                        [0, 1])) # add after Yes or No
+    .assign(group= lambda x: np.select([x.Store == "10", x.Store != "10"],
+                                        ["treatment", "control"])) # add group treatment or control
+    )
+
+# View
+df_sales7d.head(2)</code></pre>
+<p class="wp-block-paragraph">Here is the view of the data.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="4a4a4a" data-has-transparency="true" style="--dominant-color: #4a4a4a;" loading="lazy" decoding="async" width="310" height="85" src="../Images/237259c31a8e2184e780a4a0b6a69583.png" alt="Sales aggregated 7 days. Image by the author." class="wp-image-380021 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1Or6c_slbxVMKBrkrSK2Vaw.png 310w, https://towardsdatascience.com/wp-content/uploads/2024/12/1Or6c_slbxVMKBrkrSK2Vaw-300x82.png 300w" sizes="auto, (max-width: 310px) 100vw, 310px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1Or6c_slbxVMKBrkrSK2Vaw.png"/><figcaption class="wp-element-caption">Sales aggregated 7 days. Image by the author.</figcaption></figure>
+<p class="wp-block-paragraph">Next, we calculate the averages and standard errors of the samples.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Calculating averages and standard errors
+ab_means = (df_sales7d
+ .groupby(['group', 'after'])
+ .agg({'Sales':['mean', 'std']})
+ .round(2)
+ )</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="474747" data-has-transparency="true" style="--dominant-color: #474747;" loading="lazy" decoding="async" width="258" height="194" src="../Images/de3fcb16a51cb954d9ce27ee5b423ee1.png" alt="Avg and Std. error of the samples. Image by the author." class="wp-image-380023 has-transparency" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/17UcB5aGj7lnvswlfVsuqcA.png"/><figcaption class="wp-element-caption">Avg and Std. error of the samples. Image by the author.</figcaption></figure>
+<p class="wp-block-paragraph">Moving forward, we have to define a couple of functions:</p>
+<ul class="wp-block-list">
+<li><code>std_error_two_samples</code>: This function calculates a single standard error for the control and test samples. This will be important for the confidence interval calculation of the difference between the Before and After groups.</li>
+<li><code>ab_test</code>: a function to perform the A/B test and calculate the confidence interval for the difference between the groups.</li>
+<li><em><strong>Note</strong>: Both functions can be found in the GitHub repository, here.</em></li>
+</ul>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">print('Control Before vs After:')
+ab_test(data=  df_sales7d.query('group == "control"').rename(columns={'group':'grp','after':'group'}),
+        group_col= 'group',
+        target_col = 'Sales')
+
+print('---------------------------------------------------------------------')
+
+print('Treatment Before vs After:')
+ab_test(data=  df_sales7d.query('group == "treatment"').rename(columns={'group':'grp','after':'group'}),
+        group_col= 'group',
+        target_col = 'Sales')</code></pre>
+<p class="wp-block-paragraph">Resulting in the following output:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-plaintext">Control Before vs After:
+The calculated standard error is 1635.206108090877
+The difference in means Group B - A : 1118.971107665042
+P-Value (two tails): 0.49378591381056647
+confidence interval with 95% confidence is [-2085.97  4323.92]
+---------------------------------------------------------------------
+Treatment Before vs After:
+The calculated standard error is 1695.1522766982898
+The difference in means Group B - A : -16915.930695613657
+P-Value (two tails): 0.0
+confidence interval with 95% confidence is [-20238.37 -13593.49]</code></pre>
+<p class="wp-block-paragraph">For the control samples, at a significance level of 5%, we cannot reject the null hypothesis of equal means. So the stores are statistically behaving similarly in both periods. The difference between both samples means will fluctuate between -$2,085 to $4,323 a week.</p>
+<p class="wp-block-paragraph">For the test Store #10, the <em>p-value</em> suggests that the sample means are statistically different. So that store was impacted by the competition and dropped about $17k (<em>-25%</em>) in sales a week, with this difference varying from -$20k (<em>-29%</em>) to -$13.5k (<em>-19%</em>), both numbers well below zero.</p>
+<p class="wp-block-paragraph">But, hey… I am a visual guy. I like to see the difference in a graphic.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">plt.figure(figsize=(18, 5))
+
+# Control Samples Before vs. After
+# Creating Normal Distribution of both Control samples
+plt.subplot(1, 2, 1)
+plot_a = np.random.normal(loc= ab_means.iloc[0,0], scale= ab_means.iloc[0,1], size=10000)
+plot_b = np.random.normal(loc= ab_means.iloc[1,0], scale= ab_means.iloc[1,1], size=10000)
+plot = pd.DataFrame({'group': ['Control_Before']*10000 + ['Control After']*10000,
+                     'mu': np.concatenate([plot_a, plot_b])})
+# Intervention date line
+plt.axvline(x=ab_means.iloc[0,0], color="royalblue", linestyle="--", lw=1)
+plt.axvline(x=ab_means.iloc[1,0], color="darkorange", lw=1)
+sns.kdeplot(plot, x='mu', hue='group')
+plt.title('Control Before vs After');
+
+plt.subplot(1, 2, 2)
+# Treatment Samples Before vs. After
+# Creating Normal Distribution of both Treatment samples
+plot_a = np.random.normal(loc= ab_means.iloc[2,0], scale= ab_means.iloc[2,1], size=10000)
+plot_b = np.random.normal(loc= ab_means.iloc[3,0], scale= ab_means.iloc[3,1], size=10000)
+plot = pd.DataFrame({'group': ['Treatment Before']*10000 + ['Treatment After']*10000,
+                     'mu': np.concatenate([plot_a, plot_b])})
+# Intervention date line
+plt.axvline(x=ab_means.iloc[2,0], color="royalblue", linestyle="--", lw=1)
+plt.axvline(x=ab_means.iloc[3,0], color="darkorange", lw=1)
+sns.kdeplot(plot, x='mu', hue='group')
+plt.title('Treatment Before vs After');</code></pre>
+<p class="wp-block-paragraph">And here it is.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="edecf2" data-has-transparency="true" style="--dominant-color: #edecf2;" loading="lazy" decoding="async" width="1327" height="424" src="../Images/3b48867680428aef224a258d594044bd.png" alt="Before vs After A/B Test | Control vs Treatment samples. Image by the author." class="wp-image-380026 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1jzHHv6nwXowZvkyPGtVFlw.png 1327w, https://towardsdatascience.com/wp-content/uploads/2024/12/1jzHHv6nwXowZvkyPGtVFlw-300x96.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/1jzHHv6nwXowZvkyPGtVFlw-1024x327.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/12/1jzHHv6nwXowZvkyPGtVFlw-768x245.png 768w" sizes="auto, (max-width: 1327px) 100vw, 1327px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1jzHHv6nwXowZvkyPGtVFlw.png"/><figcaption class="wp-element-caption">Before vs After A/B Test | Control vs Treatment samples. Image by the author.</figcaption></figure>
+<p class="wp-block-paragraph">I believe we have eliminated any doubts about the impact on sales caused by the new competitor.</p>
+<h2 class="wp-block-heading">Before You Go</h2>
+<p class="wp-block-paragraph">Causal inference has been growing lately. It is more and more common to see new content about the topic. After all, as it is said, "<em>correlation does not imply causation",</em> so when we are asked by a client or the leadership at work what is the impact (or cause) of some effect, we must have tools to assess that.</p>
+<p class="wp-block-paragraph">Some nice Python packages like <strong>DoWhy</strong>, <strong>Causal Impact</strong> are out there to help us infer causality out of the results.</p>
+<p class="wp-block-paragraph">The exercise we performed in this post is very similar to what the package <code>causalimpact</code> does. If we run some code on it, the result should look familiar to you now.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># !pip install causalimpact --quiet
+from causalimpact import CausalImpact
+
+# Create dataset with mean of the control stores (x) and the test store (y)
+df4 = (pd.concat([X_sales_mean.round(2), y_sales], axis=1)
+       .rename(columns={0: 'x', 'Sales': 'y'})
+       .reindex(columns=['y', 'x'])
+       )
+
+# Run Causal Impact
+impact = CausalImpact(data=df4,
+                      pre_period=[pd.to_datetime("2013-01-01"), pd.to_datetime("2014-03-04")],
+                      post_period=[pd.to_datetime("2014-03-11"), pd.to_datetime("2015-07-28")])
+
+impact.run()
+
+# Plot result
+impact.plot()
+
+# Print Summary
+impact.summary()
+
+# Prin Report
+impact.summary(output="report")</code></pre>
+<p class="wp-block-paragraph">This is the result. Very similar to our previous comparison.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e7e6eb" data-has-transparency="true" style="--dominant-color: #e7e6eb;" loading="lazy" decoding="async" width="950" height="760" src="../Images/eb8eefc7ee3911dcb4bd12632197dabe.png" alt="Causal Impact library output. Image by the author." class="wp-image-380029 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/11Z3RTt4D6009PVZ7JW0i5w.png 950w, https://towardsdatascience.com/wp-content/uploads/2024/12/11Z3RTt4D6009PVZ7JW0i5w-300x240.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/11Z3RTt4D6009PVZ7JW0i5w-768x614.png 768w" sizes="auto, (max-width: 950px) 100vw, 950px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/11Z3RTt4D6009PVZ7JW0i5w.png"/><figcaption class="wp-element-caption">Causal Impact library output. Image by the author.</figcaption></figure>
+<p class="wp-block-paragraph">I recommend you to take a look. But be aware of some conflicts with newer versions of Pandas.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">That’s it. If you liked this content, follow me for more.</p>
+<h3 class="wp-block-heading">Follow Me | Blog &amp; Website</h3>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><a href="https://gustavorsantos.medium.com/"><strong>Gustavo R Santos – Medium</strong></a></p>
+<p class="wp-block-paragraph"><a href="https://gustavorsantos.me"><strong>Gustavo R Santos</strong></a></p>
+</blockquote>
+<h3 class="wp-block-heading">Complete code GitHub</h3>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://github.com/gurezende/Before-and-After-Testing/tree/main/Python/Causal%20Inference"><strong>Before-and-After-Testing/Python/Causal Inference at main · gurezende/Before-and-After-Testing</strong></a></p></blockquote>
+<h2 class="wp-block-heading">References</h2>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><a href="https://medium.com/data-hackers/controle-sint%C3%A9tico-como-aplicar-infer%C3%AAncia-causal-na-pr%C3%A1tica-18a1174f76c3"><strong>Controle Sintético: Como Aplicar Inferência Causal na Prática</strong></a></p>
+<p class="wp-block-paragraph"><a href="https://towardsdatascience.com/4-python-packages-to-learn-causal-analysis-9a8eaab9fdab"><strong>4 Python Packages to Learn Causal Analysis</strong></a></p>
+<p class="wp-block-paragraph"><a href="https://nbviewer.org/github/jamalsenouci/causalimpact/blob/master/GettingStarted.ipynb"><strong>Notebook on nbviewer</strong></a></p>
+</blockquote>    
+</body>
+</html>

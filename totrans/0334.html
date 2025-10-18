@@ -1,0 +1,282 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Deploying your Llama Model via vLLM using SageMaker Endpoint</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Deploying your Llama Model via vLLM using SageMaker Endpoint</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/deploying-your-llama-model-via-vllm-using-sagemaker-endpoint-f02b424da124">https://towardsdatascience.com/deploying-your-llama-model-via-vllm-using-sagemaker-endpoint-f02b424da124</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="f8f7fa" data-has-transparency="true" style="--dominant-color: #f8f7fa;" decoding="async" width="2040" height="640" src="../Images/67c9583872563b41813bf52341883760.png" alt="Instances in an MLOps workflow that require an inference endpoint (created by author)." class="wp-image-189295 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1lyg8mVd9ypSRn2Iqn6cocA.png 2040w, https://towardsdatascience.com/wp-content/uploads/2024/09/1lyg8mVd9ypSRn2Iqn6cocA-300x94.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1lyg8mVd9ypSRn2Iqn6cocA-1024x321.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1lyg8mVd9ypSRn2Iqn6cocA-768x241.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/09/1lyg8mVd9ypSRn2Iqn6cocA-1536x482.png 1536w" sizes="(max-width: 2040px) 100vw, 2040px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1lyg8mVd9ypSRn2Iqn6cocA.png"/><figcaption class="wp-element-caption">Instances in an MLOps workflow that require an inference endpoint (created by author).</figcaption></figure>
+<p class="wp-block-paragraph">In any machine learning project, the goal is to train a model that can be used by others to derive a good prediction. To do that, the model needs to be served for inference. Several parts in this workflow require this inference endpoint, namely, for model evaluation, before releasing it to the development, staging, and finally production environment for the end-users to consume.</p>
+<p class="wp-block-paragraph">In this article, I will demonstrate how to deploy the latest LLM and serving technologies, namely Llama and vLLM, using AWS’s SageMaker endpoint and its DJL image. What are these components and how do they make up an inference endpoint?</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f3" data-has-transparency="true" style="--dominant-color: #f4f4f3;" decoding="async" width="1260" height="600" src="../Images/9e528e96c0537478988e9b9ac07ae245.png" alt="How each of these components together serves the model in AWS. SageMaker endpoint is the GPU instance, DJL is the template Docker image, and vLLM is the model server (created by author)." class="wp-image-180034 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1vMJyPQg2sxHB_RT8v2DB2Q.png 1260w, https://towardsdatascience.com/wp-content/uploads/2024/09/1vMJyPQg2sxHB_RT8v2DB2Q-300x143.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1vMJyPQg2sxHB_RT8v2DB2Q-1024x488.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1vMJyPQg2sxHB_RT8v2DB2Q-768x366.png 768w" sizes="(max-width: 1260px) 100vw, 1260px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1vMJyPQg2sxHB_RT8v2DB2Q.png"/><figcaption class="wp-element-caption">How each of these components together serves the model in AWS. SageMaker endpoint is the GPU instance, DJL is the template Docker image, and vLLM is the model server (created by author).</figcaption></figure>
+<p class="wp-block-paragraph"><strong>SageMaker</strong> is an AWS service that consists of a large suite of tools and services to manage a machine learning lifecycle. Its inference service is known as SageMaker endpoint. Under the hood, it is essentially a virtual machine self-managed by AWS.</p>
+<p class="wp-block-paragraph"><strong>DJL</strong> (Deep Java Library) is an open-source library developed by AWS used to develop LLM inference docker images, including vLLM [2]. This image is used in the SageMaker endpoint.</p>
+<p class="wp-block-paragraph"><strong>vLLM,</strong> introduced in 2023, is an open-source inference framework optimized for serving LLM models [1]. It uses an innovative GPU memory management which enables fast inference and reduces memory usage. It is prebuilt in one of the DJL images.</p>
+<h2 class="wp-block-heading">Contents</h2>
+<p class="wp-block-paragraph"><a href="#dd7e">Installation</a>
+<a href="#3753">Endpoint Creation</a>
+<a href="#714f">Prediction</a>
+<a href="#2cb1">Endpoint Update &amp; Deletion</a>
+<a href="#c78b">Summary</a></p>
+<h2 class="wp-block-heading">Installation</h2>
+<p class="wp-block-paragraph">Only two Python libraries are required. <code>boto3</code> is AWS’s low-level API used to manage all types of AWS resources. <code>sagemaker</code> is their high-level API developed to manage only AWS’s SageMaker resources. They are updated frequently, hence future versions may have backward compatibility issues.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-undefined">pip install boto3~=1.35.5 sagemaker~=2.229.0</code></pre>
+<h2 class="wp-block-heading">Creating an Endpoint</h2>
+<h3 class="wp-block-heading">The basics</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from sagemaker import image_uris
+from sagemaker.model import Model
+
+# 1) variables
+aws_region = "us-east-1"
+instance_type = "ml.g5.12xlarge"
+model_data = "s3-mymodel-bucket/model/"
+infer_instance_role = "iamr-vllm-inference"
+name = "my-vllm-endpoint"
+
+# 2) obtain inference ECR image uri
+container_uri = image_uris.retrieve(
+    framework="djl-lmi",
+    region=aws_region,
+    version="0.29.0"
+)
+
+# 3) create model object
+model = Model(
+    name=name,
+    image_uri=container_uri,
+    role=infer_instance_role,
+    # model_data=model_data,
+    env={
+        "HF_MODEL_ID": model_data,
+        "TENSOR_PARALLEL_DEGREE": "max",
+        "OPTION_ROLLING_BATCH": "vllm",
+        "OPTION_MAX_ROLLING_BATCH_SIZE": "64",
+    }
+)
+
+# 4) deploy model endpoint
+model.deploy(
+    instance_type=instance_type,
+    initial_instance_count=1,
+    endpoint_name=name,
+    wait=False
+)</code></pre>
+<p class="wp-block-paragraph">You just need the above code to deploy an LLM model. Breaking down each part:</p>
+<ol class="wp-block-list">
+<li><strong>Variables</strong> are defined, including the AWS region name, instance type, and S3 dir path to the LLM model. An instance role also needs to be created, minimally allowing access to the S3 path, ECR image, and pushing to the Cloudwatch Logs. Note that the model needs to be in HuggingFace’s format to be served using vLLM [3].</li>
+<li>The <strong>DJL prebuilt inference image</strong> in ECR’s URI is then retrieved, using the framework <code>djl-lmi</code> (large model inference). You may find the latest and full list of images at [4].</li>
+<li>A <strong>model object</strong> is then specified to specify the instance role and image URI. Of particular importance is to set the environment variables using the <code>OPTION_ROLLING_BATCH</code> with the value of <code>vllm</code> and the <code>HF_MODEL_ID</code> with the S3 bucket.</li>
+<li>Last, <code>model.deploy()</code> will create the model object, an endpoint configuration, and deploy a live endpoint. <code>wait=False</code> will stop the script after it completes, otherwise, it will continuously poll SageMaker till it obtains a success or failure status of the endpoint creation.</li>
+</ol>
+<h3 class="wp-block-heading">Model object, endpoint configuration, endpoint</h3>
+<p class="wp-block-paragraph">The three earlier stated components are viewable on SageMaker’s page and they each serve a different purpose as defined below. In particular, you may treat the model object and endpoint configuration to be constructs of the live endpoint.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f0e9" data-has-transparency="true" style="--dominant-color: #f3f0e9;" loading="lazy" decoding="async" width="1040" height="440" src="../Images/d43ad9288287a1c4ceb38aada7c9c9d8.png" alt="Three components to specify when creating a SageMaker endpoint (created by author)." class="wp-image-189296 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1ksTEtiNo4nghym_uVdPF7Q.png 1040w, https://towardsdatascience.com/wp-content/uploads/2024/09/1ksTEtiNo4nghym_uVdPF7Q-300x127.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1ksTEtiNo4nghym_uVdPF7Q-1024x433.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1ksTEtiNo4nghym_uVdPF7Q-768x325.png 768w" sizes="auto, (max-width: 1040px) 100vw, 1040px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1ksTEtiNo4nghym_uVdPF7Q.png"/><figcaption class="wp-element-caption">Three components to specify when creating a SageMaker endpoint (created by author).</figcaption></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1eeee" data-has-transparency="true" style="--dominant-color: #f1eeee;" loading="lazy" decoding="async" width="1298" height="558" src="../Images/424da8293731b17db0e9bbbec35615c0.png" alt="Details of the model object, endpoint configuration, and endpoints can be seen on the SageMaker page in the AWS management console (screenshot by author)." class="wp-image-189297 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1IEEO4TnC2LW79hlpByDXtA.png 1298w, https://towardsdatascience.com/wp-content/uploads/2024/09/1IEEO4TnC2LW79hlpByDXtA-300x129.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1IEEO4TnC2LW79hlpByDXtA-1024x440.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1IEEO4TnC2LW79hlpByDXtA-768x330.png 768w" sizes="auto, (max-width: 1298px) 100vw, 1298px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1IEEO4TnC2LW79hlpByDXtA.png"/><figcaption class="wp-element-caption">Details of the model object, endpoint configuration, and endpoints can be seen on the SageMaker page in the AWS management console (screenshot by author).</figcaption></figure>
+<h3 class="wp-block-heading">Alternative model download path</h3>
+<p class="wp-block-paragraph">There is one important part regarding how to retrieve the LLM model from your S3 bucket not covered in AWS’s existing documentation. The previous example assumes the model or models are stored within a directory in a bucket. All contents within that directory will be downloaded to the endpoint server. However, if you have compressed the files in a <code>.tar.gz</code> format, you may call the file directly and then include the path in the <code>model_data</code> argument in the <code>Model()</code> object instead.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-makefile"># to specify a compressed tar.gz model file
+model_data = "s3-mymodel-bucket/model/model.tar.gz"
+
+# use model_data arg instead of env var
+model = Model(
+    name=name,
+    image_uri=container_uri,
+    role=infer_instance_role,
+    model_data=model_data,
+    env={
+        # "HF_MODEL_ID": model_data,
+        "TENSOR_PARALLEL_DEGREE": "max",
+        "OPTION_ROLLING_BATCH": "vllm",
+        "OPTION_MAX_ROLLING_BATCH_SIZE": "64",
+    }
+)</code></pre>
+<h3 class="wp-block-heading">Endpoint Architecture</h3>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f0ee" data-has-transparency="true" style="--dominant-color: #f9f0ee;" loading="lazy" decoding="async" width="1580" height="1020" src="../Images/340fadae9d9293bcceaaef853706b7bd.png" alt="Sagemaker endpoint architecture (created by author)." class="wp-image-189298 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1WKSsqF3-CpT4s03pFVyATA.png 1580w, https://towardsdatascience.com/wp-content/uploads/2024/09/1WKSsqF3-CpT4s03pFVyATA-300x194.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1WKSsqF3-CpT4s03pFVyATA-1024x661.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1WKSsqF3-CpT4s03pFVyATA-768x496.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/09/1WKSsqF3-CpT4s03pFVyATA-1536x992.png 1536w" sizes="auto, (max-width: 1580px) 100vw, 1580px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1WKSsqF3-CpT4s03pFVyATA.png"/><figcaption class="wp-element-caption">Sagemaker endpoint architecture (created by author).</figcaption></figure>
+<p class="wp-block-paragraph">This is how a SageMaker endpoint is related to its associated resources. At the initial launch, the prebuilt inference image is pulled into a managed instance, and the model is also downloaded from the S3 bucket. All logs will be pushed to an automatically created Cloudwatch log group.</p>
+<p class="wp-block-paragraph">Optionally, you can also define the subnets, and security group of the managed instance to enhance its security by defining them in the model object.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># specify subnets and security groups
+vpc_config = {
+        "Subnets": ["subnet-12345668", "subnet-23456789"],
+        "SecurityGroupIds": ["sg-12345678"]
+    }
+
+# add to model object
+model = Model(
+    name=name,
+    image_uri=container_uri,
+    role=infer_instance_role,
+    vpc_config=vpc_config,
+    env={
+        "HF_MODEL_ID": model_data,
+        "TENSOR_PARALLEL_DEGREE": "max",
+        "OPTION_ROLLING_BATCH": "vllm",
+        "OPTION_MAX_ROLLING_BATCH_SIZE": "64",
+    }
+)</code></pre>
+<p class="wp-block-paragraph">Additionally, an auto-scaling group can also be attached to a deployed endpoint to dynamically adjust its availability based on schedules or traffic conditions. Creation of such resources like this, S3, ECR, etc., are better managed through infrastructure-as-code like Terraform, which is a separate topic on its own, and hence will not be covered here.</p>
+<h2 class="wp-block-heading">Prediction</h2>
+<h3 class="wp-block-heading">SageMaker SDK</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import json
+
+from sagemaker import serializers
+from sagemaker import Predictor
+
+# payload
+input_data = {
+    "inputs": "What is LLM?", 
+    #add your params
+    "parameters": {
+        "max_tokens": 2400,
+        "temperature": 0.01
+    }
+}
+
+# predictor class
+name = "my-vllm-endpoint"
+predictor = sagemaker.Predictor(
+    endpoint_name=name,
+    serializer=serializers.JSONSerializer(),
+)
+
+# post request
+response = predictor.predict(input_data)
+response_data = json.loads(response)
+print(response_data)</code></pre>
+<p class="wp-block-paragraph">Sending a request to the created endpoint is simple as shown above using the <code>Predictor</code> class from SageMaker’s SDK [5].</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="0f0f0f" data-has-transparency="false" style="--dominant-color: #0f0f0f;" loading="lazy" decoding="async" width="2176" height="262" src="../Images/81f6e9b1c5339d039d2a00ed3dd19d20.png" alt="Response from the endpoint (screenshot by author)." class="wp-image-189299 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1vLaAqsDMAK4g3jDB823Mzg.png 2176w, https://towardsdatascience.com/wp-content/uploads/2024/09/1vLaAqsDMAK4g3jDB823Mzg-300x36.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1vLaAqsDMAK4g3jDB823Mzg-1024x123.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1vLaAqsDMAK4g3jDB823Mzg-768x92.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/09/1vLaAqsDMAK4g3jDB823Mzg-1536x185.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/09/1vLaAqsDMAK4g3jDB823Mzg-2048x247.png 2048w" sizes="auto, (max-width: 2176px) 100vw, 2176px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1vLaAqsDMAK4g3jDB823Mzg.png"/><figcaption class="wp-element-caption">Response from the endpoint (screenshot by author).</figcaption></figure>
+<h3 class="wp-block-heading">HTTPS Request</h3>
+<p class="wp-block-paragraph">There will be cases whereby using a high-level SDK to send a send request like the above is not possible as services calling it require more traditional methods through a POST request via an HTTPS URL.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f2f2" data-has-transparency="true" style="--dominant-color: #f3f2f2;" loading="lazy" decoding="async" width="1404" height="1018" src="../Images/e9c9b07e538f21f0785c8b106c16ba4a.png" alt="Location of the endpoint URL in AWS Management Console (screenshot by author)." class="wp-image-189300 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1N53JxpCJon6MP7xFWEquTw.png 1404w, https://towardsdatascience.com/wp-content/uploads/2024/09/1N53JxpCJon6MP7xFWEquTw-300x218.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1N53JxpCJon6MP7xFWEquTw-1024x742.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1N53JxpCJon6MP7xFWEquTw-768x557.png 768w" sizes="auto, (max-width: 1404px) 100vw, 1404px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1N53JxpCJon6MP7xFWEquTw.png"/><figcaption class="wp-element-caption">Location of the endpoint URL in AWS Management Console (screenshot by author).</figcaption></figure>
+<p class="wp-block-paragraph">You may locate the URL in the AWS Management Console &gt; SageMaker &gt; Endpoints &gt; [endpoint-name].</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import json
+
+import boto3
+import requests
+from botocore.auth import SigV4Auth
+from botocore.awsrequest import AWSRequest
+from botocore.session import Session
+
+# payload
+payload = {
+    "inputs": "What is LLM?", 
+    "parameters": {
+        "max_tokens": 2400,
+        "temperature": 0.01
+    }
+}
+
+# variables
+region = "us-east-1"
+endpoint = "my-vllm-endpoint"
+endpoint_url = f"https://runtime.sagemaker.{region}.amazonaws.com/endpoints/{endpoint}/invocations"
+
+# generate signed header
+credentials = Session().get_credentials()
+request = AWSRequest(
+                method='POST', 
+                url=endpoint_url, 
+                data=json.dumps(payload), 
+                headers={"Content-Type": "application/json"}
+            )
+SigV4Auth(credentials, 'sagemaker', region).add_auth(request)
+signed_header = dict(request.headers)
+
+# post request
+response = requests.post(
+                request.url,
+                headers=signed_header,
+                json=payload
+            )
+print(response.json())</code></pre>
+<p class="wp-block-paragraph">With that, you then need to create an AWS-signed header using <code>boto3</code> and send it together with the payload using third-party libraries like in this case, the popular <code>requests</code> library.</p>
+<h3 class="wp-block-heading">Chat Completion</h3>
+<p class="wp-block-paragraph">The latest <code>djl-lmi</code> image of version <code>0.29.0</code> supports chat completion and the schema is compatible with OpenAI’s format [6]. This allows us to instruct the model to assume different roles so that the response can be tuned specifically.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-makefile">import json
+from sagemaker import Predictor, serializers
+
+name = "my-vllm-endpoint"
+predictor = Predictor(
+    endpoint_name=name,
+    serializer=serializers.JSONSerializer(),
+)
+
+system_prompt = "you are an intelligent investor"
+user_prompt = "what is the best way to make a million?"
+# openai chat completion format
+input_data = {
+    "messages": [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ],
+    "max_tokens": 2400,
+    "temperature": 0.01
+}
+
+response = predictor.predict(input_data)
+response = json.loads(response)
+print(json.dumps(response, indent=4))</code></pre>
+<p class="wp-block-paragraph">In the above example using SageMaker SDK, a system prompt is instructing the model to assume as an intelligent investor, and then a user prompt on how to make a million dollars is sent to it. (<em>Note that this is just for demonstration purposes and does not constitute finance advice.</em>)</p>
+<p class="wp-block-paragraph">Note that to use chat completion, the request payload must be within the <code>messages</code> instead of the previously stated <code>input</code> key in the SageMaker standard schema. The parameters are also not encapsulated within the <code>parameters</code> key.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="111111" data-has-transparency="false" style="--dominant-color: #111111;" loading="lazy" decoding="async" width="1233" height="810" src="../Images/736c34c6366324de9362b1958403d9b7.png" alt="How to make a million dollars, according to generative AI's response assuming as an intelligent investor (screenshot by author)." class="wp-image-189301 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1yRPENrN1lf7paHXNX4E6Wg.png 1233w, https://towardsdatascience.com/wp-content/uploads/2024/09/1yRPENrN1lf7paHXNX4E6Wg-300x197.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1yRPENrN1lf7paHXNX4E6Wg-1024x673.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1yRPENrN1lf7paHXNX4E6Wg-768x505.png 768w" sizes="auto, (max-width: 1233px) 100vw, 1233px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1yRPENrN1lf7paHXNX4E6Wg.png"/><figcaption class="wp-element-caption">How to make a million dollars, according to generative AI’s response assuming as an intelligent investor (screenshot by author).</figcaption></figure>
+<h2 class="wp-block-heading">Endpoint Update &amp; Deletion</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f9" data-has-transparency="true" style="--dominant-color: #f7f7f9;" loading="lazy" decoding="async" width="2040" height="660" src="../Images/fba9707e42cc80378b55ae3662dbdbe2.png" alt="SageMaker endpoints that need to be updated or destroyed (created by author)." class="wp-image-189302 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1WOt1UW9dTCcgbSzFt8ETTg.png 2040w, https://towardsdatascience.com/wp-content/uploads/2024/09/1WOt1UW9dTCcgbSzFt8ETTg-300x97.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1WOt1UW9dTCcgbSzFt8ETTg-1024x331.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1WOt1UW9dTCcgbSzFt8ETTg-768x248.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/09/1WOt1UW9dTCcgbSzFt8ETTg-1536x497.png 1536w" sizes="auto, (max-width: 2040px) 100vw, 2040px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1WOt1UW9dTCcgbSzFt8ETTg.png"/><figcaption class="wp-element-caption">SageMaker endpoints that need to be updated or destroyed (created by author).</figcaption></figure>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from sagemaker import Predictor
+from sagemaker.model import Model
+
+predictor = Predictor(
+    endpoint_name=name,
+)
+
+# delete endpoint &amp;amp; endpoint configuration
+predictor.delete_endpoint(
+    delete_endpoint_config=True
+)</code></pre>
+<p class="wp-block-paragraph">For each SageMaker endpoint that you launch, you will need to eventually destroy it, like those used for temporary model evaluation. To tear down your endpoint and endpoint configuration, you can use <code>predictor.delete_endpoint()</code>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash"># update endpoint configuration, e.g, instance type -------
+predictor.update_endpoint(
+    instance_type="ml.g5.4xlarge",
+    wait=False
+)
+
+# update model object -------
+# e.g., use a diff model
+model_name = "my-new-model"
+model_data = "s3-mymodel-bucket/model/model2.tar.gz"
+model = Model(
+    name=model_name,
+    image_uri=container_uri,
+    role=infer_instance_role,
+    model_data=model_data,
+    env={
+        "TENSOR_PARALLEL_DEGREE": "max",
+        "OPTION_ROLLING_BATCH": "vllm",
+        "OPTION_MAX_ROLLING_BATCH_SIZE": "64",
+    }
+)
+
+predictor.update_endpoint(
+    model_name=model_name
+    wait=False
+)</code></pre>
+<p class="wp-block-paragraph">The first model you fine-tuned will rarely be the final version, and it is often necessary to update an existing endpoint; whether to update to a better model or change the configurations used in the development, staging, or production environments. This can be done with the <code>predictor.update_endpoint()</code>. Note that any updates of endpoint configurations specifically from here will result in a new one being created.</p>
+<h2 class="wp-block-heading">Summary</h2>
+<p class="wp-block-paragraph">This article shows how one can deploy their Llama model using vLLM via AWS’s SageMaker endpoint. While it specifically targets the said LLM deployment, the code and workflow shown are generally applicable to all forms of model deployments in the SageMaker platform.</p>
+<p class="wp-block-paragraph">Nonetheless, I have only covered a small aspect of an MLOps engineer’s scope of work, and SageMaker itself is a complex platform to master. In future articles, I will share more on how the entire machine-learning lifecycle can be automated on this platform. Meanwhile, you can check out a previous article I wrote in this domain.</p>
+<ul class="wp-block-list">
+<li><a href="https://pub.towardsai.net/build-and-run-data-pipelines-with-sagemaker-pipelines-364072e174a0">Data Pipelines with SageMaker Pipelines</a></li>
+</ul>
+<h2 class="wp-block-heading">References</h2>
+<ul class="wp-block-list">
+<li>[1] Efficient Memory Management for Large Language Model Serving with PagedAttention (2023) [<a href="https://arxiv.org/pdf/2309.06180">link</a>]</li>
+<li>[2] AWS Deep Java Library: vLLM guide [<a href="https://docs.djl.ai/master/docs/serving/serving/docs/lmi/user_guides/vllm_user_guide.html">link</a>]</li>
+<li>[3] AWS Deep Java Library: HuggingFace transformers format [<a href="https://docs.djl.ai/master/docs/serving/serving/docs/lmi/deployment_guide/model-artifacts.html#huggingface-transformers-pretrained-format">link</a>]</li>
+<li>[4] GitHub: AWS’s large model inference images list [<a href="https://github.com/aws/deep-learning-containers/blob/master/available_images.md#large-model-inference-containers">link</a>]</li>
+<li>[5] SageMaker Python SDK: Predictor class [<a href="https://sagemaker.readthedocs.io/en/stable/api/inference/predictors.html">link</a>]</li>
+<li>[6] AWS Deep Java Library: Chat completion support [<a href="https://docs.djl.ai/master/docs/serving/serving/docs/lmi/user_guides/chat_input_output_schema.html">link</a>]</li>
+</ul>    
+</body>
+</html>

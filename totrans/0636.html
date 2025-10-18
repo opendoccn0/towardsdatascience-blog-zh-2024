@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>How to Use OpenAI ChatGPT API… In SQL</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>How to Use OpenAI ChatGPT API… In SQL</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/how-to-use-openai-chatgpt-api-in-sql-9b60d2526a9e">https://towardsdatascience.com/how-to-use-openai-chatgpt-api-in-sql-9b60d2526a9e</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="b7b7b7" data-has-transparency="false" style="--dominant-color: #b7b7b7;" decoding="async" width="2000" height="2500" src="../Images/844a2b3f37b301842741ad987e304e81.png" alt="Photo by Resource Database on Unsplash" class="wp-image-132104 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/0LL1eWTDaHqaCIJCJ.jpg 2000w, https://towardsdatascience.com/wp-content/uploads/2024/04/0LL1eWTDaHqaCIJCJ-240x300.jpg 240w, https://towardsdatascience.com/wp-content/uploads/2024/04/0LL1eWTDaHqaCIJCJ-819x1024.jpg 819w, https://towardsdatascience.com/wp-content/uploads/2024/04/0LL1eWTDaHqaCIJCJ-768x960.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/04/0LL1eWTDaHqaCIJCJ-1229x1536.jpg 1229w, https://towardsdatascience.com/wp-content/uploads/2024/04/0LL1eWTDaHqaCIJCJ-1638x2048.jpg 1638w" sizes="(max-width: 2000px) 100vw, 2000px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/0LL1eWTDaHqaCIJCJ.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@resourcedatabase?utm_source=medium&amp;utm_medium=referral">Resource Database</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">When it comes to ChatGPT and using the OpenAI API, SQL isn’t the first language that comes to mind. But it should – it’s the <strong>language of data</strong>, and the fact you can send HTTP requests from SQL opens up a world of possibilities.</p>
+<p class="wp-block-paragraph">Today’s article will show you how to write a custom Oracle SQL function using PL/SQL. It will take in a question string and return formatted JSON. Oracle’s <code>dbms_cloud</code> package will do most of the heavy lifting, as it’s responsible for making API calls. If you’re using a different database vendor, I’m sure you can find an alternative package and function set to do the job.</p>
+<p class="wp-block-paragraph">Let’s begin by covering the prerequisites you’ll need to follow along.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">ChatGPT in SQL – The Prerequisites</h2>
+<p class="wp-block-paragraph">As mentioned in the introduction, I’m using Oracle SQL running on an always free instance of <strong>Autonomous Database 21c</strong> provisioned on <a href="https://www.oracle.com/cloud/">Oracle Cloud</a>. If you want to follow along, register for a free account, provision a database instance, and download a connection wallet.</p>
+<p class="wp-block-paragraph">The other thing you’ll need is the <a href="https://www.maisieai.com/help/how-to-get-an-openai-api-key-for-chatgpt">OpenAI API key</a>. The linked article shows you how to get one in minutes.</p>
+<p class="wp-block-paragraph">And that’s pretty much it! Let’s get down to business.</p>
+<h2 class="wp-block-heading">OpenAI API – Testing the Chat Completion Endpoint</h2>
+<p class="wp-block-paragraph">The chat completion example we’ll implement in SQL is quite straightforward. OpenAI’s <a href="https://platform.openai.com/docs/api-reference/making-requests">official documentation</a> shows you what goes into making a request to their API:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="1b1d1e" data-has-transparency="true" style="--dominant-color: #1b1d1e;" decoding="async" width="2952" height="1780" class="wp-image-527141 has-transparency" src="../Images/ff7aae2a8410e3a9a1a6806ee5ed8c32.png" alt="Image 1 - OpenAI requests documentation (image by author)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1LReeodcgCLmUBFIJrc8dcg.png 2952w, https://towardsdatascience.com/wp-content/uploads/2024/04/1LReeodcgCLmUBFIJrc8dcg-300x181.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1LReeodcgCLmUBFIJrc8dcg-1024x617.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/1LReeodcgCLmUBFIJrc8dcg-768x463.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/04/1LReeodcgCLmUBFIJrc8dcg-1536x926.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/04/1LReeodcgCLmUBFIJrc8dcg-2048x1235.png 2048w" sizes="(max-width: 2952px) 100vw, 2952px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1LReeodcgCLmUBFIJrc8dcg.png"/><figcaption class="wp-element-caption">Image 1 – OpenAI requests documentation (image by author)</figcaption></figure>
+<p class="wp-block-paragraph">Since there’s no third-party library for OpenAI in SQL (like in Python), you’ll have to opt for a more manual approach. <strong>The theory is</strong> – if you can run the above curl command and get a response back, you can do the same in SQL.</p>
+<p class="wp-block-paragraph">The easiest way to demonstrate this is through <a href="https://www.postman.com/">Postman</a>. Populate the headers and JSON body of a new POST request to <code>https://api.openai.com/v1/chat/completions</code> and you should get a response similar to mine:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="242525" data-has-transparency="true" style="--dominant-color: #242525;" loading="lazy" decoding="async" width="2432" height="2142" class="wp-image-527142 has-transparency" src="../Images/9133f5a65af260614726496a661fc101.png" alt="Image 2 - Making a request to the OpenAI API through Postman (image by author)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1_mh7bzhFweCfmHfGPLcBNA.png 2432w, https://towardsdatascience.com/wp-content/uploads/2024/04/1_mh7bzhFweCfmHfGPLcBNA-300x264.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1_mh7bzhFweCfmHfGPLcBNA-1024x902.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/1_mh7bzhFweCfmHfGPLcBNA-768x676.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/04/1_mh7bzhFweCfmHfGPLcBNA-1536x1353.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/04/1_mh7bzhFweCfmHfGPLcBNA-2048x1804.png 2048w" sizes="auto, (max-width: 2432px) 100vw, 2432px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1_mh7bzhFweCfmHfGPLcBNA.png"/><figcaption class="wp-element-caption">Image 2 – Making a request to the OpenAI API through Postman (image by author)</figcaption></figure>
+<p class="wp-block-paragraph">Not the most impressive GPT response, but it’s working. Let’s bring it to SQL next.</p>
+<h2 class="wp-block-heading">ChatGPT in SQL – How to Use OpenAI API in a Custom PL/SQL Function</h2>
+<p class="wp-block-paragraph">PL/SQL allows you to define custom functions, among other things. The <code>get_gpt_response()</code> function takes in a string question and returns CLOB, which is a special data type for storing strings that might be too large for the default VARCHAR2 type.</p>
+<p class="wp-block-paragraph">Inside the function, the <code>v_api_key</code> constant holds value to your OpenAI API key, so don’t forget to change it.</p>
+<p class="wp-block-paragraph">The function uses Oracle’s <code>dbms_cloud</code> package to send an HTTP request to OpenAI’s chat completion endpoint. The <code>send_request()</code> procedure needs the following parameters:</p>
+<ul class="wp-block-list">
+<li><code>uri</code> – The URL of the endpoint.</li>
+<li><code>method</code> – HTTP method used for the request. You need to set yours to POST.</li>
+<li><code>headers</code> – JSON object that specifies request headers. As you’ve seen earlier in the article, you need to specify <code>Content-Type</code> and <code>Authorization</code>.</li>
+<li><code>body</code> – JSON object converted to BLOB. It contains the data you’re sending with your request, such as the model you want to use, its temperature parameter (randomness), and the question you want GPT to answer.</li>
+</ul>
+<p class="wp-block-paragraph">The result of <code>send_request()</code> is stored into <code>v_response</code> variable which is then returned as a text to the user:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">create or replace function get_gpt_response(
+    p_question varchar2
+) return clob
+is
+    v_api_key constant varchar2(100) := '&lt;your-api-key&gt;';
+    v_response dbms_cloud_types.resp;
+begin
+    v_response := dbms_cloud.send_request(
+        uri     =&gt; 'https://api.openai.com/v1/chat/completions',
+        method  =&gt; dbms_cloud.method_post,
+        -- Headers must be of type JSON_OBJECT
+        headers =&gt; json_object(
+            'Content-Type'  value 'application/json',
+            'Authorization' value 'Bearer ' || v_api_key
+        ),
+        -- Request body must be a JSON structure converted to BLOB
+        body    =&gt; utl_raw.cast_to_raw(
+            json_object(
+                'model'    value 'gpt-3.5-turbo',
+                'messages' value json_array(
+                    json_object(
+                        'role'    value 'user',
+                        'content' value p_question
+                    )
+                ),
+                'temperature' value 0.5
+            )
+        )
+    );
+    return dbms_cloud.get_response_text(v_response);
+end get_gpt_response;
+/</code></pre>
+<p class="wp-block-paragraph">Once you run the above snippet, the function will be available to use.</p>
+<p class="wp-block-paragraph">Let’s see if it works as expected:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">select 
+    json_query(get_gpt_response('What is the capital of United States?'), '$' returning clob pretty) as response 
+from dual;</code></pre>
+<p class="wp-block-paragraph">Here’s the response I got:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="232424" data-has-transparency="true" style="--dominant-color: #232424;" loading="lazy" decoding="async" width="2564" height="2142" class="wp-image-527146 has-transparency" src="../Images/e2e3ba530e65abac501270d46f7fcb45.png" alt="Image 3 - Making a request to the OpenAI API through SQL (image by author)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/183omDT-PxXzXhn0-YyXSQ.png 2564w, https://towardsdatascience.com/wp-content/uploads/2024/04/183omDT-PxXzXhn0-YyXSQ-300x251.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/183omDT-PxXzXhn0-YyXSQ-1024x855.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/183omDT-PxXzXhn0-YyXSQ-768x642.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/04/183omDT-PxXzXhn0-YyXSQ-1536x1283.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/04/183omDT-PxXzXhn0-YyXSQ-2048x1711.png 2048w" sizes="auto, (max-width: 2564px) 100vw, 2564px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/183omDT-PxXzXhn0-YyXSQ.png"/><figcaption class="wp-element-caption">Image 3 – Making a request to the OpenAI API through SQL (image by author)</figcaption></figure>
+<p class="wp-block-paragraph"><strong>Works like a charm!</strong> The only problem is – the response is shown as JSON, which isn’t something you typically want when working with relational databases.</p>
+<p class="wp-block-paragraph">Luckily, Oracle has superb JSON support, which means you can extract relevant fields and format the response as a plain database table:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">with response as (
+    select get_gpt_response('What is the capital of United States?') as data
+    from dual
+)
+select
+    jt.*
+from response r,
+    json_table(
+        r.data,
+        '$'
+        columns(
+            id                varchar2(50)   path '$.id',
+            answer            varchar2(1000) path '$.choices[0].message.content',
+            prompt_tokens     number         path '$.usage.prompt_tokens',
+            completion_tokens number         path '$.usage.completion_tokens',
+            total_tokens      number         path '$.usage.total_tokens'
+        )
+    ) jt;</code></pre>
+<p class="wp-block-paragraph">Here’s the output:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="202020" data-has-transparency="true" style="--dominant-color: #202020;" loading="lazy" decoding="async" width="3600" height="2142" class="wp-image-527147 has-transparency" src="../Images/c77a3b03b3d4dcfe138c98658831c833.png" alt="Image 4 - OpenAI response formatted as a table (image by author)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/100MM3Dr9tAOZQ7MeuDk11w.png 3600w, https://towardsdatascience.com/wp-content/uploads/2024/04/100MM3Dr9tAOZQ7MeuDk11w-300x179.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/100MM3Dr9tAOZQ7MeuDk11w-1024x609.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/100MM3Dr9tAOZQ7MeuDk11w-768x457.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/04/100MM3Dr9tAOZQ7MeuDk11w-1536x914.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/04/100MM3Dr9tAOZQ7MeuDk11w-2048x1219.png 2048w" sizes="auto, (max-width: 3600px) 100vw, 3600px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/100MM3Dr9tAOZQ7MeuDk11w.png"/><figcaption class="wp-element-caption">Image 4 – OpenAI response formatted as a table (image by author)</figcaption></figure>
+<p class="wp-block-paragraph">And from here, <strong>the world is your oyster</strong>. You can use the results as-is, or you can save them into a table. The token usage information should be a good indicator of resources spent, which is a big plus if you plan to run this function frequently.</p>
+<h2 class="wp-block-heading">What You Can (And Should) Improve</h2>
+<p class="wp-block-paragraph">The solution you implemented today works but is rather basic and could benefit from a couple of tweaks:</p>
+<ul class="wp-block-list">
+<li><strong>Exception handling</strong> – Not implemented at all currently. Make sure you catch potential <code>dbms_cloud</code> errors, as well as other, more generic ones.</li>
+<li><strong>Hardcoded endpoint</strong> – The function sends requests only to the chat completion endpoint in the current state. Making the endpoint dynamic would be preferred.</li>
+<li><strong>The response is not persisted</strong> – It would be a good idea to save the response to a database table before returning it to the user.</li>
+</ul>
+<p class="wp-block-paragraph">All of these areas are easy enough to address if you have some basic SQL skills, so I’ll leave it up to you.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Summing up OpenAI API in SQL</h2>
+<p class="wp-block-paragraph">Not many people expect SQL to be a viable option for making HTTP calls to OpenAI API. Heck, many newcomers aren’t aware SQL can do more than basic data manipulation. It’s the language of data, and as such can do almost anything Python can, but <strong>without data movement</strong>.</p>
+<p class="wp-block-paragraph">Today’s example was limited to Oracle SQL and PL/SQL, but I’m sure you can find a way to implement my solution in SQL Server, MySQL, and Postgres.</p>
+<p class="wp-block-paragraph">Stay tuned for more interesting SQL use cases, such as machine learning and spatial data analysis.</p>
+<p class="wp-block-paragraph">Thanks for reading.</p>    
+</body>
+</html>

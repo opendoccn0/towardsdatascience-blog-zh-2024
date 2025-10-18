@@ -1,0 +1,366 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>SQL Explained: Ranking Analytics</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>SQL Explained: Ranking Analytics</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/sql-explained-ranking-analytics-d545fc4c4a5c">https://towardsdatascience.com/sql-explained-ranking-analytics-d545fc4c4a5c</a></blockquote>
+<p class="wp-block-paragraph">If you have experience with one of the popular RDBMS management systems like Oracle, SQL Server, Postgres etc., you might at some stage have come across analytic, sometimes referred to as windowing, functions.</p>
+<p class="wp-block-paragraph">Analytics allow you to calculate aggregates and ranking sequences for groups of rows within your dataset. If you’ve wondered whether or not it’s worthwhile investing some time in getting to know and use analytic functions, I can tell you that the answer to that is an emphatic <strong>Yes</strong>. They are extremely useful and allow SQL to do things that are difficult if not impossible without them.</p>
+<p class="wp-block-paragraph">In this article, we’ll concentrate on a specific category of analytics known as ranking functions by examining four of SQL’s most common ranking techniques. We’ll explain what they are and provide examples of how they are used.</p>
+<h3 class="wp-block-heading">Ranking analytics syntax</h3>
+<p class="wp-block-paragraph">The general format of a <em><strong>ranking</strong></em> analytic function in most modern SQL dialects is,</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph">rank | dense_rank | row_number() | ntile
+over(partition_by_clause order_by_clause windowing_clause)</p>
+</blockquote>
+<p class="wp-block-paragraph">Let’s briefly look at each part of the above statement in turn.</p>
+<h3 class="wp-block-heading">RANK | DENSE_RANK| ROW_NUMBER() | NTILE</h3>
+<p class="wp-block-paragraph">These are the names of the ranking functions and most SQLs support four functions as shown. We’ll talk more about each of the individual ranking functions shortly.</p>
+<h3 class="wp-block-heading"><strong>OVER(…)</strong></h3>
+<p class="wp-block-paragraph">The <code>over</code> keyword is <strong>mandatory</strong> and indicates the start of the grouping definition i.e. which rows in the data table are you ranking.</p>
+<p class="wp-block-paragraph"><strong>PARTITION_BY_CLAUSE</strong></p>
+<p class="wp-block-paragraph">The <code>partition_by_clause</code>is optional and contains the names of the columns (one or more) in your dataset that you want to group on. If omitted, SQL considers all records in the table when running the ranking function.</p>
+<p class="wp-block-paragraph"><strong>ORDER_BY_CLAUSE</strong></p>
+<p class="wp-block-paragraph">This <code>order_by_clause</code>specifies how the columns that make up the grouping are to be ordered before being ranked.</p>
+<p class="wp-block-paragraph"><strong>WINDOWING_CLAUSE</strong></p>
+<p class="wp-block-paragraph">Within any particular grouping, the <code>windowing_clause</code> defines a range of records we want the ranking function to operate on <strong>with respect to</strong> the current row.</p>
+<p class="wp-block-paragraph">There are two different types of windowing,</p>
+<ul class="wp-block-list">
+<li>a row window i.e. one or more physical rows to look back and/or forward from the current record</li>
+<li>a range window which defines a value to subtract from or add to the current row’s value to define a range of rows.</li>
+</ul>
+<p class="wp-block-paragraph">Common windowing frames are:</p>
+<ul class="wp-block-list">
+<li>ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW (default value if none given)</li>
+<li>ROWS BETWEEN X PRECEDING AND CURRENT ROW</li>
+<li>ROWS BETWEEN CURRENT ROW AND X FOLLOWING</li>
+<li>RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING</li>
+</ul>
+<p class="wp-block-paragraph">I added this explanation of the WINDOWING_CLAUSE for completeness but to be honest, it’s unlikely you’ll need to use it in your day-to-day job very often. 99% of the time, the default value is all you’ll need. In fact, typically, the ranking analytic functions don’t use the windowing_clause at all.</p>
+<p class="wp-block-paragraph">Ranking analytics are kind of hard to explain just using words so the best way forward is to show you some examples of their use.</p>
+<h3 class="wp-block-heading">Setting up a test environment.</h3>
+<p class="wp-block-paragraph">I use Oracle’s live SQL website to run my tests. I explained how to get access to it and use this service in a previous article I wrote on using Grouping Sets, Rollup and Cube in SQL. It’s completely free to set up and use. The link to that article is below.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/sql-explained-grouping-sets-rollup-and-cube-a097456fb9a2"><strong>SQL Explained: Grouping Sets, Rollup, and Cube</strong></a></p></blockquote>
+<h3 class="wp-block-heading">Sample table creation &amp; population</h3>
+<p class="wp-block-paragraph">We only need one table for our examples and our data set is based on students and the test scores in the subject they’re studying. The table consists of a student_id, student_name, subject and score.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">CREATE TABLE student_scores (
+    student_id INT,
+    student_name VARCHAR(50),
+    subject VARCHAR(50),
+    score INT
+);
+
+INSERT INTO student_scores VALUES (1, 'Alice', 'Math', 95);
+INSERT INTO student_scores VALUES (2, 'Bob', 'Math', 85);
+INSERT INTO student_scores VALUES (3, 'Charlie', 'Math', 90);
+INSERT INTO student_scores VALUES (4, 'David', 'Math', 80);
+INSERT INTO student_scores VALUES (5, 'Eva', 'Math', 70);
+INSERT INTO student_scores VALUES (6, 'Frank', 'Science', 88);
+INSERT INTO student_scores VALUES (7, 'Grace', 'Science', 92);
+INSERT INTO student_scores VALUES (8, 'Hannah', 'Science', 85);
+INSERT INTO student_scores VALUES (9, 'Ivy', 'Science', 90);
+INSERT INTO student_scores VALUES (10, 'Jack', 'Science', 82);
+INSERT INTO student_scores VALUES (11, 'Kate', 'History', 78);
+INSERT INTO student_scores VALUES (12, 'Leo', 'History', 88);
+INSERT INTO student_scores VALUES (13, 'Mia', 'History', 84);
+INSERT INTO student_scores VALUES (14, 'Nina', 'History', 90);
+INSERT INTO student_scores VALUES (15, 'Oscar', 'History', 92);</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-javascript">select * from student_scores;
+
++------------+--------------+---------+-------+
+| student_id | student_name | subject | score |
++------------+--------------+---------+-------+
+|          1 | Alice        | Math    |    95 |
+|          2 | Bob          | Math    |    85 |
+|          3 | Charlie      | Math    |    90 |
+|          4 | David        | Math    |    80 |
+|          5 | Eva          | Math    |    70 |
+|          6 | Frank        | Science |    88 |
+|          7 | Grace        | Science |    92 |
+|          8 | Hannah       | Science |    85 |
+|          9 | Ivy          | Science |    90 |
+|         10 | Jack         | Science |    82 |
+|         11 | Kate         | History |    78 |
+|         12 | Leo          | History |    88 |
+|         13 | Mia          | History |    84 |
+|         14 | Nina         | History |    90 |
+|         15 | Oscar        | History |    92 |
++------------+--------------+---------+-------+
+
+15 rows selected.</code></pre>
+<p class="wp-block-paragraph">Now that we have our data, we can showcase the ranking functions.</p>
+<p class="wp-block-paragraph"><strong>RANK</strong></p>
+<p class="wp-block-paragraph">The <code>rank</code> function allows you to assign a sequential integer number to rows in your table, but you should be aware that by using <code>rank,</code> sequence numbers are not necessarily consecutive.</p>
+<p class="wp-block-paragraph">The best way I like to think of this is to imagine runners in an Olympic sprint. If there is a dead heat for first place between two athletes, they are both assigned first place and win gold. The next athlete home, though, is not assigned the second position, they will be awarded the third position (i.e. the bronze medal).</p>
+<p class="wp-block-paragraph">This is exactly how rank apportions its sequence numbers, as can be seen clearly in the example below.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">select subject, student_name, rank() over(order by subject) rnk  
+from student_scores;
+
++---------+--------------+-----+
+| subject | student_name | rnk |
++---------+--------------+-----+
+| History | Kate         |   1 |
+| History | Leo          |   1 |
+| History | Mia          |   1 |
+| History | Nina         |   1 |
+| History | Oscar        |   1 |
+| Math    | Alice        |   6 |
+| Math    | Bob          |   6 |
+| Math    | Charlie      |   6 |
+| Math    | David        |   6 |
+| Math    | Eva          |   6 |
+| Science | Frank        |  11 |
+| Science | Grace        |  11 |
+| Science | Hannah       |  11 |
+| Science | Ivy          |  11 |
+| Science | Jack         |  11 |
++---------+--------------+-----+
+
+15 rows selected.</code></pre>
+<p class="wp-block-paragraph">For a more realistic use case, we can bring out the scores for each subject ranked by the highest score in that subject.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT student_name, subject, score,
+       RANK() OVER (PARTITION BY subject ORDER BY score DESC) AS rank
+FROM student_scores;
+
++--------------+---------+-------+------+
+| student_name | subject | score | rank |
++--------------+---------+-------+------+
+| Alice        | Math    |    95 |    1 |
+| Charlie      | Math    |    90 |    2 |
+| Bob          | Math    |    85 |    3 |
+| David        | Math    |    80 |    4 |
+| Eva          | Math    |    70 |    5 |
+| Oscar        | History |    92 |    1 |
+| Nina         | History |    90 |    2 |
+| Leo          | History |    88 |    3 |
+| Mia          | History |    84 |    4 |
+| Kate         | History |    78 |    5 |
+| Grace        | Science |    92 |    1 |
+| Ivy          | Science |    90 |    2 |
+| Frank        | Science |    88 |    3 |
+| Hannah       | Science |    85 |    4 |
+| Jack         | Science |    82 |    5 |
++--------------+---------+-------+------+
+
+15 rows selected.</code></pre>
+<p class="wp-block-paragraph">Notice that the rank resets at the start of each subject grouping. Using the above data set as our input, it’s easy to tweak it just to bring out the individual highest score within each subject.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">select * from
+    (
+    SELECT student_name, subject, score,
+           RANK() OVER (PARTITION BY subject ORDER BY score DESC) AS rank
+    FROM student_scores
+    )
+where rank = 1
+
++--------------+---------+-------+------+
+| student_name | subject | score | rank |
++--------------+---------+-------+------+
+| Alice        | Math    |    95 |    1 |
+| Oscar        | History |    92 |    1 |
+| Grace        | Science |    92 |    1 |
++--------------+---------+-------+------+
+
+3 rows selected.</code></pre>
+<h3 class="wp-block-heading"><strong>DENSE_RANK</strong></h3>
+<p class="wp-block-paragraph">The <code>dense_rank</code> function is similar to the rank function in that it also allows you to assign a sequential number to rows. The difference is that dense<em>rank </em><strong>guarantees</strong>_ number sequences with no gaps.</p>
+<p class="wp-block-paragraph">Continuing our Olympic race analogy, under dense_rank conditions, the two dead heaters would still win gold but the next person home would be deemed to be in second place and get a silver medal.</p>
+<p class="wp-block-paragraph">You can see clearly what I mean if we substitute rank with dense_rank in our first ranking SQL above. We get this output,</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">select subject, student_name,dense_rank() over(order by subject) rnk  
+from student_scores;
+
++---------+--------------+-----+
+| subject | student_name | rnk |
++---------+--------------+-----+
+| History | Kate         |   1 |
+| History | Leo          |   1 |
+| History | Mia          |   1 |
+| History | Nina         |   1 |
+| History | Oscar        |   1 |
+| Math    | Alice        |   2 |
+| Math    | Bob          |   2 |
+| Math    | Charlie      |   2 |
+| Math    | David        |   2 |
+| Math    | Eva          |   2 |
+| Science | Frank        |   3 |
+| Science | Grace        |   3 |
+| Science | Hannah       |   3 |
+| Science | Ivy          |   3 |
+| Science | Jack         |   3 |
++---------+--------------+-----+
+15 rows selected.</code></pre>
+<p class="wp-block-paragraph">There’s not much more to say about dense<em>rank. Just use it in place of the rank analytic if you absolutely </em><strong>must</strong>_ have gap-free ranking sequences.</p>
+<h3 class="wp-block-heading"><strong>ROW_NUMBER</strong></h3>
+<p class="wp-block-paragraph">The row_number analytic assigns each row within a partition a unique integer value. On the face of it, this sounds like the other two ranking functions but the key difference is that records that would otherwise be "ties" within a partition are assigned different ranks, and each rank within a partition is unique to that partition and also gap-free.</p>
+<p class="wp-block-paragraph">Again, using our Olympic race analogy, only one of the dead heaters would win gold, the other would win silver and the next person home would win bronze. Here’s an example.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT student_name, subject, score,
+       ROW_NUMBER() OVER (ORDER BY score DESC) AS rn
+FROM student_scores;
+
++--------------+---------+-------+----+
+| student_name | subject | score | rn |
++--------------+---------+-------+----+
+| Alice        | Math    |    95 |  1 |
+| Grace        | Science |    92 |  2 |
+| Oscar        | History |    92 |  3 |
+| Ivy          | Science |    90 |  4 |
+| Nina         | History |    90 |  5 |
+| Charlie      | Math    |    90 |  6 |
+| Frank        | Science |    88 |  7 |
+| Leo          | History |    88 |  8 |
+| Bob          | Math    |    85 |  9 |
+| Hannah       | Science |    85 | 10 |
+| Mia          | History |    84 | 11 |
+| Jack         | Science |    82 | 12 |
+| David        | Math    |    80 | 13 |
+| Kate         | History |    78 | 14 |
+| Eva          | Math    |    70 | 15 |
++--------------+---------+-------+----+
+
+15 rows selected.</code></pre>
+<p class="wp-block-paragraph">You can see that Grace has been ranked above Oscar even though they both scored the same result in their subject. And because their sort order by score is non-deterministic, it also means that their ranking is non-deterministic. If you ran the above same query again there is a chance their order, thus their rank values would be reversed.</p>
+<p class="wp-block-paragraph">Note, because we haven’t specified a partition within the over() clause, the ranking is applied to the whole data set so record numbering starts at 1 and increments by 1 until all records have been processed.</p>
+<p class="wp-block-paragraph">In our final example with row_number(), we’ll show how using a partition clause with it can be extremely useful if you need to de-duplicate a table of data. First of all, we need to create a bit more data to play with. I’m simply going to insert a duplicate row for three of the students, Kate, Alice and Oscar.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">insert into student_scores select * from student_scores
+where student_name in ('Alice','Kate','Oscar');
+
+select * 
+from student_scores;
++------------+--------------+---------+-------+
+| student_id | student_name | subject | score |
++------------+--------------+---------+-------+
+|          1 | Alice        | Math    |    95 |
+|          1 | Alice        | Math    |    95 |
+|          2 | Bob          | Math    |    85 |
+|          3 | Charlie      | Math    |    90 |
+|          4 | David        | Math    |    80 |
+|          5 | Eva          | Math    |    70 |
+|          6 | Frank        | Science |    88 |
+|          7 | Grace        | Science |    92 |
+|          8 | Hannah       | Science |    85 |
+|          9 | Ivy          | Science |    90 |
+|         10 | Jack         | Science |    82 |
+|         11 | Kate         | History |    78 |
+|         11 | Kate         | History |    78 |
+|         12 | Leo          | History |    88 |
+|         13 | Mia          | History |    84 |
+|         14 | Nina         | History |    90 |
+|         15 | Oscar        | History |    92 |
+|         15 | Oscar        | History |    92 |
++------------+--------------+---------+-------+
+
+18 rows selected.</code></pre>
+<p class="wp-block-paragraph">Now, by using row<em>number() to rank over the student name and choosing any that are ranked &gt; 1, we effectively </em><strong>identify the duplicate records</strong>_ in our data table. Here’s the SQL to do that.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">WITH RankedScores AS (
+    SELECT student_id, student_name, subject, score,
+           ROW_NUMBER() OVER (PARTITION BY student_id, 
+           student_name, subject, score ORDER BY student_id) AS rn
+    FROM student_scores
+)
+SELECT student_id, student_name, subject, score
+FROM RankedScores
+WHERE rn &gt; 1;
+
++------------+--------------+---------+-------+
+| student_id | student_name | subject | score |
++------------+--------------+---------+-------+
+|          1 | Alice        | Math    |    95 |
+|         11 | Kate         | History |    78 |
+|         15 | Oscar        | History |    92 |
++------------+--------------+---------+-------+
+
+3 rows selected.</code></pre>
+<p class="wp-block-paragraph">We can use these identified records to de-duplicate our table. Here’s an example of how to use them to do an in-place delete that will restore our table to its original data set.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">DELETE FROM student_scores
+WHERE rowid IN (
+    SELECT rid
+    FROM (
+        SELECT rowid AS rid,
+               ROW_NUMBER() OVER (PARTITION BY student_id, 
+               student_name, subject, score ORDER BY student_id) AS rn
+        FROM student_scores
+    )
+    WHERE rn &gt; 1
+);
+
+3 row(s) deleted.
+
+SELECT * FROM student_scores;
+
++------------+--------------+---------+-------+
+| student_id | student_name | subject | score |
++------------+--------------+---------+-------+
+|          1 | Alice        | Math    |    95 |
+|          2 | Bob          | Math    |    85 |
+|          3 | Charlie      | Math    |    90 |
+|          4 | David        | Math    |    80 |
+|          5 | Eva          | Math    |    70 |
+|          6 | Frank        | Science |    88 |
+|          7 | Grace        | Science |    92 |
+|          8 | Hannah       | Science |    85 |
+|          9 | Ivy          | Science |    90 |
+|         10 | Jack         | Science |    82 |
+|         11 | Kate         | History |    78 |
+|         12 | Leo          | History |    88 |
+|         13 | Mia          | History |    84 |
+|         14 | Nina         | History |    90 |
+|         15 | Oscar        | History |    92 |
++------------+--------------+---------+-------+
+
+15 rows selected.
+</code></pre>
+<h3 class="wp-block-heading">NTILE</h3>
+<p class="wp-block-paragraph">The <code>ntile</code> function allows you to divide a data set up into approximately equal-sized record groups. These groups are called "tiles" and all entries within the same tile are assigned the same ranking.</p>
+<p class="wp-block-paragraph">In the example below we want to subdivide our table into 4 groupings based on the student scores. In other words, each grouping (or tile) should have broadly similar scores within the confines of the actual data set.</p>
+<p class="wp-block-paragraph">The number of records within each grouping is not known in advance. As you can see we get the requested number of tiles in our output, but two of them have 3 records, and the other two contain 4 and 5 records respectively. All that SQL will guarantee is that, <em><strong>if possible</strong></em>, it will return the number of tiles requested.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT 
+    student_name,
+    subject,
+    score,
+    NTILE(4) OVER (ORDER BY score) AS tile_rank
+FROM 
+    student_scores;
+
++--------------+---------+-------+------------+
+| student_name | subject | score | tile_rank  |
++--------------+---------+-------+------------+
+| Eva          | Math    |    70 |          1 |
+| Kate         | History |    78 |          1 |
+| David        | Math    |    80 |          1 |
+| Jack         | Science |    82 |          2 |
+| Mia          | History |    84 |          2 |
+| Bob          | Math    |    85 |          2 |
+| Hannah       | Science |    85 |          2 |
+| Frank        | Science |    88 |          3 |
+| Leo          | History |    88 |          3 |
+| Ivy          | Science |    90 |          3 |
+| Nina         | History |    90 |          3 |
+| Charlie      | Math    |    90 |          3 |
+| Grace        | Science |    92 |          4 |
+| Oscar        | History |    92 |          4 |
+| Alice        | Math    |    95 |          4 |
++--------------+---------+-------+------------+
+
+ 15 rows selected</code></pre>
+<ul class="wp-block-list">
+<li><code>NTILE(4)</code> This specifies that you want to divide the rows into 4 tiles or groups.</li>
+<li><code>OVER (ORDER BY score)</code> Since we haven’t specified a partition clause, that indicates to SQL that we want to consider all records in the table for our dataset, then within those records, we order them by the <code>score</code> column before dividing them into the four tiles.</li>
+</ul>
+<h3 class="wp-block-heading">Summary</h3>
+<p class="wp-block-paragraph">In conclusion, I’ve highlighted the four most common SQL ranking functions in modern SQL systems and shown examples of their use. They all do a similar task in that they assign ranking values to table records based on their relative order, with RANK, DENSE_RANK, and ROW_NUMBER providing different ways to handle ties and assign sequence numbers. Meanwhile, NTILE comes into its own if you need to perform statistical or segmentation analysis on your data. I would urge you to try and use these functions as much as possible in your daily job as they are powerful tools for data analysis, manipulation and reporting.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph">_OK, that’s all for me just now. I hope you found this article useful. If you did, please check out my profile page at <a href="https://medium.com/@thomas_reid">this link</a>. From there, you can see my other published stories and subscribe to get notified when I post new content._</p>
+<p class="wp-block-paragraph">I know times are tough and wallets constrained, but if you got real value from this article, please consider <em><a href="https://ko-fi.com/taupirho">buying me a wee dram</a>.</em></p>
+</blockquote>
+<p class="wp-block-paragraph">If you liked this content, I think you’ll find these articles interesting too.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><a href="https://towardsdatascience.com/sql-explained-grouping-sets-rollup-and-cube-a097456fb9a2"><strong>SQL Explained: Grouping Sets, Rollup, and Cube</strong></a></p>
+<p class="wp-block-paragraph"><a href="https://ai.gopubby.com/fast-text-translation-with-groq-and-llama3-bbaa6424d4f5"><strong>Build a MVP version of Google Translate with Groq and Llama3</strong></a></p>
+</blockquote>    
+</body>
+</html>

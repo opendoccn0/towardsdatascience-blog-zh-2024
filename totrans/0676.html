@@ -1,0 +1,300 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Introducing Markov Decision Processes, Setting up Gymnasium Environments and Solving them via Dynamic Programming Methods</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Introducing Markov Decision Processes, Setting up Gymnasium Environments and Solving them via Dynamic Programming Methods</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/introducing-markov-decision-processes-setting-up-gymnasium-environments-and-solving-them-via-e806c36dc04f">https://towardsdatascience.com/introducing-markov-decision-processes-setting-up-gymnasium-environments-and-solving-them-via-e806c36dc04f</a></blockquote>
+<p class="wp-block-paragraph">In a <a href="https://medium.com/towards-data-science/introduction-to-reinforcement-learning-and-solving-the-multi-armed-bandit-problem-e4ae74904e77">previous post</a> we started our series about Reinforcement Learning (RL) following Sutton’s great book [1]. In that post we introduced RL in general, and discussed Multi-armed Bandits as a <em>nonassociative</em> toy problem.</p>
+<p class="wp-block-paragraph">Here, we will build on this – but go significantly beyond. In particular, we will introduce our first <em>associative</em> problem, which might feel much more like "real" RL to many readers – and introduce a simple but general solution technique. Furthermore, we will introduce Gymnasium [2], a powerful library providing a multitude of environments (e.g. Atari or MuJoCo games) and allowing us to quickly experiment with solving them.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="9c9e9b" data-has-transparency="false" style="--dominant-color: #9c9e9b;" decoding="async" width="2560" height="1920" src="../Images/c40d8266b08c9c147cd6ad052d0dc89d.png" alt="Photo by Adarsh Kummur on Unsplash" class="wp-image-179538 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1naqlHuRh_VXnUeNyp3Ku3Q-scaled.jpeg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/08/1naqlHuRh_VXnUeNyp3Ku3Q-300x225.jpeg 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1naqlHuRh_VXnUeNyp3Ku3Q-1024x768.jpeg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1naqlHuRh_VXnUeNyp3Ku3Q-768x576.jpeg 768w, https://towardsdatascience.com/wp-content/uploads/2024/08/1naqlHuRh_VXnUeNyp3Ku3Q-1536x1152.jpeg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/08/1naqlHuRh_VXnUeNyp3Ku3Q-2048x1536.jpeg 2048w" sizes="(max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1naqlHuRh_VXnUeNyp3Ku3Q-scaled.jpeg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@akummur?utm_content=creditCopyText&amp;utm_medium=referral&amp;utm_source=unsplash">Adarsh Kummur</a> on <a href="https://unsplash.com/photos/wilted-tree-during-daytime-zThTy8rPPsY?utm_content=creditCopyText&amp;utm_medium=referral&amp;utm_source=unsplash">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">The previously mentioned associative setting is the "standard" in RL: as opposed to the previously introduced nonassociative setting where there is only a single state, and we only have to decide on what action to take, here we have multiple states – and for every state we might decide for a different best action.</p>
+<p class="wp-block-paragraph">In particular, in this post we will discuss:</p>
+<ul class="wp-block-list">
+<li>Markov decision processes (MDPs) to formalize RL problems</li>
+<li>the Gymnasium library</li>
+<li>and the first solution method given by Sutton, namely Dynamic Programming (DP)</li>
+</ul>
+<p class="wp-block-paragraph">The full code can be found on <a href="https://github.com/hermanmichaels/rl_book">github</a>.</p>
+<p class="wp-block-paragraph">With that said, let’s dive in!</p>
+<h2 class="wp-block-heading">MDPs</h2>
+<p class="wp-block-paragraph">In this section we will introduce <a href="https://en.wikipedia.org/wiki/Markov_decision_process">Markov decision processes</a>, a crucial concept in the field of RL. MDPs are a framework for modelling sequential decision making. Important terms are agent and environment, as well as states, actions, and rewards. In the views of an MDP, we want to model and control an agent, who moves within an environment. At each timestep, the agent is in a certain state, and can chose to execute one of several available actions. Based on the state and action, the agent will end up in a new state (which can include randomness) – and observe a reward. Sutton visualizes this relations as follows:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ececec" data-has-transparency="true" style="--dominant-color: #ececec;" decoding="async" width="558" height="204" src="../Images/6aab71c012e791b89bc9ebccee55181d.png" alt="Image from [1]" class="wp-image-190593 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1RDbALTY6x2IyfcYYUBoteQ.png 558w, https://towardsdatascience.com/wp-content/uploads/2024/08/1RDbALTY6x2IyfcYYUBoteQ-300x110.png 300w" sizes="(max-width: 558px) 100vw, 558px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1RDbALTY6x2IyfcYYUBoteQ.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">Mathematically, an MDP is a 4-tuple <code>(S, A, P, R)</code>:</p>
+<ul class="wp-block-list">
+<li><code>S</code> and <code>A</code> denote the available states</li>
+<li><code>P</code> is the transition function:</li>
+</ul>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f5f5" data-has-transparency="true" style="--dominant-color: #f5f5f5;" loading="lazy" decoding="async" width="620" height="58" src="../Images/6ecf3fb69e96c666beb633b74337e91a.png" alt="Image from [1]" class="wp-image-190594 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1TUniYBQUaTpnxdDLfBh2vw.png 620w, https://towardsdatascience.com/wp-content/uploads/2024/08/1TUniYBQUaTpnxdDLfBh2vw-300x28.png 300w" sizes="auto, (max-width: 620px) 100vw, 620px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1TUniYBQUaTpnxdDLfBh2vw.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<ul class="wp-block-list">
+<li><code>R</code> the reward function:</li>
+</ul>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f4" data-has-transparency="true" style="--dominant-color: #f4f4f4;" loading="lazy" decoding="async" width="602" height="60" src="../Images/ed7c7c434d4a1fff79dee5a0c6c082f7.png" alt="Image from [1]" class="wp-image-190595 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1QxNqko_Y5v8eJrT2rtoc5A.png 602w, https://towardsdatascience.com/wp-content/uploads/2024/08/1QxNqko_Y5v8eJrT2rtoc5A-300x30.png 300w" sizes="auto, (max-width: 602px) 100vw, 602px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1QxNqko_Y5v8eJrT2rtoc5A.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">One distinguishes between <strong>episodic</strong> and <strong>continuous</strong> tasks: episodic tasks are guaranteed to terminate, while continuous ones go on indefinitely. However, it is possible to turn all episodic tasks into continuous ones, thus unifying notation and allowing us to treat both task types identically. For that, we simply add a novel "sink" state, from which all actions end up in this state again yielding 0 reward.</p>
+<p class="wp-block-paragraph">Goal of the agent is to maximize its accumulated reward – thus defining a good reward function is crucial when solving any RL problem. And – this is by no means simple: one can decide whether to only pass final rewards and 0 otherwise (e.g. 1 for winning a game of chess), or intermediate ones (e.g. -0.1 for each timestep an agent is stuck in a maze, to encourage fast escapes). Further, one needs to be careful – it is common that agents learn to "cheat", finding a reward-maximizing but unexpected behavior.</p>
+<p class="wp-block-paragraph">To formalize the notation of "accumulated reward", we introduce the notion <em>return</em> – which is the sum of all collected rewards during an episode:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f5f5" data-has-transparency="true" style="--dominant-color: #f5f5f5;" loading="lazy" decoding="async" width="379" height="46" src="../Images/716c5d3f976d47cb54ba223e8c22d3cf.png" alt="Image from [1]" class="wp-image-190596 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1yW11vKuQ3dSLTng-G7pniQ.png 379w, https://towardsdatascience.com/wp-content/uploads/2024/08/1yW11vKuQ3dSLTng-G7pniQ-300x36.png 300w" sizes="auto, (max-width: 379px) 100vw, 379px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1yW11vKuQ3dSLTng-G7pniQ.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">But, we need another concept, namely that of discounting. Each future reward is discounted via a power of <code>γ</code>, with <code>0 &lt; γ &lt; 1</code>:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="true" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="540" height="71" src="../Images/3268dc257545a6fe013f27b5b5c1e843.png" alt="Image from [1]" class="wp-image-190597 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1Wl71FjfdEsXpWgEnW9bHrw.png 540w, https://towardsdatascience.com/wp-content/uploads/2024/08/1Wl71FjfdEsXpWgEnW9bHrw-300x39.png 300w" sizes="auto, (max-width: 540px) 100vw, 540px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1Wl71FjfdEsXpWgEnW9bHrw.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">We discount to express a preference for the present (a reward <code>r</code> now is better than a reward <code>r</code> many steps in the future ) – and: to be able to handle continuous tasks (otherwise all rewards would go to infinity).</p>
+<p class="wp-block-paragraph">Next, let’s define <em>policies</em> and <em>value functions</em>: a policy defines an action distribution per state, formally:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e4e4e4" data-has-transparency="true" style="--dominant-color: #e4e4e4;" loading="lazy" decoding="async" width="68" height="22" src="../Images/acfe7195572ecde1bf61c69be64c3a5b.png" alt="Image from [1]" class="wp-image-190598 has-transparency" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1q56lY76b4wzW1POZ5PHfmw.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">Thus, a policy describes preferences over which actions to take in a state. If <code>π</code> is a one-hot vector, the policy is deterministic.</p>
+<p class="wp-block-paragraph">The value function describes the expected return when starting in a state <code>s</code> and following policy <code>π</code> from then on:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f6f6" data-has-transparency="true" style="--dominant-color: #f6f6f6;" loading="lazy" decoding="async" width="672" height="79" src="../Images/4de2d4ee2cc48a5fb524961fecd33dc2.png" alt="Image from [1]" class="wp-image-190599 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/17HrQoFn2OsWEvmQsnJ0Fig.png 672w, https://towardsdatascience.com/wp-content/uploads/2024/08/17HrQoFn2OsWEvmQsnJ0Fig-300x35.png 300w" sizes="auto, (max-width: 672px) 100vw, 672px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/17HrQoFn2OsWEvmQsnJ0Fig.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">Similar, the action-value function measures the expected return when starting in state <code>s</code>, taking action <code>a</code>, and then following <code>π</code> from then on:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="true" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="693" height="81" src="../Images/3fafb557ca134651f75ad1e31d1158c7.png" alt="Image from [1]" class="wp-image-190600 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1jKjmbPdgFDGde7fb1tD4xw.png 693w, https://towardsdatascience.com/wp-content/uploads/2024/08/1jKjmbPdgFDGde7fb1tD4xw-300x35.png 300w" sizes="auto, (max-width: 693px) 100vw, 693px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1jKjmbPdgFDGde7fb1tD4xw.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<h2 class="wp-block-heading">Introduction to Gymnasium</h2>
+<p class="wp-block-paragraph">Gymnasium [2], formerly known as Gym, is an amazing simulator which allows everyone to quickly develop and test RL algorithms on a multitude of problems. Originally implemented by <a href="https://openai.com/">OpenAI</a> (the masterminds behind, e.g. <a href="https://chatgpt.com/">ChatGPT</a>), it is now known as Gymnasium and maintained by the <a href="https://gymnasium.farama.org/">Farama</a> foundation. Around it, there are several top-notch tutorials, e.g. about <a href="https://spinningup.openai.com/en/latest/">RL algorithms in general</a>, or <a href="https://gymnasium.farama.org/">how to use it</a>.</p>
+<p class="wp-block-paragraph">With Gymnasium, you can quickly spin up a multitude of environments, such as the classical <a href="https://gymnasium.farama.org/environments/classic_control/cart_pole/">cart pole</a> and <a href="https://gymnasium.farama.org/environments/classic_control/mountain_car/">mountain car</a> problems, or <a href="https://gymnasium.farama.org/environments/mujoco/">MuJoCo</a> and <a href="https://gymnasium.farama.org/environments/atari/">Atari</a> tasks.</p>
+<p class="wp-block-paragraph">For our introduction, we will use "GridWorld" – a discrete maze environment with some obstacles, in which one has to find the exit. To be precise, we find our agent placed on an icy surface split into fields. On one such field, there is a present we have to reach. Along the way there are several open lakes – falling into which will end the episode:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="d1e8f4" data-has-transparency="true" style="--dominant-color: #d1e8f4;" loading="lazy" decoding="async" width="254" height="292" src="../Images/b4736d21209790114d3e06cbe212366d.png" alt="Image by author" class="wp-image-190601 has-transparency" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1sd-qZ5ZOnqRoQhTHg60tmQ.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<p class="wp-block-paragraph">We instantiate the environment as such:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import gymnasium as gym
+
+env = gym.make(
+    "FrozenLake-v1",
+    desc=None,
+    map_name="4x4",
+    is_slippery=False,
+    render_mode="human",
+)</code></pre>
+<p class="wp-block-paragraph">We will use this instance / specific environment to show-case and introduce Gymnasium. First note how the environment is selected – passing a different name will give us a different environment. <code>render_mode</code> <code>"human"</code> yields a live rendering of the game we can follow. We will use this to demonstrate our found solution – however, when in the process of finding a good policy, the rendering naturally is disabled.</p>
+<p class="wp-block-paragraph">Let’s discover the available observation and action spaces:</p>
+<p class="wp-block-paragraph"><code>ipdb&gt; env.observation_space Discrete(16)</code></p>
+<p class="wp-block-paragraph"><code>ipdb&gt; env.action_space Discrete(4)</code></p>
+<p class="wp-block-paragraph">As we can see, this environment describes an observation (similar to "state") as a discrete number in the range 0..15 – one for each of the 4×4 grid cells. Further, there are four actions – up, down, left, right.</p>
+<p class="wp-block-paragraph">Via <code>env.step(action)</code> we execute said action. This returns a 5 tuple, which here in particular has the following meaning:</p>
+<ul class="wp-block-list">
+<li>observation: the new state</li>
+<li>reward: the observed reward (1 if goal is reached, 0 otherwise)</li>
+<li>terminated: true when we reached the goal or fell into a lake</li>
+<li>truncated: true when termination was caused by a condition outside the MDP, such as a time limit (not relevant to us here)</li>
+<li>info: additional debugging output (not relevant to us here)</li>
+</ul>
+<p class="wp-block-paragraph">Let’s write a simple program picking actions at random and playing the episode until we either reach the goal or fall into a lake:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import gymnasium as gym
+import numpy as np
+
+env = gym.make(
+    "FrozenLake-v1",
+    desc=None,
+    map_name="4x4",
+    is_slippery=False,
+    render_mode="human",
+)
+
+observation, _ = env.reset()
+
+while True:
+    action = np.random.randint(env.action_space.n)
+    observation, reward, terminated, truncated, info = env.step(action)
+    print(
+        f"Step {t} === action: {action}, observation: {observation}, reward: {reward}, terminated: {terminated}, truncated: {truncated}, info: {info}"
+    )
+    if terminated or truncated:
+        break
+
+env.close()</code></pre>
+<p class="wp-block-paragraph">Have fun with your first Gymnasium environment, and enjoy the agent running around the icy world (and falling into a lake very quickly – the chances of reaching the goal at random are slim, ~0.02%).</p>
+<p class="wp-block-paragraph">So with that, let’s move to the next section: we now know how to use Gymnasium, and have also seen that – even for such a small problem – we cannot rely on chance or brute-force to find a good solution. In the next section we will start with the first batch of solution methods, namely DP.</p>
+<h2 class="wp-block-heading">Dynamic Programming</h2>
+<p class="wp-block-paragraph">Dynamic Programming is a general solution principle in the world of computer science – denoting the idea of breaking down a larger problems recursively into subproblems.</p>
+<p class="wp-block-paragraph">In the context of RL, it essentially means turning the Bellman equation into an update rule and computing action-value functions using this. Due to this we require a perfect model of the environment. Further this process is rather expensive computationally. Still, DP methods are essential for understanding and provide important theoretical foundations. In fact, all methods to come can be understood as approximations of DP methods – only not requiring a perfect world model and with less compute.</p>
+<h3 class="wp-block-heading">Policy Evaluation (Prediction)</h3>
+<p class="wp-block-paragraph">We begin this section by defining how to compute the action-value function. From the previous section we know:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f5f5" data-has-transparency="true" style="--dominant-color: #f5f5f5;" loading="lazy" decoding="async" width="459" height="160" src="../Images/c699183497dd31a166aca435c1981aa5.png" alt="Image from [1]" class="wp-image-190602 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1ioe5911nbAgfqoqNf5vgmA.png 459w, https://towardsdatascience.com/wp-content/uploads/2024/08/1ioe5911nbAgfqoqNf5vgmA-300x105.png 300w" sizes="auto, (max-width: 459px) 100vw, 459px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1ioe5911nbAgfqoqNf5vgmA.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">Here, we will compute this value – and do so iteratively. We apply the Bellmann equation as an update rule, and compute for each state:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f4" data-has-transparency="true" style="--dominant-color: #f4f4f4;" loading="lazy" decoding="async" width="505" height="93" src="../Images/8b029d64664ae42498d64f5c0eec4d14.png" alt="Image from [1]" class="wp-image-181473 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/11eL7vuO5vqM0BUOW7qkgeA.png 505w, https://towardsdatascience.com/wp-content/uploads/2024/10/11eL7vuO5vqM0BUOW7qkgeA-300x55.png 300w" sizes="auto, (max-width: 505px) 100vw, 505px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/11eL7vuO5vqM0BUOW7qkgeA.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph"><code>v_k = v_pi</code> is a fixed point of this formula (the Bellmann equation assures us of this), thus in the limit we indeed converge to the correct state-value estimate.</p>
+<p class="wp-block-paragraph">Let’s have a look at Sutton’s pseudocode:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dbdbdb" data-has-transparency="true" style="--dominant-color: #dbdbdb;" loading="lazy" decoding="async" width="817" height="339" src="../Images/db1131e792e3d7b297732c4edb1a803d.png" alt="" class="wp-image-190603 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1pkKQS8yLiGIBwg4S1dXoDg.png 817w, https://towardsdatascience.com/wp-content/uploads/2024/08/1pkKQS8yLiGIBwg4S1dXoDg-300x124.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1pkKQS8yLiGIBwg4S1dXoDg-768x319.png 768w" sizes="auto, (max-width: 817px) 100vw, 817px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1pkKQS8yLiGIBwg4S1dXoDg.png"/></figure>
+<p class="wp-block-paragraph">We will see how this looks like in Python in the next section, when we use it as a subroutine for finding better policies.</p>
+<h3 class="wp-block-heading">Policy Improvement</h3>
+<p class="wp-block-paragraph">Knowing the value of a certain policy, of course now it is interesting to know how to improve this policy – a process called <em>policy improvement</em>. Or, in other words: from the previously introduced <em>prediction</em> problem we now move on to the <em>control</em> problem.</p>
+<p class="wp-block-paragraph">For this, we change one action <code>a != π(s)</code>. Now, the value of behaving in this manner is:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f5f5" data-has-transparency="true" style="--dominant-color: #f5f5f5;" loading="lazy" decoding="async" width="463" height="94" src="../Images/3888112433ed9e2c0db7f1929104ed64.png" alt="Image from [1]" class="wp-image-190604 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1Hs90t7JfvZ8ffWv4mbQMAQ.png 463w, https://towardsdatascience.com/wp-content/uploads/2024/08/1Hs90t7JfvZ8ffWv4mbQMAQ-300x61.png 300w" sizes="auto, (max-width: 463px) 100vw, 463px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1Hs90t7JfvZ8ffWv4mbQMAQ.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">If this is better than the value of π, we are better off changing our policy in such a way. And we can indeed answer such question via the policy improvement theorem, which states that if, for all states <code>s</code>:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efefee" data-has-transparency="true" style="--dominant-color: #efefee;" loading="lazy" decoding="async" width="202" height="32" src="../Images/02889a9b09e4e2569c37d64a83db5f33.png" alt="Image from [1]" class="wp-image-190605 has-transparency" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1fyy9lBP2igoCcN5O8X8muw.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">The improved policy is indeed "better", meaning:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f2" data-has-transparency="true" style="--dominant-color: #f2f2f2;" loading="lazy" decoding="async" width="148" height="38" src="../Images/95cb74e316bdebc41fb552e54244dbb8.png" alt="Image from [1]" class="wp-image-190606 has-transparency" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/12vODGXIH-DFGQ6PJmgK7mQ.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<h3 class="wp-block-heading">Policy Iteration</h3>
+<p class="wp-block-paragraph">Knowing how one can do one step of policy improvement, it is natural to chain these improvement steps with policy evaluation, yielding the following scheme of steps:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="true" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="535" height="47" src="../Images/5f462aeb91ea60d378d9044c34c44ced.png" alt="Image from [1]" class="wp-image-190607 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1T81n5feYmVvP1iJZU3BLSg.png 535w, https://towardsdatascience.com/wp-content/uploads/2024/08/1T81n5feYmVvP1iJZU3BLSg-300x26.png 300w" sizes="auto, (max-width: 535px) 100vw, 535px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1T81n5feYmVvP1iJZU3BLSg.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">Each of the resulting policies are monotonically improving, and – since finite MDPs only have finite states – this process must converge to the optimal policy eventually!</p>
+<p class="wp-block-paragraph">Thus, we have our first algorithm for solving an RL problem – called policy iteration.</p>
+<p class="wp-block-paragraph">Let’s concretize this some more by showing Sutton’s pseudocode:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e2e2e2" data-has-transparency="true" style="--dominant-color: #e2e2e2;" loading="lazy" decoding="async" width="642" height="439" src="../Images/1cb9e8588d1f40d7f77e9beb21ca2cc0.png" alt="Image from [1]" class="wp-image-190608 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1JP7Srxb2UDjAmqtqw3em4w.png 642w, https://towardsdatascience.com/wp-content/uploads/2024/08/1JP7Srxb2UDjAmqtqw3em4w-300x205.png 300w" sizes="auto, (max-width: 642px) 100vw, 642px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1JP7Srxb2UDjAmqtqw3em4w.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">And here’s the corresponding Python code:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def policy_iteration(env: ParametrizedEnv) -&gt; np.ndarray:
+    """Uses 'Policy Iteration' to solve the RL problem
+    specified by the passed Gymnasium env.
+
+    Args:
+        env: env containing the problem
+
+    Returns:
+        found policy
+    """
+    # Make mypy happy ...
+    assert isinstance(env.env.observation_space, Discrete)
+    observation_space: Discrete = env.env.observation_space
+    assert isinstance(env.env.action_space, Discrete)
+    action_space: Discrete = env.env.action_space
+
+    pi = np.zeros(observation_space.n).astype(np.int32)
+
+    def _policy_evaluation() -&gt; np.ndarray:
+        """Run's policy evaluation - i.e. evaluates the current
+        policy pi, and updates the value estimate V.
+        """
+        V = np.zeros(observation_space.n)
+        while True:
+            delta = 0
+            for s in range(observation_space.n):
+                v = V[s]
+                V[s] = sum(
+                    [
+                        p * (r + env.gamma * V[s_next])
+                        for p, s_next, r, _ in env.env.P[s][pi[s]]  # type: ignore
+                    ]
+                )
+                delta = max(delta, abs(v - V[s]))
+            if delta &lt; env.eps:
+                break
+        return V
+
+    while True:
+        V = _policy_evaluation()
+
+        policy_stable = True
+        for s in range(observation_space.n):
+            old_a = pi[s]
+            pi[s] = np.argmax(
+                [
+                    p * (r + env.gamma * V[s_next])
+                    for a in range(action_space.n)
+                    for p, s_next, r, _ in env.env.P[s][a]  # type: ignore
+                ]
+            )
+            if old_a != pi[s]:
+                policy_stable = False
+
+        if policy_stable:
+            return pi</code></pre>
+<h3 class="wp-block-heading">Value Iteration</h3>
+<p class="wp-block-paragraph">One drawback of policy iteration is that each step contains a complete policy evaluation step, a tedious and time-consuming process itself. One might wonder – can we do better – can we maybe get away without full policy evaluation? Sutton run some experiments in which the number of steps in policy evaluation is varied – and as one can see, going beyond three update steps hardly makes any difference.</p>
+<p class="wp-block-paragraph">A special case of policy iteration is when policy evaluation is run only for a single step each time. This is called value iteration:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f5f5" data-has-transparency="true" style="--dominant-color: #f5f5f5;" loading="lazy" decoding="async" width="399" height="77" src="../Images/cd002265eb3ebddcf0cbde01387dbaa2.png" alt="Image from [1]" class="wp-image-190609 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1IvZLMm7c-Ek3mVJNl8RsdQ.png 399w, https://towardsdatascience.com/wp-content/uploads/2024/08/1IvZLMm7c-Ek3mVJNl8RsdQ-300x58.png 300w" sizes="auto, (max-width: 399px) 100vw, 399px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1IvZLMm7c-Ek3mVJNl8RsdQ.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">This can be viewed as turning the Bellman equation (see above) into an update rule. And, in fact, this algorithms works, and we do not lose any of the previously established convergence guarantees.</p>
+<p class="wp-block-paragraph">Let’s have a look at pseudocode:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dddddd" data-has-transparency="true" style="--dominant-color: #dddddd;" loading="lazy" decoding="async" width="643" height="298" src="../Images/6c0fa6595f33e4be6eed45d0e7128126.png" alt="Image from [1]" class="wp-image-190610 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1hnChhGP9AKnLPvh4Tu3WgQ.png 643w, https://towardsdatascience.com/wp-content/uploads/2024/08/1hnChhGP9AKnLPvh4Tu3WgQ-300x139.png 300w" sizes="auto, (max-width: 643px) 100vw, 643px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1hnChhGP9AKnLPvh4Tu3WgQ.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">And Python code:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def value_iteration(env: ParametrizedEnv) -&gt; np.ndarray:
+    assert isinstance(env.env.observation_space, Discrete)
+    observation_space: Discrete = env.env.observation_space
+    assert isinstance(env.env.action_space, Discrete)
+    action_space: Discrete = env.env.action_space
+
+    V = np.zeros(observation_space.n)
+
+    while True:
+        delta = 0
+        for s in range(observation_space.n):
+            v = V[s]
+            V[s] = max(
+                [
+                    p * (r + env.gamma * V[s_next])
+                    for a in range(action_space.n)
+                    for p, s_next, r, _ in env.env.P[s][a]  # type: ignore
+                ]
+            )
+            delta = max(delta, abs(v - V[s]))
+        if delta &lt; env.eps:
+            break
+
+    return np.asarray(
+        [
+            np.argmax(
+                [
+                    p * (r + env.gamma * V[s_next])
+                    for a in range(action_space.n)
+                    for p, s_next, r, _ in env.env.P[s][a]  # type: ignore
+                ]
+            )
+            for s in range(observation_space.n)
+        ]
+    )</code></pre>
+<h3 class="wp-block-heading">Results</h3>
+<p class="wp-block-paragraph">Both methods above we can run e.g. via this main function:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import argparse
+
+import gymnasium as gym
+
+from dp import policy_iteration, value_iteration
+from env import ParametrizedEnv
+
+GAMMA = 0.97
+EPS = 0.001
+NUM_STEPS = 100
+
+def solve_grid_world(method: str) -&gt; None:
+    """Solve the grid world problem using the chosen solving method.
+
+    Args:
+        method: solving method
+    """
+    gym_env = gym.make(
+        "FrozenLake-v1",
+        desc=None,
+        map_name="4x4",
+        is_slippery=False,
+        render_mode="human",
+    )
+    env = ParametrizedEnv(gym_env, GAMMA, EPS)
+
+    # Find policy
+    if method == "policy_iteration":
+        pi = policy_iteration(env)
+    elif method == "value_iteration":
+        pi = value_iteration(env)
+    else:
+        raise ValueError(f"Unknown solution method {method}")
+
+    # Test policy and visualize found solution
+    observation, _ = env.env.reset()
+    for _ in range(NUM_STEPS):
+        action = pi[observation]
+        observation, _, terminated, truncated, _ = env.env.step(action)
+        if terminated or truncated:
+            break
+    env.env.close()
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Process a string input.")
+    parser.add_argument("--method", type=str, required=True, help="A string input")
+    args = parser.parse_args()
+
+    solve_grid_world(args.method)</code></pre>
+<p class="wp-block-paragraph">Note that you can also find the complete code on <a href="https://github.com/hermanmichaels/rl_book">github</a>.</p>
+<p class="wp-block-paragraph">In such a simple setting, we cannot observe much of a difference between these two methods (e.g. w.r.t. convergence speed) – both always find the correct and shortest solution.</p>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">Let’s recap what we have seen in this post: this is part two in a series covering the book "Reinforcement Learning" by Sutton and Barto. Whereas we considered nonassociative tasks in part one, here we moved to associative tasks – which feel a lot more like "real" RL.</p>
+<p class="wp-block-paragraph">We started by introducing Markov decision processes (MDPs) to model sequential decision problems in general. We introduced general concepts like agents and returns, and introduced the value and action-value function.</p>
+<p class="wp-block-paragraph">Next, we introduced Gymnasium [2], a great library for deploying RL algorithms and playing around with different solution methods. As a special example we used throughout the post we selected the environment "GridWorld", in one has to escape from an icy maze.</p>
+<p class="wp-block-paragraph">Lastly, we introduced our first set of solution methods for solving general RL problems, namely dynamic programming (DP). DP methods are essential to understand the basics of RL: they require a perfect world model and iteratively construct the optimal solution.</p>
+<p class="wp-block-paragraph">In the next post we will cover Monte Carlo methods – which do not need perfect knowledge of the environment, but are able to learn from experience alone.</p>
+<p class="wp-block-paragraph"><strong>Other Posts in this Series</strong></p>
+<ul class="wp-block-list">
+<li>Part 1: <a href="https://medium.com/towards-data-science/introduction-to-reinforcement-learning-and-solving-the-multi-armed-bandit-problem-e4ae74904e77">Introduction to Reinforcement Learning and Solving the Multi-armed Bandit Problem</a></li>
+</ul>
+<p class="wp-block-paragraph"><strong>References</strong></p>
+<p class="wp-block-paragraph">[1] <a href="http://incompleteideas.net/book/RLbook2020.pdf">http://incompleteideas.net/book/RLbook2020.pdf</a></p>
+<p class="wp-block-paragraph">[2] <a href="https://github.com/Farama-Foundation/Gymnasium">https://github.com/Farama-Foundation/Gymnasium</a></p>    
+</body>
+</html>

@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Building a QA Research Chatbot with Amazon Bedrock and LangChain</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Building a QA Research Chatbot with Amazon Bedrock and LangChain</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/building-a-qa-research-chatbot-with-amazon-bedrock-and-langchain-677fbd19e3c1">https://towardsdatascience.com/building-a-qa-research-chatbot-with-amazon-bedrock-and-langchain-677fbd19e3c1</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="ecac46" data-has-transparency="false" style="--dominant-color: #ecac46;" decoding="async" width="1280" height="720" src="../Images/d9ae2b0aface5b3eff5c52f4470aed01.png" alt="Image by Chen from Pixabay" class="wp-image-139614 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1ZEgcMNUT420iovmoCMLRrA.jpeg 1280w, https://towardsdatascience.com/wp-content/uploads/2024/03/1ZEgcMNUT420iovmoCMLRrA-300x169.jpeg 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1ZEgcMNUT420iovmoCMLRrA-1024x576.jpeg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1ZEgcMNUT420iovmoCMLRrA-768x432.jpeg 768w" sizes="(max-width: 1280px) 100vw, 1280px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1ZEgcMNUT420iovmoCMLRrA.jpeg"/><figcaption class="wp-element-caption">Image by <a href="https://pixabay.com/users/chenspec-7784448/?utm_source=link-attribution&amp;utm_medium=referral&amp;utm_campaign=image&amp;utm_content=5474990">Chen</a> from <a href="https://pixabay.com//?utm_source=link-attribution&amp;utm_medium=referral&amp;utm_campaign=image&amp;utm_content=5474990">Pixabay</a></figcaption></figure>
+<h3 class="wp-block-heading">Table of Contents</h3>
+<p class="wp-block-paragraph">∘ <a href="#d86a">Introduction</a>
+∘ <a href="#3a80">Objective</a>
+∘ <a href="#64d9">Chatbot Architecture</a>
+∘ <a href="#afbf">Tech Stack</a>
+∘ <a href="#cea6">Procedure</a>
+∘ <a href="#0b09">Step 1 – Load the PDF Documents</a>
+∘ <a href="#c4c2">Step 2—Build the Vector Store</a>
+∘ <a href="#273b">Step 3- Loading the LLM</a>
+∘ <a href="#2182">Step 4- Creating the Retrieval Chain</a>
+∘ <a href="#19b3">Step 5 – Build the User Interface</a>
+∘ <a href="#1867">Step 6 – Run the Chatbot Application</a>
+∘ <a href="#bc76">Step 7- Containerize the Application</a>
+∘ <a href="#9129">Future Steps</a>
+∘ <a href="#7f58">Conclusion</a>
+∘ <a href="#4f67">References</a></p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Introduction</h3>
+<p class="wp-block-paragraph">Not too long ago, I attempted to <a href="https://medium.com/towards-data-science/can-a-llama-2-powered-chatbot-be-trained-on-a-cpu-ce9ec6ebe3c2">build a simple custom chatbot that would be run entirely on my CPU</a>.</p>
+<p class="wp-block-paragraph">The results were appalling, with the application crashing frequently. That being said, this is not a shocking outcome. As it turns out, housing a 13B parameter model on a $600 computer is the programming equivalent to making a toddler trek a mountain.</p>
+<p class="wp-block-paragraph">This time, I made a more serious attempt towards building a research chatbot with an end-to-end project that uses AWS to house and provide access to the models needed to build the application.</p>
+<p class="wp-block-paragraph">The following article details my efforts in leveraging RAG to build a high-performant research chatbot that answers questions with information from research papers.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Objective</h3>
+<p class="wp-block-paragraph">The aim of this project is to build a QA chatbot using the RAG framework. It will answer questions using the content in pdf documents available on the <a href="https://arxiv.org/">arXIV</a> repository.</p>
+<p class="wp-block-paragraph">Before delving into the project, let’s consider the architecture, the tech stack, and the procedure for building the chatbot.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Chatbot Architecture</h3>
+<figure class="wp-block-image size-large"><img data-dominant-color="b3afb1" data-has-transparency="true" style="--dominant-color: #b3afb1;" decoding="async" width="1079" height="417" src="../Images/d5c25c046e23f17a276bbb68f3b0ec8e.png" alt="Chatbot Workflow (Created by Author)" class="wp-image-508317 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/19zAEgrVkZl2mPFqlpkLSQg.png 1079w, https://towardsdatascience.com/wp-content/uploads/2024/03/19zAEgrVkZl2mPFqlpkLSQg-300x116.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/19zAEgrVkZl2mPFqlpkLSQg-1024x396.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/19zAEgrVkZl2mPFqlpkLSQg-768x297.png 768w" sizes="(max-width: 1079px) 100vw, 1079px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/19zAEgrVkZl2mPFqlpkLSQg.png"/><figcaption class="wp-element-caption">Chatbot Workflow (Created by Author)</figcaption></figure>
+<p class="wp-block-paragraph">The diagram above illustrates the workflow for the LLM application.</p>
+<p class="wp-block-paragraph">When a user submits a query on a user interface, the query will get transformed using an embedding model. Then, the vector database will retrieve the most similar embeddings and send them along with the embedded query to the LLM. The LLM will use the provided context to generate an accurate response, which will be shown to the user on the user interface.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Tech Stack</h3>
+<p class="wp-block-paragraph">Building the RAG application with the components shown in the architecture will require several tools. The noteworthy tools are the following:</p>
+<ol class="wp-block-list">
+<li><strong>Amazon Bedrock</strong></li>
+</ol>
+<p class="wp-block-paragraph"><a href="https://aws.amazon.com/bedrock/?trk=36201f68-a9b0-45cc-849b-8ab260660e1c&amp;sc_channel=ps&amp;ef_id=CjwKCAjw48-vBhBbEiwAzqrZVIv6kYslvaL8Q8aggSwI3KPUpVZdy0JFDmF9D1gBop9kQcWH_FqR5RoCOYwQAvD_BwE:G:s&amp;s_kwcid=AL!4422!3!692006004850!e!!g!!bedrock!21048268689!159639953975&amp;gclid=CjwKCAjw48-vBhBbEiwAzqrZVIv6kYslvaL8Q8aggSwI3KPUpVZdy0JFDmF9D1gBop9kQcWH_FqR5RoCOYwQAvD_BwE">Amazon Bedrock</a> is a serverless service that allows users access to models via API. As it uses a pay as you go system and charges by the number of tokens used, it is very convenient and cost-effective for developers.</p>
+<p class="wp-block-paragraph">Bedrock will be used to access both the embedding model and the LLM. In terms of configuration, using Bedrock will require creating an IAM user with access to the service. Furthermore, access to the models of interest must be granted in advance.</p>
+<p class="wp-block-paragraph"><strong>2. FAISS</strong></p>
+<p class="wp-block-paragraph"><a href="https://github.com/facebookresearch/faiss">FAISS</a> is a popular library in the data science space and will be used to create the vector database for this project. It enables quick and efficient retrieval of relevant documents based on a similarity metric. It is free too, which always helps.</p>
+<p class="wp-block-paragraph"><strong>3. LangChain</strong></p>
+<p class="wp-block-paragraph">The Langchain framework will facilitate the creation and usage of the RAG components (e.g., vector store, LLM).</p>
+<p class="wp-block-paragraph"><strong>4. Chainlit</strong></p>
+<p class="wp-block-paragraph">The <a href="https://docs.chainlit.io/get-started/overview">Chainlit</a> library will be used to develop the user interface of the chatbot. It enables users to build an aesthetic front end with minimal code and offers features suited for chatbot applications.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Note: The technical portion of the article will include code snippets of Chainlit operations, but will not cover the syntax or functionality of these operations</p></blockquote>
+<p class="wp-block-paragraph"><strong>5. Docker</strong></p>
+<p class="wp-block-paragraph">For portability and ease of deployment, the application will be containerized using Docker.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Procedure</h3>
+<p class="wp-block-paragraph">Developing the LLM application will require the following steps. Each step will be explored individually.</p>
+<ol class="wp-block-list">
+<li>Load the PDF Documents</li>
+<li>Build the Vector Store</li>
+<li>Create the Retrieval Chain</li>
+<li>Design the User Interface</li>
+<li>Run the Chatbot Application</li>
+<li>Run the Application in a Docker Container</li>
+</ol>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Step 1 – Load the PDF Documents</h3>
+<figure class="wp-block-image size-large"><img data-dominant-color="c8adac" data-has-transparency="true" style="--dominant-color: #c8adac;" loading="lazy" decoding="async" width="552" height="197" src="../Images/ae903416e73df8542fd938e92550b501.png" alt="Load and Process PDF Documents (Created by Author)" class="wp-image-508318 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1oLKTj9VpyRkEwm2XItTeOg.png 552w, https://towardsdatascience.com/wp-content/uploads/2024/03/1oLKTj9VpyRkEwm2XItTeOg-300x107.png 300w" sizes="auto, (max-width: 552px) 100vw, 552px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1oLKTj9VpyRkEwm2XItTeOg.png"/><figcaption class="wp-element-caption">Load and Process PDF Documents (Created by Author)</figcaption></figure>
+<p class="wp-block-paragraph">ArXIV is a repository containing a plethora of free, open-source articles and papers on topics ranging from economics to engineering. The backend data of the application will comprise a few documents on LLMs from the repository.</p>
+<p class="wp-block-paragraph">Once the selected documents are stored in a directory, they will be loaded and transformed into text chunks using LangChain’s <a href="https://api.python.langchain.com/en/latest/document_loaders/langchain_community.document_loaders.pdf.PyPDFDirectoryLoader.html">PyPDFDirectoryLoader</a> and <a href="https://python.langchain.com/docs/modules/data_connection/document_transformers/recursive_text_splitter">RecursiveCharacterTextSplitter</a>, respectively.</p>
+<div class="wp-block-tds-gist-embed">
+	<script src="https://gist.github.com/anair123/c80f14e95badfdc8b4f41bc8b82f9e75.js"/>
+</div>
+
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Step 2—Build the Vector Store</h3>
+<figure class="wp-block-image size-large"><img data-dominant-color="919293" data-has-transparency="true" style="--dominant-color: #919293;" loading="lazy" decoding="async" width="710" height="185" src="../Images/90d69dbe9c72c25a0324235454576d79.png" alt="Build the Vector Store (Created by Author)" class="wp-image-508319 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1EK4VqqeWeWBTaw9Cq8nIMw.png 710w, https://towardsdatascience.com/wp-content/uploads/2024/03/1EK4VqqeWeWBTaw9Cq8nIMw-300x78.png 300w" sizes="auto, (max-width: 710px) 100vw, 710px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1EK4VqqeWeWBTaw9Cq8nIMw.png"/><figcaption class="wp-element-caption">Build the Vector Store (Created by Author)</figcaption></figure>
+<p class="wp-block-paragraph">The text chunks created in step 1 are embedded using Amazon’s Titan Text Embeddings model. They can be accessed by code with boto3, the Amazon SDK for Python. The titan model can be identified by the model_id provided in the <a href="https://aws.amazon.com/blogs/machine-learning/getting-started-with-amazon-titan-text-embeddings/">Bedrock documentation</a>.</p>
+<div class="wp-block-tds-gist-embed">
+	<script src="https://gist.github.com/anair123/af9d6fc7b8bfb4df0cb20cbdb25eb214.js"/>
+</div>
+
+<p class="wp-block-paragraph">The embedded chunks are stored in a FAISS vector store, which is saved locally as "faiss_index".</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Step 3- Loading the LLM</h3>
+<figure class="wp-block-image size-large"><img data-dominant-color="c1c1c1" data-has-transparency="true" style="--dominant-color: #c1c1c1;" loading="lazy" decoding="async" width="158" height="172" src="../Images/e428b94ab8ba5c6e9c7cfb16f38007be.png" alt="LLM (Created by Author)" class="wp-image-508320 has-transparency" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1s82Y_eDJ7CkoE29J4xULTg.png"/><figcaption class="wp-element-caption">LLM (Created by Author)</figcaption></figure>
+<p class="wp-block-paragraph">The LLM for the application will be Meta’s 13B Llama 2 model. Much like the embedding model, the LLM is accessed with Amazon Bedrock.</p>
+<div class="wp-block-tds-gist-embed">
+	<script src="https://gist.github.com/anair123/a56e9f795449d434198a3870431f06ce.js"/>
+</div>
+
+<p class="wp-block-paragraph">One noteworthy parameter is <code>temperature</code>, which affects the randomness of the model’s output. Since the application is designed to be used for research, randomness will be minimized by setting temperature to 0.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Step 4- Creating the Retrieval Chain</h3>
+<figure class="wp-block-image size-large"><img data-dominant-color="a9afb3" data-has-transparency="true" style="--dominant-color: #a9afb3;" loading="lazy" decoding="async" width="521" height="407" src="../Images/88a4157759e7b30706ea00e0d471590c.png" alt="Retrieval Process (Created by Author)" class="wp-image-508321 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1WEmd23xUUKFatgUilQKApQ.png 521w, https://towardsdatascience.com/wp-content/uploads/2024/03/1WEmd23xUUKFatgUilQKApQ-300x234.png 300w" sizes="auto, (max-width: 521px) 100vw, 521px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1WEmd23xUUKFatgUilQKApQ.png"/><figcaption class="wp-element-caption">Retrieval Process (Created by Author)</figcaption></figure>
+<p class="wp-block-paragraph">In LangChain, a "chain" is a wrapper that facilitates a series of events in a specific order. In this RAG application, the chain will receive the user query and retrieve the most similar chunks from the vector store. The chain will then send the embedded query and the retrieved chunks to the loaded LLM, which will generate a response using the provided context.</p>
+<div class="wp-block-tds-gist-embed">
+	<script src="https://gist.github.com/anair123/6d141fe892c7c586202f3939130ce568.js"/>
+</div>
+
+<p class="wp-block-paragraph">The chain also incorporates the <a href="https://python.langchain.com/docs/modules/memory/types/buffer">ConversationBufferMemory</a>, which allows the chatbot to retain memory of previous queries. This enables the user to ask follow up questions.</p>
+<p class="wp-block-paragraph">Another noteworthy mention is the hyperparameter <code>k</code> for the retriever, which specifies the number of embeddings that should be taken from the vector store. For this use case, we set k to 3, meaning that the LLM application will use 3 embeddings for context to answer each query.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Step 5 – Build the User Interface</h3>
+<p class="wp-block-paragraph">So far, the backend components of the application have been developed, so it is time to work on the front end. Chainlit makes it easy to build user interfaces for LangChain applications, as existing code only needs to be modified with additional chainlit commands.</p>
+<p class="wp-block-paragraph">Chainlit is used for creating the function that establishes the chain.</p>
+<div class="wp-block-tds-gist-embed">
+	<script src="https://gist.github.com/anair123/650b65e832bcc61e23eb85621b7ee5b4.js"/>
+</div>
+
+<p class="wp-block-paragraph">It is also used for creating the function that uses the chain to generate responses and send them to the user.</p>
+<div class="wp-block-tds-gist-embed">
+	<script src="https://gist.github.com/anair123/7fe0d7d71cb4a2a8f46ed8949059d14a.js"/>
+</div>
+
+<p class="wp-block-paragraph">The Chainlit decorators are a necessary inclusion. The <code>on_chat_start</code> decorator defines the operations that should be run when the chat session is started (i.e., setting up the chain), while the <code>on_message</code> decorator defines the operations that should be run when the user submits a query (i.e., send the response).</p>
+<p class="wp-block-paragraph">In addition, the code incorporates the use of <code>async</code> and <code>await</code> commands so that the tasks are handled asynchronously.</p>
+<p class="wp-block-paragraph">Finally, since the LLM application is designed for research, the generated response will include the sources of the embeddings retrieved from the vector store after the similarity search. This makes the generated responses citable, and as a result, more credible in the eyes of the user.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Step 6 – Run the Chatbot Application</h3>
+<p class="wp-block-paragraph">With all components in the chatbot workflow created, the application can be run and tested. With Chainlit, a session can be started with a simple one-liner:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-shell">chainlit run &lt;app.py&gt;</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="true" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="1867" height="650" src="../Images/a7fb11c06540f12f2b126bfd8c175956.png" alt="Chatbot UI (Created by Author)" class="wp-image-508322 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1h2s6zozUkpJvZ8Ip_3IlGg.png 1867w, https://towardsdatascience.com/wp-content/uploads/2024/03/1h2s6zozUkpJvZ8Ip_3IlGg-300x104.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1h2s6zozUkpJvZ8Ip_3IlGg-1024x357.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1h2s6zozUkpJvZ8Ip_3IlGg-768x267.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/03/1h2s6zozUkpJvZ8Ip_3IlGg-1536x535.png 1536w" sizes="auto, (max-width: 1867px) 100vw, 1867px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1h2s6zozUkpJvZ8Ip_3IlGg.png"/><figcaption class="wp-element-caption">Chatbot UI (Created by Author)</figcaption></figure>
+<p class="wp-block-paragraph">The chatbot is now up and running! It shows the message provided in the code upon the start of the session.</p>
+<p class="wp-block-paragraph">Let’s test it with a simple query:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ececec" data-has-transparency="true" style="--dominant-color: #ececec;" loading="lazy" decoding="async" width="1425" height="677" src="../Images/e5ae09712b3a08bedacee8f8e85b27f3.png" alt="Query 1 (Created by Author)" class="wp-image-508323 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/114p_Nufk4HWM8-sDP912MA.png 1425w, https://towardsdatascience.com/wp-content/uploads/2024/03/114p_Nufk4HWM8-sDP912MA-300x143.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/114p_Nufk4HWM8-sDP912MA-1024x486.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/114p_Nufk4HWM8-sDP912MA-768x365.png 768w" sizes="auto, (max-width: 1425px) 100vw, 1425px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/114p_Nufk4HWM8-sDP912MA.png"/><figcaption class="wp-element-caption">Query 1 (Created by Author)</figcaption></figure>
+<p class="wp-block-paragraph">When a query is submitted, the response is both concise and comprehendible. Furthermore, it includes the sources of the 3 vector embeddings that were used to generate the response, including the name of the document and the page number.</p>
+<p class="wp-block-paragraph">To ensure that the chatbot is retaining memory of previous queries, we can submit a follow up query.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eeeded" data-has-transparency="true" style="--dominant-color: #eeeded;" loading="lazy" decoding="async" width="1433" height="718" src="../Images/23406c301945eb303c17444c770f8063.png" alt="Query 2 (Created by Author)" class="wp-image-508324 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1yzyPWBwIKcup9EyDauDa2g.png 1433w, https://towardsdatascience.com/wp-content/uploads/2024/03/1yzyPWBwIKcup9EyDauDa2g-300x150.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1yzyPWBwIKcup9EyDauDa2g-1024x513.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1yzyPWBwIKcup9EyDauDa2g-768x385.png 768w" sizes="auto, (max-width: 1433px) 100vw, 1433px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1yzyPWBwIKcup9EyDauDa2g.png"/><figcaption class="wp-element-caption">Query 2 (Created by Author)</figcaption></figure>
+<p class="wp-block-paragraph">Here, we ask for "another example" without providing additional information on the example that is needed. Since the bot is retaining memory, it knows that the query is referring to pretrained LLMs.</p>
+<p class="wp-block-paragraph">Overall, the application performs at a satisfactory level. One aspect that can’t be demonstrated in an article is the significantly lower computation demand needed to run the chatbot. Since AWS houses the embedding model and the LLM, there is no risk of any crashes from excessive CPU utilization.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Step 7- Containerize the Application</h3>
+<p class="wp-block-paragraph">Although the chatbot is up and running, there is still one step remaining. The LLM application still needs to be containerized with Docker for easier portability and version control.</p>
+<p class="wp-block-paragraph">The first step for containerization is to develop the DockerFile.</p>
+<div class="wp-block-tds-gist-embed">
+	<script src="https://gist.github.com/anair123/67760f6bf6115a7af2abeeff8ea8bdff.js"/>
+</div>
+
+<p class="wp-block-paragraph">In this Dockerfile, we create a Python image as a base, define arguments for the access key ID and secret access key from AWS, install the requirements.txt file in the container, copy the current directory in the container, and run the chainlit application.</p>
+<p class="wp-block-paragraph">It is pretty easy from here on out. Building the docker image takes a one-liner:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-xml">docker build --build-arg AWS_ACCESS_KEY_ID=&lt;your_access_key_id&gt; --build-arg AWS_SECRET_ACCESS_KEY=&lt;your_secret_access_key&gt; -t chainlit_app .</code></pre>
+<p class="wp-block-paragraph">The command above buildss an image named chainlit_app. It includes the AWS access key id and the AWS secret key as arguments since they needed to access the models in Amazon Bedrock via API.</p>
+<p class="wp-block-paragraph">Finally, the application can be run in a Docker container:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-css">docker run -d --name chainlit_app -p 8000:8000 chainlit_app </code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="true" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="1877" height="673" src="../Images/cf8912faf6fb58dc8bff5c8684d25f8b.png" alt="Chabot in Dockerized Application (Created by Author)" class="wp-image-508325 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1QfJMj6U9VAUDH4AxT5_9FQ.png 1877w, https://towardsdatascience.com/wp-content/uploads/2024/03/1QfJMj6U9VAUDH4AxT5_9FQ-300x108.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1QfJMj6U9VAUDH4AxT5_9FQ-1024x367.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1QfJMj6U9VAUDH4AxT5_9FQ-768x275.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/03/1QfJMj6U9VAUDH4AxT5_9FQ-1536x551.png 1536w" sizes="auto, (max-width: 1877px) 100vw, 1877px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1QfJMj6U9VAUDH4AxT5_9FQ.png"/><figcaption class="wp-element-caption">Chabot in Dockerized Application (Created by Author)</figcaption></figure>
+<p class="wp-block-paragraph">The application is now running in port 8000! Since the application is being run locally, the chatbot will be hosted on <a href="http://localhost:8000">http://localhost:8000</a>.</p>
+<p class="wp-block-paragraph">Let’s see if it is the RAG components (including the AWS Bedrock models) are still operational by submitting a query.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ececec" data-has-transparency="true" style="--dominant-color: #ececec;" loading="lazy" decoding="async" width="1612" height="763" src="../Images/b886c0106f63946ea4b6fb40e5ca0d24.png" alt="Query 1 in the Dockerized Application (Created by Author)" class="wp-image-508326 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1TTwsr4txikcgaAQjz1gwqw.png 1612w, https://towardsdatascience.com/wp-content/uploads/2024/03/1TTwsr4txikcgaAQjz1gwqw-300x142.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1TTwsr4txikcgaAQjz1gwqw-1024x485.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1TTwsr4txikcgaAQjz1gwqw-768x364.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/03/1TTwsr4txikcgaAQjz1gwqw-1536x727.png 1536w" sizes="auto, (max-width: 1612px) 100vw, 1612px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1TTwsr4txikcgaAQjz1gwqw.png"/><figcaption class="wp-element-caption">Query 1 in the Dockerized Application (Created by Author)</figcaption></figure>
+<p class="wp-block-paragraph">It works just as expected!</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Future Steps</h3>
+<p class="wp-block-paragraph">The current chatbot is able to respond to queries with decent performance and at a low cost. However, the application is still run locally and uses default parameters. Thus, there are still measures that can be taken to further enhance the performance and usability of the chatbot.</p>
+<ol class="wp-block-list">
+<li><strong>Perform Rigorous Testing</strong></li>
+</ol>
+<p class="wp-block-paragraph">The LLM application appears to perform effectively, with the responses being concise and accurate. However, the tool still needs to undergo rigorous testing before it can be deemed usable.</p>
+<p class="wp-block-paragraph">The testing would primarily serve to ensure that response accuracy is maximized while hallucinations are minimized.</p>
+<p class="wp-block-paragraph"><strong>2. Implement Advanced RAG Techniques</strong></p>
+<p class="wp-block-paragraph">If the chatbot is unable to answer specific types of questions or just consistently performs poorly, it would be worth considering the use of advanced RAG techniques to improve certain aspects of the workflow, such as the retrieval of content from the vector database.</p>
+<p class="wp-block-paragraph"><strong>3. Polish the Front End</strong></p>
+<p class="wp-block-paragraph">Currently, the tool uses the default front end provided by Chainlit. To make the tool more aesthetic and intuitive, the UI design can be further customized.</p>
+<p class="wp-block-paragraph">In addition, the citation feature of the chatbot (i.e., identifying the source of the response) can be improved by providing a hyperlink so that the user can immediately go to the page that contains the information they need.</p>
+<p class="wp-block-paragraph"><strong>4. Deploy to the Cloud</strong></p>
+<p class="wp-block-paragraph">If there is a need to offer this application to a larger user base, the next step would be to deploy it in a remote server using cloud platforms with services like Amazon EC2 and Amazon ECS. High scalability, availability, and performance are attainable with many cloud platforms, but since the tool leverages AWS Bedrock, the natural progression would be to harness other resources under the AWS umbrella.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Conclusion</h3>
+<figure class="wp-block-image size-large"><img data-dominant-color="b6ada2" data-has-transparency="true" style="--dominant-color: #b6ada2;" loading="lazy" decoding="async" width="1280" height="640" src="../Images/057dd3bea303919f59d16c2b0d190983.png" alt="Image by Gerd Altmann from Pixabay" class="wp-image-508327 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1A101UyWKnYXMeIZr4SzFxg.png 1280w, https://towardsdatascience.com/wp-content/uploads/2024/03/1A101UyWKnYXMeIZr4SzFxg-300x150.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1A101UyWKnYXMeIZr4SzFxg-1024x512.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1A101UyWKnYXMeIZr4SzFxg-768x384.png 768w" sizes="auto, (max-width: 1280px) 100vw, 1280px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1A101UyWKnYXMeIZr4SzFxg.png"/><figcaption class="wp-element-caption">Image by <a href="https://pixabay.com/users/geralt-9301/?utm_source=link-attribution&amp;utm_medium=referral&amp;utm_campaign=image&amp;utm_content=2490552">Gerd Altmann</a> from <a href="https://pixabay.com//?utm_source=link-attribution&amp;utm_medium=referral&amp;utm_campaign=image&amp;utm_content=2490552">Pixabay</a></figcaption></figure>
+<p class="wp-block-paragraph">Working on this project, I felt blown away by how far the data science space has advanced. NLP applications that harness generative AI would have been difficult to build just 5 years ago as it would require considerable time, money, and manpower.</p>
+<p class="wp-block-paragraph">In 2024, such tools can be built with just takes a man, a little code, and minimal expense (the whole project has cost under $1 so far). It makes you wonder just what will be possible in the upcoming years.</p>
+<p class="wp-block-paragraph">For those more interested in the codebase for the project, please visit the GitHub repository:</p>
+<p class="wp-block-paragraph"><a href="https://github.com/anair123/Building-a-Research-Chatbot-with-AWS-and-Llama-2">anair123/Building-a-Research-Chatbot-with-AWS-and-Llama-2 (github.com)</a></p>
+<p class="wp-block-paragraph">Thank you so much for reading!</p>
+<h3 class="wp-block-heading">References</h3>
+<ol class="wp-block-list">
+<li>Stehle, J., Eusebius, N., Khanuja, M., Roy, M., &amp; Pathak, R. (n.d.). Getting started with Amazon Titan text embeddings in Amazon bedrock … <a href="https://aws.amazon.com/blogs/machine-learning/getting-started-with-amazon-titan-text-embeddings/">https://aws.amazon.com/blogs/machine-learning/getting-started-with-amazon-titan-text-embeddings/</a></li>
+</ol>    
+</body>
+</html>

@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Transforming Next-Token Prediction into Classification with LLMs</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Transforming Next-Token Prediction into Classification with LLMs</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/transforming-next-token-prediction-into-classification-with-llms-fb4f33a02637">https://towardsdatascience.com/transforming-next-token-prediction-into-classification-with-llms-fb4f33a02637</a></blockquote>
+<p class="wp-block-paragraph">Free <a href="https://medium.com/towards-data-science/transforming-next-token-prediction-into-classification-with-llms-fb4f33a02637?sk=c5693c58c60d47d6a1846cbafffd1b8a">link</a>! Thanks and please enjoy the read. 🙂</p>
+<p class="wp-block-paragraph">Large Language Models (LLMs), trained on vast amounts of internet data, are versatile and can perform a wide range of natural language tasks. One common application is classification, a supervised learning task that categorizes subjects into pre-defined labels. <a href="https://huggingface.co/tasks/zero-shot-classification">Zero-shot</a> and f<a href="https://huggingface.co/blog/few-shot-learning-gpt-neo-and-inference-api">ew-shots classification</a> have become popular techniques, enabling LLMs to perform classification tasks with no training data or a few examples. However, for better accuracy, it is demonstrated that instruction fine-tuning can improve the performance by tuning LLMs with curated datasets.</p>
+<h2 class="wp-block-heading">Instruction Fine-Tuning LLMs</h2>
+<p class="wp-block-paragraph">The common practice for instruction fine-tuning involves constructing a dataset consisting of question-and-answer pairs. Pre-trained LLMs are then further fine-tuned using these pairs in a supervised manner.</p>
+<p class="wp-block-paragraph">You can check my previous post for this approach.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://medium.com/sage-ai/fine-tuning-large-language-models-a-guide-into-distributed-parallel-training-with-deepspeed-ray-784914926a17"><strong>Fine-Tuning Large Language Models: A Guide into Distributed Parallel Training with DeepSpeed, Ray…</strong></a></p></blockquote>
+<p class="wp-block-paragraph">Optionally, one can further improve the performance with <a href="https://arxiv.org/abs/2305.18290">Direct Preference Optimization (DPO),</a> where the dataset is organized into pairs of preferred and less desirable combinations. It’s no surprise that the <a href="https://huggingface.co/spaces/open-llm-leaderboard/open_llm_leaderboard">top-ranked open-source LLMs</a> are trained using one of these approaches.</p>
+<h2 class="wp-block-heading">LLMs are Deep Neural Networks</h2>
+<p class="wp-block-paragraph">Intuitively, these approaches use the fact that LLMs operate on a tokens-in, tokens-out architecture. In both instructed and preference datasets, text pairs are converted into tokens. Using cross-entropy loss and the auto-regressive nature of decoder only transformer, where the label token is copied from the input token but shifted by one, the weights of LLMs are updated.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Fundamentally, LLMs are deep neural networks, and it’s possible to modify their architecture for classification tasks. This may seem daunting due to the complexity of LLMs, but let’s break it down from the first principle. LLMs perform next token prediction based on the preceding context tokens. The token generated is one of the tokens in the model’s vocabulary, selected as the highest probability token from the logits of the cross-entropy loss operation.</p></blockquote>
+<p class="wp-block-paragraph">Given this, can we replace the vocabulary with the classification labels? Yes we can! Instead of predicting the next token from the vocabulary, we are interested in predicting the category of a classification task given preceding context tokens. It is feasible by changing the LLMs’ head, commonly implemented as, <code>lm_head</code> . In text generation, the <code>lm_head</code> has a shape of <code>(embedding dimension, vocabulary size)</code> . For classification, we modify it to <code>(embedding dimension, number of classification)</code> .</p>
+<h2 class="wp-block-heading">Train LLMs for Classification Tasks</h2>
+<h3 class="wp-block-heading">Load model and tokenizer</h3>
+<p class="wp-block-paragraph">Let’s conduct an experiment to verify this approach works. First, we will start by using a pre-trained LLM and its tokenizer from HuggingFace. In this study, I choose a lightweight 3.8 billion parameters model, <code>microsoft/Phi-3-mini-4k-instruct</code> .</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from transformers import AutoModelForCausalLM, AutoTokenizer
+
+model_name = "microsoft/Phi-3-mini-4k-instruct"
+device_map = "auto"
+trust_remote_code = True
+
+model = AutoModelForCausalLM.from_pretrained(
+model_name, device_map=device_map, trust_remote_code=trust_remote_code
+)
+tokenizer = AutoTokenizer.from_pretrained(model_name)
+tokenizer.padding_side = "right"
+tokenizer.pad_token = tokenizer.eos_token
+tokenizer.add_eos_token = True</code></pre>
+<p class="wp-block-paragraph">To simplify our classification experiment, we’ll choose a binary classification task, knowing that we can extend it to multiple classes later. For binary classification, the number of classes is two, thereby <code>torch.nn.Linear(hidden_size, 2)</code>. The <code>to("cuda:&lt;number&gt;")</code> function specifies which GPU machine this layer is assigned to. Please ensure that this layer is assigned to the same device where the model is initially loaded using <code>device_map = "auto".</code></p>
+<h3 class="wp-block-heading">Modify LLMs Head</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Modify and fine-tune the model
+hidden_size = 3072
+model.lm_head = torch.nn.Linear(hidden_size, 2).to("cuda:&lt;number&gt;")</code></pre>
+<p class="wp-block-paragraph">Another interesting experiment is to decide which layers are needed for fine-tuning. In this post, I will focus on the final normalization layer in the last block based on the assumption that the model has learned the contextual meaning of the tokens from all the other layers. This layer is the penultimate layer prior to the <code>lm_head</code> .</p>
+<p class="wp-block-paragraph">First, I freeze all the weights in the layers by specifying <code>param.requires_grad = False</code> . Second, I locate the the last normalization layers of the last block and change its weights to tunable by setting <code>param.requires_grad = True</code> . The model class in HuggingFace allows one to navigate to any layers using the dot operation as demonstrated in the code snippet below.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Fine-tune only the last block and final normalization layer
+for param in model.parameters():
+    param.requires_grad = False
+
+# Fine-tune only the final normalization layer
+last_block = model.model.layers[-1].to("cuda:&lt;number&gt;")
+final_norm = model.model.norm.to("cuda:&lt;number&gt;")
+
+for param in final_norm.parameters():
+    param.requires_grad = True</code></pre>
+<h3 class="wp-block-heading">Define Cross Entropy Loss</h3>
+<p class="wp-block-paragraph">In my previous post, I described that the most import logits of the <code>lm_head</code> are associated with the last token of a sentence. This is due to the self-attention mechanism, where the last token has attention scores from all preceding context tokens. Hence, we use <code>logits[:, -1, :]</code> .</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/are-gpts-good-embedding-models-28d8ef6f3f63"><strong>Are GPTs Good Embedding Models</strong></a></p></blockquote>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from torch.nn.functional import cross_entropy
+
+def compute_loss_batch(input_tokens_batch, label_batch, model):
+    input_tokens_batch = input_tokens_batch.to("cuda:&lt;number&gt;")
+    label_batch = label_batch.to("cuda:&lt;number&gt;")
+    logits = model(input_tokens_batch).logits[:, -1, :]
+    loss = cross_entropy(logits, label_batch).to("cuda:&lt;number&gt;")
+    return loss</code></pre>
+<h3 class="wp-block-heading">Prepare Dataset</h3>
+<p class="wp-block-paragraph">The dataset consists of two lists: texts and labels. First, I use the tokenizer to convert the strings in the texts into tokenized IDs. The tokenizer either truncates the tokens that are longer than the defined max length or pads the tokens when they are shorter than the max length.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">ecoding = tokenizer(
+            text,
+            add_special_tokens=True,
+            max_length=self.max_length,
+            padding='max_length',
+            truncation=True,
+            return_tensors='pt'
+)</code></pre>
+<p class="wp-block-paragraph">Second, I use the DataLoader object from torch to iteratively feed the data for model tuning. The BinaryClassification Dataset object inherits from torch’s Dataset object, and we load this dataset into a DataLoader object.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class BinaryClassificationDataset(Dataset):
+      pass
+
+dataset = BinaryClassificationDataset(texts, labels, tokenizer, max_length)
+
+# DataLoader
+dataloader = DataLoader(dataset, batch_size=2, shuffle=True)</code></pre>
+<p class="wp-block-paragraph">Putting step 1 and 2 together, this is the complete implementation. I provide an example in the main function to showcase how to instantiate <code>BinaryClassificationDataset</code> object, create a <code>DataLoader</code> object, and iterate to generate data.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import torch
+from torch.utils.data import Dataset, DataLoader
+from transformers import AutoTokenizer
+
+class BinaryClassificationDataset(Dataset):
+    def __init__(self, texts, labels, tokenizer, max_length):
+        self.texts = texts
+        self.labels = labels
+        self.tokenizer = tokenizer
+        self.max_length = max_length
+
+    def __len__(self):
+        return len(self.texts)
+
+    def __getitem__(self, idx):
+        text = self.texts[idx]
+        label = self.labels[idx]
+
+        encoding = self.tokenizer(
+            text,
+            add_special_tokens=True,
+            max_length=self.max_length,
+            padding='max_length',
+            truncation=True,
+            return_tensors='pt'
+        )
+
+        input_ids = encoding['input_ids'].squeeze(0)  # Remove batch dimension
+        attention_mask = encoding['attention_mask'].squeeze(0)  # Remove batch dimension
+
+        return {
+            'input_ids': input_ids.long(),
+            'attention_mask': attention_mask.long(),
+            'labels': torch.tensor(label, dtype=torch.long)
+        }
+
+# Example usage
+if __name__ == "__main__":
+    # Sample data
+    texts = ["Hello, this is a sample sentence.", "Another sample text for classification."]
+    labels = [0, 1]
+
+    # Load tokenizer
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
+
+    # Define dataset
+    max_length = 128
+    dataset = BinaryClassificationDataset(texts, labels, tokenizer, max_length)
+
+    # DataLoader
+    dataloader = DataLoader(dataset, batch_size=2, shuffle=True)
+
+    # Iterate through the dataloader
+    for batch in dataloader:
+        input_ids = batch['input_ids']
+        attention_mask = batch['attention_mask']
+        labels = batch['labels']
+
+        print("Input IDs:", input_ids)
+        print("Attention Mask:", attention_mask)
+        print("Labels:", labels)
+</code></pre>
+<h3 class="wp-block-heading">Train the Model</h3>
+<p class="wp-block-paragraph">After defining the loss function and preparing dataset, we can start training the model. <code>compute_loss_data_loader</code> initializes the <code>losses</code> to 0. Given a specified number of batches, <code>num_batches</code> , we compute the loss for each batch using the <code>compute_loss_batch</code> function. The batched data is provided iteratively with the <code>DataLoader</code> object to the <code>compute_loss_batch</code> function, and the loss is accumulated for each iteration. For reproducibility, I use <code>torch.manual_seed(1234)</code> . In this experiment, I achieved a loss of 0.68.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def compute_loss_data_loader(data_loader, model, num_batches=2):
+    losses = 0
+    if len(data_loader) == 0:
+        return "Please provide dataset, data loader is empty."
+    else:
+        num_batches = min(num_batches, len(data_loader))
+        print(f"compute loss using {num_batches} batches")
+    for index, batch in enumerate(data_loader):
+        if index &lt; num_batches:
+            loss = compute_loss_batch(
+              batch["input_ids"], batch["labels"], model
+            )
+            losses += loss.item()
+    return total_loss / num_batches
+
+torch.manual_seed(1234)
+with torch.no_grad():
+    train_loss = compute_loss_data_loader(dataloader, model, num_batches=2)</code></pre>
+<h2 class="wp-block-heading">Trade-offs</h2>
+<p class="wp-block-paragraph">It is thrilling that we can repurpose transformers from next token prediction to classification prediction by reasoning through first principles. On the plus side, the pre-trained transformer model captures rich representations of language patterns. However, though lightweight, the model still has 3.8 billion parameters. Readers should be aware of the trade-offs between accuracy and training and inferencing throughput (i.e. generated tokens per second). I suggest starting with a smaller model as a baseline. For example, you can use the <code>[distilbert-base-uncased](https://huggingface.co/distilbert/distilbert-base-uncased)</code> model, which has 67 million parameters. Alternatively, you can try other more traditional machine learning models, such as <a href="https://xgboost.readthedocs.io/en/stable/get_started.html">XGBoost</a>.</p>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">In this blog post, I demonstrate how, using first principles, we can transform the problem of next-token prediction into classification label prediction. I hope this demo equips you with the knowledge to unpack the complex architecture of LLMs and apply the same concept to your domain-specific problems. It’s import to note that transformers may not be the optimized solution for every classification task, and you should train and evaluate your data against other smaller models as well. Thanks for reading, and happy learning!</p>    
+</body>
+</html>

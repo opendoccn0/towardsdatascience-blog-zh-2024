@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Temporal-Difference Learning: Combining Dynamic Programming and Monte Carlo Methods for Reinforcement Learning</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Temporal-Difference Learning: Combining Dynamic Programming and Monte Carlo Methods for Reinforcement Learning</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/temporal-difference-learning-combining-dynamic-programming-and-monte-carlo-methods-for-e0c2f0829a51">https://towardsdatascience.com/temporal-difference-learning-combining-dynamic-programming-and-monte-carlo-methods-for-e0c2f0829a51</a></blockquote>
+<p class="wp-block-paragraph">We continue our deep dive of Sutton’s book "Reinforcement Learning: An Introduction" [1], and in this post introduce Temporal-Difference (TD) Learning, which is Chapter 6 of said work.</p>
+<p class="wp-block-paragraph">TD learning can be viewed as a combination of <a href="https://towardsdatascience.com/introducing-markov-decision-processes-setting-up-gymnasium-environments-and-solving-them-via-e806c36dc04f">Dynamic Programming (DP)</a> and <a href="https://towardsdatascience.com/monte-carlo-methods-for-solving-reinforcement-learning-problems-ff8389d46a3e">Monte Carlo (MC) methods</a>, which we introduced in the previous two posts, and marks an important milestone in the field of Reinforcement Learning (RL) – combining the strength of aforementioned methods: TD learning does not need a model and learns from experience alone, similar to MC, but also "bootstraps" – uses previously established estimates – similar to DP.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="37372d" data-has-transparency="false" style="--dominant-color: #37372d;" decoding="async" width="2560" height="1707" src="../Images/eb52f35560f6ca7920f5aa29ea850512.png" alt="Photo by Brooke Campbell on Unsplash" class="wp-image-180918 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/0wjipsPSkZeUvXOps-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/10/0wjipsPSkZeUvXOps-300x200.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/0wjipsPSkZeUvXOps-1024x683.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/0wjipsPSkZeUvXOps-768x512.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/10/0wjipsPSkZeUvXOps-1536x1024.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/10/0wjipsPSkZeUvXOps-2048x1365.jpg 2048w" sizes="(max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/0wjipsPSkZeUvXOps-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@bcampbell?utm_content=creditCopyText&amp;utm_medium=referral&amp;utm_source=unsplash">Brooke Campbell</a> on <a href="https://unsplash.com/photos/brass-colored-analog-clock-Rw2-Y0nSIKQ?utm_content=creditCopyText&amp;utm_medium=referral&amp;utm_source=unsplash">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">Here, we will introduce this family of methods, both from a theoretical standpoint but also showing relevant practical algorithms, such as Q-learning – accompanied with Python code. As usual, all code can be found on <a href="https://github.com/hermanmichaels/rl_book">GitHub</a>.</p>
+<p class="wp-block-paragraph">We begin with an introduction and motivation, and then start with the prediction problem – similar to the previous posts. Then, we dive deeper in the theory and discuss which solution TD learning finds. Following that, we move to the control problem, and present a sequence of fundamental algorithms: Sarsa, Q-learning, Expected Sarsa and Double Q-learning. We conclude the post with some practical tips.</p>
+<h2 class="wp-block-heading">Introduction to Temporal-Difference Learning</h2>
+<p class="wp-block-paragraph">As already stated, TD methods can be viewed as a combination of DP and MC. Let’s quickly recap these: <strong>DP methods</strong> require a model, and iteratively aim to improve their estimate of the value function. For this, they turn the Bellman equation into an update rule, and compute:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f4" data-has-transparency="true" style="--dominant-color: #f4f4f4;" decoding="async" width="505" height="93" src="../Images/8b029d64664ae42498d64f5c0eec4d14.png" alt="Image from [1]" class="wp-image-181473 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/11eL7vuO5vqM0BUOW7qkgeA.png 505w, https://towardsdatascience.com/wp-content/uploads/2024/10/11eL7vuO5vqM0BUOW7qkgeA-300x55.png 300w" sizes="(max-width: 505px) 100vw, 505px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/11eL7vuO5vqM0BUOW7qkgeA.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">That is, they use the previously estimated value function as a starting point for an updated estimate – averaging over all actions and the corresponding returns plus the previous value estimate – they <em>bootstrap</em>.</p>
+<p class="wp-block-paragraph">Conversely, <strong>MC methods</strong> can learn from experience alone, which is a stunning realization. To do so, they play out full episodes, and then estimate a value function by "simply" averaging the observed returns:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f2" data-has-transparency="true" style="--dominant-color: #f2f2f2;" loading="lazy" decoding="async" width="330" height="56" src="../Images/e42e0ed2365f05c906db240ff18655c1.png" alt="Image from [1]" class="wp-image-181475 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1KHPAVIq9Kv-uzcNmZF0vsQ.png 330w, https://towardsdatascience.com/wp-content/uploads/2024/10/1KHPAVIq9Kv-uzcNmZF0vsQ-300x51.png 300w" sizes="auto, (max-width: 330px) 100vw, 330px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1KHPAVIq9Kv-uzcNmZF0vsQ.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">TD methods kind of combine the best of both worlds: they bootstrap, i.e. can be implemented fully incremental – but do not need a model of the environment and learn from experience alone, too. A simple update rule could be:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f2" data-has-transparency="true" style="--dominant-color: #f2f2f2;" loading="lazy" decoding="async" width="450" height="55" src="../Images/7c754ef40919009eef8fde5bd03eaf5e.png" alt="Image from [1]" class="wp-image-181477 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1NUYEFgsjUUsbgE2pJDyDCw.png 450w, https://towardsdatascience.com/wp-content/uploads/2024/10/1NUYEFgsjUUsbgE2pJDyDCw-300x37.png 300w" sizes="auto, (max-width: 450px) 100vw, 450px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1NUYEFgsjUUsbgE2pJDyDCw.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">For this, we could sample episodes following some policy, and after every observed return we would update our value estimate as a weighted sum of the previous estimate and the value we now believe to be more accurate: the observed reward plus the estimated value of the next state.</p>
+<p class="wp-block-paragraph">We will encounter the quantity on the right multiple times from here on, it is the <em>TD error</em>:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efefef" data-has-transparency="true" style="--dominant-color: #efefef;" loading="lazy" decoding="async" width="305" height="40" src="../Images/315bae78e659fba9255e8d9264bfe88c.png" alt="Image from [1]" class="wp-image-181480 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1YZDw2i2bGFLvGhvm_ZJWaA.png 305w, https://towardsdatascience.com/wp-content/uploads/2024/10/1YZDw2i2bGFLvGhvm_ZJWaA-300x39.png 300w" sizes="auto, (max-width: 305px) 100vw, 305px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1YZDw2i2bGFLvGhvm_ZJWaA.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<h3 class="wp-block-heading">TD Prediction</h3>
+<p class="wp-block-paragraph">Let’s put this together to a first prediction algorithm, dubbed <em>TD(0)</em>:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dadada" data-has-transparency="true" style="--dominant-color: #dadada;" loading="lazy" decoding="async" width="803" height="353" src="../Images/f03dbeed21afd205e2944e847084ad70.png" alt="Image from [1]" class="wp-image-181481 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1E26WFRF5JyxWshaCjIXXHQ.png 803w, https://towardsdatascience.com/wp-content/uploads/2024/10/1E26WFRF5JyxWshaCjIXXHQ-300x132.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1E26WFRF5JyxWshaCjIXXHQ-768x338.png 768w" sizes="auto, (max-width: 803px) 100vw, 803px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1E26WFRF5JyxWshaCjIXXHQ.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">This should formalize what we introduced in the previous paragraph: goal is estimating the value function for a policy π. To do so, we generate episodes following this policy, and update the value estimate with the formula introduced above – until we are satisfied with the accuracy of the estimate (e.g. until convergence).</p>
+<p class="wp-block-paragraph">Above method is called TD(0) – or one-step TD – because we do one step in the environment and immediately update our value estimate. Later in the book Sutton introduces <em>n-step TD</em> and <em>TD(λ)</em>, which seamlessly unify DP and MC methods.</p>
+<p class="wp-block-paragraph">To conclude this section, let’s re-iterate why TD methods are advantageous. First, assuming access to a (complete) model of the environment, as is required by DP, is a strong assumption. Thus, learning from experience alone is great. However, waiting for full episodes to finish, as is done by MC – is another heavy burden on the algorithm. Just think of some long games, such as Go – playing out each game termination is (near) infeasible – which explains the advantage of bootstrapping.</p>
+<h3 class="wp-block-heading">Convergence of TD(0)</h3>
+<p class="wp-block-paragraph">Let’s now analyze TD a bit closer – and especially answer the questions: does it converge? And if yes, to which solution? The first question we won’t answer in detail here, but instead just give the answer: yes – TD methods converge, and they converge to a satisfying solution. A solution we will now describe. Surprisingly, the found solution is different to what for example MC methods find.</p>
+<p class="wp-block-paragraph">For this, assume we have some fixed dataset of episodes we sample from – and we iteratively feed these in batches to our algorithm until convergence – we call this a "batched" setup (for non-batched TD(0), the solution is not exactly the same – but we optimize towards the same direction).</p>
+<p class="wp-block-paragraph">We will deduce this using the example given in [1]. Assume, you observe the following episodes from some (unknown) MDP:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f9f9" data-has-transparency="true" style="--dominant-color: #f9f9f9;" loading="lazy" decoding="async" width="387" height="107" src="../Images/a33d8cfb01261cbdf3693f90f852680f.png" alt="Image from [1]" class="wp-image-181483 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1eU47CkSmqykL3hYTQeH7jw.png 387w, https://towardsdatascience.com/wp-content/uploads/2024/10/1eU47CkSmqykL3hYTQeH7jw-300x83.png 300w" sizes="auto, (max-width: 387px) 100vw, 387px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1eU47CkSmqykL3hYTQeH7jw.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">The sequences are written as state – reward pairs, i.e. the first episode starts in state A, transitioned to B with a reward of 0, and then terminates in B with a reward of 0. What would be the state estimate for A following a MC method? We have observed A only once, with a reward of 0 – ergo, the value estimate will be 0.</p>
+<p class="wp-block-paragraph">However, would you also come to this conclusion? Maybe not. You might have built the following diagram, the imagined MDP, in your mind:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f1f1" data-has-transparency="true" style="--dominant-color: #f1f1f1;" loading="lazy" decoding="async" width="240" height="169" src="../Images/9b4e4e9d7a8b38d3ba08f52bc85506eb.png" alt="Image from [1]" class="wp-image-181485 has-transparency" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1EcOLSdUS16HPTV6DJc5z9A.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">From the data we have seen, A always precedes B. And since B’s estimated value is 3/4 (6/8), ignoring discounting we should also estimate 3/4 for A. This is exactly what TD(0) does.</p>
+<p class="wp-block-paragraph">The reason for this is that MC finds that solution which minimizes the (squared) error on the train set – and predicting 0 for A is the best we can do given this metric and data. On the other hand, TD learning finds the <a href="https://towardsdatascience.com/full-explanation-of-mle-map-and-bayesian-inference-1db9a7fb1d2b">maximum likelihood estimate</a> for the parameters of the Markov process most likely generating this data – and that is above diagram. This might also explain why TD(0) (usually) converges faster, and can find better solutions.</p>
+<h2 class="wp-block-heading">TD Control</h2>
+<p class="wp-block-paragraph">After reading about the basics of TD learning and some theoretical properties (of the prediction problem), let’s come to the control problem, i.e. actually finding a policy using these methods. In this section we will introduce four methods for this, among others the famous Q-learning algorithm.</p>
+<p class="wp-block-paragraph">Before we start, some general remarks though – which are shared between our discussion of MC methods, and were introduced more lengthily in the <a href="https://medium.com/towards-data-science/monte-carlo-methods-for-solving-reinforcement-learning-problems-ff8389d46a3e">previous post</a>:</p>
+<ul class="wp-block-list">
+<li>For the following algorithms, instead of estimating value functions we instead switch to estimating values for state-action pairs, which define the action-value function.</li>
+<li>For methods involving sampling it is crucial, that all state-action pairs keep on being visited. To do so, we can e.g. work with ε-greedy policies for on-policy methods, or use off-policy methods in which the behavior policy keeps exploring.</li>
+</ul>
+<h3 class="wp-block-heading">Sarsa</h3>
+<p class="wp-block-paragraph">The first on-policy method we look at is Sarsa, a relatively famous and fundamental algorithm in the space. Similar to MC methods, we play full episodes – but now instead update the value estimate after every timestep (TD learning), instead of only after every episode.</p>
+<p class="wp-block-paragraph">As mentioned, we don’t work with the value function though, but with the action-value function. Thus above stated update rule translates to:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efefef" data-has-transparency="true" style="--dominant-color: #efefef;" loading="lazy" decoding="async" width="465" height="31" src="../Images/1f8ddce9ce73f196a625dad93c6ed92b.png" alt="Image from [1]" class="wp-image-181487 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/14KeqLBCEB6aOl6H1a7CZrA.png 465w, https://towardsdatascience.com/wp-content/uploads/2024/10/14KeqLBCEB6aOl6H1a7CZrA-300x20.png 300w" sizes="auto, (max-width: 465px) 100vw, 465px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/14KeqLBCEB6aOl6H1a7CZrA.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">The name of this algorithm stems from the quintuple which describes two consecutive timesteps:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ececec" data-has-transparency="true" style="--dominant-color: #ececec;" loading="lazy" decoding="async" width="183" height="23" src="../Images/a5654e9b0c8c1a0d0bccf9f2dd1f017e.png" alt="Image from [1]" class="wp-image-181489 has-transparency" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1jieWnhZOW4cvs4cYiHzwmA.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">All of these values are used in the update step.</p>
+<p class="wp-block-paragraph">Let’s have a look at the pseudocode:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="d9d9d9" data-has-transparency="true" style="--dominant-color: #d9d9d9;" loading="lazy" decoding="async" width="640" height="282" src="../Images/4b2737232ddb77dbd6ba5c90b97ed00e.png" alt="Image from [1]" class="wp-image-181492 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1VLKmpuuAzFudpR5ckkrizw.png 640w, https://towardsdatascience.com/wp-content/uploads/2024/10/1VLKmpuuAzFudpR5ckkrizw-300x132.png 300w" sizes="auto, (max-width: 640px) 100vw, 640px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1VLKmpuuAzFudpR5ckkrizw.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">It should read pretty natural after above introduction, and also translates to Python code in a straight-forward manner:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import random
+
+from gym_utils import get_observation_action_space
+import numpy as np
+
+from env import ParametrizedEnv
+
+ALPHA = 0.1
+NUM_STEPS = 1000
+
+def get_eps_greedy_action(q_values: np.ndarray, eps: float = 0.05) -&gt; np.integer:
+    if random.uniform(0, 1) &lt; eps or np.all(q_values == q_values[0]):
+        return np.random.choice([a for a in range(len(q_values))])
+    else:
+        return np.argmax(q_values)
+
+def sarsa(env: ParametrizedEnv) -&gt; np.ndarray:
+    observation_space, action_space = get_observation_action_space(env)
+    Q = np.zeros((observation_space.n, action_space.n))
+
+    for _ in range(NUM_STEPS):
+        observation, _ = env.env.reset()
+        terminated = truncated = False
+        action = get_eps_greedy_action(Q[observation])
+
+        while not terminated and not truncated:
+            observation_new, reward, terminated, truncated, _ = env.env.step(action)
+            action_new = get_eps_greedy_action(Q[observation_new])
+            q_next = Q[observation_new, action_new] if not terminated else 0
+            Q[observation, action] = Q[observation, action] + ALPHA * (
+                reward + env.gamma * q_next - Q[observation, action]
+            )
+            observation = observation_new
+            action = action_new
+
+    return np.array([np.argmax(Q[s]) for s in range(observation_space.n)])</code></pre>
+<p class="wp-block-paragraph">There are just a few things we need to talk about (and some we will discuss in more details in the "Advanced" section towards the end):</p>
+<p class="wp-block-paragraph">Similar as in the post about MC methods, we initialize the Q table to zeros, and then randomly break ties in <code>get_eps_greedy_action</code>. Sutton do so randomly, but require Q to be set to 0 for terminal states. Further, in the update step we set the Q value of terminal states to 0.</p>
+<p class="wp-block-paragraph">And similar to the previous post, we can run this algorithm within the framework defined there:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">python grid_world.py --method=sarsa</code></pre>
+<p class="wp-block-paragraph">This will spawn a grid world environment and use Sarsa to find a way through it.</p>
+<h3 class="wp-block-heading">Q-Learning</h3>
+<p class="wp-block-paragraph">Next we come to Q-learning, which truly can be considered a breakthrough in the field of RL. It is an off-policy algorithm, which simplified the analysis and convergence proofs – and also lead to groundbreaking results for applying RL algorithms to "real-world" problems with deep neural networks [2].</p>
+<p class="wp-block-paragraph">Let’s take a look at the update rule:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efefef" data-has-transparency="true" style="--dominant-color: #efefef;" loading="lazy" decoding="async" width="476" height="32" src="../Images/a18da2f8df1753479e860f66fce34dc9.png" alt="Image from [1]" class="wp-image-181493 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1nfUgqQrfky7XRF6UgY7qSA.png 476w, https://towardsdatascience.com/wp-content/uploads/2024/10/1nfUgqQrfky7XRF6UgY7qSA-300x20.png 300w" sizes="auto, (max-width: 476px) 100vw, 476px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1nfUgqQrfky7XRF6UgY7qSA.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">When comparing this to Sarsa, we see that now instead of taking the actually executed transition, we use the maximum Q value of the successor state. That is: we use a different policy for updating our estimates (a greedy policy taking the max. action) than for generating episodes (which is our default ε-greedy policy) (explaining why Q-learning is considered off-policy, and answering Excercise 6.11 in Sutton’s book).</p>
+<p class="wp-block-paragraph">Regarding pseudo-code, there is no big different to Sarsa:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="d9d9d9" data-has-transparency="true" style="--dominant-color: #d9d9d9;" loading="lazy" decoding="async" width="646" height="263" src="../Images/09b54e9ebd301724daddd4695918d7f8.png" alt="Image from [1]" class="wp-image-181496 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/18akG3G8KvXumuQ2GEyrFuw.png 646w, https://towardsdatascience.com/wp-content/uploads/2024/10/18akG3G8KvXumuQ2GEyrFuw-300x122.png 300w" sizes="auto, (max-width: 646px) 100vw, 646px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/18akG3G8KvXumuQ2GEyrFuw.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">Same for the Python implementation:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def q(env):
+    observation_space, action_space = get_observation_action_space(env)
+    Q = np.zeros((observation_space.n, action_space.n))
+
+    for _ in range(NUM_STEPS):
+        observation, _ = env.env.reset()
+        terminated = truncated = False
+
+        while not terminated and not truncated:
+            action = get_eps_greedy_action(Q[observation])
+            observation_new, reward, terminated, truncated, _ = env.env.step(action)
+            Q[observation, action] = Q[observation, action] + ALPHA * (
+                reward + env.gamma * np.max(Q[observation_new]) - Q[observation, action]
+            )
+            observation = observation_new
+
+    return np.array([np.argmax(Q[s]) for s in range(env.env.observation_space.n)])</code></pre>
+<p class="wp-block-paragraph">Before moving on, let’s take a moment to compare Sarsa and Q-learning – and do so following an interesting example Sutton presents. Goal is finding a path through the following grid world environment (quite similar to our toy problem):</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eceded" data-has-transparency="true" style="--dominant-color: #eceded;" loading="lazy" decoding="async" width="379" height="173" src="../Images/ce6049ec503cdbbb07ad8c9875e31f84.png" alt="Image from [1]" class="wp-image-181498 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1XbV7bIWSeElB80WpcRFUBw.png 379w, https://towardsdatascience.com/wp-content/uploads/2024/10/1XbV7bIWSeElB80WpcRFUBw-300x137.png 300w" sizes="auto, (max-width: 379px) 100vw, 379px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1XbV7bIWSeElB80WpcRFUBw.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">We have to go from (S)tart to (G)goal as fast as possible while not falling off the cliff. Q-learning uses a max-operation in the update – thus the learned Q function prefers the direct, optimal path. However, our action selection is <a href="https://www.ascii-code.com/character/%CE%B5">ε</a>-greedy – meaning if such a random action is chosen, we could fall off the cliff. In contrast, Sarsa considers this action selection implicitly due to using its own policy to update the value estimates. And indeed, the collected rewards by Sarsa are higher than those collected by Q-learning:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f8f9" data-has-transparency="true" style="--dominant-color: #f9f8f9;" loading="lazy" decoding="async" width="394" height="266" src="../Images/019c17eef7eab05e083deaf3275d648d.png" alt="Image from [1]" class="wp-image-181499 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1gLL8Qjb55AoVvRt5eFX0rg.png 394w, https://towardsdatascience.com/wp-content/uploads/2024/10/1gLL8Qjb55AoVvRt5eFX0rg-300x203.png 300w" sizes="auto, (max-width: 394px) 100vw, 394px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1gLL8Qjb55AoVvRt5eFX0rg.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">It should be noted though, that in general Q-learning is much more widely used, and unlikely Sarsa was successfully deployed to hard real-world problems – the promises and advantages of off-policy learning just seem to be too good.</p>
+<p class="wp-block-paragraph">Next, we will consider two more, slightly advanced, algorithms, building upon the previously introduced ones.</p>
+<h3 class="wp-block-heading">Expected Sarsa</h3>
+<p class="wp-block-paragraph">Expected Sarsa basically extends Sarsa with an expectation. Let’s recall Sarsa’s update rule:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efefef" data-has-transparency="true" style="--dominant-color: #efefef;" loading="lazy" decoding="async" width="465" height="31" src="../Images/1f8ddce9ce73f196a625dad93c6ed92b.png" alt="Image from [1]" class="wp-image-181487 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/14KeqLBCEB6aOl6H1a7CZrA.png 465w, https://towardsdatascience.com/wp-content/uploads/2024/10/14KeqLBCEB6aOl6H1a7CZrA-300x20.png 300w" sizes="auto, (max-width: 465px) 100vw, 465px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/14KeqLBCEB6aOl6H1a7CZrA.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">Now, we re-write the Q-value of step + 1 to account for the current policy, and form an expectation over that:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f4" data-has-transparency="true" style="--dominant-color: #f4f4f4;" loading="lazy" decoding="async" width="555" height="78" src="../Images/0630cd7dc282e5d61ead838266a268c9.png" alt="Image from [1]" class="wp-image-181501 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1LKLU0z4O2haM9Py2VY-FVg.png 555w, https://towardsdatascience.com/wp-content/uploads/2024/10/1LKLU0z4O2haM9Py2VY-FVg-300x42.png 300w" sizes="auto, (max-width: 555px) 100vw, 555px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1LKLU0z4O2haM9Py2VY-FVg.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">That is, instead of simply taking states <code>S_ {t+1}</code> and action <code>A_{t+1}</code>, as they were observed in the episode, we vary <code>A_{t+1}</code> and weigh the resulting outcome by how likely it is under the current policy (a softmax instead of an argmax).</p>
+<p class="wp-block-paragraph">Sutton don’t list any pseudocode, so let’s directly go into the Python version:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def expected_sarsa(env: ParametrizedEnv) -&gt; np.ndarray:
+    observation_space, action_space = get_observation_action_space(env)
+    Q = np.zeros((observation_space.n, action_space.n))
+
+    def _get_action_prob(Q: np.ndarray) -&gt; float:
+        return (
+            Q[observation_new, a] / sum(Q[observation_new, :])
+            if sum(Q[observation_new, :])
+            else 1
+        )
+
+    for _ in range(NUM_STEPS):
+        observation, _ = env.env.reset()
+        terminated = truncated = False
+        action = get_eps_greedy_action(Q[observation])
+
+        while not terminated and not truncated:
+            observation_new, reward, terminated, truncated, _ = env.env.step(action)
+            action_new = get_eps_greedy_action(Q[observation_new])
+            updated_q_value = Q[observation, action] + ALPHA * (
+                reward - Q[observation, action]
+            )
+            for a in range(action_space.n):
+                updated_q_value += ALPHA * _get_action_prob(Q) * Q[observation_new, a]
+            Q[observation, action] = updated_q_value
+            observation = observation_new
+            action = action_new
+
+    return np.array([np.argmax(Q[s]) for s in range(observation_space.n)])</code></pre>
+<p class="wp-block-paragraph">Expected Sarsa removes the variance in Sarsa stemming from the action selection in the second timestep, and in fact given the same experience usually performs better than Sarsa. But to be honest, I’m not sure how widely used and known (expected) Sarsa is, with Q-learning being much more popular and widespread – as mentioned above.</p>
+<h3 class="wp-block-heading">Double Q-Learning</h3>
+<p class="wp-block-paragraph">But now we come to another fundamental algorithm / a fundamental concept in all of RL: <em>Double Q-learning</em>, which addresses the problem of <em>maximization bias</em>.</p>
+<p class="wp-block-paragraph">Many RL algorithms use some sort of maximization – e.g. in the previously introduced Q-learning for the update step we use a max-operation over Q values – and in particular, use a maximum of expected values as an estimate for the maximum value – which can lead to significant positive bias.</p>
+<p class="wp-block-paragraph">Sutton give some nice intuition and example why this is the case: imagine there are several actions, whose true values <code>q(s, a)</code> are all 0 – but our expectations <code>Q(s, a)</code> are taken from some distribution with mean 0, exhibiting positive and negative values. Thus, the estimated maximum will always be above 0. Let’s demonstrate this with a practical example. Consider the following MDP:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eaeaea" data-has-transparency="true" style="--dominant-color: #eaeaea;" loading="lazy" decoding="async" width="246" height="71" src="../Images/8ed47de4045a5833dfab2294a62f12d8.png" alt="Image from [1]" class="wp-image-181502 has-transparency" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/18DYHQpqiXB9ZiX4tVGURhA.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">We always start in state A, and can either go right with reward 0 to a terminal state, or go left to B. From B we can only continue left to another terminal state, but can do so by choosing one of several actions. Their corresponding reward is normally distributed with negative mean and variance 1 – i.e.: we will run into the maximization bias problem. And indeed, we can observe this by deploying Q-learning to this problem:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f6" data-has-transparency="true" style="--dominant-color: #f7f7f6;" loading="lazy" decoding="async" width="489" height="273" src="../Images/7a3ded481faa39d8e010e940337cf96b.png" alt="Image from [1]" class="wp-image-181505 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/183xNzQCjYXtw_RyIQ2gJag.png 489w, https://towardsdatascience.com/wp-content/uploads/2024/10/183xNzQCjYXtw_RyIQ2gJag-300x167.png 300w" sizes="auto, (max-width: 489px) 100vw, 489px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/183xNzQCjYXtw_RyIQ2gJag.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">The best action would always be go right, because on average, this gets the least negative reward. However, as we can see from the graph, as long as the value estimates have not converged well yet, Q-learning tends to go left due to the maximization bias.</p>
+<p class="wp-block-paragraph">The graph actually also shows a second algorithm, Double Q-learning – the one we will introduce in this section – and as we can see, this algorithm fares significantly better.</p>
+<p class="wp-block-paragraph">So let|s come to how to solve this problem – and in particular introduce aforementioned double-Q-learning algorithm. The issue comes from the fact that we use the same estimator for estimating our metric of interest (the value function), as well as choosing the maximum of this. If we could partition our dataset, learn two estimators – and obtain the value estimate from one, and use the other for the max-operation – the correlation would be reduced, and the problem mitigated. This is the concept of <em>double learning</em>, and exactly what double-Q-learning does.</p>
+<p class="wp-block-paragraph">The update rule looks as follows:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="true" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="586" height="44" src="../Images/664bdae0487d13320ff41da0a34f0878.png" alt="Image from [1]" class="wp-image-181506 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1hehNijY1qzla08GP0ku_hQ.png 586w, https://towardsdatascience.com/wp-content/uploads/2024/10/1hehNijY1qzla08GP0ku_hQ-300x23.png 300w" sizes="auto, (max-width: 586px) 100vw, 586px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1hehNijY1qzla08GP0ku_hQ.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">Let’s compare this to standard Q-learning:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efefef" data-has-transparency="true" style="--dominant-color: #efefef;" loading="lazy" decoding="async" width="476" height="32" src="../Images/a18da2f8df1753479e860f66fce34dc9.png" alt="Image from [1]" class="wp-image-181493 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1nfUgqQrfky7XRF6UgY7qSA.png 476w, https://towardsdatascience.com/wp-content/uploads/2024/10/1nfUgqQrfky7XRF6UgY7qSA-300x20.png 300w" sizes="auto, (max-width: 476px) 100vw, 476px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1nfUgqQrfky7XRF6UgY7qSA.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">As we can see, we introduce a second Q-value estimator, and use it’s estimated Q value as the update target, while the value-maximizing action is taken from the first Q-value estimator.</p>
+<p class="wp-block-paragraph">How do we train this? Well, in every step we simply flip a coin, and update <code>Q_1</code> or <code>Q_2</code> depending on the outcome. For deployment, we can then either use <code>Q_1</code> or <code>Q_2</code>, or a combination of both.</p>
+<p class="wp-block-paragraph">Sutton list the following pseudocode:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dedede" data-has-transparency="true" style="--dominant-color: #dedede;" loading="lazy" decoding="async" width="652" height="342" src="../Images/d2f178a7cc142fd546294153313831ea.png" alt="Image from [1]" class="wp-image-181508 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1UogwTHOxZM7cgiahegTGHg.png 652w, https://towardsdatascience.com/wp-content/uploads/2024/10/1UogwTHOxZM7cgiahegTGHg-300x157.png 300w" sizes="auto, (max-width: 652px) 100vw, 652px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1UogwTHOxZM7cgiahegTGHg.png"/><figcaption class="wp-element-caption">Image from [1]</figcaption></figure>
+<p class="wp-block-paragraph">And in Python this looks as follows – there shouldn’t be any surprises:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def double_q(env):
+    observation_space, action_space = get_observation_action_space(env)
+    Q_1 = np.zeros((observation_space.n, action_space.n))
+    Q_2 = np.zeros((observation_space.n, action_space.n))
+
+    for _ in range(NUM_STEPS):
+        observation, _ = env.env.reset()
+        terminated = truncated = False
+
+        while not terminated and not truncated:
+            action = get_eps_greedy_action(Q_1[observation] + Q_2[observation])
+            observation_new, reward, terminated, truncated, _ = env.env.step(action)
+            if random.randint(0, 100) &lt; 50:
+                Q_1[observation, action] = Q_1[observation, action] + ALPHA * (
+                    reward
+                    + env.gamma * Q_2[observation_new, np.argmax(Q_1[observation_new])]
+                    - Q_1[observation, action]
+                )
+            else:
+                Q_2[observation, action] = Q_2[observation, action] + ALPHA * (
+                    reward
+                    + env.gamma * Q_1[observation_new, np.argmax(Q_2[observation_new])]
+                    - Q_2[observation, action]
+                )
+            observation = observation_new
+
+    return np.array([np.argmax(Q_1[s]) for s in range(env.env.observation_space.n)])</code></pre>
+<h2 class="wp-block-heading">Discussion and Advanced Techniques</h2>
+<p class="wp-block-paragraph">Let’s end this post with a discussion on general tips for implementing RL algorithms. In this post series, we mainly strive for introducing the basic algorithms, and not clutter them too much with "fancy" tricks optimizing their performance – that’s why they are omitted above, but discussed here.</p>
+<p class="wp-block-paragraph">The first one is <a href="https://www.ascii-code.com/character/%CE%B5">[[ε](https://www.ascii-code.com/character/%CE%B5)](https://www.ascii-code.com/character/%CE%B5)</a>-decay: in our experiments we have kept ε constant throughout the runtime of our algorithm – whereas in practice, one would usually employ a strategy of decaying ε over time. This way, initially we explore more, while later on we converge to the optimal policy (who wants to use a robot who tries out random actions with 5% probability?).</p>
+<p class="wp-block-paragraph">Next, I’d like to discuss the initialization of the Q estimates. Sutton suggests a random implementation, but setting <code>Q(s, :)</code> to 0 for terminal states <code>s</code>. The latter part seems like a pretty strong assumption, knowing about terminal states – and to be honest I’m not sure how this is done. Further, I often see an initialization to 0 or small values as recommend – just to not overestimate bad states. This was also confirmed by my experiments on the simple environment grid world, where random initialization would not give good results, or require many more steps. I thus opted for the zero initialization, as done already in the post about MC methods. Note this requires randomly breaking ties in the action selection – when initially all Q estimates are 0, the argmax would always return the same (the first) element – thus in this case we return a random action.</p>
+<p class="wp-block-paragraph">However, it should be noted that RL can very much feel like an empirical science with no right or wrong – there is usually huge variance in experiments, and one needs to find out what works well and what doesn’t.</p>
+<p class="wp-block-paragraph">Finally, in the first introduced algorithm, Sarsa, I mentioned setting Q values of terminal states to 0 in the update step (i.e. a similar intention as by Sutton, discussed above, but during a different time – during the update). This is also a recommended practice, which does not appear in the pseudocode. I introduced it when debugging Sarsa (it can be easy to make mistakes), hoping for performance improvements due to this. Eventually, the error was elsewhere, and for this simple environment this was not needed – thus I omitted it from the following algorithms.</p>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">In this post we introduced Temporal Difference (TD) learning, which can be viewed as a mix of Dynamic Programming (DP) and Monte Carlo methods (MC) – combining the strengths of both: TD methods do not require a model, but still are able to bootstrap without having to wait for full episodes to finish.</p>
+<p class="wp-block-paragraph">We started with a theoretical introduction and the prediction problem, showing against which solution TD learning converges (learning the underlying MDP and minimizing the error induced by this), as opposed to the solution found by MC methods (minimizing the empirical error on the given datasets of rollouts).</p>
+<p class="wp-block-paragraph">Then, we dove into the control problem and introduced four algorithms: Sarsa, Q-learning, expected Sarsa and double Q-learning. Q-learning might be one of the most influential algorithms in the history of RL, and double Q-learning builds on top of this to avoid the common maximization bias.</p>
+<p class="wp-block-paragraph">For all methods we showed pseudocode as well as complete Python code, all of which one can find on <a href="https://github.com/hermanmichaels/rl_book">GitHub</a>.</p>
+<p class="wp-block-paragraph">Thanks for reading! And if you liked this post, I would greatly appreciate some claps and a follow!</p>
+<p class="wp-block-paragraph"><strong>Other Posts in this Series</strong></p>
+<ul class="wp-block-list">
+<li>Part 1: <a href="https://medium.com/towards-data-science/introduction-to-reinforcement-learning-and-solving-the-multi-armed-bandit-problem-e4ae74904e77">Introduction to Reinforcement Learning and Solving the Multi-armed Bandit Problem</a></li>
+<li>Part 2: <a href="https://towardsdatascience.com/introducing-markov-decision-processes-setting-up-gymnasium-environments-and-solving-them-via-e806c36dc04f">Introducing Markov Decision Processes, Setting up Gymnasium Environments and Solving them via Dynamic Programming Methods</a></li>
+<li>Part 3: <a href="https://towardsdatascience.com/monte-carlo-methods-for-solving-reinforcement-learning-problems-ff8389d46a3e">Monte Carlo Methods for Solving Reinforcement Learning Problems</a></li>
+</ul>
+<p class="wp-block-paragraph"><strong>References</strong></p>
+<p class="wp-block-paragraph">[1] <a href="http://incompleteideas.net/book/RLbook2020.pdf">http://incompleteideas.net/book/RLbook2020.pdf</a></p>
+<p class="wp-block-paragraph">[2] <a href="https://arxiv.org/abs/1312.5602">https://arxiv.org/abs/1312.5602</a></p>    
+</body>
+</html>

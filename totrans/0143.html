@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Automating Data Pipelines with Python & GitHub Actions</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Automating Data Pipelines with Python & GitHub Actions</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/automating-data-pipelines-with-python-github-actions-c19e2ef9ca90">https://towardsdatascience.com/automating-data-pipelines-with-python-github-actions-c19e2ef9ca90</a></blockquote><p class="wp-block-paragraph">This is the 4th article in a <a href="https://shawhin.medium.com/list/full-stack-data-science-f0910c75d006">larger series</a> on Full Stack Data Science (FSDS). In the <a href="https://towardsdatascience.com/how-to-build-data-pipelines-for-machine-learning-b97bbef050a5">last post</a>, I shared a concrete example of how to build data pipelines for machine learning projects. One limitation of the example, however, was that the data pipeline had to be run manually. While this might be fine for some applications, more often than not, it’s better to automate than delegate this process to a person. In this article, I will walk through a simple way to do this using Python and GitHub Actions.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="bdcfe5" data-has-transparency="false" style="--dominant-color: #bdcfe5;" decoding="async" width="2560" height="1444" src="../Images/881275ca2b0f739aa48807ba42d8c099.png" alt="Photo by Chen Mizrach on Unsplash" class="wp-image-135855 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/0rrbrX7Jv6VlDdkNE-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/05/0rrbrX7Jv6VlDdkNE-300x169.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/0rrbrX7Jv6VlDdkNE-1024x578.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/0rrbrX7Jv6VlDdkNE-768x433.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/05/0rrbrX7Jv6VlDdkNE-1536x866.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/05/0rrbrX7Jv6VlDdkNE-2048x1155.jpg 2048w" sizes="(max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/0rrbrX7Jv6VlDdkNE-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@chenhanozel?utm_source=medium&amp;utm_medium=referral">Chen Mizrach</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">A few years ago, Andrej Karpathy gave a talk describing "Operation Vacation" [1]. This was what Tesla’s full self-driving engineering team called their goal of completely automating the improvement of the self-driving model.</p>
+<p class="wp-block-paragraph">Although this goal was somewhat facetious, it illustrates an aspiration I’ve seen in most data scientists and engineers: <strong>the desire to build a system that can operate autonomously</strong> (so they can go on vacation).</p>
+<p class="wp-block-paragraph">Here, I will discuss how to automate a key element of any machine learning system—the data pipeline.</p>
+<figure class="tds-iframe__wrapper"><div class="tds-iframe__wrapper-inner"><iframe frameborder="0" scrolling="no" class="wp-block-html" src="https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2FwJ794jLP2Tw%3Ffeature%3Doembed&amp;display_name=YouTube&amp;url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DwJ794jLP2Tw&amp;image=https%3A%2F%2Fi.ytimg.com%2Fvi%2FwJ794jLP2Tw%2Fhqdefault.jpg&amp;key=a19fcc184b9711e1b4764040d3dc5c07&amp;type=text%2Fhtml&amp;schema=youtube" height="480" width="854"/></div></figure>
+<h2 class="wp-block-heading"><strong>2 Ways to Automate Data Pipelines</strong></h2>
+<p class="wp-block-paragraph">While there are countless ways to build and automate data pipelines, here I’ll categorize the approaches into two buckets: using an orchestration tool and not using an orchestration tool.</p>
+<h2 class="wp-block-heading"><strong>Way 1: Orchestration Tool</strong></h2>
+<p class="wp-block-paragraph">Orchestration tools allow developers to manage workflows with hundreds (and even thousands) steps.</p>
+<h3 class="wp-block-heading"><strong>Airflow</strong></h3>
+<p class="wp-block-paragraph">One of the most popular orchestration tools is Airflow, which can manage complex workflows using Python. This has made it a standard among data engineers managing enterprise data pipelines.</p>
+<p class="wp-block-paragraph">A downside of Airflow, however, is that its setup and maintenance can be complicated. Consequently, it requires a strong technical understanding of how it works, which can take time to develop.</p>
+<h3 class="wp-block-heading"><strong>Airflow Wrappers</strong></h3>
+<p class="wp-block-paragraph">The complexity of Airflow has led to the rise of Airflow wrappers, which make its core functionality easier to use. Popular examples of these tools include <a href="https://docs.dagster.io/getting-started">Dagster</a>, <a href="https://docs.mage.ai/introduction/overview">Mage</a>, <a href="https://www.astronomer.io/docs/">Astronomer</a>, and <a href="https://www.prefect.io/opensource">Prefect</a> (<em>not a wrapper, but comparable</em>).</p>
+<p class="wp-block-paragraph">While all these tools provide scalable and reliable ways to manage sophisticated data workflows, <strong>they might be overkill for many ML applications</strong>. So, let’s take a step back and ask how we can build pipelines without orchestration tools.</p>
+<h2 class="wp-block-heading"><strong>Way 2: Python + Triggers</strong></h2>
+<p class="wp-block-paragraph">As discussed in the <a href="https://towardsdatascience.com/how-to-build-data-pipelines-for-machine-learning-b97bbef050a5">previous article</a>, data pipelines consist of <strong>three basic tasks: extraction, transformation, and loading</strong>. All of these can be implemented using Python.</p>
+<p class="wp-block-paragraph">For example, if we wanted to pull data from a single data source and store it in a single database, the workflow would look like this.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="edefef" data-has-transparency="true" style="--dominant-color: #edefef;" loading="lazy" decoding="async" width="1131" height="263" class="wp-image-495289 has-transparency" src="../Images/29c1270cd3878be1fa6666e22112726b.png" alt="A simple data pipeline. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1s-qAvBPOBXaYFZLPIUHfCQ.png 1131w, https://towardsdatascience.com/wp-content/uploads/2024/05/1s-qAvBPOBXaYFZLPIUHfCQ-300x70.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/1s-qAvBPOBXaYFZLPIUHfCQ-1024x238.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/1s-qAvBPOBXaYFZLPIUHfCQ-768x179.png 768w" sizes="auto, (max-width: 1131px) 100vw, 1131px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1s-qAvBPOBXaYFZLPIUHfCQ.png"/><figcaption class="wp-element-caption">A simple data pipeline. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">While we could surely use an orchestration tool for this, nothing stops us from consolidating the ETL scripts into a single Python file and running that.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e6eaea" data-has-transparency="true" style="--dominant-color: #e6eaea;" loading="lazy" decoding="async" width="634" height="230" class="wp-image-495290 has-transparency" src="../Images/3bf9cda943aca7aa61fce01a61c2dc4a.png" alt="Consolidated data pipeline. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1HyhIF4jUCamsU4Yikv2CUw.png 634w, https://towardsdatascience.com/wp-content/uploads/2024/05/1HyhIF4jUCamsU4Yikv2CUw-300x109.png 300w" sizes="auto, (max-width: 634px) 100vw, 634px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1HyhIF4jUCamsU4Yikv2CUw.png"/><figcaption class="wp-element-caption">Consolidated data pipeline. Image by author.</figcaption></figure>
+<h3 class="wp-block-heading"><strong>Automating with Triggers</strong></h3>
+<p class="wp-block-paragraph">The above abstraction simplifies the execution of this pipeline, but it’s still not automated since we manually have to run the <em>etl.py</em> script. To take the next step, we need to introduce a trigger.</p>
+<p class="wp-block-paragraph">A <strong>trigger</strong> runs a command when a specific criterion is satisfied. For example, the time is 12:00 AM, or a new file appears in a directory.</p>
+<p class="wp-block-paragraph">This final piece allows us to fully automate the data pipeline so we can spend our time doing more productive things e.g. read Medium articles 😉 .</p>
+<p class="wp-block-paragraph">Here’s what our example pipeline would look like if running every day at midnight.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ebeced" data-has-transparency="true" style="--dominant-color: #ebeced;" loading="lazy" decoding="async" width="775" height="302" class="wp-image-495291 has-transparency" src="../Images/cc94a712ac62b6932535b869596a33fb.png" alt="Consolidated data pipeline running every day at midnight via cron. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1NFNUDbl9frRFzSfufJqWAA.png 775w, https://towardsdatascience.com/wp-content/uploads/2024/05/1NFNUDbl9frRFzSfufJqWAA-300x117.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/1NFNUDbl9frRFzSfufJqWAA-768x299.png 768w" sizes="auto, (max-width: 775px) 100vw, 775px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1NFNUDbl9frRFzSfufJqWAA.png"/><figcaption class="wp-element-caption">Consolidated data pipeline running every day at midnight via cron. Image by author.</figcaption></figure>
+<h2 class="wp-block-heading"><strong>GitHub Actions</strong></h2>
+<p class="wp-block-paragraph">We can implement the simple workflow described above via <strong>GitHub Actions (GA)</strong>. GA is a <strong>CI/CD (continuous integration, continuous delivery) platform</strong>, which is a fancy way of saying it helps you automate software testing and updating.</p>
+<p class="wp-block-paragraph">While data may traditionally be seen to sit outside of software, these are inseparable when it comes to machine learning. This is because <strong>ML uses data to "write" software</strong> (i.e. train models).</p>
+<p class="wp-block-paragraph">The biggest upside of using GA is GitHub provides free computing to run actions for public repositories, which is great for poor developers (like me) and simple proof-of-concept projects.</p>
+<h2 class="wp-block-heading"><strong>Example Code: Automating ETL Pipeline for YouTube Video Transcripts</strong></h2>
+<p class="wp-block-paragraph">Let’s walk through a concrete example of automating a simple ETL people using GitHub Actions. I’ll do this for the example code from the <a href="https://towardsdatascience.com/how-to-build-data-pipelines-for-machine-learning-b97bbef050a5">previous article</a> in this series, where I extracted transcripts from all the videos from my YouTube channel.</p>
+<p class="wp-block-paragraph">Example code is freely available at the <a href="https://github.com/ShawhinT/data-pipeline-example">GitHub repository</a>.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading"><strong>Create ETL Python Script</strong></h3>
+<p class="wp-block-paragraph">The first step is consolidating the entire ETL (Extract, Transform, Load) pipeline into a single Python script.</p>
+<p class="wp-block-paragraph">I do that here by defining three files: _functions.py, data<em>pipeline.py</em>, and <em>requirements.txt</em>. In <em><strong>functions.py</strong></em>, each step of the pipeline is defined as a function. These are then called in sequential order in _<strong>data_pipeline.py</strong><em>. </em><strong>requirements.txt</strong>_ lists all the Python dependencies for the pipeline.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="363636" data-has-transparency="false" style="--dominant-color: #363636;" loading="lazy" decoding="async" width="380" height="146" class="wp-image-495292 not-transparent" src="../Images/189998d1515d7aefcbcae37c58579b98.png" alt="Directory tree. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1wgBRc7fKxf2dB6_fpsDd-Q.png 380w, https://towardsdatascience.com/wp-content/uploads/2024/05/1wgBRc7fKxf2dB6_fpsDd-Q-300x115.png 300w" sizes="auto, (max-width: 380px) 100vw, 380px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1wgBRc7fKxf2dB6_fpsDd-Q.png"/><figcaption class="wp-element-caption">Directory tree. Image by author.</figcaption></figure>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># data_pipeline.py
+
+from functions import *
+import time
+import datetime
+
+print("Starting data pipeline at ", datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+print("----------------------------------------------")
+
+# Step 1: extract video IDs
+t0 = time.time()
+getVideoIDs()
+t1 = time.time()
+print("Step 1: Done")
+print("---&gt; Video IDs downloaded in", str(t1-t0), "seconds", "n")
+
+# Step 2: extract transcripts for videos
+t0 = time.time()
+getVideoTranscripts()
+t1 = time.time()
+print("Step 2: Done")
+print("---&gt; Transcripts downloaded in", str(t1-t0), "seconds", "n")
+
+# Step 3: Transform data
+t0 = time.time()
+transformData()
+t1 = time.time()
+print("Step 3: Done")
+print("---&gt; Data transformed in", str(t1-t0), "seconds", "n")
+
+# Step 4: Generate text emebeddings
+t0 = time.time()
+createTextEmbeddings()
+t1 = time.time()
+print("Step 4: Done")
+print("---&gt; Embeddings generated in", str(t1-t0), "seconds", "n")</code></pre>
+<p class="wp-block-paragraph">I added time printouts for each step in the pipeline to help with code observability and debugging. I won’t get into the guts of each step here since those were described in the <a href="https://towardsdatascience.com/how-to-build-data-pipelines-for-machine-learning-b97bbef050a5">previous article</a> and <a href="https://youtu.be/6qCrvlHRhcM?si=MYHlNOuO-Q19zsuf&amp;t=2054">this video</a>, but those interested can review the code on <a href="https://github.com/ShawhinT/data-pipeline-example">GitHub</a>.</p>
+<h3 class="wp-block-heading"><strong>Create GitHub Repo</strong></h3>
+<p class="wp-block-paragraph">Next, we create a GitHub repo. You can do this from the command line or the web interface. I’ll use the latter.</p>
+<p class="wp-block-paragraph">To do this, I go to my GitHub repositories, hit "New", and fill out the following fields.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="13181e" data-has-transparency="true" style="--dominant-color: #13181e;" loading="lazy" decoding="async" width="1224" height="903" class="wp-image-495293 has-transparency" src="../Images/b070f218f8fc71318648231735f4aa40.png" alt="Creating GitHub repository. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1W3CXtIutP_SJCXOOnHKfwQ.png 1224w, https://towardsdatascience.com/wp-content/uploads/2024/05/1W3CXtIutP_SJCXOOnHKfwQ-300x221.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/1W3CXtIutP_SJCXOOnHKfwQ-1024x755.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/1W3CXtIutP_SJCXOOnHKfwQ-768x567.png 768w" sizes="auto, (max-width: 1224px) 100vw, 1224px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1W3CXtIutP_SJCXOOnHKfwQ.png"/><figcaption class="wp-element-caption">Creating GitHub repository. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">Then, we can clone the repo locally via the following command.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">&gt;&gt; git clone https://github.com/ShawhinT/data-pipeline-example.git</code></pre>
+<h3 class="wp-block-heading"><strong>Create Workflow .yml File</strong></h3>
+<p class="wp-block-paragraph">We can now create our workflow via a .yml file. To do that, we will create a new folder called .github/workflows and a new file called <em>data-pipeline.yml</em>.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="313131" data-has-transparency="false" style="--dominant-color: #313131;" loading="lazy" decoding="async" width="402" height="246" class="wp-image-495294 not-transparent" src="../Images/2e5438f73490706d0ac787a32146808e.png" alt="New directory tree. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1EEvKm2Z7GGedCPU8NneLTw.png 402w, https://towardsdatascience.com/wp-content/uploads/2024/05/1EEvKm2Z7GGedCPU8NneLTw-300x184.png 300w" sizes="auto, (max-width: 402px) 100vw, 402px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1EEvKm2Z7GGedCPU8NneLTw.png"/><figcaption class="wp-element-caption">New directory tree. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">The .yml file looks like this.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-yaml">name: data-pipeline-workflow
+
+on:
+  push: # run on push
+  schedule:
+    - cron: "35 0 * * *" # run every day at 12:35AM
+  workflow_dispatch:  # manual triggers
+
+jobs:
+  run-data-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo content
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}  # Use the PAT instead of the default GITHUB_TOKEN
+      - name: Setup python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.9'
+          cache: 'pip'
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run data pipeline
+        env:
+          YT_API_KEY: ${{ secrets.YT_API_KEY }} # import API key
+        run: python data_pipeline.py # run data pipeline
+      - name: Check for changes # create env variable indicating if any changes were made
+        id: git-check
+        run: |
+          git config user.name 'github-actions'
+          git config user.email '<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="5e39372a362b3c733f3d2a3731302d1e39372a362b3c703d3133">[email protected]</a>'
+          git add .
+          git diff --staged --quiet || echo "changes=true" &gt;&gt; $GITHUB_ENV 
+      - name: Commit and push if changes
+        if: env.changes == 'true' # if changes made push new data to repo
+        run: |
+          git commit -m "updated video index"
+          git push</code></pre>
+<p class="wp-block-paragraph">While this may seem overwhelming to those new to GitHub Actions, it consists of <strong>4 key elements: name, triggers, jobs, and steps</strong>.</p>
+<p class="wp-block-paragraph">Starting with the <strong>name</strong>, this is the name of our workflow. Here, I call it <em>"data-pipeline-workflow"</em>.</p>
+<p class="wp-block-paragraph">Next, we define <strong>triggers</strong> for the workflow using the "<em>on:</em>" syntax. Here, I define three separate triggers. <strong>1) on push</strong>, meaning the workflow will execute when new code is pushed to the repo. <strong>2) on schedule</strong>, meaning it will execute via a cron job. <strong>3) on workflow_dispatch</strong>, this will create a button in our repo we can manually click to run the workflow.</p>
+<p class="wp-block-paragraph">Workflows are made up of <strong>jobs</strong>. In this example, we have a single job called "<em>run-data-pipeline</em>". We can set the operating system for the job (I use Ubuntu here).</p>
+<p class="wp-block-paragraph">Jobs are then made up of <strong>steps</strong>. Here, our job consists of 6 steps, which are listed below.</p>
+<ol class="wp-block-list">
+<li><strong>Checkout repo content</strong>: uses the <a href="https://github.com/actions/checkout">pre-built checkout action</a> to pull code from the repo. I also provide a Personal Access Token (PAT) to allow the action to push code to the repo, which we will create momentarily.</li>
+<li><strong>Setup Python</strong>: install the desired Python version with the <a href="https://github.com/actions/setup-python">pre-built action</a>.</li>
+<li><strong>Install dependencies</strong>: install Python libraries listed in <em>requirements.txt</em>.</li>
+<li><strong>Run data pipeline</strong>: executes the _data<em>pipeline.py</em> script. I add a secret environment variable to allow the action to use my YouTube API token without exposing it on a public repo. I will show you how to do this next.</li>
+<li><strong>Check for changes</strong>: checks if any changes were made to the repo. This is necessary because if we try to push code to the repo when there are no differences, it will throw an error, and the job will fail to run.</li>
+<li><strong>Commit and push if changes</strong>: if there are changes to the repo, they will be committed and pushed.</li>
+</ol>
+<p class="wp-block-paragraph">One last thing I’ll do is create a folder called "data" where we can save the final data files.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="313131" data-has-transparency="false" style="--dominant-color: #313131;" loading="lazy" decoding="async" width="399" height="289" class="wp-image-495295 not-transparent" src="../Images/5c19a999303f4b644d8ad7f982818499.png" alt="Updated directory tree with data folder. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1rHO7HhcvIIT7MlNgGvg1zA.png 399w, https://towardsdatascience.com/wp-content/uploads/2024/05/1rHO7HhcvIIT7MlNgGvg1zA-300x217.png 300w" sizes="auto, (max-width: 399px) 100vw, 399px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1rHO7HhcvIIT7MlNgGvg1zA.png"/><figcaption class="wp-element-caption">Updated directory tree with data folder. Image by author.</figcaption></figure>
+<h3 class="wp-block-heading">Add Repo Secrets</h3>
+<p class="wp-block-paragraph">Notice in the data-pipeline.yml file I referenced two strange-looking variables, e.g., _${{ secrets.PERSONAL_ACCESS<em>TOKEN }}</em> and _${{ secrets.YT_API<em>KEY }}.</em></p>
+<p class="wp-block-paragraph">These are <strong>repository secrets</strong> that are accessible to GitHub Actions as environment variables. To create them, we go to our repository settings, click Secrets and Variables, select Actions, and click "New repository secrets".</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="12171c" data-has-transparency="true" style="--dominant-color: #12171c;" loading="lazy" decoding="async" width="1691" height="804" class="wp-image-495296 has-transparency" src="../Images/4739d6f727fd15d917d7ae464960cc4d.png" alt="Creating a new repository secret. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1mGBdM2iuPSWyuLR8H73Qkw.png 1691w, https://towardsdatascience.com/wp-content/uploads/2024/05/1mGBdM2iuPSWyuLR8H73Qkw-300x143.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/1mGBdM2iuPSWyuLR8H73Qkw-1024x487.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/1mGBdM2iuPSWyuLR8H73Qkw-768x365.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/05/1mGBdM2iuPSWyuLR8H73Qkw-1536x730.png 1536w" sizes="auto, (max-width: 1691px) 100vw, 1691px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1mGBdM2iuPSWyuLR8H73Qkw.png"/><figcaption class="wp-element-caption">Creating a new repository secret. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">To create the _PERSONAL_ACCESS<em>TOKEN</em> variable, click on your profile icon in the top right-hand corner &gt; open Settings in a new tab &gt; scroll to the bottom, and select "Developer settings" &gt; click "Personal access tokens" &gt; click "Generate new token" (classic). This will allow you to create a token that gives the Actions write access to your repo.</p>
+<p class="wp-block-paragraph">Here are the details I used.</p>
+<ul class="wp-block-list">
+<li><strong>Name</strong>: data-pipeline-example-PAT</li>
+<li><strong>Expiration</strong>: No expiration (feel free to set this to end at some point)</li>
+<li><strong>Select scopes</strong>: repo</li>
+</ul>
+<p class="wp-block-paragraph">Then click "Generate token" at the bottom of the page. This will display a long string of text, which you can copy and paste into your GitHub repository secret.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="12151a" data-has-transparency="true" style="--dominant-color: #12151a;" loading="lazy" decoding="async" width="756" height="729" class="wp-image-495298 has-transparency" src="../Images/6603543f0497ff636d5c2869bc047e9c.png" alt="Creating _PERSONAL_ACCESSTOKEN. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1OeYhQSEDkgRX0bmjL-eexA.png 756w, https://towardsdatascience.com/wp-content/uploads/2024/05/1OeYhQSEDkgRX0bmjL-eexA-300x289.png 300w" sizes="auto, (max-width: 756px) 100vw, 756px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1OeYhQSEDkgRX0bmjL-eexA.png"/><figcaption class="wp-element-caption">Creating _PERSONAL_ACCESS<em>TOKEN. Image by author.</em></figcaption></figure>
+<p class="wp-block-paragraph">I then create another secret variable called _YT_API<em>KEY</em> similarly<em>.</em></p>
+<h3 class="wp-block-heading">Push and commit</h3>
+<p class="wp-block-paragraph">With our secrets in place, we can commit and push our code.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">&gt;&gt; git add .
+&gt;&gt; git commit -m "adding data pipeline code"
+&gt;&gt; git push</code></pre>
+<p class="wp-block-paragraph">Once pushed, we can go to the repo’s "Actions" tab and watch the workflow run!</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://github.com/ShawhinT/data-pipeline-example"><strong>GitHub – ShawhinT/data-pipeline-example: Example data pipeline automation with GitHub Actions</strong></a></p></blockquote>
+<h2 class="wp-block-heading">What’s next?</h2>
+<p class="wp-block-paragraph">While orchestration tools are commonplace in data engineering, these might be overkill for some ML use cases. Here, we saw a free and simple way to automate a data pipeline using Python and GitHub Actions.</p>
+<p class="wp-block-paragraph">In the <a href="https://towardsdatascience.com/how-to-deploy-ml-solutions-with-fastapi-docker-and-gcp-de1bb8bfc59a">next article</a> of this series, we will continue going down the data science tech stack and discuss how we can integrate this data pipeline into a semantic search system for my YouTube videos.</p>
+<p class="wp-block-paragraph">More in this series 👇</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://shawhin.medium.com/list/f0910c75d006"><strong>Full Stack Data Science</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Resources</h2>
+<p class="wp-block-paragraph"><strong>Connect</strong>: <a href="https://shawhintalebi.com/">My website</a> | <a href="https://calendly.com/shawhintalebi">Book a call</a></p>
+<p class="wp-block-paragraph"><strong>Socials</strong>: <a href="https://www.youtube.com/channel/UCa9gErQ9AE5jT2DZLjXBIdA">YouTube 🎥 </a> | <a href="https://www.linkedin.com/in/shawhintalebi/">LinkedIn</a> | <a href="https://twitter.com/ShawhinT">Twitter</a></p>
+<p class="wp-block-paragraph"><strong>Support</strong>: <a href="https://www.buymeacoffee.com/shawhint">Buy me a coffee</a> ☕️</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://shawhin.medium.com/subscribe"><strong>Get FREE access to every new story I write</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">[1] <a href="https://youtu.be/oBklltKXtDE?si=a7aQZ903orc0nqmM">PyTorch at Tesla – Andrej Karpathy</a></p>    
+</body>
+</html>

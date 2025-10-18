@@ -1,0 +1,632 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Using RabbitMQ Streams in Go</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Using RabbitMQ Streams in Go</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/using-rabbitmq-streams-in-go-1ce132d75a47">https://towardsdatascience.com/using-rabbitmq-streams-in-go-1ce132d75a47</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="353d42" data-has-transparency="false" style="--dominant-color: #353d42;" decoding="async" width="1024" height="1024" src="../Images/8fe43867e565a57361e88ad72ae5d735.png" alt="An image representing RabbitMQ Streams created by Dall-E" class="wp-image-21228 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1bUr0v7eXYwp9S_iG0sCYyQ.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1bUr0v7eXYwp9S_iG0sCYyQ-300x300.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1bUr0v7eXYwp9S_iG0sCYyQ-150x150.png 150w, https://towardsdatascience.com/wp-content/uploads/2024/01/1bUr0v7eXYwp9S_iG0sCYyQ-768x768.png 768w" sizes="(max-width: 1024px) 100vw, 1024px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1bUr0v7eXYwp9S_iG0sCYyQ.png"/><figcaption class="wp-element-caption">An image representing RabbitMQ Streams created by Dall-E</figcaption></figure>
+<p class="wp-block-paragraph">Recently I published an article about RabbitMQ and how to use it in Go to build a Event Driven Architecture.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>All Images in this article is made by Percy Bolmér. Gopher by Takuya Ueda, Original Go Gopher by Renée French (CC BY 3.0)</p></blockquote>
+<p class="wp-block-paragraph">That article covers the basics of RabbitMQ, this time, however, we will increase our knowledge and learn about <strong>Streams</strong>. This article expects that you have a basic understanding of RabbitMQ Queues; If you don’t I highly recommend my previous article.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://programmingpercy.tech/blog/event-driven-architecture-using-rabbitmq/"><strong>Learn RabbitMQ for Event-Driven Architecture (EDA)</strong></a></p></blockquote>
+<p class="wp-block-paragraph">I have always relied on RabbitMQ and Kafka combined. RabbitMQ for most stuff and the times when I needed <strong>replayability</strong>, <strong>time traveling</strong>, or <strong>events that persisted</strong> then **** I used Kafka.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Time traveling is when you can replay events from a certain time in your system</p></blockquote>
+<p class="wp-block-paragraph">Using two brokers became more complex since I now needed to deploy Kafka and handle both brokers.</p>
+<p class="wp-block-paragraph">RabbitMQ has released support for a feature that they call Streams in 2021. It’s taken time for me to test it, but I finally did and am glad that I did.</p>
+<p class="wp-block-paragraph">Streams are designed to specifically help us with the problems mentioned above, which the industry usually uses Kafka for.</p>
+<p class="wp-block-paragraph">Each event sent on the RabbitMQ streams is written to the file system. and stored forever unless a specific TTL is configured. Each event is indexed which allows us to easily replay events, and trigger time traveling.</p>
+<p class="wp-block-paragraph">RabbitMQ Streams can be used by companies to build robust event-driven data pipelines that ensure reliable and timely data delivery with high integrity. The ability to replay and view events afterward can also be used for audibility and reproducibility.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>All the code that will be used can be found on my <a href="https://github.com/percybolmer/rabbitmqstreams-go">Github</a></p></blockquote>
+<p class="wp-block-paragraph">Another reason for streams was that each consumer had to create their Queue in fan-out exchanges. This could lead to many queues being created and it causes unnecessary overhead. Streams were made to have multiple consumers on the same Stream.</p>
+<p class="wp-block-paragraph">What’s even more amazing, if you are familiar with RabbitMQ before, using streams is almost <strong>seamless</strong>!</p>
+<figure class="tds-iframe__wrapper"><div class="tds-iframe__wrapper-inner"><iframe frameborder="0" scrolling="no" class="wp-block-html" src="https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2FICSMdZO9Gns%3Ffeature%3Doembed&amp;display_name=YouTube&amp;url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DICSMdZO9Gns&amp;image=https%3A%2F%2Fi.ytimg.com%2Fvi%2FICSMdZO9Gns%2Fhqdefault.jpg&amp;key=a19fcc184b9711e1b4764040d3dc5c07&amp;type=text%2Fhtml&amp;schema=youtube" height="480" width="854"/></div></figure>
+<p class="wp-block-paragraph">They found a fantastic way to implement this without adding any complexity—let’s dig right in.</p>
+<p class="wp-block-paragraph">In this article, we will cover the following topics:</p>
+<ul class="wp-block-list">
+<li>What streams are, and how they work</li>
+<li>How to use Streams in Go</li>
+<li>Stream Core And Stream Plugin and their differences</li>
+<li>Subentries and Compression</li>
+<li>Deduplication</li>
+</ul>
+<h3 class="wp-block-heading">What Streams Are And How They Work</h3>
+<figure class="wp-block-image size-large"><img data-dominant-color="191816" data-has-transparency="true" style="--dominant-color: #191816;" loading="lazy" decoding="async" width="1135" height="955" class="wp-image-406566 has-transparency" src="../Images/70e6ab6f2bf053d4636777b7f0ba4685.png" alt="An Image showing how RabbitMQ Streams works, an image drawn by Percy Bolmer" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1YoT5xOqNGjXAWuRY9gCJdg.png 1135w, https://towardsdatascience.com/wp-content/uploads/2024/01/1YoT5xOqNGjXAWuRY9gCJdg-300x252.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1YoT5xOqNGjXAWuRY9gCJdg-1024x862.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1YoT5xOqNGjXAWuRY9gCJdg-768x646.png 768w" sizes="auto, (max-width: 1135px) 100vw, 1135px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1YoT5xOqNGjXAWuRY9gCJdg.png"/><figcaption class="wp-element-caption">An Image showing how RabbitMQ Streams works, an image drawn by Percy Bolmer</figcaption></figure>
+<p class="wp-block-paragraph">Streams are available for all RabbitMQ instances after <strong>version 3.9</strong>.</p>
+<p class="wp-block-paragraph">Streams are created to solve a few "issues" that RabbitMQ regular Queues had. One of them is that once a message is consumed there is no way of rereading the message. This is not nice when you need to save each message due to either replayability, compliance, or auditing.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Messages are consumed by design, its not an issue. I just lack the correct word to explain it.</p></blockquote>
+<p class="wp-block-paragraph">So, what is a Stream?</p>
+<p class="wp-block-paragraph">Consider a Stream an <strong>Append-Only</strong> log. Events published on the Stream are appended to the log and cannot be modified/removed. Each event is persisted by being written to the log on the file system.</p>
+<p class="wp-block-paragraph">The event has metadata about the</p>
+<ul class="wp-block-list">
+<li><strong>Index</strong> – In which Sequence the event is written to the Log, used as an identifier for the event</li>
+<li><strong>Timestamp</strong> – When the event was added to the stream</li>
+</ul>
+<p class="wp-block-paragraph">I like to think of Streams as an extended Queue that persists messages. While being a very simplified way of explaining it, it helps to understand the purpose.</p>
+<p class="wp-block-paragraph">Streams are using the AMQP 0.9.1 protocol. Which is why they can be used seamlessly with the RabbitMQ integrations out there. A more in-depth feature matrix is available in the RabbitMQ <a href="https://www.rabbitmq.com/stream-core-plugin-comparison.html">docs</a>.</p>
+<p class="wp-block-paragraph">One important thing to understand regarding streams in RabbitMQ is that two parts of RabbitMQ can be used when talking about Streams.</p>
+<ul class="wp-block-list">
+<li><strong>Stream Core</strong> – Adds the basic capabilities to RabbitMQ to handle Streams. Supports AMQP 0.9.1.</li>
+<li><strong>Stream Plugin</strong> – A plugin you can enable in RabbitMQ, that adds extended functionality to Streams and enables AMQP 1.0. The protocol is <strong>Binary.</strong> It also adds more features such as Super Streams etc.</li>
+</ul>
+<p class="wp-block-paragraph">We will view the differences between Stream Core and Plugin later when we try them out to clarify them. It is important to understand that Core works out of the box and can be used with any AMQP 0.9.1 client.</p>
+<p class="wp-block-paragraph">If using the Stream Plugin the messages are in a binary format and should be used in low latency environments or if you need a high throughput.</p>
+<p class="wp-block-paragraph">RabbitMQ itself <a href="https://www.rabbitmq.com/stream-core-plugin-comparison.html">states</a> that Stream Core can handle "Hundreds of thousands of messages per second" while Stream Plugin can manage "Millions per second".</p>
+<p class="wp-block-paragraph">We will begin by learning about streams using the Streams Core and then move on to the Plugin once we understand the concept.</p>
+<h3 class="wp-block-heading">Using RabbitMQ Streams Core In Go</h3>
+<figure class="wp-block-image size-large"><img data-dominant-color="181917" data-has-transparency="true" style="--dominant-color: #181917;" loading="lazy" decoding="async" width="1288" height="1009" class="wp-image-406569 has-transparency" src="../Images/bcb825d7abc4cfd76fabda6f11686f25.png" alt="Creating a stream is simple - Image by Percy Bolmer" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1-fO_lGsgVG9DvpO_jLp8lg.png 1288w, https://towardsdatascience.com/wp-content/uploads/2024/01/1-fO_lGsgVG9DvpO_jLp8lg-300x235.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1-fO_lGsgVG9DvpO_jLp8lg-1024x802.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1-fO_lGsgVG9DvpO_jLp8lg-768x602.png 768w" sizes="auto, (max-width: 1288px) 100vw, 1288px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1-fO_lGsgVG9DvpO_jLp8lg.png"/><figcaption class="wp-element-caption">Creating a stream is simple – Image by Percy Bolmer</figcaption></figure>
+<p class="wp-block-paragraph">We will begin by using Stream Core and to do that we can use a simple regular Queue. We will create a regular Queue for now and we will look into how we can upgrade it into a stream.</p>
+<p class="wp-block-paragraph">We start by setting up the Project with a <strong>Producer</strong> who will be responsible for creating the Queue and a <strong>Consumer</strong> who will read the messages.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">mkdir streamingmq
+go mod init programmingpercy/streamingmq
+cd streamingmq
+mkdir producer
+mkdir consumer
+touch producer/main.go
+touch consumer/main.go</code></pre>
+<p class="wp-block-paragraph">Before writing any code we need to make sure that we have a RabbitMQ instance that we can communicate with. I strongly recommend using Docker to quickly spin up one.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:3.9-management</code></pre>
+<p class="wp-block-paragraph">Once that is running we can write a simple service inside <code>producer/main.go</code> which will create a Producer. It will create the Queue <code>events</code> and publish 1000 messages.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go">package main
+
+import (
+ "context"
+ "encoding/json"
+ "fmt"
+
+ "github.com/google/uuid"
+ amqp "github.com/rabbitmq/amqp091-go"
+)
+// Our struct that we will send
+type Event struct {
+ Name string
+}
+
+func main() {
+ conn, err := amqp.Dial(fmt.Sprintf("amqp://%s:%s@%s/%s", "guest", "guest", "localhost:5672", ""))
+ if err != nil {
+  panic(err)
+ }
+
+ ch, err := conn.Channel()
+ if err != nil {
+  panic(err)
+ }
+
+ // Start the queue
+ q, err := ch.QueueDeclare("events", true, false, false, true, amqp.Table{})
+ if err != nil {
+  panic(err)
+ }
+ // Publish 1000 Messages
+ ctx := context.Background()
+ for i := 0; i &lt;= 1000; i++ {
+
+  event := Event{
+   Name: "test",
+  }
+  data, err := json.Marshal(event)
+  if err != nil {
+   panic(err)
+  }
+
+  err = ch.PublishWithContext(ctx, "", "events", false, false, amqp.Publishing{
+   CorrelationId: uuid.NewString(),
+   Body:          data,
+  })
+  if err != nil {
+   panic(err)
+  }
+ }
+ ch.Close()
+ fmt.Println(q.Name)
+}</code></pre>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>In a real-world application your correlationID should be traceable – Said Some Smart Sage</p></blockquote>
+<p class="wp-block-paragraph">Running this amazing piece of software will print the name of the Queue, which is <code>events</code>. I won’t go into details regarding all the parameters we pass into <code>QueueDeclare</code> since that is covered in my <a href="https://programmingpercy.tech/blog/event-driven-architecture-using-rabbitmq/">RabbitMQ tutorial</a>.</p>
+<p class="wp-block-paragraph">Remember I earlier stated that it’s almost Seamless to start working with a Stream? This is because we can use the same code to create a Stream, we simply need to add a few parameters to the <code>amqp.Table{}</code> to manage the Stream. We will be adding the <code>x-queue-type</code> parameter.</p>
+<ul class="wp-block-list">
+<li><strong>x-queue-type</strong> – Used to specify which type of Queue we create, should be set to "stream"</li>
+</ul>
+<pre class="wp-block-prismatic-blocks"><code class="language-go"> // Start the Stream queue
+ q, err := ch.QueueDeclare("events", true, false, false, true, amqp.Table{
+  "x-queue-type": "stream",
+ })</code></pre>
+<p class="wp-block-paragraph">Try rerunning the code <code>go run main.go</code> and you should see an error.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go">panic: Exception (504) Reason: "channel/connection is not open"</code></pre>
+<p class="wp-block-paragraph">That is because the first time we ran the program, we created the Queue as a regular queue. Let’s delete the queue and retry. You can delete a queue using the Admin Dashboard or the <a href="https://www.rabbitmq.com/rabbitmqctl.8.html">rabbitmqctl</a>.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f3f3" data-has-transparency="false" style="--dominant-color: #f5f3f3;" loading="lazy" decoding="async" width="613" height="568" class="wp-image-406571 not-transparent" src="../Images/8e429247a81b3252748557a77e1761e5.png" alt="Deleting a Queue in RabbitMQ" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1K4shF4X-mhcCFBO_F5DvgA.png 613w, https://towardsdatascience.com/wp-content/uploads/2024/01/1K4shF4X-mhcCFBO_F5DvgA-300x278.png 300w" sizes="auto, (max-width: 613px) 100vw, 613px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1K4shF4X-mhcCFBO_F5DvgA.png"/><figcaption class="wp-element-caption">Deleting a Queue in RabbitMQ</figcaption></figure>
+<p class="wp-block-paragraph">If you prefer the CLI, exec the delete command from the docker container.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">docker exec -it rabbitmq rabbitmqctl delete_queue events
+----------
+Deleting queue 'events' on vhost '/' ...                                                                                │
+Queue was successfully deleted with 1876 ready messages </code></pre>
+<p class="wp-block-paragraph">Rerun the Go program to recreate the Queue as a Stream this time.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="edeeee" data-has-transparency="false" style="--dominant-color: #edeeee;" loading="lazy" decoding="async" width="1142" height="137" class="wp-image-406572 not-transparent" src="../Images/70d2ef73ea5a137158cc2edfaba3315f.png" alt="The queue is now listed as a Stream" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1FODAsblXQP2K7rTn6G2dZQ.png 1142w, https://towardsdatascience.com/wp-content/uploads/2024/01/1FODAsblXQP2K7rTn6G2dZQ-300x36.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1FODAsblXQP2K7rTn6G2dZQ-1024x123.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1FODAsblXQP2K7rTn6G2dZQ-768x92.png 768w" sizes="auto, (max-width: 1142px) 100vw, 1142px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1FODAsblXQP2K7rTn6G2dZQ.png"/><figcaption class="wp-element-caption">The queue is now listed as a Stream</figcaption></figure>
+<p class="wp-block-paragraph">You should see that the Queue is marked as a Stream.</p>
+<h3 class="wp-block-heading">Retention In Streams</h3>
+<figure class="wp-block-image size-large"><img data-dominant-color="21211f" data-has-transparency="true" style="--dominant-color: #21211f;" loading="lazy" decoding="async" width="1470" height="436" class="wp-image-406573 has-transparency" src="../Images/687d1504842a849069b523d1d34a1ad1.png" alt="Retention is a really important aspect to consider - Image by Percy Bolmer" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/13aJC-4ltBKIvOGQPxWp3pw.png 1470w, https://towardsdatascience.com/wp-content/uploads/2024/01/13aJC-4ltBKIvOGQPxWp3pw-300x89.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/13aJC-4ltBKIvOGQPxWp3pw-1024x304.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/13aJC-4ltBKIvOGQPxWp3pw-768x228.png 768w" sizes="auto, (max-width: 1470px) 100vw, 1470px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/13aJC-4ltBKIvOGQPxWp3pw.png"/><figcaption class="wp-element-caption">Retention is a really important aspect to consider – Image by Percy Bolmer</figcaption></figure>
+<p class="wp-block-paragraph">When creating a Stream there are a few parameters/settings that are good to know of. Most of these settings are related to <strong>Retention</strong> which will be important. <strong>Remember a Stream will persist data until your disk space runs out</strong>, unless we specify some kind of retention. In RabbitMQ we can create Time-based or Size-based retentions.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>If using HA mode, the Stream logs are replicated across nodes – <a href="https://www.rabbitmq.com/streams.html#data-safety">RabbitMQDocs</a>.</p></blockquote>
+<ul class="wp-block-list">
+<li><strong>x-stream-max-segment-size-bytes</strong> – Sets the MAX size for each "<strong>Segment</strong>" file. Events on the stream will be saved to disk on a log file. When it reaches a certain size it splits into a new file called a Segment.</li>
+<li><strong>x-max-length-bytes</strong> – The maximum length of the Stream. When this is reached it will start removing the earlier segment files (Size-based).</li>
+<li><strong>x-max-age</strong> – The age at which the stream should start removing events from the log. Valid units are Y, M, D, h, m, s. Etc, "10s" to remove events more than 10 seconds old. (Time-based)</li>
+</ul>
+<p class="wp-block-paragraph">One really important thing to mention is that Retention is only triggered when the Segment file is full and the segment is changed. You cannot set the <code>x-max-age</code> to <code>10s</code> and expect events more than 10 seconds old to be removed instantly. When the segment is changed any segment files with events that are all old will get deleted.</p>
+<p class="wp-block-paragraph">That’s why it’s important to set the <code>x-stream-max-segment-size-bytes</code> for both <code>x-max-length-bytes</code> and <code>x-max-age</code> to work as expected.</p>
+<p class="wp-block-paragraph">Let’s try setting the segment size and the max size of the stream.</p>
+<p class="wp-block-paragraph">Begin by removing the old Stream.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">docker exec -it rabbitmq rabbitmqctl delete_queue events</code></pre>
+<p class="wp-block-paragraph">Update the <code>producer/main.go</code> to set the settings in the <code>amqp.Table</code>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go"> q, err := ch.QueueDeclare("events", true, false, false, true, amqp.Table{
+  "x-queue-type":                    "stream",
+  "x-stream-max-segment-size-bytes": 30000,  // 0.03 MB
+  "x-max-length-bytes":              150000, // 0.15 MB
+  // If you want to use Timebased, set the x-max-age
+  // "x-max-age":                       "10s",
+ })</code></pre>
+<p class="wp-block-paragraph">We are setting the limits low for now. Just to make it much easier to test and view what’s going on.</p>
+<p class="wp-block-paragraph">Running the producer should create the stream and add 1001 events.</p>
+<p class="wp-block-paragraph">Jump into the docker container</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">docker exec -it rabbitmq /bin/bash</code></pre>
+<p class="wp-block-paragraph">We are going to view the segment files on the RabbitMQ Instance so it becomes clear what’s going on with the Segments and sizes.</p>
+<p class="wp-block-paragraph">Any files stored in <code>var/lib/rabbitmq/mnesia/rabbit/$ID/stream/</code> this folder will contain all your streams as directories. Inside those directories, you can see the Segment files.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql"># Open Terminal inside docker container
+docker exec -it rabbitmq /bin/bash
+# Print out folders in the streams folder
+ls -alh /var/lib/rabbitmq/mnesia/rabbit@5ede5b7d4c95/stream/
+ls -alh /var/lib/rabbitmq/mnesia/rabbit@5ede5b7d4c95/stream/__events_1704714517938147005/
+total 100K
+drwxr-xr-x 2 rabbitmq rabbitmq   12 Jan  9 08:16 .
+drwxr-xr-x 3 rabbitmq rabbitmq    3 Jan  9 08:16 ..
+-rw-r--r-- 1 rabbitmq rabbitmq  240 Jan  9 08:16 00000000000000000000.index
+-rw-r--r-- 1 rabbitmq rabbitmq  32K Jan  9 08:16 00000000000000000000.segment
+-rw-r--r-- 1 rabbitmq rabbitmq  211 Jan  9 08:16 00000000000000000250.index
+-rw-r--r-- 1 rabbitmq rabbitmq  32K Jan  9 08:16 00000000000000000250.segment
+-rw-r--r-- 1 rabbitmq rabbitmq  240 Jan  9 08:16 00000000000000000503.index
+-rw-r--r-- 1 rabbitmq rabbitmq  31K Jan  9 08:16 00000000000000000503.segment
+-rw-r--r-- 1 rabbitmq rabbitmq  356 Jan  9 08:16 00000000000000000753.index
+-rw-r--r-- 1 rabbitmq rabbitmq  31K Jan  9 08:16 00000000000000000753.segment
+-rw-r--r-- 1 rabbitmq rabbitmq   66 Jan  9 08:16 00000000000000000996.index
+-rw-r--r-- 1 rabbitmq rabbitmq 1.2K Jan  9 08:16 00000000000000000996.segment</code></pre>
+<p class="wp-block-paragraph">Notice the files called <code>*.segment</code>. You can view those files and see your events stored as a long log. The size of those matches the size we set, 0.03.</p>
+<p class="wp-block-paragraph">The first one is always named <code>0000000000000000.segment</code>.</p>
+<p class="wp-block-paragraph">Counting the file sizes of the segments (32+32+31+31+1.2) leaves us at 127.2 kilobytes. So we are close to our 0.15 MB limit.</p>
+<p class="wp-block-paragraph">You can print the Streams event size by listing it.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-perl">rabbitmqctl list_queues name messages | grep "events"
+
+events        1004</code></pre>
+<p class="wp-block-paragraph">Let’s run the producer once more to send out 1001 more messages. This time it will overflow our Retention rule of 0.15 MB and trigger the retention.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">root@5ede5b7d4c95:/# ls -alh /var/lib/rabbitmq/mnesia/rabbit@5ede5b7d4c95/stream/__events_1704714517938147005/
+total 100K
+drwxr-xr-x 2 rabbitmq rabbitmq   12 Jan  9 08:33 .
+drwxr-xr-x 3 rabbitmq rabbitmq    3 Jan  9 08:16 ..
+-rw-r--r-- 1 rabbitmq rabbitmq  588 Jan  9 08:33 00000000000000000996.index
+-rw-r--r-- 1 rabbitmq rabbitmq  31K Jan  9 08:33 00000000000000000996.segment
+-rw-r--r-- 1 rabbitmq rabbitmq  153 Jan  9 08:33 00000000000000001233.index
+-rw-r--r-- 1 rabbitmq rabbitmq  31K Jan  9 08:33 00000000000000001233.segment
+-rw-r--r-- 1 rabbitmq rabbitmq  327 Jan  9 08:33 00000000000000001482.index
+-rw-r--r-- 1 rabbitmq rabbitmq  31K Jan  9 08:33 00000000000000001482.segment
+-rw-r--r-- 1 rabbitmq rabbitmq  414 Jan  9 08:33 00000000000000001728.index
+-rw-r--r-- 1 rabbitmq rabbitmq  30K Jan  9 08:33 00000000000000001728.segment
+-rw-r--r-- 1 rabbitmq rabbitmq  124 Jan  9 08:33 00000000000000001965.index
+-rw-r--r-- 1 rabbitmq rabbitmq 5.8K Jan  9 08:33 00000000000000001965.segment</code></pre>
+<p class="wp-block-paragraph">Notice that the first Segment is the segment that was the LAST segment in the previous LS we ran. This is because the size limit was overflowed and RabbitMQ started to delete old items. The old segments were deleted to maintain the disk space.</p>
+<p class="wp-block-paragraph">Printing the size of the stream will return about the same amount of invoices.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ruby">root@5ede5b7d4c95:/# rabbitmqctl list_queues name messages | grep "events"
+events        1014</code></pre>
+<h3 class="wp-block-heading">Consuming Streams Core In Go</h3>
+<p class="wp-block-paragraph">Since we have a Producer and a Stream. Let’s create a Consumer that can read the stream.</p>
+<p class="wp-block-paragraph">Consuming a Stream is super easy. We consume it the same way we would a regular Queue.</p>
+<p class="wp-block-paragraph">There are some things we need to know regarding the configurations</p>
+<ol class="wp-block-list">
+<li>A prefetch count is required otherwise your code will crash. This controls how many messages the Server sends before waiting for the consumer to Acknowledge the messages.</li>
+<li>Auto Acknowledge has to be False, otherwise, you cannot start a Consumer. Streams do not allow Auto Ack.</li>
+</ol>
+<p class="wp-block-paragraph">That said and done, open up <code>consumer/main.go</code> and connect to the stream.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go">package main
+
+import (
+ "fmt"
+
+ amqp "github.com/rabbitmq/amqp091-go"
+)
+
+func main() {
+ conn, err := amqp.Dial(fmt.Sprintf("amqp://%s:%s@%s/%s", "guest", "guest", "localhost:5672", ""))
+ if err != nil {
+  panic(err)
+ }
+
+ ch, err := conn.Channel()
+ if err != nil {
+  panic(err)
+ }
+
+ // Set prefetchCount to 50 to allow 50 messages before Acks are returned
+ if err := ch.Qos(50, 0, false); err != nil {
+  panic(err)
+ }
+
+ // Auto ACK has to be False, AutoAck = True will Crash dueue to it is no implemented in Streams
+ stream, err := ch.Consume("events", "events_consumer", false, false, false, false, amqp.Table{})
+ if err != nil {
+  panic(err)
+ }
+ // Loop forever and read messages
+ fmt.Println("Starting to consume")
+ for event := range stream {
+  fmt.Printf("Event: %s n", event.CorrelationId)
+  fmt.Printf("headers: %v n", event.Headers)
+  // This is your message payload in the event.Body as a []byte
+  fmt.Printf("data: %v n", string(event.Body))
+  invoice.Ack(true)
+ }
+ ch.Close()
+}</code></pre>
+<p class="wp-block-paragraph">The code connects to the stream and starts consuming it.</p>
+<p class="wp-block-paragraph">Go ahead and run the Consumer. You should see the "Starting to consume" print and then nothing.</p>
+<p class="wp-block-paragraph">Isn’t that strange? The stream has contained 1001 messages since we ran the publisher.</p>
+<p class="wp-block-paragraph">What if you try running the Publisher again? Your consumer should now spew out messages.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-">Event: 4137f26d-7f5d-4c03-a3f7-15893172259c
+headers: map[x-stream-offset:1998]
+data: {"Name":"test"}
+Event: 2a170e12-42e6-4888-b8aa-2c6268250b84
+headers: map[x-stream-offset:1999]
+data: {"Name":"test"}
+Event: 482724db-86b8-42f7-affc-469fe839ecc0
+headers: map[x-stream-offset:2000]
+data: {"Name":"test"}
+Event: a8b16936-944f-4921-a1f2-c4c096a8cfe3
+headers: map[x-stream-offset:2001]
+data: {"Name":"test"}</code></pre>
+<p class="wp-block-paragraph">Now, you might wonder what the <code>x-stream-offset</code> is that is printed from the Headers.</p>
+<p class="wp-block-paragraph">It is an essential configuration to understand when working with Streams because it allows us to define <strong>which messages we want to consume</strong>.</p>
+<p class="wp-block-paragraph">By default the <code>x-stream-offset</code> is set to <code>next</code> which listens to any new messages on the stream. All the details about consumption settings are found on <a href="https://www.rabbitmq.com/streams.html#consuming">RabbitMQ</a>.</p>
+<p class="wp-block-paragraph">There are a few options here.</p>
+<ul class="wp-block-list">
+<li><strong>next</strong> – The default that listens on new messages</li>
+<li><strong>first</strong> – The first message available in the Stream segments</li>
+<li><strong>last</strong> – All messages starting from the last written Chunk to the Segment file.</li>
+<li><strong>offset</strong> – Specify a starting Index where to start reading from</li>
+<li><strong>timestamp</strong> – The Posix timestamp to start reading from,</li>
+<li><strong>interval</strong> – A string that defines how long back from CURRENT TIME to start reading, same string format as the <code>x-max-age</code>.</li>
+</ul>
+<p class="wp-block-paragraph">Let’s try some settings out. We begin by setting an offset to 2000 to print any messages after the 2000 first events. This is very useful when you know what index to start from.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go"> // Auto ACK has to be False, AutoAck = True will Crash dueue to it is no implemented in Streams
+ stream, err := ch.Consume("events", "events_consumer", false, false, false, false, amqp.Table{
+  "x-stream-offset": 2000,
+ })</code></pre>
+<p class="wp-block-paragraph">When you run this it will print any messages from the 2000th.</p>
+<p class="wp-block-paragraph">If you want to only see the few latest events you can use the last, which will return the latest written events only.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go">stream, err := ch.Consume("events", "events_consumer", false, false, false, false, amqp.Table{
+  "x-stream-offset": "last",
+ })</code></pre>
+<p class="wp-block-paragraph">You should see a few messages being printed when running this.</p>
+<p class="wp-block-paragraph">If you want to time-travel or view all events since the last retention you can leverage "first".</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go">stream, err := ch.Consume("events", "events_consumer", false, false, false, false, amqp.Table{
+  "x-stream-offset": "first",
+ })</code></pre>
+<p class="wp-block-paragraph">This should print all events.</p>
+<p class="wp-block-paragraph">Sometimes we might want to rewind time just a little bit. We can use an interval for that. To rewind an hour we can use "1h". This will only show events from the current time and backward.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go">stream, err := ch.Consume("events", "events_consumer", false, false, false, false, amqp.Table{
+  "x-stream-offset": "1h",
+ })</code></pre>
+<p class="wp-block-paragraph">Note that in our code we are using a for loop which causes our code to run forever.</p>
+<p class="wp-block-paragraph">All these options define a <strong>starting point.</strong> If we continue to read the stream new messages will ALSO appear. It is important to remember that this only serves as a starting point.</p>
+<h3 class="wp-block-heading">Using RabbitMQ Streams Plugin In Go</h3>
+<figure class="wp-block-image size-large"><img data-dominant-color="191816" data-has-transparency="true" style="--dominant-color: #191816;" loading="lazy" decoding="async" width="1135" height="954" class="wp-image-406574 has-transparency" src="../Images/f0662a0bb60a132a37eb7ca1f3f91a0c.png" alt="Stream Plugin works the same way as Core, but uses a new Binary Protocol" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/16u7KMFRsjng_MwJKdgOC7w.png 1135w, https://towardsdatascience.com/wp-content/uploads/2024/01/16u7KMFRsjng_MwJKdgOC7w-300x252.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/16u7KMFRsjng_MwJKdgOC7w-1024x861.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/16u7KMFRsjng_MwJKdgOC7w-768x646.png 768w" sizes="auto, (max-width: 1135px) 100vw, 1135px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/16u7KMFRsjng_MwJKdgOC7w.png"/><figcaption class="wp-element-caption">Stream Plugin works the same way as Core, but uses a new Binary Protocol</figcaption></figure>
+<p class="wp-block-paragraph">So far we have been using the Streams Core, which is what enables Streams to work in RabbitMQ over AMQP 0.9.1.</p>
+<p class="wp-block-paragraph">To get the most out of Stream we want to use the binary protocol that Stream plugin uses. That will <strong>majorly increase performance</strong>.</p>
+<p class="wp-block-paragraph">To do that we need to activate the Stream plugin for RabbitMQ. It comes delivered by default in RabbitMQ but needs to be enabled.</p>
+<p class="wp-block-paragraph">By enabling the stream plugin we will be able to use the optimized protocol and use a few other features such as Super Streams. A full list can be found in the <a href="https://www.rabbitmq.com/stream-core-plugin-comparison.html">Docs</a>.</p>
+<p class="wp-block-paragraph">We need to open up another port. The stream plugin uses <strong>5552</strong> by default. Let’s remove the old RabbitMQ instance restart it with the new port enabled and enable the streams plugin. We also need to add an environment variable which the Stream plugin requires, it’s the exposed host setting. We will expose the host as localhost, the setting is required for streams to work with the plugin.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">docker container rm -f rabbitmq # Delete the container
+# Run docker again, but add setting for rabbit mq stream
+docker run -d --name rabbitmq -p 5552:5552 -p 5672:5672 -p 15672:15672 -e RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS='-rabbitmq_stream advertised_host localhost -rabbit loopback_users "none"' rabbitmq:3.9-management
+
+docker exec rabbitmq rabbitmq-plugins enable rabbitmq_stream # Enable Stream plugin
+docker exec rabbitmq rabbitmq-plugins enable rabbitmq_stream_management # Enable UI to manage streams</code></pre>
+<p class="wp-block-paragraph">If you are using the RabbitMQ <a href="http://localhost:15672/">management UI</a> you can view Streams in a new tab that should appear</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f6f6" data-has-transparency="false" style="--dominant-color: #f7f6f6;" loading="lazy" decoding="async" width="720" height="292" class="wp-image-406575 not-transparent" src="../Images/4b5542e857f190f3a85b5aaf4c31a3ed.png" alt="The stream tab is now present" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1SGA_8rXBEAJ4-RRyNkZvsA.png 720w, https://towardsdatascience.com/wp-content/uploads/2024/01/1SGA_8rXBEAJ4-RRyNkZvsA-300x122.png 300w" sizes="auto, (max-width: 720px) 100vw, 720px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1SGA_8rXBEAJ4-RRyNkZvsA.png"/><figcaption class="wp-element-caption">The stream tab is now present</figcaption></figure>
+<p class="wp-block-paragraph">Now, sadly we cannot continue using the Default AMQP library. RabbitMQ has a separate client to use the Stream Plugin.</p>
+<p class="wp-block-paragraph">Let’s create a <code>producer_plugin</code> folder that starts a producer using the Stream Plugin.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash"> go get -u github.com/rabbitmq/rabbitmq-stream-go-client
+ mkdir producer_plugin
+ cd &amp;amp;&amp;amp; producer_plugin
+ touch main.go</code></pre>
+<p class="wp-block-paragraph">We will be doing the same thing as the previous producer, connect to the server, declare the stream and the retention rules, and send messages with a correlationID.</p>
+<p class="wp-block-paragraph">The next library only supports INT64 sizes so I will set the Segment to 1 MB and the Stream length to 2 MB, as a result, I will increase the amount of messages to 6000 so that we can reach the limit.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go">package main
+
+import (
+ "github.com/google/uuid"
+ "github.com/rabbitmq/rabbitmq-stream-go-client/pkg/amqp"
+ "github.com/rabbitmq/rabbitmq-stream-go-client/pkg/stream"
+)
+
+const (
+ EVENTSTREAM = "events"
+)
+
+type Event struct {
+  Name string
+}
+
+func main() {
+ // Connect to the server on localhost
+ env, err := stream.NewEnvironment(
+  stream.NewEnvironmentOptions().
+   SetHost("localhost").
+   SetPort(5552).
+   SetUser("guest").
+   SetPassword("guest"))
+ if err != nil {
+  panic(err)
+ }
+
+ // Declare the Stream, the segment size and max bytes
+ err = env.DeclareStream(EVENTSTREAM,
+  stream.NewStreamOptions().
+   SetMaxSegmentSizeBytes(stream.ByteCapacity{}.MB(1)).
+   SetMaxLengthBytes(stream.ByteCapacity{}.MB(2)))
+ if err != nil {
+  panic(err)
+ }
+
+ // Start a new Producer
+ producerOptions := stream.NewProducerOptions()
+ producerOptions.SetProducerName("producer")
+ producer, err := env.NewProducer(EVENTSTREAM, producerOptions)
+ if err != nil {
+  panic(err)
+ }
+ // Publish 6001 messages
+ for i := 0; i &lt;= 6001; i++ {
+
+  event := Event{
+   Name: "test",
+  }
+  data, err := json.Marshal(event)
+  if err != nil {
+   panic(err)
+  }
+  message := amqp.NewMessage(data)
+
+  // Set the CorrelationID
+  props := &amp;amp;amqp.MessageProperties{
+   CorrelationID: uuid.NewString(),
+  }
+  message.Properties = props
+  err = producer.Send(message)
+
+  if err != nil {
+   panic(err)
+  }
+ }
+
+ producer.Close()
+}</code></pre>
+<p class="wp-block-paragraph">It’s possible to <code>BatchSend</code> messages as well. It then accepts an array and sends them. The <code>amqp.NewMessage</code> returns a <code>amqp.AMQP10</code> struct, and this struct implements the <code>message.StreamMessage</code> interface. If you have multiple messages to send as a batch you can do so by changing into this snippet.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go"> // message.StreamMessage is a Interface that amqp.AMQP10 implements
+ var messages []message.StreamMessage
+ for i := 0; i &lt;= 6001; i++ {
+  event := Event{
+   Name: "test",
+  }
+  data, err := json.Marshal(event)
+  if err != nil {
+   panic(err)
+  }
+  message := amqp.NewMessage(data)
+
+  // Set the CorrelationID
+  props := &amp;amp;amqp.MessageProperties{
+   CorrelationID: uuid.NewString(),
+  }
+  message.Properties = props
+  messages = append(messages, message)
+ }
+ // BatchSend allows us to send an array of messages
+ if err = producer.BatchSend(messages); err != nil {
+  panic(err)
+ }</code></pre>
+<p class="wp-block-paragraph">Remember Stream Core is the underlying stream implementation. You can view the segment files in the same way as before.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">ls -alh /var/lib/rabbitmq/mnesia/rabbit@561eb6fe6c61/stream/__events_1704794983219464772/
+total 542K
+drwxr-xr-x 2 rabbitmq rabbitmq     6 Jan  9 10:17 .
+drwxr-xr-x 3 rabbitmq rabbitmq     3 Jan  9 10:09 ..
+-rw-r--r-- 1 rabbitmq rabbitmq  1.1K Jan  9 10:17 00000000000000000000.index
+-rw-r--r-- 1 rabbitmq rabbitmq 1005K Jan  9 10:17 00000000000000000000.segment
+-rw-r--r-- 1 rabbitmq rabbitmq   124 Jan  9 10:17 00000000000000012215.index
+-rw-r--r-- 1 rabbitmq rabbitmq   66K Jan  9 10:17 00000000000000012215.segment</code></pre>
+<p class="wp-block-paragraph">Notice that if you print a segment file they are now binary instead of clear text.</p>
+<h3 class="wp-block-heading">Consuming Streams Plugin In Go</h3>
+<p class="wp-block-paragraph">At this point, we can start consuming the Stream using the Plugin.</p>
+<p class="wp-block-paragraph">This is a good time to mention that since we are using Stream Core in the underlying implementation. You can run the <code>consumer/main.go</code> again and see that you receive the new messages.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Yes, Stream Plugin and Stream Core can be used seamlessly together</p></blockquote>
+<p class="wp-block-paragraph">We however want to use the Plugin SDK to leverage all fancy extra abilities.</p>
+<p class="wp-block-paragraph">Again, our consumer will be doing the same thing as our previous so you can view the differences.</p>
+<p class="wp-block-paragraph">Let’s create a consumer that accepts all messages from the stream using <code>first</code>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">mkdir consumer_plugin
+cd consumer_plugin
+touch main.go</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-scss">package main
+
+import (
+ "fmt"
+ "time"
+
+ "github.com/rabbitmq/rabbitmq-stream-go-client/pkg/amqp"
+ "github.com/rabbitmq/rabbitmq-stream-go-client/pkg/stream"
+)
+
+const (
+ EVENTSTREAM = "events"
+)
+
+func main() {
+ // Connect to the server on localhost
+ env, err := stream.NewEnvironment(
+  stream.NewEnvironmentOptions().
+   SetHost("localhost").
+   SetPort(5552).
+   SetUser("guest").
+   SetPassword("guest"))
+ if err != nil {
+  panic(err)
+ }
+ // Create a Consumer, here we can confiugre our Offset using SetOffset
+ consumerOptions := stream.NewConsumerOptions().
+  SetConsumerName("consumer_1").
+  SetOffset(stream.OffsetSpecification{}.First())
+
+  // Starting the Consumer this way, It will apply messageHandler on each new message
+ consumer, err := env.NewConsumer(EVENTSTREAM, messageHandler, consumerOptions)
+ if err != nil {
+  panic(err)
+ }
+ // Sleep while we consume, in a regular app handle this as a regular goroutine with a context
+ time.Sleep(5 * time.Second)
+ consumer.Close()
+}
+
+// messageHandler is used to accept messages from the stream and apply business logic
+func messageHandler(consumerContext stream.ConsumerContext, event *amqp.Message) {
+ fmt.Printf("Event: %s n", event.Properties.CorrelationID)
+ fmt.Printf("data: %v n", string(event.GetData()))
+ // Unmarshal data into your struct here
+}</code></pre>
+<p class="wp-block-paragraph">If you run this you should see all messages being printed.</p>
+<p class="wp-block-paragraph">To change to accepting by <code>Offset</code> or <code>Timestamp</code> etc we can easily modify set parameters we pass into the <code>SetOffset</code> function.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-css"> // Create a Consumer
+ consumerOptions := stream.NewConsumerOptions().
+  SetConsumerName("consumer_1").
+  SetOffset(stream.OffsetSpecification{}.Offset(6000))</code></pre>
+<p class="wp-block-paragraph">I think this approach is nicer than the regular AMQP 0.9.1 Client since that allows us to pass in any values. I prefer this since it is very explicit about what we do.</p>
+<p class="wp-block-paragraph">Or if we want to grab the events from the last two hours.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-css"> twoHoursAgo := time.Now().Add(2 * time.Hour)
+ consumerOptions := stream.NewConsumerOptions().
+  SetConsumerName("consumer_1").
+  SetOffset(stream.OffsetSpecification{}.Timestamp(twoHoursAgo.Unix()))</code></pre>
+<p class="wp-block-paragraph">Try experimenting with different Offsets to get familiar with them.</p>
+<h3 class="wp-block-heading">SubEntries and Compression</h3>
+<figure class="wp-block-image size-large"><img data-dominant-color="2f2f2f" data-has-transparency="true" style="--dominant-color: #2f2f2f;" loading="lazy" decoding="async" width="216" height="245" class="wp-image-406576 has-transparency" src="../Images/ca8c2ea1411eb56699cae339f806d6ce.png" alt="Subentries are when we add multiple messages to an outgoing message" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1xVDxjI1iqkBDE5aULNjVyA.png"/><figcaption class="wp-element-caption">Subentries are when we add multiple messages to an outgoing message</figcaption></figure>
+<p class="wp-block-paragraph">At this time we know how to Publish and Consume streams. One thing I’d like to mention is Subentries and compression.</p>
+<p class="wp-block-paragraph">Subentries is a technique that allows us to wait for a small batch of messages before sending them over the wire. Each Subentry gets a "slot" in the outgoing network frame. This allows us to greatly increase throughput since we reduce the network traffic by a lot. It also enables us to use Compression to further reduce the network size.</p>
+<p class="wp-block-paragraph">Luckily, this is all handled by the Producer and the SDK. All we need to do is set a size for how many messages to squeeze together and a compression method.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-scss"> // Publish 6001 messages
+ //
+ producerOptions := stream.NewProducerOptions()
+ producerOptions.SetProducerName("producer")
+
+ // Batch 100 events in the same Network Frame send, the SDK will handle everything else for us
+ producerOptions.SetSubEntrySize(100)
+ producerOptions.SetCompression(stream.Compression{}.Gzip())</code></pre>
+<p class="wp-block-paragraph">If you add those options you are enabling gzip compression and telling the SDK to use subentries.</p>
+<p class="wp-block-paragraph">Subentries can increase throughput but also introduce some latency since we introduce a small wait for the subentry to fill up. There is also some latency in performing gzip and unzipping on the consumer.</p>
+<p class="wp-block-paragraph">To compare the differences let’s inspect the network traffic quickly.</p>
+<p class="wp-block-paragraph">Before adding Subentry to my Producer, I will fire it off while recording my TCP traffic to the Docker interface on port 5552.
+I will do the same thing after when I have subentry and compression enabled.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go"> sudo tcpdump -i docker0 port 5552 -w rabbitmq.pcap 
+ go run main.go
+ // Add Subentry and Compression and rerun
+ sudo tcpdump -i docker0 port 5552 -w rabbitmq_subentry.pcap
+ go run main.go</code></pre>
+<p class="wp-block-paragraph">When we have two files containing the network traffic we can inspect and view the difference.</p>
+<p class="wp-block-paragraph">You can print the files using <code>-A -r</code> with tcpdump.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-perl">tcpdump -A -r rabbitmq_subentry.pcap | more 
+
+07:37:14.035200 IP blackbox.47416 &gt; 172.17.0.2.5552: Flags [P.], seq 4914:7178, ack 473, win 501, options [nop,nop,TS val 632942913 ecr 455897866], length 2264
+E.      ...@<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="a789e78989898989898989898989899f898989898989ef89898989898989c6">[email protected]</a>$.....
+%..A.,s
+...................^...d..!4...............y?..O........S.Z-.$G....'.....:2..}#...n...|&amp;amp;....n.T.....?..........#............UY..j..J..R .7.8A...................c.....c........z...E..
+,....J..O.A...F.d..).[o...!.&amp;amp;3KT&gt;.."...{..#....Zw.........w..!.^.`..B...=.?....]..T..i...       ..vZ..A..T...S..
+...q6.....J:.......} ..j.W.@&gt;.{M..+~AK.5.!.6.*.}.(.o.=.l...R......Y..v..&gt;.Za.x...p..G, .......tZ..4....Vp...m.....&gt;.....zq&lt;d.d&amp;amp;..v.=.~.(=...A.#..Kq..,..(......0.......t..b     .h..&lt;=.2............NR.....e..2.
+_..,.8..DQ..{.........W&amp;amp;.{@.^.!1?4.71.d..G..`./..s....cJ.=[..w.......Fg/b..'-.e...... .....kJ...u...   ..k........'.P...T*<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="81afd8c1afafafafc2">[email protected]</a>.&gt;.........U;...S)......h+.M}_..8B.`....!6]....b...................:..}...l
+..J...V.`......{.....hq.[.V..l87..l..}LE.X.......9..Tb.....S....o'.#W4.H&amp;amp;.j...z.......&lt;A!p...2......&amp;amp;o......G..... ..,;.__.....b......f!..T?L.R#e..6...!.
+.3...].y...t.RN...1e....+t...j............tL....;.&amp;amp;,j[A^C`<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="5f71717114717162386e7171717171712571197171717171711f71717171717128717171250e67711b71717171717172">[email protected]</a>~N...aEo&lt;.......'$V.S.......?|.f.$^`[...!nG.RR.....-.....6.._.$fG-s..O./us..&lt;AQ.H58..Sw...N6.QzC.~9...p
+.?..u...........:.......D.....JC...........I...T.....i...</code></pre>
+<p class="wp-block-paragraph">You can see that those payloads are indeed compressed.</p>
+<p class="wp-block-paragraph">Try printing the noncompressed pcap and you should see our events in clear text.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-perl">tcpdump -A -r rabbitmq.pcap | more
+
+07:54:10.137870 IP blackbox.33676 &gt; 172.17.0.2.5552: Flags [P.], seq 37640:60808, ack 700, win 501, options [nop,nop,TS val 633957144 ecr 456912097], length 23168
+E.Z.q.@<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="17395739397f393939393939393939393939393939395e393965">[email protected]</a>...........
+%.k..;....$]........d......v....Q.Ss....5....@@@@@.$15ffe726-808c-4e8c-a022-e62107ee48aa@@@@@C.Su..{"Name":"test"}......v....Q.Ss....5....@@@@@.$dd006d08-01bd-4c1e-821f-c102f870e67c@@@@@C.Su..{"Name":"test"}.
+.....v....Q.Ss....5....@@@@@.$e9b37aa9-0feb-413d-b85c-9e9fb73872bd@@@@@C.Su..{"Name":"test"}......v....Q.Ss....5....@@@@@.$d98ca05c-45be-47ec-b981-9896d68788a4@@@@@C.Su..{"Name":"test"}......v....Q.Ss....5...
+.@@@@@.$639e4b67-454e-4d27-b36b-26ba7e1a72a8@@@@@C.Su..{"Name":"test"}......v....Q.Ss....5....@@@@@.$b8b63a3b-02e5-4ff7-8512-edd7dc18183f@@@@@C.Su..{"Name":"test"}......v....Q.Ss....5....@@@@@.$c6431699-83a8-
+4</code></pre>
+<p class="wp-block-paragraph">To compare the total size of the files we can count all the length packages and see the difference.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-perl">tcpdump -r rabbitmq_subbatch.pcap | grep 'length' | awk '{sum += $NF} END {print sum}'
+140528
+tcpdump -r rabbitmq.pcap | grep 'length' | awk '{sum += $NF} END {print sum}'
+610655</code></pre>
+<p class="wp-block-paragraph">Wow! Thats a big difference, should we not just always do it?</p>
+<p class="wp-block-paragraph">No, it comes with a cost sadly.</p>
+<p class="wp-block-paragraph">Doing subentries seems to be breaking deduplication from working as expected.</p>
+<p class="wp-block-paragraph">In the SDK code, you can view this</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go">func (producer *Producer) assignPublishingID(message message.StreamMessage) int64 {
+ sequence := message.GetPublishingId()
+ // in case of sub entry the deduplication is disabled
+ if !message.HasPublishingId() || producer.options.isSubEntriesBatching() {
+  sequence = atomic.AddInt64(&amp;amp;producer.sequence, 1)
+ }
+ return sequence
+}</code></pre>
+<p class="wp-block-paragraph">Let’s take a look at deduplication.</p>
+<h3 class="wp-block-heading">Deduplication</h3>
+<p class="wp-block-paragraph">This is going to be a short chapter, but an important one.</p>
+<p class="wp-block-paragraph">Deduplication is a built-in feature in RabbitMQ to avoid sending the same message over and over. Notice how we can rerun our program and resend the same events indefinitely?</p>
+<p class="wp-block-paragraph">It is good practice to add a sequence number to messages to avoid events being resent across the system.</p>
+<p class="wp-block-paragraph">To do this is easy seeing as there are only two requirements</p>
+<ul class="wp-block-list">
+<li>The producer has to have a ProducerName set.</li>
+<li>The message has to be assigned a publishing ID before being sent.</li>
+</ul>
+<p class="wp-block-paragraph">We are already setting the producer name when we call</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash"> producerOptions.SetProducerName("producer")</code></pre>
+<p class="wp-block-paragraph">What we need to add is publishing message usage <code>SetPublishingId</code> on the messages. This ID should be an incrementing ID that represents a unique identifier for our messages.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go"> for i := 0; i &lt;= 6001; i++ {
+
+  event := Event{
+   Name: "test",
+  }
+  data, err := json.Marshal(event)
+  if err != nil {
+   panic(err)
+  }
+  message := amqp.NewMessage(data)
+  // Set a publishing ID to avoid dupelicate events being sent
+  message.SetPublishingId(int64(i))
+.....</code></pre>
+<p class="wp-block-paragraph">Important to remember is that we cannot use <strong>subentry</strong> and deduplication at this time.</p>
+<p class="wp-block-paragraph">Disable the subentry and rerun the program and you should see that the events inside the stream do not increase after the first run. This is because the RabbitMQ Server is recognizing the publishing ID and not allowing it to be sent again.</p>
+<h3 class="wp-block-heading"><strong>Conclusion &amp; Tips</strong></h3>
+<p class="wp-block-paragraph">Great, at this time we know how to use the Stream Core and the Stream Plugin.</p>
+<p class="wp-block-paragraph">Remember the Stream Plugin is much more performant than Stream Core but requires a few additional steps.</p>
+<p class="wp-block-paragraph">I do recommend when building a real-world example that you have the Payload entities in a shared library that the Publishers and Consumers can all import and use. This helps keep the Marshalling and Unmarshalling of the payloads clean. I <strong>highly recommend using</strong> <strong>Protobuf</strong> to define your events and use them over RabbitMQ. It would be the same thing that we did with our simple Event struct, but with the Proto-generated structs instead.</p>
+<p class="wp-block-paragraph">In this tutorial we do not cover <strong>Super Streams</strong>, this is because they are not yet implemented in the Go SDK. You can follow the progress on <a href="https://github.com/rabbitmq/rabbitmq-stream-go-client/issues/149">GitHub</a>.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>How bad ass does Super Streams not sound?</p></blockquote>
+<p class="wp-block-paragraph">In this tutorial we covered</p>
+<ul class="wp-block-list">
+<li>What streams are in RabbitMQ</li>
+<li>Stream Core vs Stream Plugin</li>
+<li>How to use both in Go</li>
+<li>Subentries and Compression</li>
+<li>Deduplication</li>
+</ul>
+<p class="wp-block-paragraph">All code used in this tutorial can be found on my <a href="https://github.com/percybolmer/rabbitmqstreams-go">GitHub</a>.</p>
+<h3 class="wp-block-heading">Appendix</h3>
+<p class="wp-block-paragraph">Code used: <a href="https://github.com/percybolmer/rabbitmqstreams-go">https://github.com/percybolmer/rabbitmqstreams-go</a></p>
+<p class="wp-block-paragraph">Stream feature matrix: <a href="https://www.rabbitmq.com/stream-core-plugin-comparison.html">https://www.rabbitmq.com/stream-core-plugin-comparison.html</a></p>
+<p class="wp-block-paragraph">RabbitMQCTL: <a href="https://www.rabbitmq.com/rabbitmqctl.8.html">https://www.rabbitmq.com/rabbitmqctl.8.html</a></p>
+<p class="wp-block-paragraph">RabbitMQ Consumption: <a href="https://www.rabbitmq.com/streams.html#consuming">https://www.rabbitmq.com/streams.html#consuming</a></p>
+<p class="wp-block-paragraph">RabbitMQ Data safety: <a href="https://www.rabbitmq.com/streams.html#data-safety">https://www.rabbitmq.com/streams.html#data-safety</a></p>
+<p class="wp-block-paragraph">SuperStreams: <a href="https://github.com/rabbitmq/rabbitmq-stream-go-client/issues/149">https://github.com/rabbitmq/rabbitmq-stream-go-client/issues/149</a></p>    
+</body>
+</html>

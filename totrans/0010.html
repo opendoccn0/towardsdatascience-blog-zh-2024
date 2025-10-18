@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>3 Surprising Use-cases for Branching in Airflow you’ve not seen before</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>3 Surprising Use-cases for Branching in Airflow you’ve not seen before</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/3-surprising-use-cases-for-branching-in-airflow-youve-not-seen-before-058e3cb91ae0">https://towardsdatascience.com/3-surprising-use-cases-for-branching-in-airflow-youve-not-seen-before-058e3cb91ae0</a></blockquote><p class="wp-block-paragraph"/>
+<h2 class="wp-block-heading">Introduction</h2>
+<p class="wp-block-paragraph">How often is it that you’re writing a Data Pipeline and then you wish you could do something <em>contingently?</em> Something that <em>only</em> happens if a set of conditions are satisfied?</p>
+<p class="wp-block-paragraph">Hopefully, not that often! <a href="https://www.getorchestra.io/blog/airflow-added-as-connecto">Airflow</a> has supported this type of functionality via the AirflowBranchPython Operator. Many other workflow <a href="https://getorchestra.io">Orchestra</a>tion tools have followed suit. Prefect have <a href="https://discourse.prefect.io/t/how-can-i-build-conditional-logic-within-a-flow/61">Conditional Flows</a>, Dagster have <a href="https://discuss.dagster.io/t/16757774/i-have-a-graph-with-conditional-branching-the-conditional-br">DyanmicOutput</a>, and in Orchestra we facilitate branching based on status.</p>
+<p class="wp-block-paragraph">This leads us to the most important question: Why?</p>
+<p class="wp-block-paragraph">Why bother at all with branching, thereby making your pipeline more complicated than it needs to be. We’ll see there are actually some pretty incredible use-cases, especially for folks that are looking for a greater amount of automation in their lives.</p>
+<h2 class="wp-block-heading">A quick example of Branching in Airflow</h2>
+<p class="wp-block-paragraph">Before diving in to use-cases, we’ll use the below code as a reference so we can understand how branching works in practice.</p>
+<pre class="wp-block-code"><code>from airflow import DAG
+from airflow.operators.dummy import DummyOperator
+from airflow.operators.python import BranchPythonOperator
+from datetime import datetime
+
+def choose_branch(**kwargs):
+    value = kwargs['ti'].xcom_pull(task_ids='check_value')
+    if value &amp;gt; 10:
+        return 'path_a'
+    else:
+        return 'path_b'
+
+default_args = {
+    'owner': 'airflow',
+    'start_date': datetime(2023, 1, 1),
+    'retries': 1,
+}
+
+dag = DAG('example_branching', default_args=default_args, schedule_interval='@daily')
+
+start = DummyOperator(task_id='start', dag=dag)
+
+check_value = PythonOperator(
+    task_id='check_value',
+    python_callable=lambda: 15,  # Example condition value
+    dag=dag
+)
+
+branch_task = BranchPythonOperator(
+    task_id='branch_task',
+    provide_context=True,
+    python_callable=choose_branch,
+    dag=dag,
+)
+
+path_a = DummyOperator(task_id='path_a', dag=dag)
+path_b = DummyOperator(task_id='path_b', dag=dag)
+
+end = DummyOperator(task_id='end', dag=dag)
+
+start &amp;gt;&amp;gt; check_value &amp;gt;&amp;gt; branch_task &amp;gt;&amp;gt; [path_a, path_b] &amp;gt;&amp;gt; end</code></pre>
+<p class="wp-block-paragraph">The <code>choose_branch</code> button function returns a different value depending on a task value that is stored in an <a href="https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/xcoms.html">xcom</a> (a temporary data store for tasks).</p>
+<p class="wp-block-paragraph">The <code>branch_task</code>is actually a separate task, that invokes a python callable (in this case the <code>choose_branch</code> function). By specifying the variables <code>path_a</code>and <code>path_b</code>, and finally adding these as the possible outputs in array format to the branch_task, Airflow knows how to branch based on the branching logic.</p>
+<h2 class="wp-block-heading">Automating Model Training and Deployment</h2>
+<p class="wp-block-paragraph">Branching is really powerful in the Machine Learning and Data Science world.</p>
+<p class="wp-block-paragraph">Suppose you have a Machine Learning model that needs to be trained every week, because every week you receive new data.</p>
+<p class="wp-block-paragraph">It doesn’t follow you’d want to deploy that model to Production every week as well. You would only want to do this, subject to rigorous testing that you would run post-training; at the very least, satisfying some accuracy benchmarks.</p>
+<p class="wp-block-paragraph"/>
+<h2 class="wp-block-heading">Data Dead Letter Queues</h2>
+<p class="wp-block-paragraph">In software engineering more broadly and specifically in streaming and event-driven architecture we have the concept of <a href="https://en.wikipedia.org/wiki/Dead_letter_queue">dead letter queues</a>.</p>
+<p class="wp-block-paragraph">These are stores of event data that cannot be processed.</p>
+<p class="wp-block-paragraph">In data, we don’t have the equivalent of this. Data that’s badly formatted or not of the right schema simply sits where it is, failing to be processed and potentially causing issues.</p>
+<p class="wp-block-paragraph">Branching can be used to identify files that fail to be processed. If data quality checks fail or a file fails to be processed, a branch can be introduced to write a log of the file path to a temporary table.</p>
+<p class="wp-block-paragraph">Before the next ingestion job, the data pipeline should check the temporary table for unprocessed files. By using branching to contingently store the file paths of files that aren’t processed, data pipelines can efficiently and incrementally process data even when failures occur (this is similar to the <a href="https://docs.databricks.com/en/structured-streaming/query-recovery.html">checkpoint concept</a> in Spark Structured Streaming)</p>
+<h2 class="wp-block-heading">Dynamically changing Resource Allocation</h2>
+<p class="wp-block-paragraph">How annoying is it when processes fail with an out of memory error?</p>
+<p class="wp-block-paragraph">Adding branching based on specific error messages can significantly improve the resilience of existing systems.</p>
+<p class="wp-block-paragraph">For example, your choose branch function could look like this:</p>
+<pre class="wp-block-code"><code>def choose_branch(**kwargs):
+    error_message = kwargs['ti'].xcom_pull(task_ids='check_value')
+    if error_message = "Out of Memory Error":
+        return 'path_a'
+    else:
+        return 'path_b'</code></pre>
+<p class="wp-block-paragraph">In the context of something like EC2, you could then stop the process and modify the instance before starting it again:</p>
+<pre class="wp-block-code"><code>import boto3
+
+ec2 = boto3.client('ec2')
+
+instance_id = 'i-1234567890abcdef0'
+new_instance_type = 't2.large'
+
+# Stop the instance
+ec2.stop_instances(InstanceIds=[instance_id])
+waiter = ec2.get_waiter('instance_stopped')
+waiter.wait(InstanceIds=[instance_id])
+
+# Modify the instance type
+ec2.modify_instance_attribute(InstanceId=instance_id, InstanceType={'Value': new_instance_type})
+
+# Start the instance
+ec2.start_instances(InstanceIds=[instance_id])</code></pre>
+<p class="wp-block-paragraph">The overall DAG is like:</p>
+<pre class="wp-block-code"><code>path_a = DummyOperator
+path_b = RestartAndResizeEC2InstanceAndRunTask
+run_task &amp;gt;&amp;gt; branch_task &amp;gt;&amp;gt; [path_a, path_b] &amp;gt;&amp;gt; end</code></pre>
+<p class="wp-block-paragraph">For bonus points, you could even wrap this pattern in a python decorator to essentially implement automatic retries with conditional / branching instance management in the task itself!</p>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">Branching and Conditionality is a powerful feature of many Workflow Orchestration tools. With Machine Learning and Generative AI are taking centre stage, data teams will increase focus on automating these processes.</p>
+<p class="wp-block-paragraph">Many of these processes require branching. Understanding model deployment and monitoring lifecycles is not deterministic, and branching is key to ensuring this process can be automated.</p>
+<p class="wp-block-paragraph">Similarly, machine learning models and fine-tuning jobs require various amounts of computation and resource. Based on the data received, Data Pipelines should be able to adapt in real-time to provision relevant services where auto-scaling is not an option.</p>
+<p class="wp-block-paragraph">At the very least, Data Teams should be aware of these features and how important they will become for Machine Learning and AI! 🚀</p>    
+</body>
+</html>

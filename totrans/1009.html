@@ -1,0 +1,264 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Sklean Tutorial: Module 5</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Sklean Tutorial: Module 5</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/sklean-tutorial-module-5-b30e08a4c746">https://towardsdatascience.com/sklean-tutorial-module-5-b30e08a4c746</a></blockquote>
+
+<p class="wp-block-paragraph">This is the fifth post in my scikit-learn tutorial series. If you didn’t catch them, I strongly recommend my first four posts; it’ll be way easier to follow along.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://mocquin.medium.com/list/2e46a0e06b39"><strong>Sklearn tutorial</strong></a></p></blockquote>
+<p class="wp-block-paragraph">This module introduces <strong>decision trees</strong>. As we’ll see, decision trees are a type of supervised learning algorithm that works by recursively splitting the data based on threshold/feature couples, creating a nested structure like a tree. The leaves of the tree represent the prediction of the model.</p>
+<p class="wp-block-paragraph"><em><strong>Personal Disclaimer</strong>: When I first started the scikit-learn tutorial, I had never encountered decision trees. At best, I’d read that term here and there but had absolutely no idea what it meant. So I was kind of curious about what decision trees were and afraid it would be more complex and harder to understand than other models I already knew, like linear regression models and support vector machines. <strong>But it turns out, decision trees are actually way simpler and easier to understand! And they are powerful!</strong></em></p>
+
+<p class="wp-block-paragraph">We’ll discover how decision trees work first using a very simple example of a <strong>regression problem with a 1d dataset and the MSE loss function,</strong> and then a <strong>2D dataset for classification with the Gini and Entropy impurity functions</strong>. The idea is to understand the concept of how decision trees grow, and what are the differences between a regression and a classification. It is then easy to extrapolate the way they work to higher dimension problems. Finally we’ll see <strong>some hyperparameters decision trees expose</strong>.</p>
+<p class="wp-block-paragraph"><em>All images by author.</em></p>
+<h2 class="wp-block-heading"><strong>Decision Tree for 1D Regression (with MSE)</strong></h2>
+<p class="wp-block-paragraph">In order to understand and grasp the overall logic behind decision trees, we’ll use a simple example of 1D regression, using DecisionTreeRegressor.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">%matplotlib qt
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.tree import DecisionTreeRegressor, plot_tree
+
+np.random.seed(42)
+X = np.sort(5 * np.random.rand(80, 1), axis=0)
+y = np.sin(X).ravel() + np.random.normal(0, 0.1, X.shape[0])
+plt.figure(figsize=(12, 6))
+plt.scatter(X, y, s=20, edgecolor="black", c="darkorange", label="data")
+plt.title("Data to it")
+plt.xlabel("X")
+plt.ylabel("target")
+plt.legend()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="faf9f8" data-has-transparency="true" style="--dominant-color: #faf9f8;" decoding="async" width="1694" height="602" class="wp-image-315678 has-transparency" src="../Images/9e0bb43acdb2bf7fec12cfa6a124b07a.png" alt="The 1D dataset we want to fit using decision tree regression." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1Kud3ZiWlRMYfrolZteH0kw.png 1694w, https://towardsdatascience.com/wp-content/uploads/2024/01/1Kud3ZiWlRMYfrolZteH0kw-300x107.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1Kud3ZiWlRMYfrolZteH0kw-1024x364.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1Kud3ZiWlRMYfrolZteH0kw-768x273.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1Kud3ZiWlRMYfrolZteH0kw-1536x546.png 1536w" sizes="(max-width: 1694px) 100vw, 1694px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1Kud3ZiWlRMYfrolZteH0kw.png"/><figcaption class="wp-element-caption">The 1D dataset we want to fit using decision tree regression.</figcaption></figure>
+<p class="wp-block-paragraph">Our goal is to create a regression model that fits the 1D dataset using a decision tree approach. In this 1D feature example, the overall approach follows these steps:</p>
+<ul class="wp-block-list">
+<li>Try all possible threshold values in the X-space that split the dataset into 2 sub-datasets: the "left" dataset for samples where X &lt; threshold and the "right" dataset where threshold &lt; X.</li>
+<li>Associate the prediction value of the left dataset as the mean of that subset, and the prediction value of the right dataset as the mean of that dataset.</li>
+<li>Based on a criterion that translates how well the left and right means "fit" the corresponding target values, select the best threshold.</li>
+<li>This creates 2 new datasets. Apply the same procedure to each dataset separately until the mean of the subdataset "fits" enough the target samples.</li>
+</ul>
+<p class="wp-block-paragraph">Let’s see how that works out with a single iteration: to do this, we set the max depth of the decision tree to 1, meaning a single split is done from the root of the tree – the node that contains the whole dataset.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">X_test = np.arange(0.0, 5.0, 0.01)[:, np.newaxis]
+
+def plot_decision_regression(max_depth=1):
+    regressor = DecisionTreeRegressor(max_depth=max_depth)
+    regressor.fit(X, y)
+
+    # Generate test data for plotting the regression line
+    y_pred = regressor.predict(X_test)
+
+    # Plot the Decision Tree regression result and structure
+    fig, axes = plt.subplots(1,2,figsize=(12, 6))
+
+    # Plot the regression result on the left
+    axes[0].scatter(X, y, s=20, edgecolor="black", c="darkorange", label="data")
+    axes[0].plot(X_test, y_pred, color="cornflowerblue", label="prediction")
+    axes[0].set_title("Decision Tree Regression")
+    axes[0].set_xlabel("X")
+    axes[0].set_ylabel("target")
+    axes[0].legend()
+
+    # Plot the Decision Tree structure on the right
+    plot_tree(regressor, filled=True, feature_names=["X"], ax=axes[1])
+    axes[1].set_title(f"Decision Tree Structure")
+    fig.suptitle(f'Decision tree regressor with max depth={max_depth}')
+
+    # Show the combined plot
+    fig.tight_layout()
+    return fig, axes, regressor
+
+fig, axes, dtr = plot_decision_regression()
+axes[0].axvline(dtr.tree_.threshold[0], color="gray", linestyle="--")</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1e9e2" data-has-transparency="true" style="--dominant-color: #f1e9e2;" decoding="async" width="2074" height="690" class="wp-image-315679 has-transparency" src="../Images/9570c63ada8203fbfa7bc6bdbd95cdbd.png" alt="Left: The decision tree predictions as a function of x, with a single depth. Right: the structure of the corresponding decision tree. The threshold is 3.186, the left prediction is 0.611 and right is -0.754." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1CdWV0E7yV_H0T6yDHqGg9w.png 2074w, https://towardsdatascience.com/wp-content/uploads/2024/01/1CdWV0E7yV_H0T6yDHqGg9w-300x100.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1CdWV0E7yV_H0T6yDHqGg9w-1024x341.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1CdWV0E7yV_H0T6yDHqGg9w-768x256.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1CdWV0E7yV_H0T6yDHqGg9w-1536x511.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/01/1CdWV0E7yV_H0T6yDHqGg9w-2048x681.png 2048w" sizes="(max-width: 2074px) 100vw, 2074px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1CdWV0E7yV_H0T6yDHqGg9w.png"/><figcaption class="wp-element-caption">Left: The decision tree predictions as a function of x, with a single depth. Right: the structure of the corresponding decision tree. The threshold is 3.186, the left prediction is 0.611 and right is -0.754.</figcaption></figure>
+<p class="wp-block-paragraph">This plot shows how the data is split into 2 subsets, the left and right subset based on the threshold value of 3.186. The mean value associated with the left subset is the mean of the corresponding samples, which is 0.611, and -0.754 for the right subset. These "approximations" of the real data are not perfect, and this imperfection is translated by the squared error between the sample values and the mean.</p>
+<h3 class="wp-block-heading"><strong>The MSE Loss Function</strong></h3>
+<p class="wp-block-paragraph">Under the hood, sklearn found that the best value to split was the threshold of 3.186, according to the (weighted) mean squared error of the left and right subsets. Mathematically, the model finds the solution to:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f5f5" data-has-transparency="false" style="--dominant-color: #f5f5f5;" loading="lazy" decoding="async" width="1502" height="140" class="wp-image-315680 not-transparent" src="../Images/03c28cdb3c1a12868103badb986f329b.png" alt="The loss function that is used to select the best threshold., computed as a weighted MSE of the left and right dataset for the candidate threshold." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1tcjZit6dl3zdrB6vYeMiDQ.png 1502w, https://towardsdatascience.com/wp-content/uploads/2024/01/1tcjZit6dl3zdrB6vYeMiDQ-300x28.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1tcjZit6dl3zdrB6vYeMiDQ-1024x95.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1tcjZit6dl3zdrB6vYeMiDQ-768x72.png 768w" sizes="auto, (max-width: 1502px) 100vw, 1502px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1tcjZit6dl3zdrB6vYeMiDQ.png"/><figcaption class="wp-element-caption">The loss function that is used to select the best threshold., computed as a weighted MSE of the left and right dataset for the candidate threshold.</figcaption></figure>
+<p class="wp-block-paragraph">In other words, it finds the x-threshold value that minimizes the sum of the left and right mean-squared error:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="false" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="1476" height="150" class="wp-image-315681 not-transparent" src="../Images/e161effbfe1bd059b937b93f51fea138.png" alt="Another way to write the optimisation of the threshold using MSE." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1anWv56zfgqs1o4uUHfnrAQ.png 1476w, https://towardsdatascience.com/wp-content/uploads/2024/01/1anWv56zfgqs1o4uUHfnrAQ-300x30.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1anWv56zfgqs1o4uUHfnrAQ-1024x104.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1anWv56zfgqs1o4uUHfnrAQ-768x78.png 768w" sizes="auto, (max-width: 1476px) 100vw, 1476px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1anWv56zfgqs1o4uUHfnrAQ.png"/><figcaption class="wp-element-caption">Another way to write the optimisation of the threshold using MSE.</figcaption></figure>
+<p class="wp-block-paragraph">Once this optimal threshold is found, the left and right datasets are stored in new nodes of the decision tree.</p>
+<p class="wp-block-paragraph">In the right plot, we can see the structure of the decision tree that represents how the split was done and what the new nodes are. This is done using a plotting helper function from sklearn.</p>
+<p class="wp-block-paragraph">At this point, we can say that the model is not very good at learning the data: it underfits a lot. To allow the model to "fit more," we can add an additional depth or "step" to the decision tree. The idea is to apply the exact same procedure that was applied to the root node (the original whole dataset) to both left and right subsets. This means that new sub-left and sub-right nodes are going to be created for both left and right nodes.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">fig, axes, dtr = plot_decision_regression(2)
+axes[0].axvline(dtr.tree_.threshold[0], color="gray", linestyle="--", alpha=0.5)
+axes[0].axvline(dtr.tree_.threshold[1], color="gray", linestyle="--")
+axes[0].axvline(dtr.tree_.threshold[4], color="gray", linestyle="--")</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f0ec" data-has-transparency="true" style="--dominant-color: #f4f0ec;" loading="lazy" decoding="async" width="2366" height="672" class="wp-image-315682 has-transparency" src="../Images/aa07afef6ddfa9d121c5ed6cb77fec6d.png" alt="Decision tree regression with 2 depth levels. There are 4 leaves, each with a different prediction computed as the mean of the samples in the corresponding leave. The first threshold/split is still visible." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1_jPQYg_I0t4Gngw_LkMxKQ.png 2366w, https://towardsdatascience.com/wp-content/uploads/2024/01/1_jPQYg_I0t4Gngw_LkMxKQ-300x85.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1_jPQYg_I0t4Gngw_LkMxKQ-1024x291.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1_jPQYg_I0t4Gngw_LkMxKQ-768x218.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1_jPQYg_I0t4Gngw_LkMxKQ-1536x436.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/01/1_jPQYg_I0t4Gngw_LkMxKQ-2048x582.png 2048w" sizes="auto, (max-width: 2366px) 100vw, 2366px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1_jPQYg_I0t4Gngw_LkMxKQ.png"/><figcaption class="wp-element-caption">Decision tree regression with 2 depth levels. There are 4 leaves, each with a different prediction computed as the mean of the samples in the corresponding leave. The first threshold/split is still visible.</figcaption></figure>
+<p class="wp-block-paragraph">We can see that the previous left mean value of 0.611 is now split into 2 new subsets with mean values of 0.687 on the left of the threshold 2.612 and 0.231 on the right. Similarly, the previous right mean value of -0.754 is now split on the left with mean values of -0.419 on the left of the threshold 3.901 and -0.932 on the right.</p>
+<p class="wp-block-paragraph">Note that where the mean squared error at depth 1 was about 0.1, they are now about 0.03, which means the model fits the data better – which can be seen visually with the regression line.</p>
+<p class="wp-block-paragraph">We can now repeat the same procedure by adding a new depth level to the model:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">_ = plot_decision_regression(3)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f4f3" data-has-transparency="true" style="--dominant-color: #f6f4f3;" loading="lazy" decoding="async" width="2336" height="764" class="wp-image-315683 has-transparency" src="../Images/9b8a0cf97f07fd00304220542b95a11a.png" alt="Decision tree with 3 depth levels. As the number of max depth increases, the model has more discrete predictions, the leaves have fewer samples, and the MSE in each leave decreases." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/11rIfooU1naS3QnTpHiNVzA.png 2336w, https://towardsdatascience.com/wp-content/uploads/2024/01/11rIfooU1naS3QnTpHiNVzA-300x98.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/11rIfooU1naS3QnTpHiNVzA-1024x335.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/11rIfooU1naS3QnTpHiNVzA-768x251.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/11rIfooU1naS3QnTpHiNVzA-1536x502.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/01/11rIfooU1naS3QnTpHiNVzA-2048x670.png 2048w" sizes="auto, (max-width: 2336px) 100vw, 2336px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/11rIfooU1naS3QnTpHiNVzA.png"/><figcaption class="wp-element-caption">Decision tree with 3 depth levels. As the number of max depth increases, the model has more discrete predictions, the leaves have fewer samples, and the MSE in each leave decreases.</figcaption></figure>
+<p class="wp-block-paragraph">As expected, increasing the max depth of the model increased the "fitting" performance. You can now see how max_depth acts like a hyperparameter to control the complexity of the model. Setting the max depth to a (relatively) big value of 6 will make the model overfit: since the number of leaves grows exponentially with the depth, overfitting can appear very quickly:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">_ = plot_decision_regression(6)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f3f3" data-has-transparency="true" style="--dominant-color: #f4f3f3;" loading="lazy" decoding="async" width="2380" height="758" class="wp-image-315684 has-transparency" src="../Images/c61c9f411a5bd971cee08b120eb1c2c2.png" alt="With max depth of 6, the tree can grow deeply and create many leaves." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1ROOmFq96TCYSpSZHIMopVA.png 2380w, https://towardsdatascience.com/wp-content/uploads/2024/01/1ROOmFq96TCYSpSZHIMopVA-300x96.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1ROOmFq96TCYSpSZHIMopVA-1024x326.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1ROOmFq96TCYSpSZHIMopVA-768x245.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1ROOmFq96TCYSpSZHIMopVA-1536x489.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/01/1ROOmFq96TCYSpSZHIMopVA-2048x652.png 2048w" sizes="auto, (max-width: 2380px) 100vw, 2380px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1ROOmFq96TCYSpSZHIMopVA.png"/><figcaption class="wp-element-caption">With max depth of 6, the tree can grow deeply and create many leaves.</figcaption></figure>
+<p class="wp-block-paragraph">The following gif shows how the tree grows and the regression evolves as the max depth increases, from 1 to 20:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f3f0" data-has-transparency="false" style="--dominant-color: #f7f3f0;" loading="lazy" decoding="async" width="1200" height="600" class="wp-image-315685 not-transparent" src="../Images/9c7b0edf5687072a92795def1eed4162.png" alt="This gif shows how the tree grows as the max depth increases. The max depth parameter is interesting because it allows to control and show how a deep decision tree grows." data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1pLTGBTxHL71WSIuiGIdrcQ.gif"/><figcaption class="wp-element-caption">This gif shows how the tree grows as the max depth increases. The max depth parameter is interesting because it allows to control and show how a deep decision tree grows.</figcaption></figure>
+<p class="wp-block-paragraph">As you can see, increasing the max depth increases the number of leaves, hence the number of "constant sections" equal to the mean of the samples in this section. At some point, some branches stop growing because there is only one or two samples in the leaves, and so some branches will be bigger. At a depth of 12, the tree is said to be "fully" grown, when increasing the max depth does not change the final structure.</p>
+<p class="wp-block-paragraph">Finally, notice that when creating new leaves/splits, existing thresholds are kept and not modified: for example, the first split at x=3.186 is kept all along.</p>
+<p class="wp-block-paragraph">Before moving to a more complex example, let’s review how the threshold value is selected at each step. As mentioned above, the model selects the threshold that leads to the 2 best-fitting left and right nodes. Internally, the tested thresholds are all the sample values.</p>
+<p class="wp-block-paragraph">The following reproduces the way splits are computed and tested, and we can visualize this process for the first split:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fbf3f3" data-has-transparency="false" style="--dominant-color: #fbf3f3;" loading="lazy" decoding="async" width="1280" height="600" class="wp-image-315686 not-transparent" src="../Images/4ea035fafbd4fa040fb08433a94377c5.png" alt="The left loss represents the error between the samples and the left mean, similarly for the right loss. We can see that the different thresholds lead to a different loss, and the best split selected is the one with the smallest loss." data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1tSEG7wxWSCUWVdbHXsCQTw.gif"/><figcaption class="wp-element-caption">The left loss represents the error between the samples and the left mean, similarly for the right loss. We can see that the different thresholds lead to a different loss, and the best split selected is the one with the smallest loss.</figcaption></figure>
+<p class="wp-block-paragraph">This way, we can see that a loss score is associated with each possible split, and the split with the smallest loss is selected. Remember that this procedure is applied for each node recursively, so the next step is then to apply it to the left node, and then also to the right node.</p>
+<p class="wp-block-paragraph">And that is it; decision trees are as simple as that. The important concept to understand is that at each step (or node), the best threshold that splits the data into 2 new nodes is found, and the process is applied recursively. The "best" threshold is computed by minimizing the error between the actual value of the training samples and the corresponding prediction given by the mean of the samples in the node.</p>
+<p class="wp-block-paragraph">In the case of classification, the approach is pretty similar. Let’s consider a 1D feature and a binary target class. So for each sample x corresponds a 0/1 target class. Again, the best split is found by trying all possible values in the x feature, but we cannot use the MSE to quantify how good a split is since now y is not a continuous variable but a binary class. Instead, we have to use another metric that quantifies how well the nodes are "separated" into one class or the other. In other words, the objective is to have nodes that only contain one kind of target class. Such a metric is the Gini Impurity or Entropy – don’t worry too much about them, just remember that they act as MSE but for class targets instead of continuous targets. We’ll see a complete example below.</p>
+<p class="wp-block-paragraph">In the end, the approach for decision trees, whether it is for regression or classification, is really the same: only the metric used to select the best split is used (for example, MSE for regression and Gini for classification).</p>
+<h2 class="wp-block-heading"><strong>Decision Tree for 2D Classification</strong></h2>
+<p class="wp-block-paragraph">In the previous section, we saw the example of a 1D regression, where we used a 1D feature data X to fit a continuous target value y. In this second example, we are going to see a 2D example for a classification problem: so we have 2 input features X1 and X2, and a discrete target variable y, with only 2 levels for now, so let’s say 0 and 1 (or True/False if you will).</p>
+<p class="wp-block-paragraph">The algorithm’s approach is immensely similar to the previous example:</p>
+<ul class="wp-block-list">
+<li>at each node, find the best split to separate the current dataset into 2 subsets (the "left" and "right").</li>
+<li>Apply recursively to each subnode.</li>
+</ul>
+<p class="wp-block-paragraph">The difference here will be:</p>
+<ul class="wp-block-list">
+<li>We have a classification problem and not a regression problem, so we’ll use a classification metric to compute how well a threshold separates the dataset into a "True" subset and a "False" subset.</li>
+<li>We have 2 features X1 and X2: the idea is simply to try all possible thresholds for X1 AND all possible thresholds for X2, and keep the best one of all.</li>
+</ul>
+<p class="wp-block-paragraph">Let’s first quickly review the Gini Impurity metric, which quantifies how well a dataset is separated into 2 subsets.</p>
+<h3 class="wp-block-heading">Gini Impurity Loss Function</h3>
+<p class="wp-block-paragraph">The Gini impurity of a categorical dataset measures how often a randomly chosen element would be incorrectly labeled if it were labeled randomly and independently according to the distribution of labels in the set. In other words, it computes the accuracy of the following algorithm:</p>
+<ul class="wp-block-list">
+<li>Select a sample at random.</li>
+<li>Compute the probability of randomly sampling a sample from all classes: that is n_i/n.</li>
+<li>Compute the probability to mislabel it: meaning "combine" the probability to select from class i, and the probability to affect to class j!=i.</li>
+</ul>
+<p class="wp-block-paragraph">Let’s consider i=1..N categories, and pi=ni/n the corresponding frequencies in a dataset of nn elements. The probability of randomly selecting a sample of category ii is pipi​, and the probability of randomly mislabeling it is 1−pi​. For a single category, the probability of randomly selecting and randomly mislabeling is then pi(1−pi). The Gini impurity is then the sum of such probability for all categories:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="false" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="1598" height="144" class="wp-image-315687 not-transparent" src="../Images/a7c3e9623bdb9367b348dfadab8f9a00.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1cpXxHXk0Rh49DacwA86VAg.png 1598w, https://towardsdatascience.com/wp-content/uploads/2024/01/1cpXxHXk0Rh49DacwA86VAg-300x27.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1cpXxHXk0Rh49DacwA86VAg-1024x92.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1cpXxHXk0Rh49DacwA86VAg-768x69.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1cpXxHXk0Rh49DacwA86VAg-1536x138.png 1536w" sizes="auto, (max-width: 1598px) 100vw, 1598px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1cpXxHXk0Rh49DacwA86VAg.png"/></figure>
+<p class="wp-block-paragraph">Another way to see the Gini impurity is as follows: for a given dataset DD with N classes, the Gini impurity can be between:</p>
+<ul class="wp-block-list">
+<li>Perfectly determined: If all samples belong to a single class, the probabilities are 0 for all labels except one, and 1 for that label; hence the Gini impurity is</li>
+</ul>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f9f9" data-has-transparency="false" style="--dominant-color: #f9f9f9;" loading="lazy" decoding="async" width="1326" height="90" class="wp-image-315688 not-transparent" src="../Images/27538baa6771eeacf6a832e15359cf9e.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1kHIAAyTm2hv7cByuSZOvXQ.png 1326w, https://towardsdatascience.com/wp-content/uploads/2024/01/1kHIAAyTm2hv7cByuSZOvXQ-300x20.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1kHIAAyTm2hv7cByuSZOvXQ-1024x70.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1kHIAAyTm2hv7cByuSZOvXQ-768x52.png 768w" sizes="auto, (max-width: 1326px) 100vw, 1326px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1kHIAAyTm2hv7cByuSZOvXQ.png"/></figure>
+<ul class="wp-block-list">
+<li>Perfectly uniformly distributed: If all labels are uniformly distributed, all probabilities are the same, and the Gini impurity is</li>
+</ul>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f9f9" data-has-transparency="false" style="--dominant-color: #f9f9f9;" loading="lazy" decoding="async" width="1428" height="154" class="wp-image-315689 not-transparent" src="../Images/4cb9c0f0682d095ee0dfc332d0d97a96.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1zCwxgSpCWNtVWuUvTihOPg.png 1428w, https://towardsdatascience.com/wp-content/uploads/2024/01/1zCwxgSpCWNtVWuUvTihOPg-300x32.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1zCwxgSpCWNtVWuUvTihOPg-1024x110.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1zCwxgSpCWNtVWuUvTihOPg-768x83.png 768w" sizes="auto, (max-width: 1428px) 100vw, 1428px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1zCwxgSpCWNtVWuUvTihOPg.png"/></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="fbfbfb" data-has-transparency="false" style="--dominant-color: #fbfbfb;" loading="lazy" decoding="async" width="1814" height="232" class="wp-image-315690 not-transparent" src="../Images/802abd7ca71c202326689869cb5f70ce.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1TMvvqYe7nnleQ3IWXFRz5Q.png 1814w, https://towardsdatascience.com/wp-content/uploads/2024/01/1TMvvqYe7nnleQ3IWXFRz5Q-300x38.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1TMvvqYe7nnleQ3IWXFRz5Q-1024x131.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1TMvvqYe7nnleQ3IWXFRz5Q-768x98.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1TMvvqYe7nnleQ3IWXFRz5Q-1536x196.png 1536w" sizes="auto, (max-width: 1814px) 100vw, 1814px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1TMvvqYe7nnleQ3IWXFRz5Q.png"/></figure>
+<p class="wp-block-paragraph">So for binary class, the Gini impurity of a perfectly uniform distribution is 1−0.5=0.51−0.5=0.5, and for a perfectly sorted one, it is 0.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f4" data-has-transparency="false" style="--dominant-color: #f4f4f4;" loading="lazy" decoding="async" width="1826" height="118" class="wp-image-315691 not-transparent" src="../Images/63d25509edcbeeeb93cecc9a41cb10af.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1o4cqZe-29g9KMn8nodnZxg.png 1826w, https://towardsdatascience.com/wp-content/uploads/2024/01/1o4cqZe-29g9KMn8nodnZxg-300x19.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1o4cqZe-29g9KMn8nodnZxg-1024x66.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1o4cqZe-29g9KMn8nodnZxg-768x50.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1o4cqZe-29g9KMn8nodnZxg-1536x99.png 1536w" sizes="auto, (max-width: 1826px) 100vw, 1826px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1o4cqZe-29g9KMn8nodnZxg.png"/></figure>
+<p class="wp-block-paragraph">You can compare this to the loss function used for regression:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f2" data-has-transparency="false" style="--dominant-color: #f2f2f2;" loading="lazy" decoding="async" width="1820" height="102" class="wp-image-315692 not-transparent" src="../Images/36e3a4e98c9418fc908258a18638bb1c.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1pfQ5CEYlCTrD6lrmwD75Ig.png 1820w, https://towardsdatascience.com/wp-content/uploads/2024/01/1pfQ5CEYlCTrD6lrmwD75Ig-300x17.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1pfQ5CEYlCTrD6lrmwD75Ig-1024x57.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1pfQ5CEYlCTrD6lrmwD75Ig-768x43.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1pfQ5CEYlCTrD6lrmwD75Ig-1536x86.png 1536w" sizes="auto, (max-width: 1820px) 100vw, 1820px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1pfQ5CEYlCTrD6lrmwD75Ig.png"/></figure>
+<h3 class="wp-block-heading"><strong>Entropy loss function</strong></h3>
+<p class="wp-block-paragraph">Another loss function worth mentioning is the entropy, also called log-loss. It does pretty much the same thing as the Gini impurity: it quantifies how well a dataset is "sorted" or not.</p>
+<p class="wp-block-paragraph">It is expressed as:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f9f9" data-has-transparency="false" style="--dominant-color: #f9f9f9;" loading="lazy" decoding="async" width="1818" height="128" class="wp-image-315693 not-transparent" src="../Images/9add02cffa132d0ff4af67ee3fdcc624.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1DRprfJAWZUi3N3i2rU12Tg.png 1818w, https://towardsdatascience.com/wp-content/uploads/2024/01/1DRprfJAWZUi3N3i2rU12Tg-300x21.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1DRprfJAWZUi3N3i2rU12Tg-1024x72.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1DRprfJAWZUi3N3i2rU12Tg-768x54.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1DRprfJAWZUi3N3i2rU12Tg-1536x108.png 1536w" sizes="auto, (max-width: 1818px) 100vw, 1818px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1DRprfJAWZUi3N3i2rU12Tg.png"/></figure>
+<p class="wp-block-paragraph">And the loss for choosing the best split is:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f2" data-has-transparency="false" style="--dominant-color: #f2f2f2;" loading="lazy" decoding="async" width="1820" height="130" class="wp-image-315694 not-transparent" src="../Images/8d5627cf4ca9423a2d7a3072bb87b18c.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1rFEpfBcOfC73lprNZhqvyQ.png 1820w, https://towardsdatascience.com/wp-content/uploads/2024/01/1rFEpfBcOfC73lprNZhqvyQ-300x21.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1rFEpfBcOfC73lprNZhqvyQ-1024x73.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1rFEpfBcOfC73lprNZhqvyQ-768x55.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1rFEpfBcOfC73lprNZhqvyQ-1536x110.png 1536w" sizes="auto, (max-width: 1820px) 100vw, 1820px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1rFEpfBcOfC73lprNZhqvyQ.png"/></figure>
+<h3 class="wp-block-heading"><strong>A 2D classification example</strong></h3>
+<p class="wp-block-paragraph">Let’s review the process of how a decision is built in the case of a 2D classification problem.</p>
+<p class="wp-block-paragraph">The following plot shows how all possible thresholds are tested for both features X1 and X2. Once they all have been tested, the best one is picked as having the lowest impurity. Then the dataset is split according to that threshold for that feature: so remember that a split only splits the dataset "along" one feature with one threshold, not several at the same time. On the other hand, the next split could be on any feature, depending on which one provides the best split.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="faf9f9" data-has-transparency="false" style="--dominant-color: #faf9f9;" loading="lazy" decoding="async" width="1280" height="600" class="wp-image-315695 not-transparent" src="../Images/239ad094129ae20ccd6857aeb6b13811.png" alt="In a 2d case, we have 2 features to test with thresholds. The best split is done on the best threshold of all tested features." data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/11zVbx6iLpuk8eCHXpxD4eg.gif"/><figcaption class="wp-element-caption">In a 2d case, we have 2 features to test with thresholds. The best split is done on the best threshold of all tested features.</figcaption></figure>
+<p class="wp-block-paragraph">Now let’s see an actual sklearn decision tree classifier grow, and the corresponding predictions for a more complex dataset:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">%matplotlib qt
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import make_classification
+from sklearn.tree import DecisionTreeClassifier
+from sklearn import tree
+from sklearn.datasets import make_circles, make_classification, make_moons
+
+X, y = make_moons(n_samples=100, noise=0.5, random_state=0)
+
+def plot_decision_boundaries(depth):
+    tree_model = DecisionTreeClassifier(random_state=42, max_depth=depth)
+    tree_model.fit(X, y)
+
+    fig = plt.figure(figsize=(12, 6))
+
+    ax = plt.subplot(1, 2, 1)
+    ax.set_title('Decision tree classification')
+    ax.scatter(X[:, 0], X[:, 1], c=y, cmap='viridis', edgecolors='k', s=100, label="data")
+
+    plot_step = 0.01
+    x_min, x_max = X[:, 0].min() - 1, X[:, 0].max() + 1
+    y_min, y_max = X[:, 1].min() - 1, X[:, 1].max() + 1
+    xx, yy = np.meshgrid(np.arange(x_min, x_max, plot_step), np.arange(y_min, y_max, plot_step))
+    Z = tree_model.predict(np.c_[xx.ravel(), yy.ravel()])
+    Z = Z.reshape(xx.shape)
+    ax.contourf(xx, yy, Z, alpha=0.3, cmap='viridis')
+    ax.set_xlabel('Feature X1')
+    ax.set_ylabel('Feature X2')
+
+    ax = plt.subplot(1, 2, 2)
+    tree.plot_tree(tree_model, filled=True, feature_names=['Feature 0', 'Feature 1'], class_names=['Class 0', 'Class 1'])
+    ax.set_title('Decision Tree Structure')
+    fig.suptitle(f'Deicision tree classifier for 2D feature with max_depth={depth}')
+    fig.tight_layout()
+    return fig</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="e5e3da" data-has-transparency="false" style="--dominant-color: #e5e3da;" loading="lazy" decoding="async" width="1200" height="600" class="wp-image-315696 not-transparent" src="../Images/7d0670039628db83b7345a65e84eb37e.png" alt="This gif shows how a decision tree for classification grows as the max depth increases. Notice that at some point the leaves are perfectly &quot;pure&quot;, meaning there is only 1 type of target, so the branch stops growing." data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1ZozskkFCFt6biaMJvNgnhQ.gif"/><figcaption class="wp-element-caption">This gif shows how a decision tree for classification grows as the max depth increases. Notice that at some point the leaves are perfectly "pure", meaning there is only 1 type of target, so the branch stops growing.</figcaption></figure>
+<h2 class="wp-block-heading"><strong>Underfitting, Overfitting, and Regularization of Decision Trees</strong></h2>
+<p class="wp-block-paragraph">Just like any other supervised models, decision trees are subject to overfitting and underfitting. And, like other models, decision trees expose hyperparameters that enable us to control the model complexity, so we can find that sweet spot between underfitting and overfitting.</p>
+<p class="wp-block-paragraph">We already saw one hyperparameter that controls the model’s complexity, which is the <strong>maximum depth</strong> allowed. As we saw, the more allowed depths, the more the tree can be specific and create very small regions. At some point, we clearly see that adding depth level makes the tree "learn" the noise. On the other hand, keeping the maximum depth very small only allows a few regions, and so the model doesn’t have the complexity to learn the data’s overall shape.</p>
+<p class="wp-block-paragraph">Another hyperparameter we briefly overviewed is the <strong>criteria-</strong> or metric- used to select the best split. For regression, we only saw the Mean Squared Error (MSE), but other criteria exist like the Median Absolute Error (MAE), which is the average distance (L1 norm) to the median. For classification, we saw two possible criteria: the Gini impurity and the Log-Loss/Entropy.</p>
+<p class="wp-block-paragraph">When creating new splits, we can impose a check and stop the splitting of a node if that node has just a few numbers of samples in it. Using the <strong>min_samples_split</strong> hyperparameter, we can specify down to how small we allow a node to be split. By default, this hyperparameter is equal to 2, which means that a node will be split only if it has at least 2 samples. So in this case, the default value means more or less that we can grow the tree down to leaves with a single sample. Using a bigger value means that the tree will stop earlier, effectively limiting its complexity. Note that sklearn also allows specifying the number of samples as a percentage of the total number of samples. So, for example, min_samples_split=0.02 means that a node with less than 2% of the total number of samples will not be split.</p>
+<p class="wp-block-paragraph">Another similar hyperparameter is <strong>min_samples_leaf</strong>, which controls the minimum number of samples a leaf can have. If a split would create nodes with less than that number, the split is aborted, and the branch stops growing. Like min_samples_split, we can also specify that number using a floating value between 0.0 and 1.0 to specify as a percentage of the total number of samples.</p>
+<p class="wp-block-paragraph">Other hyperparameters allow limiting, for example, the number of features to test for finding the best split or limiting the total number of leaves.</p>
+<p class="wp-block-paragraph">Let’s see a quick example with the same classification problem, but by playing around with some hyperparameters.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">fig, axes = plt.subplots(3, 4, figsize=(18, 12))
+X, y = make_moons(n_samples=100, noise=0.5, random_state=0)
+
+def plot_decision_boundaries(ax1, ax2, max_depth=None, min_samples_split=2, min_samples_leaf=1):
+    tree_model = DecisionTreeClassifier(
+        random_state=42,
+        max_depth=max_depth, 
+        min_samples_split=min_samples_split, 
+        min_samples_leaf=min_samples_leaf
+    )
+    tree_model.fit(X, y)
+
+    ax1.set_title('Decision tree classification')
+    ax1.scatter(X[:, 0], X[:, 1], c=y, cmap='viridis', edgecolors='k', s=100, label="data")
+
+    plot_step = 0.01
+    x_min, x_max = X[:, 0].min() - 1, X[:, 0].max() + 1
+    y_min, y_max = X[:, 1].min() - 1, X[:, 1].max() + 1
+    xx, yy = np.meshgrid(np.arange(x_min, x_max, plot_step), np.arange(y_min, y_max, plot_step))
+    Z = tree_model.predict(np.c_[xx.ravel(), yy.ravel()])
+    Z = Z.reshape(xx.shape)
+    ax1.contourf(xx, yy, Z, alpha=0.3, cmap='viridis')
+    tree.plot_tree(tree_model, filled=True, feature_names=['Feature 0', 'Feature 1'], class_names=['Class 0', 'Class 1'], ax=ax2)
+    ax2.set_title('Decision Tree Structure')
+
+hyperparams = [
+    (None, 2, 1, "Baseline"),
+    (3, 2, 1, "max_depth=3"),
+    (5, 2, 1, "max_depth=5"),
+    (None, 5, 1, "min_samples_split=5"),
+    (None, 10, 1, "min_samples_split=10"),
+    (None, 2, 10, "min_samples_leaf=10"),
+]
+
+for i, tup in enumerate(hyperparams):
+    ax1 = axes.flatten()[i*2]
+    ax2 = axes.flatten()[i*2+1]
+    plot_decision_boundaries(ax1, ax2, *tup[:-1])
+    ax1.set_title(tup[-1])
+fig.tight_layout()
+</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="e0ded9" data-has-transparency="true" style="--dominant-color: #e0ded9;" loading="lazy" decoding="async" width="2520" height="1364" class="wp-image-315697 has-transparency" src="../Images/89e1d3456919ad497920aa686bcff2ac.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1AZilzL98EX0U85cANN_4rQ.png 2520w, https://towardsdatascience.com/wp-content/uploads/2024/01/1AZilzL98EX0U85cANN_4rQ-300x162.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1AZilzL98EX0U85cANN_4rQ-1024x554.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1AZilzL98EX0U85cANN_4rQ-768x416.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1AZilzL98EX0U85cANN_4rQ-1536x831.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/01/1AZilzL98EX0U85cANN_4rQ-2048x1109.png 2048w" sizes="auto, (max-width: 2520px) 100vw, 2520px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1AZilzL98EX0U85cANN_4rQ.png"/></figure>
+<p class="wp-block-paragraph">As you can see, we can get many different trees by playing around with hyperparameters. Selecting the best ones is a hyperparameter tuning problem, which we saw how to conduct in a previous post.</p>
+<h2 class="wp-block-heading"><strong>Wrapup</strong></h2>
+<p class="wp-block-paragraph">So let’s recap what we learned about decision trees:</p>
+<ul class="wp-block-list">
+<li>They work recursively, splitting the root dataset into branches, until reaching condition that stops the branch from growing, effectively creating leaves.</li>
+<li>The splits are tested by trying all possible threshold values, for all features.</li>
+<li>The "best" split is identified using a loss function like the MSE for regression or Gini for classification.</li>
+<li>The very nature of decision tree allows us to control their complexity with many hyperparameters, like the maximum depth or the minimum number of samples for a node to be split.</li>
+</ul>
+<p class="wp-block-paragraph">_Bonus visualisation tool: As an addition to the nice visualisation provided by sklearn with the plot<em>tree funciton, you can also use the dtreevis package to visualise a decision tree at <a href="https://github.com/parrt/dtreeviz.">https://github.com/parrt/dtreeviz.</a></em></p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">You might like some of my other posts, make sure to check them out:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><a href="https://mocquin.medium.com/list/ed423e3f38ad"><strong>Fourier-transforms for time-series</strong></a></p>
+<p class="wp-block-paragraph"><a href="https://mocquin.medium.com/list/9ce115122ab6"><strong>Scientific/numerical python</strong></a></p>
+<p class="wp-block-paragraph"><a href="https://mocquin.medium.com/list/ba3fb2206051"><strong>Data science and Machine Learning</strong></a></p>
+<p class="wp-block-paragraph"><a href="https://mocquin.medium.com/list/2e46a0e06b39"><strong>Sklearn tutorial</strong></a></p>
+</blockquote>    
+</body>
+</html>

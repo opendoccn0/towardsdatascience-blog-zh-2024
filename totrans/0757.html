@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>LoRA Fine-Tuning On Your Apple Silicon MacBook</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>LoRA Fine-Tuning On Your Apple Silicon MacBook</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/lora-fine-tuning-on-your-apple-silicon-macbook-432c7dab614a">https://towardsdatascience.com/lora-fine-tuning-on-your-apple-silicon-macbook-432c7dab614a</a></blockquote>
+<p class="wp-block-paragraph">As models become smaller, we are seeing more and more consumer computers capable of running LLMs locally. This both dramatically reduces the barriers for people training their own models and allows for more training techniques to be tried.</p>
+<p class="wp-block-paragraph">One consumer computer that can run LLMs locally quite well is an Apple Mac. Apple took advantage of its custom silicon and created an array processing library called MLX. By using MLX, Apple can run LLMs better than many other consumer computers.</p>
+<p class="wp-block-paragraph">In this blog post, I’ll explain at a high-level how MLX works, then show you how to fine-tune your own LLM locally using MLX. Finally, we’ll speed up our fine-tuned model using quantization.</p>
+<p class="wp-block-paragraph">Let’s dive in!</p>
+<h2 class="wp-block-heading">MLX Background</h2>
+<h3 class="wp-block-heading">What is MLX (and who can use it?)</h3>
+<p class="wp-block-paragraph">MLX is an open-source library from Apple that lets Mac users more efficiently run programs with large tensors in them. Naturally, when we want to train or fine-tune a model, this library comes in handy.</p>
+<p class="wp-block-paragraph">The way MLX works is by being very efficient with memory transfers between your Central Processing Unit (CPU), Graphics Processing Unit (GPU), and the Memory Management Unit (MMU). For every system architecture, the most time-intensive operations are when you are moving memory between registers. On Nvidia GPUs, they minimize memory transfers by creating huge amounts of SRAM on their devices. For Apple, they designed their silicon so that the GPU and the CPU have access to the same memory via the MMU. Consequently, the GPU won’t have to load data into its memory before acting on it. This architecture is called System on Chip (SOC), and it typically requires you to build your chip internally rather than combine other manufacturers pre-built parts.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ebf1f1" data-has-transparency="true" style="--dominant-color: #ebf1f1;" decoding="async" width="2488" height="1040" src="../Images/0b5aa7801a06e97b4f7aa8f97f99c389.png" alt="Image by Author - Memory Access Patterns for SOC vs Standard" class="wp-image-184578 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/13ehAw4h7y9BJS4UENcJjOw.png 2488w, https://towardsdatascience.com/wp-content/uploads/2024/11/13ehAw4h7y9BJS4UENcJjOw-300x125.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/13ehAw4h7y9BJS4UENcJjOw-1024x428.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/13ehAw4h7y9BJS4UENcJjOw-768x321.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/13ehAw4h7y9BJS4UENcJjOw-1536x642.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/13ehAw4h7y9BJS4UENcJjOw-2048x856.png 2048w" sizes="(max-width: 2488px) 100vw, 2488px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/13ehAw4h7y9BJS4UENcJjOw.png"/><figcaption class="wp-element-caption">Image by Author – Memory Access Patterns for SOC vs Standard</figcaption></figure>
+<p class="wp-block-paragraph">Because Apple now designs its own silicon, it can write low-level software that makes highly efficient use of it. This however means that anyone using a Mac with an Intel processor will not be able to make use of this library.</p>
+<h3 class="wp-block-heading">Installing MLX</h3>
+<p class="wp-block-paragraph">Once you have an Apple Silicon computer, there are a few ways we can install MLX. I’ll show you how to use python virtual environments but note that you can also install this via a separate environment manager like conda.</p>
+<p class="wp-block-paragraph">In our terminal, we’ll start by creating a virtual environment named <code>venv</code> and then step into it.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">python -m venv venv;
+source ./venv/bin/activate</code></pre>
+<p class="wp-block-paragraph">Now that our environment is set, we use pip to install:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-typescript">pip install mlx</code></pre>
+<h3 class="wp-block-heading">Running a Simple Inference</h3>
+<p class="wp-block-paragraph">With our library setup locally, let’s pick a model that we’re going to run. I like to use the Phi family of models, as they are quite small compared to other models (3B parameters vs 7B) yet still have quite good performance.</p>
+<p class="wp-block-paragraph">We can download the model and inference it using the same terminal command:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">python -m mlx_lm.generate 
+    --model microsoft/Phi-3.5-mini-instruct 
+    --prompt "Who was the first president?" 
+    --max-tokens 4096</code></pre>
+<p class="wp-block-paragraph">To explain our command here, we are using the built-in <code>mlx_lm</code> function to let our library know we’ll be inferencing with a language model. We pass in the model that we’re using with the name appearing as it does in <a href="https://huggingface.co/microsoft/Phi-3-mini-4k-instruct">HuggingFace</a> (Phi-3 appears this way on HuggingFace). We pass in the maximum tokens we’ll allow in our response, and then finally we pass through the prompt.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="292929" data-has-transparency="false" style="--dominant-color: #292929;" decoding="async" width="1440" height="680" src="../Images/fbddb36faf64ac51243592643ea6cc73.png" alt="Image by Author - Base Model for &quot;Who was the first president&quot;" class="wp-image-184579 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1WHJvz82sV0DjWm1AhxL7rA.png 1440w, https://towardsdatascience.com/wp-content/uploads/2024/11/1WHJvz82sV0DjWm1AhxL7rA-300x142.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1WHJvz82sV0DjWm1AhxL7rA-1024x484.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1WHJvz82sV0DjWm1AhxL7rA-768x363.png 768w" sizes="(max-width: 1440px) 100vw, 1440px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1WHJvz82sV0DjWm1AhxL7rA.png"/><figcaption class="wp-element-caption">Image by Author – Base Model for "Who was the first president"</figcaption></figure>
+<h2 class="wp-block-heading">Fine-Tuning</h2>
+<h3 class="wp-block-heading">Generating Fine-Tuning Dataset</h3>
+<p class="wp-block-paragraph">To keep our example simple but useful, we are going to fine-tune the model so that it always responds in JSON with the following schema:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-javascript">{
+ "context": "...", 
+ "question": "...", 
+ "answer": "..."
+}</code></pre>
+<p class="wp-block-paragraph">To use MLX for fine-tuning, we need our dataset to be in a schema that it understands. There are 4 formats: <code>chat</code>, <code>tools</code>, <code>completions</code>, and <code>text</code>. We’re going to focus on <code>completions</code> so that when we prompt the model it will return its answer in JSON format. Completions require that we have our training data use the following pattern:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-javascript">{
+ "prompt": "...", 
+ "completion": "...", 
+}</code></pre>
+<p class="wp-block-paragraph">Now that we have an idea of how we pass our data to MLX, we need to find a good fine-tuning dataset. I created the below python script to process the <code>squad_v2</code> dataset into the schemas we need it to follow for MLX.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from datasets import load_dataset
+import json
+import random
+
+print("Loading dataset and tokenizer...")
+qa_dataset = load_dataset("squad_v2")
+
+def create_completion(context, question, answer):
+    if len(answer["text"]) &lt; 1:
+        answer_text = "I Don't Know"
+    else:
+        answer_text = answer["text"][0]
+
+    completion_template = {
+        "context": context,
+        "question": question,
+        "answer": answer_text
+    }
+
+    return json.dumps(completion_template)
+
+def process_dataset(dataset):
+    processed_data = []
+    for sample in dataset:
+        completion = create_completion(sample['context'], sample['question'], sample['answers'])
+        prompt = sample['question']
+        processed_data.append({"prompt": prompt, "completion": completion})
+    return processed_data
+
+print("Processing training data...")
+train_data = process_dataset(qa_dataset['train'])
+print("Processing validation data...")
+valid_data = process_dataset(qa_dataset['validation'])  # SQuAD v2 uses 'validation' as test set
+
+# Combine all data for redistribution
+all_data = train_data + valid_data
+random.shuffle(all_data)
+
+# Calculate new split sizes
+total_size = len(all_data)
+train_size = int(0.8 * total_size)
+test_size = int(0.1 * total_size)
+valid_size = total_size - train_size - test_size
+
+# Split the data
+new_train_data = all_data[:train_size]
+new_test_data = all_data[train_size:train_size+test_size]
+new_valid_data = all_data[train_size+test_size:]
+
+# Write to JSONL files
+def write_jsonl(data, filename):
+    with open(filename, 'w') as f:
+        for item in data:
+            f.write(json.dumps(item) + 'n')
+
+print("Writing train.jsonl...")
+folder_prefix = "./data/"
+write_jsonl(new_train_data, folder_prefix+'train.jsonl')
+print("Writing test.jsonl...")
+write_jsonl(new_test_data, folder_prefix+'test.jsonl')
+print("Writing valid.jsonl...")
+write_jsonl(new_valid_data, folder_prefix+'valid.jsonl')
+
+print(f"Dataset split and saved: train ({len(new_train_data)}), test ({len(new_test_data)}), valid ({len(new_valid_data)})")
+
+# Verify file contents
+def count_lines(filename):
+    with open(folder_prefix+filename, 'r') as f:
+        return sum(1 for _ in f)
+
+print("nVerifying file contents:")
+print(f"train.jsonl: {count_lines('train.jsonl')} lines")
+print(f"test.jsonl: {count_lines('test.jsonl')} lines")
+print(f"valid.jsonl: {count_lines('valid.jsonl')} lines")</code></pre>
+<p class="wp-block-paragraph">Importantly, in the <code>squad_v2</code> dataset, we have examples in this dataset where the answer is unknown and we tell it specifically to write "I Don’t Know". This helps reduce hallucination by showing the model what to do if it doesn’t know the answer given the context.</p>
+<p class="wp-block-paragraph">At the end of this step, we now have a dataset like below split into files for training, testing, and validating:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-javascript">{"prompt": "...", 
+ "completion": "{"context": "...", 
+                 "question": "...", 
+                 "answer": "..."
+               }"
+}</code></pre>
+<h3 class="wp-block-heading">LoRA Fine-Tuning</h3>
+<p class="wp-block-paragraph">To fine-tune, we are going to use the built-in LoRA function within MLX. To learn more about the mathematics and theory behind LoRA, <a href="https://medium.com/towards-data-science/understanding-low-rank-adaptation-lora-in-fine-tuning-llms-d3dd283f1f0a">check out my blog post here</a>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">python -m mlx_lm.lora 
+    --model microsoft/Phi-3.5-mini-instruct 
+    --train 
+    --data ./data 
+    --iters 100</code></pre>
+<p class="wp-block-paragraph">Running this naively, we see that we can achieve a final validation loss of 1.530, which isn’t bad given that we’re only updating the weights of 0.082% of the model.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="313131" data-has-transparency="false" style="--dominant-color: #313131;" loading="lazy" decoding="async" width="1832" height="504" src="../Images/8367a25fe9defd92f51b00029bc98546.png" alt="Image by Author - Output of Fine-Tuning" class="wp-image-184580 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/10XSFfLO4KiIhLOX6OJBEMw.png 1832w, https://towardsdatascience.com/wp-content/uploads/2024/11/10XSFfLO4KiIhLOX6OJBEMw-300x83.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/10XSFfLO4KiIhLOX6OJBEMw-1024x282.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/10XSFfLO4KiIhLOX6OJBEMw-768x211.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/10XSFfLO4KiIhLOX6OJBEMw-1536x423.png 1536w" sizes="auto, (max-width: 1832px) 100vw, 1832px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/10XSFfLO4KiIhLOX6OJBEMw.png"/><figcaption class="wp-element-caption">Image by Author – Output of Fine-Tuning</figcaption></figure>
+<p class="wp-block-paragraph">You’ll notice at the end that we’ve saved our new LoRA weights as adapters. Adapters hold the updates we have learned we should make to the weights during fine-tuning. We have separate adapter files, rather than just update the model immediately, because we may have a bad training run or want to keep multiple fine-tunes for different tasks. To give ourselves more options, we typically store the base weights separately from the updates until we want to make the weights a permanent edition via fusing.</p>
+<h3 class="wp-block-heading">Inferencing Our Fine-Tuned Model</h3>
+<p class="wp-block-paragraph">Now that we have the adapters generated, let’s see how to use them during inference to get better outputs. We want to test that the outputs are coming out as we expected. In our case, we expect that given a prompt the model will give us our answer in the JSON schema we did before.</p>
+<p class="wp-block-paragraph">We again use the <code>mlx_lm.generate</code> command, only this time we pass in the additional parameter <code>adapter-path</code>. This tells MLX where to find the additional weights and makes sure that we use them when inferencing.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">python -m mlx_lm.generate 
+    --model microsoft/Phi-3.5-mini-instruct 
+    --adapter-path ./adapters 
+    --prompt "Who was the first president?" 
+    --max-tokens 4096</code></pre>
+<p class="wp-block-paragraph">When we run the above command, we see that we get back a response in JSON with the keys we fine-tuned it to include.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="303030" data-has-transparency="false" style="--dominant-color: #303030;" loading="lazy" decoding="async" width="1444" height="370" src="../Images/3c29204bbf8bf4dcc9a6aba84c767850.png" alt="Image by Author - Fine-Tuned Model Output for &quot;Who was the first president&quot;" class="wp-image-184581 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/13wHRn0d6NAHswGnBGLMThg.png 1444w, https://towardsdatascience.com/wp-content/uploads/2024/11/13wHRn0d6NAHswGnBGLMThg-300x77.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/13wHRn0d6NAHswGnBGLMThg-1024x262.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/13wHRn0d6NAHswGnBGLMThg-768x197.png 768w" sizes="auto, (max-width: 1444px) 100vw, 1444px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/13wHRn0d6NAHswGnBGLMThg.png"/><figcaption class="wp-element-caption">Image by Author – Fine-Tuned Model Output for "Who was the first president"</figcaption></figure>
+<h3 class="wp-block-heading">Passing More Parameters to LoRA</h3>
+<p class="wp-block-paragraph">We were fortunate that our first-run got the model to follow our formatting pretty well. If we had run into more issues, we would have wanted to specify more parameters for LoRA to take into account. To do so, you create a <code>lora_config.yaml</code> file and pass that into the LoRA command like the below. <a href="https://github.com/matthewjgunton/mlx_json_lora/blob/main/lora_config.yaml">See an example yaml config file here</a>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">python -m mlx_lm.lora --config &lt;path_to_file&gt;</code></pre>
+<h2 class="wp-block-heading">Quantizing</h2>
+<h3 class="wp-block-heading">What is Quantization?</h3>
+<p class="wp-block-paragraph">From the above run, we can see that the model was using substantial resources. It took ~17 seconds to generate each token and used about 7 gigabytes worth of memory at peak. While it may make sense to inference a big model in some cases, for us we are looking to get the most bang for our buck running a LLM locally. Consequently, we’d like to have the model use less memory and run faster. Without changing the model’s architecture, we can optimize here by quantizing.</p>
+<p class="wp-block-paragraph">To understand quantizing, let me first explain how we store the model’s parameters. Each parameter is a number, and typically in scientific computing we use the float representation to ensure that our calculations are as accurate as possible (<a href="https://medium.com/towards-data-science/line-by-line-lets-reproduce-gpt-2-section-2-hardware-optimization-86e71c91d9bb">to learn more about the exact layout here checkout my blog here</a>). Nevertheless, as you can see below this requires a significant number of bits to represent each number.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="a3d5b6" data-has-transparency="true" style="--dominant-color: #a3d5b6;" loading="lazy" decoding="async" width="2000" height="387" src="../Images/39df7a9cb33b2e313d64d1e9c559c435.png" alt="Image by Author - IEEE Representation of Floating Point 32 (FP32)" class="wp-image-184582 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/0-6wOkBfpSYdrJSKm.png 2000w, https://towardsdatascience.com/wp-content/uploads/2024/11/0-6wOkBfpSYdrJSKm-300x58.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/0-6wOkBfpSYdrJSKm-1024x198.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/0-6wOkBfpSYdrJSKm-768x149.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/0-6wOkBfpSYdrJSKm-1536x297.png 1536w" sizes="auto, (max-width: 2000px) 100vw, 2000px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/0-6wOkBfpSYdrJSKm.png"/><figcaption class="wp-element-caption">Image by Author – IEEE Representation of Floating Point 32 (FP32)</figcaption></figure>
+<p class="wp-block-paragraph">As we tend to use billions of parameters, the size of each parameter has a significant impact on the total memory footprint of the model. Additionally, floating point calculations require more compute than integer calculations typically do. It was these two pressures that led people to experiment with new data types to store the parameters. When we quantize the model, we can go from using floats to using integers.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f7fb" data-has-transparency="false" style="--dominant-color: #f5f7fb;" loading="lazy" decoding="async" width="1102" height="176" src="../Images/d481c40b658ab3eb7184e8e31dea38ae.png" alt="Image by Author - 8 bit Integer Representation" class="wp-image-184583 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/13vjFbq5Z9ZyRjEkIGk_mFQ.png 1102w, https://towardsdatascience.com/wp-content/uploads/2024/11/13vjFbq5Z9ZyRjEkIGk_mFQ-300x48.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/13vjFbq5Z9ZyRjEkIGk_mFQ-1024x164.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/13vjFbq5Z9ZyRjEkIGk_mFQ-768x123.png 768w" sizes="auto, (max-width: 1102px) 100vw, 1102px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/13vjFbq5Z9ZyRjEkIGk_mFQ.png"/><figcaption class="wp-element-caption">Image by Author – 8 bit Integer Representation</figcaption></figure>
+<p class="wp-block-paragraph">The trade off here is that we are able to do calculations faster and use less memory, but our performance tends to degrade with less precise parameter values. The art here is maintaining as much performance from the base model as possible while speeding it up and making the model take up less space.</p>
+<h3 class="wp-block-heading">Quantizing Our Model</h3>
+<p class="wp-block-paragraph">To quantize our model, we run the following command:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">python -m mlx_lm.convert 
+    --hf-path microsoft/Phi-3-mini-4k-instruct 
+    -q 
+    --q-bits 4</code></pre>
+<p class="wp-block-paragraph">We tell the model to quantize by passing the <code>-q</code> flag &amp; then specify the bits for each weight with the <code>--q-bits</code> flag.</p>
+<p class="wp-block-paragraph">Once this is complete, it will create a folder locally called <code>mlx_model</code> that stores our new quantized model. It will convert all of the weights stored in HuggingFace to integers represented with 4 bits (one of the largest reductions).</p>
+<h3 class="wp-block-heading">QLoRA</h3>
+<p class="wp-block-paragraph">Now that we have our quantized model, we can run QLoRA on it using the same training data and command we used to run LoRA. MLX is smart enough to see that if the weights are quantized it should switch over to using QLoRA.</p>
+<p class="wp-block-paragraph">Our terminal command looks nearly the same as before, but this time we tell it to use the quantized model we have locally as the source rather than the one on hugging face.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">python -m mlx_lm.lora 
+    --model ./mlx_model 
+    --train 
+    --data ./data 
+    --iters 100</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="353535" data-has-transparency="false" style="--dominant-color: #353535;" loading="lazy" decoding="async" width="1824" height="426" src="../Images/887c72c5176df90c29ce3b86a0ab98fc.png" alt="Image by Author - Fine-Tuning output from QLoRA Run" class="wp-image-184584 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1IJsFJIEC8iYuDVFTlZiadw.png 1824w, https://towardsdatascience.com/wp-content/uploads/2024/11/1IJsFJIEC8iYuDVFTlZiadw-300x70.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1IJsFJIEC8iYuDVFTlZiadw-1024x239.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1IJsFJIEC8iYuDVFTlZiadw-768x179.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1IJsFJIEC8iYuDVFTlZiadw-1536x359.png 1536w" sizes="auto, (max-width: 1824px) 100vw, 1824px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1IJsFJIEC8iYuDVFTlZiadw.png"/><figcaption class="wp-element-caption">Image by Author – Fine-Tuning output from QLoRA Run</figcaption></figure>
+<p class="wp-block-paragraph">Now we can inference our QLoRA fine-tuned model and compare:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">python -m mlx_lm.generate 
+    --model ./mlx_model 
+    --adapter-path ./adapters 
+    --prompt "Who was the first president?" 
+    --max-tokens 4096</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="2d2d2d" data-has-transparency="false" style="--dominant-color: #2d2d2d;" loading="lazy" decoding="async" width="1446" height="560" src="../Images/b9c7b2dbd63012ad07745c820d91b5b0.png" alt="Image by Author - Fine-Tuned Model Output for &quot;Who was the first president&quot;" class="wp-image-184585 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1NhkfisY9V8Q9Ejgl36eQDg.png 1446w, https://towardsdatascience.com/wp-content/uploads/2024/11/1NhkfisY9V8Q9Ejgl36eQDg-300x116.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1NhkfisY9V8Q9Ejgl36eQDg-1024x397.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1NhkfisY9V8Q9Ejgl36eQDg-768x297.png 768w" sizes="auto, (max-width: 1446px) 100vw, 1446px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1NhkfisY9V8Q9Ejgl36eQDg.png"/><figcaption class="wp-element-caption">Image by Author – Fine-Tuned Model Output for "Who was the first president"</figcaption></figure>
+<p class="wp-block-paragraph">Comparing this with the original fine-tune, we can see that the memory usage was significantly lower and the tokens per second generated was also significantly higher. When we send this out to users, they will definitely notice the faster speed. To determine quality, we will have to compare loss between the functions.</p>
+<p class="wp-block-paragraph">For the LoRA model, our validation loss at the end was 1.530 while the QLoRA model had a loss of 1.544. While it is expected that the LoRA model would have a smaller loss, the fact that the QLoRA model isn’t that far away means we did a pretty good job!</p>
+<h2 class="wp-block-heading">Closing</h2>
+<p class="wp-block-paragraph">In closing, this blog showed you how to fine-tune your own LLM locally using your Mac and MLX. As we see more and more computing power brought into consumer hardware, we can expect more and more training techniques to become possible. This can open the door to far more use cases for ML and help us solve more problems.</p>
+<p class="wp-block-paragraph">To see the full-code used for this blog, check out the GitHub repo below:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://github.com/matthewjgunton/mlx_json_lora"><strong>GitHub – matthewjgunton/mlx_json_lora</strong></a></p></blockquote>
+<p class="wp-block-paragraph">It’s an exciting time to be building!</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">[1] Hannun, A., et al., <a href="https://github.com/ml-explore/mlx">"mlx"</a> (2024), Github</p>
+<p class="wp-block-paragraph">[2] Lo, K., et al., <a href="https://github.com/microsoft/Phi-3CookBook">"Phi-3CookBook"</a> (2024), Github</p>    
+</body>
+</html>

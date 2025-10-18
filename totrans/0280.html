@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Cross-validation with XGBoost – Enhancing Customer Churn Classification with Tidymodels</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Cross-validation with XGBoost – Enhancing Customer Churn Classification with Tidymodels</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/cross-validation-with-xgboost-enhancing-customer-churn-classification-with-tidymodels-fd9e1bc8696d">https://towardsdatascience.com/cross-validation-with-xgboost-enhancing-customer-churn-classification-with-tidymodels-fd9e1bc8696d</a></blockquote>
+<figure class="wp-block-image size-large"><img data-dominant-color="334348" data-has-transparency="false" style="--dominant-color: #334348;" decoding="async" width="2560" height="1919" src="../Images/807ab2a909ab959f7a6c771f719ef448.png" alt="Photo by Kevin Ku on Unsplash" class="wp-image-152138 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/110w1Rl085BACdXf0xvUDqA-scaled.jpeg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/06/110w1Rl085BACdXf0xvUDqA-300x225.jpeg 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/110w1Rl085BACdXf0xvUDqA-1024x768.jpeg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/110w1Rl085BACdXf0xvUDqA-768x576.jpeg 768w, https://towardsdatascience.com/wp-content/uploads/2024/06/110w1Rl085BACdXf0xvUDqA-1536x1152.jpeg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/06/110w1Rl085BACdXf0xvUDqA-2048x1536.jpeg 2048w" sizes="(max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/110w1Rl085BACdXf0xvUDqA-scaled.jpeg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@ikukevk?utm_content=creditCopyText&amp;utm_medium=referral&amp;utm_source=unsplash">Kevin Ku</a> on <a href="https://unsplash.com/photos/closeup-photo-of-eyeglasses-w7ZyuGYNpRQ?utm_content=creditCopyText&amp;utm_medium=referral&amp;utm_source=unsplash">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">In my <a href="https://towardsdatascience.com/building-and-evaluating-classification-models-to-predict-customer-churn-with-tidymodels-de282075fc7b">previous article</a> on Tidymodels, I showcased how to build a customer churn prediction model using logistic regression and random forest. In this article, I want to show how cross-validation can help make the modeling process even more robust by ensuring its performance is not dependent on a single train/test split.</p>
+<h2 class="wp-block-heading">What is cross-validation?</h2>
+<p class="wp-block-paragraph">Cross-validation is accomplished by separating the data into training and testing subsets, and the model is fit across the different subsets. The goal is to evaluate the performance and generalize it on unseen data. This can also help prevent overfitting in scenarios where the model significantly performs better on training than on testing dataset, improving the robustness of the model.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">Since I covered logistic regression and random forest in the last article, I will showcase cross-validation with XGBoost in this one using the same dataset – <a href="https://www.kaggle.com/datasets/cybersimar08/binary-classification-of-bank-churn-synthetic-data">Binary Classification of Bank Churn Synthetic Data</a> by Simarpreet Singh, available under a <a href="https://creativecommons.org/licenses/by/4.0/">Creative Commons Attribution 4.0 International License (CC BY 4.0)</a> from Kaggle. The dataset includes the column <code>"Exited"</code> that denotes whether the customer left or stayed, this is what I will predict.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r">bankchurn_df &lt;- read.csv("./data/bank_churn.csv")
+bankchurn_df |&gt; 
+  glimpse()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="e5e5e5" data-has-transparency="true" style="--dominant-color: #e5e5e5;" decoding="async" width="875" height="495" class="wp-image-463066 has-transparency" src="../Images/ad7c8bc3852b19c5389afec29ea17c7d.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/0e-qMDauEJFWBxiTh-1.png 875w, https://towardsdatascience.com/wp-content/uploads/2024/06/0e-qMDauEJFWBxiTh-1-300x170.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/0e-qMDauEJFWBxiTh-1-768x434.png 768w" sizes="(max-width: 875px) 100vw, 875px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/0e-qMDauEJFWBxiTh-1.png"/></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Code</h2>
+<p class="wp-block-paragraph">Code for everything in this article can be found in my <a href="https://github.com/deepshamenghani/tidymodels-customer-churn-classification">GitHub Repo</a>.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">Below I will cover all steps needed to build cross-validation with XGBoost. If you have read my previous article on Tidymodels classification modeling, then you can skip to step 4 as you may already be familiar with environment set up, data cleaning, data splitting and feature engineering.</p>
+<p class="wp-block-paragraph">Let’s get started!</p>
+<h2 class="wp-block-heading">Step 0: Set up the environment</h2>
+<p class="wp-block-paragraph">Install required packages by running <code>install.packages("package_name")</code> prior to loading them.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r"># Loading packages
+library(tidyverse)
+library(tidymodels)</code></pre>
+<h2 class="wp-block-heading">Step 1: Clean the data</h2>
+<p class="wp-block-paragraph">I will remove the columns that contain the term <code>'Surname'</code> because they won’t be relevant as features for the model. I will also convert the output variable, <code>Exited</code>, to a factor variable for binary classification.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r">bankchurn_df_upd &lt;- bankchurn_df |&gt; 
+  select(Exited, everything()) |&gt; 
+  mutate(Exited = as.factor(Exited)) |&gt; 
+  select(-contains("Surname"))</code></pre>
+<h2 class="wp-block-heading">Step 2: Split the data</h2>
+<p class="wp-block-paragraph">I will use the <code>initial_split()</code> command to split the dataset into training and testing sets and access the splits using <code>training()</code> and <code>testing()</code> functions.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r"># Splitting the data into training and test sets
+set.seed(123)
+bc_split &lt;- initial_split(bankchurn_df_upd, prop = 3/4, strata = Exited)
+train_data &lt;- training(bc_split)
+test_data &lt;- testing(bc_split)</code></pre>
+<p class="wp-block-paragraph">This is what the split looks like:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f2" data-has-transparency="true" style="--dominant-color: #f2f2f2;" loading="lazy" decoding="async" width="570" height="68" class="wp-image-463067 has-transparency" src="../Images/4341e8c35dfb3c56bb18acddca1dabed.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1lwfWmQdc-XAPBkWbZx8oPQ-1.png 570w, https://towardsdatascience.com/wp-content/uploads/2024/06/1lwfWmQdc-XAPBkWbZx8oPQ-1-300x36.png 300w" sizes="auto, (max-width: 570px) 100vw, 570px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1lwfWmQdc-XAPBkWbZx8oPQ-1.png"/></figure>
+<h2 class="wp-block-heading">Step 3: Feature engineering</h2>
+<p class="wp-block-paragraph">I will use the <code>recipe()</code> function to set up a series of steps for common feature engineering tasks. In this scenario, I will turn nominal variables to dummy variables, remove any columns with zero variance and normalize numeric predictors.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-kotlin">bc_recipe &lt;- recipe(Exited ~ ., data = bankchurn_df_upd) |&gt;
+  step_dummy(all_nominal(), -all_outcomes()) |&gt;
+  step_zv(all_numeric()) |&gt;
+  step_normalize(all_numeric()) |&gt;
+  prep()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f6f6" data-has-transparency="true" style="--dominant-color: #f5f6f6;" loading="lazy" decoding="async" width="830" height="346" class="wp-image-463068 has-transparency" src="../Images/26beeb3971d6996bf7f45c562dd938c1.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/18K0hQZQlHig8Lb1xLeA-hg-1.png 830w, https://towardsdatascience.com/wp-content/uploads/2024/06/18K0hQZQlHig8Lb1xLeA-hg-1-300x125.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/18K0hQZQlHig8Lb1xLeA-hg-1-768x320.png 768w" sizes="auto, (max-width: 830px) 100vw, 830px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/18K0hQZQlHig8Lb1xLeA-hg-1.png"/></figure>
+<h2 class="wp-block-heading">Step 4: Create XGBoost model specification</h2>
+<p class="wp-block-paragraph">I will set up a model specification for XGBoost by picking some initial parameter values. I will not cover tuning in this article but it is a great concept to arrive at the best value for some of these parameters to improve upon performance.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash"># XGBoost model specification
+xgb_mod &lt;- boost_tree(
+  mode = "classification", trees = 1000, tree_depth = 6, learn_rate = 0.01, loss_reduction = 0, sample_size = 1, mtry = 3, min_n = 10) |&gt; 
+  set_engine("xgboost")</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f8f8" data-has-transparency="true" style="--dominant-color: #f8f8f8;" loading="lazy" decoding="async" width="805" height="288" class="wp-image-463069 has-transparency" src="../Images/98ed4721a0db360d8cce52c3c6bc4867.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1Yx5uTLmgaslZ14zZ2OKA8w-1.png 805w, https://towardsdatascience.com/wp-content/uploads/2024/06/1Yx5uTLmgaslZ14zZ2OKA8w-1-300x107.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1Yx5uTLmgaslZ14zZ2OKA8w-1-768x275.png 768w" sizes="auto, (max-width: 805px) 100vw, 805px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1Yx5uTLmgaslZ14zZ2OKA8w-1.png"/></figure>
+<h2 class="wp-block-heading">Step 5: Create workflow</h2>
+<p class="wp-block-paragraph">I will now create a workflow that combines the recipe with the model for training. A workflow helps put together the pre-processing steps and the model specification, so that the same steps can be consistently applied during both the training and validation steps.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r">xgb_workflow &lt;- workflow() |&gt; 
+  add_model(xgb_mod) |&gt; 
+  add_recipe(bc_recipe)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="true" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="858" height="560" class="wp-image-463070 has-transparency" src="../Images/84e5ec102f68c1b903eedcae2c182e34.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1-RQXntQewbhCKotTBcVYdw-1.png 858w, https://towardsdatascience.com/wp-content/uploads/2024/06/1-RQXntQewbhCKotTBcVYdw-1-300x196.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1-RQXntQewbhCKotTBcVYdw-1-768x501.png 768w" sizes="auto, (max-width: 858px) 100vw, 858px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1-RQXntQewbhCKotTBcVYdw-1.png"/></figure>
+<h2 class="wp-block-heading">Step 6: Cross-validation set up</h2>
+<p class="wp-block-paragraph">To create the cross-validation folds, I will use the <code>vfold_cv()</code> command, where I will provide the dataset and the value of "v" which denotes the number of folds I want to create. For this scenario, I will set it to 5 for a quicker run but the default value is 10. Cross-validation will help train and evaluate the model on different subsets of the data to assess its performance more reliably.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r"># Cross-validation setup
+set.seed(123)
+bc_folds &lt;- vfold_cv(bankchurn_df_upd, v = 5, strata = Exited)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="true" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="808" height="217" class="wp-image-463071 has-transparency" src="../Images/334d37055f02da3714b75f597de390f9.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/125EyAgkHiBQZzTfQosPmlA-1.png 808w, https://towardsdatascience.com/wp-content/uploads/2024/06/125EyAgkHiBQZzTfQosPmlA-1-300x81.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/125EyAgkHiBQZzTfQosPmlA-1-768x206.png 768w" sizes="auto, (max-width: 808px) 100vw, 808px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/125EyAgkHiBQZzTfQosPmlA-1.png"/></figure>
+<h2 class="wp-block-heading">Step 7: Fit and evaluate the cross-validation folds</h2>
+<p class="wp-block-paragraph">Now that I have created the model workflow, I will fit the model on the training dataset, but instead of using a single data split I will use the cross-validation folds.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r">xgb_res &lt;- xgb_workflow |&gt; 
+  fit_resamples(resamples = bc_folds, 
+                metrics = metric_set(roc_auc, 
+                                     accuracy, 
+                                     sensitivity, 
+                                     specificity), 
+                control = control_resamples(save_pred = TRUE))</code></pre>
+<p class="wp-block-paragraph">In this step:</p>
+<ul class="wp-block-list">
+<li>The <code>fit_resamples()</code> function will fit the workflow to each of the resampling folds in <code>bc_folds</code>.</li>
+<li>The <code>metric_set()</code> function specifies the metrics I want to access in the next command.</li>
+<li>The <code>control_resamples(save_pred = TRUE)</code> option saves the predictions for each fold which I can use for building and comparing the ROC curves.</li>
+</ul>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f1f1" data-has-transparency="true" style="--dominant-color: #f1f1f1;" loading="lazy" decoding="async" width="801" height="240" class="wp-image-463072 has-transparency" src="../Images/bfcf5d6d32d078281788c6a115ac9277.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/19EfQM_0FqNVg-b9Mn4zt3g-1.png 801w, https://towardsdatascience.com/wp-content/uploads/2024/06/19EfQM_0FqNVg-b9Mn4zt3g-1-300x90.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/19EfQM_0FqNVg-b9Mn4zt3g-1-768x230.png 768w" sizes="auto, (max-width: 801px) 100vw, 801px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/19EfQM_0FqNVg-b9Mn4zt3g-1.png"/></figure>
+<p class="wp-block-paragraph">I will use <code>collect_metrics()</code> to assess the average metrics across all the folds. Note that the metrics here are the same ones that I inputted in the <code>fit_resamples()</code> function earlier.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eeeded" data-has-transparency="true" style="--dominant-color: #eeeded;" loading="lazy" decoding="async" width="797" height="195" class="wp-image-463073 has-transparency" src="../Images/fc9a21423d0c3d2960a218c211b8d32e.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1iXWFVLWAgHFQMFrBlHFD-g-1.png 797w, https://towardsdatascience.com/wp-content/uploads/2024/06/1iXWFVLWAgHFQMFrBlHFD-g-1-300x73.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1iXWFVLWAgHFQMFrBlHFD-g-1-768x188.png 768w" sizes="auto, (max-width: 797px) 100vw, 797px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1iXWFVLWAgHFQMFrBlHFD-g-1.png"/></figure>
+<p class="wp-block-paragraph">I will also take a look at the confusion matrix for the resampled training sets by running the <code>conf_mat_resampled()</code> function on the results.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fafafa" data-has-transparency="true" style="--dominant-color: #fafafa;" loading="lazy" decoding="async" width="817" height="193" class="wp-image-463074 has-transparency" src="../Images/d8cd30943e8ab5c685c923468c7ba4c9.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1-u9tBwxVOvZ9_rRxew1Vzw-1.png 817w, https://towardsdatascience.com/wp-content/uploads/2024/06/1-u9tBwxVOvZ9_rRxew1Vzw-1-300x71.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1-u9tBwxVOvZ9_rRxew1Vzw-1-768x181.png 768w" sizes="auto, (max-width: 817px) 100vw, 817px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1-u9tBwxVOvZ9_rRxew1Vzw-1.png"/></figure>
+<p class="wp-block-paragraph">I can use <code>autoplot()</code> to easily plot the ROC curve for all the folds simultaneously by grouping it by fold id.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r">xgb_res %&gt;%
+  collect_predictions() |&gt; 
+  group_by(id) |&gt; 
+  roc_curve(Exited, .pred_1) |&gt; 
+  autoplot()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="fcfcfc" data-has-transparency="true" style="--dominant-color: #fcfcfc;" loading="lazy" decoding="async" width="868" height="715" class="wp-image-463075 has-transparency" src="../Images/3e17f3ec2fa89dfc5fd604b1b01d549b.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/15JZi62qnwygFH_suLVMrrg-1.png 868w, https://towardsdatascience.com/wp-content/uploads/2024/06/15JZi62qnwygFH_suLVMrrg-1-300x247.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/15JZi62qnwygFH_suLVMrrg-1-768x633.png 768w" sizes="auto, (max-width: 868px) 100vw, 868px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/15JZi62qnwygFH_suLVMrrg-1.png"/></figure>
+<p class="wp-block-paragraph">Now that I have understood how XGBoost will perform with different sets of data through cross-validation and tested its reliability on different combinations of train/test datasets, I will fit the XGBoost model on my split training dataset.</p>
+<h2 class="wp-block-heading">Step 8: Fit the training dataset and evaluate on testing dataset</h2>
+<p class="wp-block-paragraph">I will extract the best performing workflow based on ROC AUC metric and use <code>last_fit()</code> to train the model on the entire training set split. This function fits a model to the training dataset and also evaluates it on the test dataset in a single step.</p>
+<p class="wp-block-paragraph">I will then use <code>collect_predictions()</code> on the final fit to get the predictions on the test dataset.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r">best_params &lt;- xgb_res |&gt; 
+  select_best(metric = "roc_auc")
+
+final_xgb_workflow &lt;- xgb_workflow |&gt; 
+  finalize_workflow(best_params)
+
+final_fit &lt;- final_xgb_workflow |&gt; 
+  last_fit(bc_split)
+
+test_predictions &lt;- final_fit |&gt; 
+  collect_predictions()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="ededed" data-has-transparency="true" style="--dominant-color: #ededed;" loading="lazy" decoding="async" width="848" height="331" class="wp-image-463076 has-transparency" src="../Images/c722120bee331f3045fda5791e90ecd7.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1DJEz9FoY1GujAPuT_Uy-5g-1.png 848w, https://towardsdatascience.com/wp-content/uploads/2024/06/1DJEz9FoY1GujAPuT_Uy-5g-1-300x117.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1DJEz9FoY1GujAPuT_Uy-5g-1-768x300.png 768w" sizes="auto, (max-width: 848px) 100vw, 848px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1DJEz9FoY1GujAPuT_Uy-5g-1.png"/></figure>
+<p class="wp-block-paragraph">As with cross-validation, I will similarly extract the metrics from this final fitted model using <code>collect_metrics()</code> and build an ROC curve using <code>autoplot()</code>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r"># Collecting the final fitted results
+final_fit |&gt; 
+  collect_metrics()
+
+# Visualizing the ROC curve
+test_predictions |&gt; 
+  roc_curve(truth = Exited, .pred_1) |&gt;
+  autoplot()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f3f3" data-has-transparency="true" style="--dominant-color: #f4f3f3;" loading="lazy" decoding="async" width="776" height="151" class="wp-image-463077 has-transparency" src="../Images/b79abaf079f2e42572e0ed94c6dfabff.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1PEpuCazOZlPGfZAhfmapqA-1.png 776w, https://towardsdatascience.com/wp-content/uploads/2024/06/1PEpuCazOZlPGfZAhfmapqA-1-300x58.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1PEpuCazOZlPGfZAhfmapqA-1-768x149.png 768w" sizes="auto, (max-width: 776px) 100vw, 776px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1PEpuCazOZlPGfZAhfmapqA-1.png"/></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="fafafa" data-has-transparency="true" style="--dominant-color: #fafafa;" loading="lazy" decoding="async" width="572" height="316" class="wp-image-463078 has-transparency" src="../Images/e513c1e657398fd6c8e6cdda81d83069.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1ugVWB4ABY5EcSyuNGCnF5w-1.png 572w, https://towardsdatascience.com/wp-content/uploads/2024/06/1ugVWB4ABY5EcSyuNGCnF5w-1-300x166.png 300w" sizes="auto, (max-width: 572px) 100vw, 572px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1ugVWB4ABY5EcSyuNGCnF5w-1.png"/></figure>
+<p class="wp-block-paragraph">I hope this article helped you understand how cross-validation is implemented with Tidymodels. A great next step is to also tune the models to find the best-fit parameters, which I will cover in another article.</p>
+<p class="wp-block-paragraph">Code for everything in this article can be found in my <a href="https://github.com/deepshamenghani/tidymodels-customer-churn-classification">GitHub Repo</a>.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">If you’d like, find me on <a href="https://www.linkedin.com/in/deepshamenghani/">Linkedin</a>.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">All images in this article are by the author, unless mentioned otherwise.</p>    
+</body>
+</html>

@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Introduction to Multi-Stage Image Build for Python</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Introduction to Multi-Stage Image Build for Python</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/introduction-to-multi-stage-image-build-for-python-41b94ebe8bb3">https://towardsdatascience.com/introduction-to-multi-stage-image-build-for-python-41b94ebe8bb3</a></blockquote><p class="wp-block-paragraph">I never paid too much attention to the size of my images until I started deploying my code into Github Actions using containers. The math here is simple: the bigger the size of your container, the longer the load time is, and therefore, the <strong>higher your costs are</strong>. The moment my Python image size reached to 5Gb (thanks, PyTorch!), I started to explore more efficient image-build approaches.</p>
+<p class="wp-block-paragraph"><strong>TLDR – I was able to reduce the size of my baseline image by 65% using the multi-stage build approach.</strong></p>
+<p class="wp-block-paragraph">In this post, we will review three build approaches and see how, with a few simple steps, we can reduce the size of our Python image. We will start with our baseline build using the official Python image – <code>python:3.1o</code>, and then explore the image slim version, and finish by introducing a more advanced approach – the multi-stage build.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="6e6665" data-has-transparency="false" style="--dominant-color: #6e6665;" decoding="async" width="1024" height="1024" src="../Images/8a961a685b064caa29f9aaa92e7c3f7d.png" alt="A cargo ship full of containers (created by the author with Midjourney)" class="wp-image-143520 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1im1Uzpt0gPmcYuqbFi4DJw.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/1im1Uzpt0gPmcYuqbFi4DJw-300x300.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1im1Uzpt0gPmcYuqbFi4DJw-150x150.png 150w, https://towardsdatascience.com/wp-content/uploads/2024/04/1im1Uzpt0gPmcYuqbFi4DJw-768x768.png 768w" sizes="(max-width: 1024px) 100vw, 1024px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1im1Uzpt0gPmcYuqbFi4DJw.png"/><figcaption class="wp-element-caption">A cargo ship full of containers (created by the author with Midjourney)</figcaption></figure>
+<h2 class="wp-block-heading">Prerequisites</h2>
+<p class="wp-block-paragraph">To follow along with this tutorial, you will need the following settings:</p>
+<ul class="wp-block-list">
+<li>Docker Desktop (or equivalent) if you are using a macOS or Windows OS machine, or Docker installed if you are using a Linux OS</li>
+<li>Docker Hub account to pull the image from</li>
+</ul>
+<p class="wp-block-paragraph">Throughout this tutorial, we will use different flavors of the official Python image – <code>python:3.1o</code>.</p>
+<h2 class="wp-block-heading">Scope</h2>
+<p class="wp-block-paragraph">Before getting started, let’s define the settings of the dockerized Python environment. This will enable us to make an apples-to-apples comparison and benchmark the different build sizes. We will use Python 3.10 and set the environment using the below helper files:</p>
+<p class="wp-block-paragraph"><code>requirements.txt</code></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-typescript">wheel
+pandas
+numpy
+matplotlib
+requests
+plotly</code></pre>
+<p class="wp-block-paragraph"><code>install_requirements.sh</code></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">#!/usr/bin/env bash
+
+VENV_NAME=$1
+
+python3 -m venv /opt/$VENV_NAME  
+    &amp;amp;&amp;amp; export PATH=/opt/$VENV_NAME/bin:$PATH 
+    &amp;amp;&amp;amp; echo "source /opt/$VENV_NAME/bin/activate" &gt;&gt; ~/.bashrc
+
+apt-get update &amp;amp;&amp;amp; apt-get install -y --no-install-recommends 
+    gcc 
+    python3-dev 
+    build-essential 
+    &amp;amp;&amp;amp; rm -rf /var/lib/apt/lists/*
+source /opt/$VENV_NAME/bin/activate 
+
+pip install --upgrade pip
+
+pip3 install  --no-cache-dir -r ./requirements/requirements.txt</code></pre>
+<p class="wp-block-paragraph">Where the <code>requirements.txt</code> file defines the Python environment required libraries. The <code>install_requirements.sh</code> bash script sets the virtual environment and installs the libraries from the <code>requirements.txt</code> file.</p>
+<p class="wp-block-paragraph">Last but not least, we will use the below bash script to build the images:</p>
+<p class="wp-block-paragraph"><code>build_docker.sh</code></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">#!/bin/bash
+
+echo "Build the docker"
+dockerfile_name=$1
+image_name=$2
+
+docker build . -f $1 
+               --progress=plain 
+               --build-arg VENV_NAME="python-poc" 
+               -t $2</code></pre>
+<p class="wp-block-paragraph">This script uses two arguments (i.e., <code>$1</code> and <code>$2</code> in the script) that represent the following:</p>
+<ul class="wp-block-list">
+<li>The build Dockerfile name</li>
+<li>The image name</li>
+</ul>
+<p class="wp-block-paragraph">So, for example, if we want to build an image using a Dockerfile named as <code>Dockerfile.base</code> and set the image as <code>rkrispin/python-base:3.10</code>, we will use the following command on the CLI:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-csharp">&gt;bash build_docker.sh Dockerfile.base rkrispin/python-base:3.10</code></pre>
+<p class="wp-block-paragraph">All the code in this post is available on the below repository:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://github.com/RamiKrispin/python-image-optimization"><strong>GitHub – RamiKrispin/python-image-optimization: Approaches for Python Image Size Optimizations …</strong></a></p></blockquote>
+<h2 class="wp-block-heading">Baseline Python Image Build</h2>
+<p class="wp-block-paragraph">We will use the default Python 3.10 image – <code>python:3.10</code> to set our baseline build. Before we start to build the baseline image, let’s pull the <code>python:3.10</code> image and review its size:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-makefile">&gt;docker pull python:3.10                     ok
+3.10: Pulling from library/python
+1e92f3a395ff: Pull complete
+374850c6db17: Pull complete
+421c44fab18b: Pull complete
+b9717a38adec: Pull complete
+51795e508cf7: Pull complete
+4915706e8f81: Pull complete
+0b4c880267da: Pull complete
+21a087e2a4d2: Pull complete
+Digest: sha256:f68383667ffe53e85cc0fe4f5a604d303dfa364f238ac37a4675980a2b93b1c5
+Status: Downloaded newer image for python:3.10
+docker.io/library/python:3.10</code></pre>
+<p class="wp-block-paragraph">Using the<code>docker images</code> command, you can see that the default Python image size is 1 GB:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-shell">&gt;docker images
+REPOSITORY               TAG           IMAGE ID       CREATED         SIZE
+python                   3.10          ae8368ce557d   3 weeks ago     1.01GB</code></pre>
+<p class="wp-block-paragraph">As we are going to build the baseline image on top of the <code>python:3.10</code> image, the final image size will be greater than 1 GB. To build the baseline image, we will use the following Dockerfile:</p>
+<p class="wp-block-paragraph"><code>Dockerfile.base</code></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">FROM python:3.10
+
+ARG VENV_NAME="my_project"
+ENV VENV_NAME=$VENV_NAME
+
+RUN mkdir requirements
+
+COPY install_requirements.sh requirements.txt requirements/
+
+RUN bash ./requirements/install_requirements.sh $VENV_NAME</code></pre>
+<p class="wp-block-paragraph">This simple build includes the following steps:</p>
+<ul class="wp-block-list">
+<li>Import the <code>python:3.10</code> image as the base image</li>
+<li>Use an argument variable to set the virtual environment name</li>
+<li>Create a local folder and copy the helper files – <code>install_requirements.sh</code> and <code>requirements.txt</code></li>
+<li>Set the virtual environment and install the required libraries</li>
+</ul>
+<p class="wp-block-paragraph">We will use the <code>build_docker.sh</code> helper bash script to build the image calling the <code>Dockerfile.base</code>and naming the image as <code>rkrispin/python-base:3.10</code>:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-csharp">&gt;bash build_docker.sh Dockerfile.base rkrispin/python-base:3.10</code></pre>
+<p class="wp-block-paragraph">Let’s now use again the <code>docker images</code> command to review the size of the new image and compare it with the size of the base image:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">&gt;docker images
+REPOSITORY             TAG       IMAGE ID       CREATED          SIZE
+rkrispin/python-base   3.10      abdde42f41ed   17 seconds ago   1.38GB
+python                 3.10      ae8368ce557d   3 weeks ago      1.01GB</code></pre>
+<p class="wp-block-paragraph">As you can see from the <code>docker images</code> output, the size of the baseline image is 1.38 GB. This means that the setting of the virtual environment and installing the required libraries added an additional ~380Mb to the image size. Potentially, the reduction in the size of the image could be accomplished by reducing the size of one of the following:</p>
+<ul class="wp-block-list">
+<li>Base image (e.g., <code>python:3.10</code>)</li>
+<li>The virtual environment</li>
+</ul>
+<p class="wp-block-paragraph">Generally, there is more room for improvement in reducing the size of the base image than in the virtual environment. We will address both in the coming sections.</p>
+<h2 class="wp-block-heading">Using A Slim Image</h2>
+<p class="wp-block-paragraph">In this section, we will address the size of the base image. A quick win would be to use the slim version of the base image – <code>python:3.10-slim</code>. The slim image is a minimalist version of the <code>python:3.10</code> image. The size of the image is 154 Mb, which is about 15% of the size of the original Python image.</p>
+<p class="wp-block-paragraph">Let’s rebuild the baseline image, this time using the <code>python:3.10-slim</code> image as the base image:</p>
+<p class="wp-block-paragraph"><code>Dockerfile.slim</code></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">FROM python:3.10-slim
+
+ARG VENV_NAME="my_project"
+ENV VENV_NAME=$VENV_NAME
+
+RUN mkdir requirements
+
+COPY install_requirements.sh requirements.txt requirements/
+
+RUN bash ./requirements/install_requirements.sh $VENV_NAME</code></pre>
+<p class="wp-block-paragraph">We will use again the <code>build_docker.sh</code> base script to build the image calling the <code>Dockerfile.slim</code> file and naming the image as <code>rkrispin/python-slim:3.10</code>:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-shell">&gt;bash build_docker.sh Dockerfile.slim rkrispin/python-slim:3.10</code></pre>
+<p class="wp-block-paragraph">We can now go ahead and check the new image size using the <code>docker images</code> command:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">&gt;docker images                                                                                                                     ok 
+REPOSITORY             TAG         IMAGE ID       CREATED              SIZE
+rkrispin/python-slim   3.10        67443164153f   About a minute ago   829MB
+rkrispin/python-base   3.10        abdde42f41ed   2 hours ago          1.38GB
+python                 3.10        ae8368ce557d   3 weeks ago          1.01GB
+python                 3.10-slim   d9d4dd71d4ee   3 weeks ago          154MB</code></pre>
+<p class="wp-block-paragraph">As you can see, simply by using the slim image, we reduced the image size by <strong>40%</strong> from <strong>1.38 GB</strong> to <strong>829 Mb</strong>.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><strong>Note:</strong> You can notice that setting the virtual environment and installing the required librarieson on top of the slim image added 675 Mb to the image size (e.g., from 154 Mb to 829 Mb). The main reason for this difference is related to the missing dependencies in the slim image that were installed during the setting of the virtual environment. One thing to take into account is that using minimalist image as a baseline in some case could turn out as <strong>double sword problem</strong>. If some the environment dependencies <strong>are not available</strong> on the slim image, you may ended up <strong>spending more time</strong> on identify the missing dependies and install them.</p></blockquote>
+<p class="wp-block-paragraph">In the next section, we review a more advanced build method using the multi-stage approach.</p>
+<h2 class="wp-block-heading">Multi-Stage Builds Approach</h2>
+<p class="wp-block-paragraph">Before getting started, let’s pause and explain what is a multi-stage build. The philosophy behind the multi-stage build is fairly simple – building binary applications requires some tools and dependencies that are no longer needed once the build is done. In a single-stage build (e.g. regular build approach), those dependencies are left over and take up unnecessary space. A multi-stage solve this issue by using the following steps:</p>
+<ul class="wp-block-list">
+<li>Create a builder image to compile the binary applications. This image includes all the tools and dependencies required to build the binary applications</li>
+<li>Create a second image that simply copies the built binary applications from the builder image</li>
+</ul>
+<p class="wp-block-paragraph">The figure below illustrates the multi-stage process: using the builder image to create the binaries and then setting a second image (e.g., the final image) that copies the binaries from the builder without the dependencies.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="70817c" data-has-transparency="true" style="--dominant-color: #70817c;" decoding="async" width="2016" height="952" class="wp-image-479120 has-transparency" src="../Images/dbf6a1f18f0ac92446b25cc5817bbba1.png" alt="Multi-stage build illustration ((Image credit: Rami Krispin)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1i8zaspbjVQwG_wQki3McIg.png 2016w, https://towardsdatascience.com/wp-content/uploads/2024/04/1i8zaspbjVQwG_wQki3McIg-300x142.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1i8zaspbjVQwG_wQki3McIg-1024x484.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/1i8zaspbjVQwG_wQki3McIg-768x363.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/04/1i8zaspbjVQwG_wQki3McIg-1536x725.png 1536w" sizes="(max-width: 2016px) 100vw, 2016px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1i8zaspbjVQwG_wQki3McIg.png"/><figcaption class="wp-element-caption">Multi-stage build illustration ((Image credit: Rami Krispin)</figcaption></figure>
+<p class="wp-block-paragraph">In the next section, we will review the process of setting up a multi-stage build. We will leverage the previous Dockerfile – <code>Dockerfile.slim</code> to create the first stage (e.g., the builder image) and set the Python virtual environment. We then introduce the second stage, where we will copy the virtual environment from the builder image.</p>
+<h2 class="wp-block-heading">Multi-Stage Build with Slim Image</h2>
+<p class="wp-block-paragraph">Let’s now take the Dockerfile we used in the previous example (<code>Dockerfile.slim</code>) and transition it to a multi-stage build using the following approach:</p>
+<ul class="wp-block-list">
+<li>Set the <code>Dockerfile.slim</code> as the builder image</li>
+<li>Set a second build using again the <code>python:3.10-slim</code> image and copy the Python virtual environment from the builder image</li>
+</ul>
+<figure class="wp-block-image size-large"><img data-dominant-color="667570" data-has-transparency="true" style="--dominant-color: #667570;" loading="lazy" decoding="async" width="2064" height="1034" class="wp-image-479122 has-transparency" src="../Images/ace05f5ea4634f108b96d00884845d4e.png" alt="Multi-stage build with the Python slim image (Image credit: Rami Krispin)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1B3wwN93OyFbY4MYPQeyLcg.png 2064w, https://towardsdatascience.com/wp-content/uploads/2024/04/1B3wwN93OyFbY4MYPQeyLcg-300x150.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1B3wwN93OyFbY4MYPQeyLcg-1024x513.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/1B3wwN93OyFbY4MYPQeyLcg-768x385.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/04/1B3wwN93OyFbY4MYPQeyLcg-1536x769.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/04/1B3wwN93OyFbY4MYPQeyLcg-2048x1026.png 2048w" sizes="auto, (max-width: 2064px) 100vw, 2064px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1B3wwN93OyFbY4MYPQeyLcg.png"/><figcaption class="wp-element-caption">Multi-stage build with the Python slim image (Image credit: Rami Krispin)</figcaption></figure>
+<p class="wp-block-paragraph">The implementation of this approach is available on the below Dockerfile:</p>
+<p class="wp-block-paragraph"><code>Dockerfile.multi-stage</code></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash"># Stage I
+FROM python:3.10-slim AS builder
+
+ARG VENV_NAME="my_project"
+ENV VENV_NAME=$VENV_NAME
+
+RUN mkdir requirements
+COPY install_requirements.sh requirements/
+
+COPY requirements.txt requirements/
+RUN bash ./requirements/install_requirements.sh $VENV_NAME
+
+# Stage II
+FROM python:3.10-slim
+
+ARG VENV_NAME="my_project"
+ENV VENV_NAME=$VENV_NAME
+
+COPY --from=builder /opt/$VENV_NAME /opt/$VENV_NAME
+RUN echo "source /opt/$VENV_NAME/bin/activate" &gt;&gt; ~/.bashrc</code></pre>
+<p class="wp-block-paragraph">Where the first stage of this build (commented as <strong>Stage I</strong>) is a duplication of the <code>Dockerfile.slim</code> Dockerfile we used in the previous build. To define the first stage as the builder, we added the <code>AS builder</code> argument to the <code>FROM</code> command. The build second stage (commented as <strong>Stage II</strong>) creates a new image. We use the <code>python:3.10-slim</code> as the base image and then copy the Python virtual environment from the builder image using the <code>COPY</code> command with the <code>— from=builder</code> argument.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Note that the second build does not heritage any attributes or settings from the first build unless using specific commands or arguments such as the <code>— from=builder</code> argument. Therefore, after we copy the virtual environment from the builder image, we need to update the<code>.bashrc</code> file and set it up again as our default virtual environment. Alternatively, we could copy the <code>.bashrc</code> file from the builder as the <code>install_requirements.sh</code> file set it on the builder image.</p></blockquote>
+<p class="wp-block-paragraph">Let’s now go ahead and use again the <code>build_docker.sh</code> to build the <code>Dockerfile.multi-stage</code> Dockerfile and named it as <code>rkrispin/python-multi-stage:3.10</code>:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-shell">&gt;bash build_docker.sh Dockerfile.multi-stage rkrispin/python-multi-stage:3.10 </code></pre>
+<p class="wp-block-paragraph">Using the <code>docker images</code> command, you can see that the size of the new image – <code>rkrispin/python-multi-stage</code> is <strong>483Mb</strong>. This is a drop in the image size of <strong>65%</strong> (!!!) with respect to the baseline image – <code>rkrispin/python-base</code>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">&gt;docker images
+REPOSITORY                    TAG         IMAGE ID       CREATED         SIZE
+rkrispin/python-multi-stage   3.10        44c0a6f79a62   8 seconds ago   483MB
+rkrispin/python-slim          3.10        67443164153f   3 hours ago     829MB
+rkrispin/python-base          3.10        abdde42f41ed   6 hours ago     1.38GB
+python                        3.10-slim   d9d4dd71d4ee   3 weeks ago     154MB
+python                        3.10        ae8368ce557d   3 weeks ago     1.01GB</code></pre>
+<p class="wp-block-paragraph">There is also a difference of about <strong>350Mb</strong> between the size of the<code>rkrispin/python-slim</code> image and the one of the <code>rkrispin/python-multi-stage</code> image. This reflects the size of the items that were installed and used to set the virtual environment but were no longer needed once the environment was set.</p>
+<h2 class="wp-block-heading">Summary</h2>
+<p class="wp-block-paragraph">In this post, we saw different methods to reduce the image size. Simply replacing the base image with the slim image reduced the image size by <strong>40%</strong>, from <strong>1.38 GB</strong> to <strong>829 Mb</strong>. We then reviewed the multi-stage build approach, which enabled us to further reduce the image size to 483 Mb. This reflects a total drop in the image size by <strong>1 GB</strong> with respect to the baseline build, or <strong>65%</strong>.</p>
+<p class="wp-block-paragraph">The next step would be to evaluate alternative images to the slim image, such as the Python Alpine image. While we might achieve additional size reduction, that might require an additional effort to identify and set missing dependencies.</p>
+<h2 class="wp-block-heading">Resources</h2>
+<ul class="wp-block-list">
+<li>Code: <a href="https://github.com/RamiKrispin/python-image-optimization">https://github.com/RamiKrispin/python-image-optimization</a></li>
+<li>Multi-Stage Builds: <a href="https://docs.docker.com/build/building/multi-stage/">https://docs.docker.com/build/building/multi-stage/</a></li>
+<li>
+<ul class="wp-block-list">
+<li>Setting A Dockerized Python Environment – The Elegant Way – <a href="https://medium.com/p/f716ef85571d">https://medium.com/p/f716ef85571d</a></li>
+</ul>
+</li>
+<li>
+<ul class="wp-block-list">
+<li>Setting A Dockerized Python Environment – The Hard Way – <a href="https://towardsdatascience.com/setting-a-dockerized-python-environment-the-hard-way-e62531bca7a0">https://towardsdatascience.com/setting-a-dockerized-python-environment-the-hard-way-e62531bca7a0</a></li>
+</ul>
+</li>
+</ul>
+<p class="wp-block-paragraph">More content is available on my <a href="https://linktr.ee/ramikrispinds">data science channel</a>.</p>    
+</body>
+</html>

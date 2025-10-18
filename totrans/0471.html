@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Graph Neural Networks Part 1. Graph Convolutional Networks Explained</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Graph Neural Networks Part 1. Graph Convolutional Networks Explained</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/graph-neural-networks-part-1-graph-convolutional-networks-explained-9c6aaa8a406e">https://towardsdatascience.com/graph-neural-networks-part-1-graph-convolutional-networks-explained-9c6aaa8a406e</a></blockquote>
+<p class="wp-block-paragraph"><strong>Data doesn’t always fit neat into rows and columns. Instead, it’s often the case that data follows a graph structure, take for example social networks, protein structures, recommendation or transportation systems. Leaving the information about the graph topology out of a machine learning model can decrease the performance drastically. Luckily, there is a way to include this information.</strong></p>
+<p class="wp-block-paragraph">Graph Neural Networks (GNNs) are designed to learn from data represented as nodes and edges. GNNs have evolved over the years, and in this post you will learn about Graph Convolutional Networks (GCNs). My next post will cover Graph Attention Networks (GATs). GCNs and GATs are two fundamental architectures on which current state of the art models are based upon, so if you want to learn about GNNs, this is a good start. Let’s dive in!</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>New to graphs? The first part of <a href="https://medium.com/towards-data-science/optimizing-connections-mathematical-optimization-within-graphs-7364e082a984">this</a> post (Graph Basics) explains the basics of graphs. Also, you should be familiar with <a href="https://en.wikipedia.org/wiki/Neural_network_(machine_learning)">neural networks</a> (a short recap is provided in this article, in the part Datasets and Prerequisites).</p></blockquote>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f5f5" data-has-transparency="true" style="--dominant-color: #f5f5f5;" decoding="async" width="1874" height="518" src="../Images/1a37098ab2618a164c53f7f3cb78e1c3.png" alt="Undirected graph with nodes (or vertices) and edges (or links). The graph doesn't contain self loops. The adjacency matrix shows the connections (edges) between nodes. Image by author." class="wp-image-187929 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1v72uCuWWgnPGVdftRxoRYA.png 1874w, https://towardsdatascience.com/wp-content/uploads/2024/10/1v72uCuWWgnPGVdftRxoRYA-300x83.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1v72uCuWWgnPGVdftRxoRYA-1024x283.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1v72uCuWWgnPGVdftRxoRYA-768x212.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/10/1v72uCuWWgnPGVdftRxoRYA-1536x425.png 1536w" sizes="(max-width: 1874px) 100vw, 1874px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1v72uCuWWgnPGVdftRxoRYA.png"/><figcaption class="wp-element-caption">Undirected graph with nodes (or vertices) and edges (or links). The graph doesn’t contain self loops. The adjacency matrix shows the connections (edges) between nodes. Image by author.</figcaption></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Why Graph Neural Networks?</h2>
+<p class="wp-block-paragraph">A GNN is a type of neural network specifically designed to process and analyze data structured as graphs. Unlike traditional neural networks that operate on regular grid-like data (like sequences for natural language processing or grids for image data), GNNs are built to work with graph data. Each node in a graph is associated with a feature vector (or embedding) that captures its attributes or characteristics. The GNN updates these embeddings by aggregating information from neighboring nodes and edges. We will dive deeper into this in the following paragraphs of the post.</p>
+<p class="wp-block-paragraph">Why do we need GNNs? In essence, GNNs allow us to leverage the rich relational data present in graphs to make predictions, detect patterns, and gain insights from complex systems that are not easily represented by traditional data formats. GNNs excel at leveraging the connections between entities in a graph, capturing both local and global relationships. As we will see in this post, GNNs can outperform traditional models in tasks where relational data is crucial, offering more accurate predictions with less data.</p>
+<p class="wp-block-paragraph">There are three common types of prediction tasks in graphs:</p>
+<ul class="wp-block-list">
+<li>You can predict on <strong>graph level</strong>. The input of the model is many different graphs, and every graph gets one classification. For example the class a molecule belongs to: every molecule is represented by one graph, and every molecule needs a prediction. Another example is image classification. Yes, images can also be represented as graphs (as you can see in the image below)!</li>
+<li>Another way to use GNNs is by predicting on <strong>node level</strong>. The input of the GNN is one graph, and every node needs a prediction. This prediction is a characteristic of the node. The demo in this post will show node classification. Node regression is of course possible as well! Compared to classification, you only need to change the output layer activation function, the loss function, evaluation metric, and obviously the target.</li>
+<li>Finally, we can predict on <strong>edge level</strong>. The value of an edge is predicted, or the likelihood of an edge that will appear soon. An example is recommended friends on social media (a.k.a. link prediction).</li>
+</ul>
+<p class="wp-block-paragraph">All these prediction tasks can be solved with GNNs!</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e4e4e4" data-has-transparency="true" style="--dominant-color: #e4e4e4;" decoding="async" width="1782" height="668" src="../Images/e74828b8306b62e78a990db44c767e48.png" alt="From image to graph. Neighbor pixels are connected with an edge. Image by author." class="wp-image-187930 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1EpRv1N6v-YYcdsbROweb6g.png 1782w, https://towardsdatascience.com/wp-content/uploads/2024/10/1EpRv1N6v-YYcdsbROweb6g-300x112.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1EpRv1N6v-YYcdsbROweb6g-1024x384.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1EpRv1N6v-YYcdsbROweb6g-768x288.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/10/1EpRv1N6v-YYcdsbROweb6g-1536x576.png 1536w" sizes="(max-width: 1782px) 100vw, 1782px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1EpRv1N6v-YYcdsbROweb6g.png"/><figcaption class="wp-element-caption">From image to graph. Neighbor pixels are connected with an edge. Image by author.</figcaption></figure>
+<h2 class="wp-block-heading">Dataset and Prerequisites</h2>
+<p class="wp-block-paragraph">If you want to run the code yourself, you have to create a new environment and install the dependencies:</p>
+<p class="wp-block-paragraph">Step 1. Create a new environment with Poetry:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-shell">poetry init --no-interaction</code></pre>
+<p class="wp-block-paragraph">Step 2. Add the dependencies:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-shell">poetry add torch torchvision torchaudio torch-geometric matplotlib scikit-learn</code></pre>
+<p class="wp-block-paragraph">Step 3. Activate the environment:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-shell">poetry shell</code></pre>
+<p class="wp-block-paragraph">A <code>pyproject.toml</code> file is created with all the dependencies for the project, making sure it’s easy to reproduce. Mine looks like this:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ini">[tool.poetry]
+name = "gnnsdemo"
+version = "0.1.0"
+description = ""
+authors = ["Hennie &lt;<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="4b787a7d7e7f73737b60232e2525222e2f2e232a392f2e390b3e382e3938652524392e3b2732652c223f233e2965282426">[email protected]</a>&gt;"]
+readme = "README.md"
+
+[tool.poetry.dependencies]
+python = "^3.9"
+torch = "^2.4.1"
+torchvision = "^0.19.1"
+torchaudio = "^2.4.1"
+torch-geometric = "^2.6.1"
+matplotlib = "^3.9.2"
+scikit-learn = "^1.5.2"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api" </code></pre>
+<p class="wp-block-paragraph">The <a href="https://paperswithcode.com/dataset/cora">Cora</a> dataset is a benchmark dataset for graph neural networks. The dataset contains data about 2708 scientific publications. These publications are the nodes of the graph. An edge between nodes (publications) is created when a publication references the other one. The target is to predict the subject of each paper, there are seven classes in total. Here’s how you can load the dataset:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from torch_geometric.datasets import Planetoid
+
+dataset = Planetoid(root=".", name="Cora")
+data = dataset[0]
+num_labels = len(set(data.y.numpy())  # used for output_dim</code></pre>
+<p class="wp-block-paragraph">I created multiple graph datasets myself for testing, only to find out something surprising… I’ll get back to that.</p>
+<h3 class="wp-block-heading">Neural Network Recap</h3>
+<p class="wp-block-paragraph">A neural network is composed of layers: you have an input layer, then hidden layers, and finally the output layer. Each layer consists of neurons, and they are connected to the next layer via weights. The goal of a neural network is to optimize the weights using the training data. When data passes through the neurons, the outputs are multiplied by weights, summed, and transformed by activation functions at each neuron. The output layer produces the final prediction. Other important aspects of a neural network are the loss function, which measures the difference between the predicted and actual outcome (or the error), and back propagation for updating the weights of the network (with an optimizer like Adam).</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="edebed" data-has-transparency="true" style="--dominant-color: #edebed;" loading="lazy" decoding="async" width="1714" height="1558" src="../Images/b4f2eb4f393cccb21548c2675eb1ea88.png" alt="Recap of a basic neural network. Image by author." class="wp-image-187931 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1XGNBrODausurUVPNSGw-Xw.png 1714w, https://towardsdatascience.com/wp-content/uploads/2024/10/1XGNBrODausurUVPNSGw-Xw-300x273.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1XGNBrODausurUVPNSGw-Xw-1024x931.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1XGNBrODausurUVPNSGw-Xw-768x698.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/10/1XGNBrODausurUVPNSGw-Xw-1536x1396.png 1536w" sizes="auto, (max-width: 1714px) 100vw, 1714px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1XGNBrODausurUVPNSGw-Xw.png"/><figcaption class="wp-element-caption">Recap of a basic neural network. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">Let’s train a normal neural network on the datasets. So for this, we don’t use graph information, we just use the features of every node to predict the target. The following code shows the class for the neural network, it has 2 hidden layers.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+class MLP(torch.nn.Module):
+    def __init__(self, input_dim, hidden_dim, output_dim):
+        super().__init__()
+        self.lin1 = nn.Linear(input_dim, hidden_dim)
+        self.lin2 = nn.Linear(hidden_dim, output_dim)
+
+    def forward(self, data):
+        x = data.x  # no graph structure, only node features
+        x = F.relu(self.lin1(x))
+        x = self.lin2(x)
+        return F.log_softmax(x, dim=1)</code></pre>
+<p class="wp-block-paragraph">We use the following code for training and evaluating the models:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+results = {}
+
+# iterate over the different model types
+for model_class in [MLP]: # later we test also with GCN (this post) and GAT (next blog post)
+    results[model_class.__name__] = []
+    for i in range(10):
+        print(f"Training {model_class.__name__} iteration {i+1}")
+
+        # the output_dim is the number of unique classes in the set
+        model = model_class(input_dim=data.x.shape[1], hidden_dim=32, output_dim=num_labels).to(device)
+        optimizer = optim.Adam(model.parameters(), lr=0.01, weight_decay=5e-4)
+
+        # deal with the class imbalance
+        class_weights = torch.bincount(data.y) / len(data.y)
+        loss_fn = nn.CrossEntropyLoss(weight=1/class_weights).to(device)
+
+        data = data.to(device)
+
+        # training loop
+        for epoch in range(100):
+            model.train()
+            optimizer.zero_grad()
+            out = model(data)
+
+            # calculate loss
+            train_loss = loss_fn(out[data.train_mask], data.y[data.train_mask])
+            acc = accuracy(out[data.train_mask].argmax(dim=1), data.y[data.train_mask])
+            train_loss.backward()
+            optimizer.step()
+
+            if epoch % 10 == 0:
+                model.eval()
+                with torch.no_grad():
+                    val_loss = loss_fn(out[data.val_mask], data.y[data.val_mask])
+                    val_acc = accuracy(out[data.val_mask].argmax(dim=1), data.y[data.val_mask])
+                    print(f'Epoch {epoch} | Training Loss: {train_loss.item():.2f} | Train Acc: {acc:&gt;5.2f} | Validation Loss: {val_loss.item():.2f} | Validation Acc: {val_acc:&gt;5.2f}')
+
+        # final evaluation on the test set
+        model.eval()
+        with torch.no_grad():
+            out = model(data)
+            test_loss = loss_fn(out[data.test_mask], data.y[data.test_mask])
+            test_acc = accuracy(out[data.test_mask].argmax(dim=1), data.y[data.test_mask])
+            print(f'{model_class.__name__} Test Loss: {test_loss.item():.2f} | Test Acc: {test_acc:&gt;5.2f}')
+            results[model_class.__name__].append([acc, val_acc, test_acc])
+
+# print average on test set and standard deviation
+for model_name, model_results in results.items():
+    model_results = torch.tensor(model_results)
+    print(f'{model_name} Test Accuracy: {model_results[:, 2].mean():.2f} ± {model_results[:, 2].std():.2f}')</code></pre>
+<p class="wp-block-paragraph">So we train 10 times and calculate the average accuracy and standard deviation. The output for the <code>MLP</code> class is:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-yaml">MLP Test Accuracy: 54.35 ± 1.06</code></pre>
+<p class="wp-block-paragraph">Let’s see if we can improve this result with a Graph Convolutional Network!</p>
+<h2 class="wp-block-heading">Graph Convolutional Networks</h2>
+<p class="wp-block-paragraph">How can we add graph information to the basic neural network? For understanding one node, we need to look at its neighborhood and include that information in the GNN. Remember that a linear layer from a normal neural network is written as:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eaeaea" data-has-transparency="false" style="--dominant-color: #eaeaea;" loading="lazy" decoding="async" width="1616" height="294" src="../Images/bc5548865d7e7c952a55f84a8807c10d.png" alt="" class="wp-image-187932 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1vf5VwYbT2yMfFF7QdStSoQ.png 1616w, https://towardsdatascience.com/wp-content/uploads/2024/10/1vf5VwYbT2yMfFF7QdStSoQ-300x55.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1vf5VwYbT2yMfFF7QdStSoQ-1024x186.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1vf5VwYbT2yMfFF7QdStSoQ-768x140.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/10/1vf5VwYbT2yMfFF7QdStSoQ-1536x279.png 1536w" sizes="auto, (max-width: 1616px) 100vw, 1616px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1vf5VwYbT2yMfFF7QdStSoQ.png"/></figure>
+<p class="wp-block-paragraph">X is the input matrix, and W is the weight matrix. For simplicity we leave the biases out.</p>
+<p class="wp-block-paragraph">In graphs there are different ways to define the edges. One way is with an adjacency matrix. By multiplying the adjacency matrix with the input matrix X, the features from the neighbor nodes will be summed. In the following example calculations, we will look at the following graph (with corresponding adjacency matrix):</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f8f8" data-has-transparency="true" style="--dominant-color: #f8f8f8;" loading="lazy" decoding="async" width="1106" height="274" src="../Images/16be7b3af96ac9396775032edf6dc4cf.png" alt="Graph with adjacency matrix. Image by author." class="wp-image-187933 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/166EsQqSrq51bz0P2szdbRA.png 1106w, https://towardsdatascience.com/wp-content/uploads/2024/10/166EsQqSrq51bz0P2szdbRA-300x74.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/166EsQqSrq51bz0P2szdbRA-1024x254.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/166EsQqSrq51bz0P2szdbRA-768x190.png 768w" sizes="auto, (max-width: 1106px) 100vw, 1106px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/166EsQqSrq51bz0P2szdbRA.png"/><figcaption class="wp-element-caption">Graph with adjacency matrix. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">But I can hear you thinking: What about the features of the node itself? Yes, we also need to include the features from the node itself, and we can do this by adding loops (edges from a node to itself). The adjacency matrix needs to have ones on the diagonal to contain loops, so let’s add an identity matrix to the adjacency matrix.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efefef" data-has-transparency="false" style="--dominant-color: #efefef;" loading="lazy" decoding="async" width="1296" height="218" src="../Images/e216fae1353edc57045b9b139bd2cf49.png" alt="Adjacency matrix + identity matrix = adapted adjacency matrix." class="wp-image-187934 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1wx6LWcvhEYs7O86XhG91kw.png 1296w, https://towardsdatascience.com/wp-content/uploads/2024/10/1wx6LWcvhEYs7O86XhG91kw-300x50.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1wx6LWcvhEYs7O86XhG91kw-1024x172.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1wx6LWcvhEYs7O86XhG91kw-768x129.png 768w" sizes="auto, (max-width: 1296px) 100vw, 1296px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1wx6LWcvhEYs7O86XhG91kw.png"/><figcaption class="wp-element-caption">Adjacency matrix + identity matrix = adapted adjacency matrix.</figcaption></figure>
+<p class="wp-block-paragraph">Now we can add this updated matrix to the linear layer:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fafafa" data-has-transparency="false" style="--dominant-color: #fafafa;" loading="lazy" decoding="async" width="1296" height="218" src="../Images/323d521385732924be5d0bead3eeb785.png" alt="" class="wp-image-187935 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1R8ex7tRgiDucTrRx-p_EVg.png 1296w, https://towardsdatascience.com/wp-content/uploads/2024/10/1R8ex7tRgiDucTrRx-p_EVg-300x50.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1R8ex7tRgiDucTrRx-p_EVg-1024x172.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1R8ex7tRgiDucTrRx-p_EVg-768x129.png 768w" sizes="auto, (max-width: 1296px) 100vw, 1296px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1R8ex7tRgiDucTrRx-p_EVg.png"/></figure>
+<p class="wp-block-paragraph">And now we have a graph linear layer! We can replace the normal linear with this one, then we have our first graph neural network. But there is one important step we should take before actually testing it, and that is normalization. Imagine, without normalization, nodes with more connections (e.g. one node having 10 neighbors vs. another with just 1) can dominate the learning process. The node with 10 neighbors would aggregate far more information than the one with 1, leading to imbalance and unstable learning. Normalization ensures that each node’s contribution is appropriately scaled, so the network learns from the graph structure rather than being skewed by uneven data distribution.</p>
+<p class="wp-block-paragraph">How does the normalization step work? In GNNs it’s common to use <em>symmetric normalization.</em> The idea is to normalize each node’s aggregated features by the square root of its degree (the number of neighbors, including itself for self-loops). This helps to ensure that nodes with different degrees contribute equally during aggregation. First we need the degree matrix <em>D</em>:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eeeeee" data-has-transparency="false" style="--dominant-color: #eeeeee;" loading="lazy" decoding="async" width="1296" height="218" src="../Images/15e9fc70b1aac2f4037e38b2d9d5fc34.png" alt="Degree matrix + identity matrix (for self loops) to get the adapted degree matrix we can use for normalization." class="wp-image-187936 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1BfqYJV38FD6ln-lsZaHxzw.png 1296w, https://towardsdatascience.com/wp-content/uploads/2024/10/1BfqYJV38FD6ln-lsZaHxzw-300x50.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1BfqYJV38FD6ln-lsZaHxzw-1024x172.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1BfqYJV38FD6ln-lsZaHxzw-768x129.png 768w" sizes="auto, (max-width: 1296px) 100vw, 1296px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1BfqYJV38FD6ln-lsZaHxzw.png"/><figcaption class="wp-element-caption">Degree matrix + identity matrix (for self loops) to get the adapted degree matrix we can use for normalization.</figcaption></figure>
+<p class="wp-block-paragraph">We can normalize <em>D</em> by doing:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fafafa" data-has-transparency="false" style="--dominant-color: #fafafa;" loading="lazy" decoding="async" width="1358" height="326" src="../Images/d9f6efa6708bad1bfe8fe465145ad105.png" alt="" class="wp-image-187937 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1GopIN4DD3y5XPIdnDLRFXw.png 1358w, https://towardsdatascience.com/wp-content/uploads/2024/10/1GopIN4DD3y5XPIdnDLRFXw-300x72.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1GopIN4DD3y5XPIdnDLRFXw-1024x246.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1GopIN4DD3y5XPIdnDLRFXw-768x184.png 768w" sizes="auto, (max-width: 1358px) 100vw, 1358px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1GopIN4DD3y5XPIdnDLRFXw.png"/></figure>
+<p class="wp-block-paragraph">We have multiple options for normalization, for example:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eaeaea" data-has-transparency="false" style="--dominant-color: #eaeaea;" loading="lazy" decoding="async" width="1910" height="282" src="../Images/b81eec440823beb1c4626e39e3460dab.png" alt="" class="wp-image-187938 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1sI-M9orhrz2QAvdfkscagw.png 1910w, https://towardsdatascience.com/wp-content/uploads/2024/10/1sI-M9orhrz2QAvdfkscagw-300x44.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1sI-M9orhrz2QAvdfkscagw-1024x151.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1sI-M9orhrz2QAvdfkscagw-768x113.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/10/1sI-M9orhrz2QAvdfkscagw-1536x227.png 1536w" sizes="auto, (max-width: 1910px) 100vw, 1910px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1sI-M9orhrz2QAvdfkscagw.png"/></figure>
+<p class="wp-block-paragraph">But instead of normalizing across rows <em>or</em> columns, it’s better to balance between rows <em>and</em> columns (symmetric normalization). This ensures that both the source and destination nodes in an edge are treated equally, which prevents biases toward high-degree nodes and helps maintain stability in the learning process. The symmetrically normalized (adapted) adjacency matrix is computed like this:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f5f5" data-has-transparency="false" style="--dominant-color: #f5f5f5;" loading="lazy" decoding="async" width="1578" height="180" src="../Images/3158842a4e42db6aa9a8fb5f4657f649.png" alt="" class="wp-image-187939 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/15tREoKEmdU3_hfLMXlgmnQ.png 1578w, https://towardsdatascience.com/wp-content/uploads/2024/10/15tREoKEmdU3_hfLMXlgmnQ-300x34.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/15tREoKEmdU3_hfLMXlgmnQ-1024x117.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/15tREoKEmdU3_hfLMXlgmnQ-768x88.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/10/15tREoKEmdU3_hfLMXlgmnQ-1536x175.png 1536w" sizes="auto, (max-width: 1578px) 100vw, 1578px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/15tREoKEmdU3_hfLMXlgmnQ.png"/></figure>
+<p class="wp-block-paragraph">And if we combine everything, we get the linear layer of the GCN:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f8f8" data-has-transparency="false" style="--dominant-color: #f8f8f8;" loading="lazy" decoding="async" width="1578" height="180" src="../Images/d3243c2d2c3830626aa4fbb6d296bcbe.png" alt="" class="wp-image-187940 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1mh3IhG7oiVFuNPWUUvrOyA.png 1578w, https://towardsdatascience.com/wp-content/uploads/2024/10/1mh3IhG7oiVFuNPWUUvrOyA-300x34.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1mh3IhG7oiVFuNPWUUvrOyA-1024x117.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1mh3IhG7oiVFuNPWUUvrOyA-768x88.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/10/1mh3IhG7oiVFuNPWUUvrOyA-1536x175.png 1536w" sizes="auto, (max-width: 1578px) 100vw, 1578px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1mh3IhG7oiVFuNPWUUvrOyA.png"/></figure>
+<p class="wp-block-paragraph">Let’s test this! We can train the GCN on the dataset and calculate the accuracy, just like we did before with the <code>MLP</code> model. In PyTorch, we can use the <code>GCNConv</code> layer for this:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ruby">class GCN(torch.nn.Module):    
+    def __init__(self, input_dim, hidden_dim, output_dim):
+        super().__init__()
+        self.conv1 = GCNConv(input_dim, hidden_dim)
+        self.conv2 = GCNConv(hidden_dim, output_dim)
+
+    def forward(self, data):
+        x, edge_index = data.x, data.edge_index
+        x = F.relu(self.conv1(x, edge_index))
+        x = self.conv2(x, edge_index)
+        return F.log_softmax(x, dim=1)</code></pre>
+<p class="wp-block-paragraph">Now we train the model (with the same code as before, we can add <code>GCN</code> to the list with model classes.</p>
+<p class="wp-block-paragraph">The output is:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-yaml">GCN Test Accuracy: 78.76 ± 0.38</code></pre>
+<p class="wp-block-paragraph">Wow, that looks amazing! The accuracy with the normal neural network was 54.35, and now it’s 78.76! And the only thing we changed was adding the edge information and changing the layers of the model.</p>
+<h2 class="wp-block-heading">Considerations</h2>
+<p class="wp-block-paragraph">The example above works perfectly and because of that you might think you should change from normal neural network to GCN for every dataset you can put into a graph. But it’s important to be aware that these amazing results don’t occur all the time. I tested with multiple graph datasets, some I created by myself (based on <a href="https://data.world/socialmediadata/beeradvocate">beer review dataset</a> and <a href="https://amazon-reviews-2023.github.io">Amazon review dataset</a>), and others were benchmark datasets (<a href="https://paperswithcode.com/dataset/citeseer">citeseer</a>, <a href="https://paperswithcode.com/dataset/pubmed">pubmed</a>, <a href="https://ogb.stanford.edu">ogb</a>). For most of the benchmark datasets the results were improving when switching from a normal neural net to a graph neural net, but for some of them and for the datasets I created myself the results didn’t improve. Below some considerations related to graph neural networks:</p>
+<ul class="wp-block-list">
+<li>The graph structure should really make a difference for the problem you are trying to solve. The structure should be meaningful for the prediction task at hand. Testing is important here. You can try to formulate the graph in different ways to see if one way of formulating works better than another one.</li>
+<li>Training a graph neural network takes more time than training a normal neural network. So if the results improve only a little bit and training time is important, the normal neural network can be the best choice. Also, the effectiveness among types of graph neural networks (GCN, GAT, GraphSAGE) can vary greatly based on the problem.</li>
+<li>Traditional neural networks can be efficiently batched during training. For graph neural networks, it’s harder to batch the data because nodes have different neighbors, resulting in potentially uneven mini-batches. Efficient sampling techniques (like <a href="https://snap.stanford.edu/graphsage/">GraphSAGE</a>) or mini-batch training are necessary for scalability.</li>
+<li>Just like in standard neural networks, transfer learning (pre-training a GNN on a large dataset and fine-tuning on the target dataset) can be effective for GNNs. Checking for available pre-trained models for your task can be valuable.</li>
+</ul>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">As we’ve seen, simply adding graph information to a basic neural network can dramatically boost performance, as was the case when we moved from a normal neural network to a GCN for the Cora dataset. By aggregating information from neighboring nodes, GCNs can provide a richer representation of the data, leading to more accurate predictions. But, it’s crucial to remember that GNNs aren’t a magic bullet for every problem. The graph structure must be truly meaningful to the prediction task, and the increase in training complexity might not always justify the performance boost, especially when training time is critical.</p>
+<p class="wp-block-paragraph">Experimenting with different graph formulations and GNN architectures, like Graph Attention Networks (GATs), can lead to even better results depending on your dataset. In the next post, we’ll dive deeper into GATs and see how attention mechanisms can enhance GNNs by learning to weigh the importance of neighboring nodes.</p>
+<h3 class="wp-block-heading">Related</h3>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><a href="https://towardsdatascience.com/graph-neural-networks-part-2-graph-attention-networks-vs-gcns-029efd7a1d92"><strong>Graph Neural Networks Part 2. Graph Attention Networks vs. GCNs</strong></a></p>
+<p class="wp-block-paragraph"><a href="https://towardsdatascience.com/optimizing-connections-mathematical-optimization-within-graphs-7364e082a984"><strong>Optimizing Connections: Mathematical Optimization within Graphs</strong></a></p>
+<p class="wp-block-paragraph"><a href="https://towardsdatascience.com/mathematical-optimization-heuristics-every-data-scientist-should-know-b26de0bd43e6"><strong>Mathematical Optimization Heuristics Every Data Scientist Should Know</strong></a></p>
+</blockquote>    
+</body>
+</html>

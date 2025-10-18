@@ -1,0 +1,679 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>A Simple Strategy to Improve LLM Query Generation</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>A Simple Strategy to Improve LLM Query Generation</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/a-simple-strategy-to-improve-llm-query-generation-3178a7426c6f">https://towardsdatascience.com/a-simple-strategy-to-improve-llm-query-generation-3178a7426c6f</a></blockquote><p class="wp-block-paragraph">In March 2024, I wrote a <a href="https://realpython.com/build-llm-rag-chatbot-with-langchain/">tutorial on Real Python </a>detailing the steps to build a retrieval-augmented generation (RAG) chatbot using <a href="https://www.langchain.com/">LangChain</a>. The chatbot, formally named the Hospital System Chatbot, uses <a href="https://neo4j.com/">Neo4j</a> to retrieve data from a synthetic hospital system dataset with information about patients, patient reviews, hospital locations, visits, insurance payers, and physicians.</p>
+<p class="wp-block-paragraph">The Hospital System Chatbot <a href="https://python.langchain.com/v0.1/docs/modules/agents/">agent</a> is hosted via FastAPI, and can be accessed through a <a href="https://streamlit.io/">Streamlit</a> app – all packaged up with Docker Compose:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fbfcfd" data-has-transparency="false" style="--dominant-color: #fbfcfd;" decoding="async" width="1280" height="721" src="../Images/1b7e7d88f30ed82668f4b51ce4f75b5e.png" alt="A demo of the Hospital System Chatbot. Image by Author." class="wp-image-191779 not-transparent" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1r00CBtauJuNGMxfP_VmX1A.gif"/><figcaption class="wp-element-caption">A demo of the Hospital System Chatbot. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">All code is available on <a href="https://github.com/hfhoffman1144/langchain_neo4j_rag_app">GitHub</a>, and anyone can read about the project in detail on <a href="https://realpython.com/build-llm-rag-chatbot-with-langchain/">Real Python</a>.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://github.com/hfhoffman1144/langchain_neo4j_rag_app"><strong>GitHub – hfhoffman1144/langchain_neo4j_rag_app: A knowledge graph RAG app using LangChain and…</strong></a></p></blockquote>
+<p class="wp-block-paragraph">Since writing the tutorial, I’ve maintained the project on GitHub to improve the Hospital System Chatbot’s capabilities and make it more production-ready. For instance, I’ve added unit tests, refactored code to correct for deprecated features, created deployments with GitHub actions, and most recently integrated dynamic few-shot prompting to improve Cypher query generation.</p>
+<p class="wp-block-paragraph">In this tutorial, we’ll focus on improving the Hospital System Chatbot’s ability to generate (Cypher) queries through dynamic few-shot prompting. This technique will take us closer to a more accurate, production-ready chatbot that we can seamlessly update over time.</p>
+<h2 class="wp-block-heading">Chatbot Overview</h2>
+<p class="wp-block-paragraph">Let’s start with a brief overview of the Hospital System Chatbot. For a deep dive into the chatbot or a primer on Neo4j and LangChain, see the original <a href="https://realpython.com/build-llm-rag-chatbot-with-langchain/">Real Python tutorial</a>.</p>
+<p class="wp-block-paragraph">At its core, the Hospital System Chatbot is a <a href="https://python.langchain.com/v0.1/docs/modules/agents/">LangChain agent</a> with access to multiple tools to help it answer questions about a synthetic hospital system dataset, originally derived from a popular <a href="https://www.kaggle.com/datasets/prasad22/healthcare-dataset">health care dataset</a> on Kaggle. Here’s a summary of the project’s current features:</p>
+<ul class="wp-block-list">
+<li><strong>Tool calling:</strong> The chatbot agent uses multiple <a href="https://python.langchain.com/v0.1/docs/modules/tools/">tools</a> such as LangChain <a href="https://python.langchain.com/v0.1/docs/modules/chains/">chains</a> for <a href="https://python.langchain.com/v0.2/docs/tutorials/rag/">RAG</a> and (simulated) API calls.</li>
+<li><strong>RAG over unstructured data:</strong> The chatbot can answer questions about patient experiences based on their reviews. Patient reviews are embedded using <a href="https://platform.openai.com/docs/guides/embeddings/what-are-embeddings">OpenAI embedding models</a> and stored in a <a href="https://neo4j.com/labs/genai-ecosystem/vector-search/?gad_source=1&amp;gclid=CjwKCAjwqre1BhAqEiwA7g9Qhoe4G13k_iVZ4UPSzLeunhZnE6ZRvNJmH5X3ooyPP3w0_6JjtXvEsRoCSysQAvD_BwE">Neo4j vector index.</a> Currently, the RAG over unstructured data is bare-bones and doesn’t implement advanced RAG techniques like reranking or query transformation.</li>
+<li><strong>RAG over structured data (<a href="https://bratanic-tomaz.medium.com/">Text-to-Cypher</a>):</strong> The chatbot can answer questions about structured hospital system data stored in a Neo4j graph database. If the chatbot agent thinks it can respond to an input natural language query by querying the Neo4j graph, it will <em>try to generate</em> and run a Cypher query.</li>
+<li><strong>Serving via FastAPI and Streamlit:</strong> The chatbot agent is hosted via an asynchronous FastAPI endpoint and accessible through a Streamlit app.</li>
+</ul>
+<p class="wp-block-paragraph">Everything is packaged up and orchestrated with Docker Compose- more details about how to run the chatbot are in the README.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://github.com/hfhoffman1144/langchain_neo4j_rag_app/blob/main/README.md"><strong>langchain_neo4j_rag_app/README.md at main · hfhoffman1144/langchain_neo4j_rag_app</strong></a></p></blockquote>
+<p class="wp-block-paragraph">In this tutorial, we’ll focus on improving <strong>RAG over structured data.</strong> To see an example, suppose we ask the chatbot the following question:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f6f7" data-has-transparency="true" style="--dominant-color: #f8f6f7;" decoding="async" width="1450" height="298" src="../Images/e89f4f73288dbf9ad898043eceb92aa2.png" alt="The Hospital System Chatbot answering a question. Image by Author." class="wp-image-191780 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1qTOFpX_IVikW3DmlJy7v6w.png 1450w, https://towardsdatascience.com/wp-content/uploads/2024/08/1qTOFpX_IVikW3DmlJy7v6w-300x62.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1qTOFpX_IVikW3DmlJy7v6w-1024x210.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1qTOFpX_IVikW3DmlJy7v6w-768x158.png 768w" sizes="(max-width: 1450px) 100vw, 1450px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1qTOFpX_IVikW3DmlJy7v6w.png"/><figcaption class="wp-element-caption">The Hospital System Chatbot answering a question. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">To answer the question <em>how many hospitals are in the hospital system?</em>, the underlying LangChain agent has to first invoke the query generation tool. Here’s what that looks like in the API logs:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="23292b" data-has-transparency="true" style="--dominant-color: #23292b;" loading="lazy" decoding="async" width="2256" height="172" src="../Images/914d242f6d6f5b864c3d465e9fd09133.png" alt="The Hospital System Chatbot invoking a tool. Image by Author." class="wp-image-191781 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1BgbzMVqtqQxtWfHEfAcwyA.png 2256w, https://towardsdatascience.com/wp-content/uploads/2024/08/1BgbzMVqtqQxtWfHEfAcwyA-300x23.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1BgbzMVqtqQxtWfHEfAcwyA-1024x78.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1BgbzMVqtqQxtWfHEfAcwyA-768x59.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/08/1BgbzMVqtqQxtWfHEfAcwyA-1536x117.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/08/1BgbzMVqtqQxtWfHEfAcwyA-2048x156.png 2048w" sizes="auto, (max-width: 2256px) 100vw, 2256px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1BgbzMVqtqQxtWfHEfAcwyA.png"/><figcaption class="wp-element-caption">The Hospital System Chatbot invoking a tool. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">In this case, the agent invoked the <code>explore_hospital_database</code> tool which is a LangChain chain that generates Cypher queries and runs them on a Neo4j database.</p>
+<p class="wp-block-paragraph">To correctly answer our question, the <code>explore_hospital_database</code> has to generate and run a Cypher query like this:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">MATCH (h:Hospital) 
+RETURN COUNT(h) AS total_hospitals</code></pre>
+<p class="wp-block-paragraph">This simple Cypher query counts the number of hospital nodes in the Neo4j database. If the tool can successfully generate and run this query in the database, the results are returned to the agent and displayed to the user.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>For anyone interested in diving deeper into Text-To-Cypher, or exploring how to integrate LLMs with Neo4j, I highly recommend reading <a href="https://bratanic-tomaz.medium.com/">Tomaz Bratanic’s</a> articles.</p></blockquote>
+<p class="wp-block-paragraph">In remainder of this tutorial, we’ll focus on improving the agent’s ability to generate Cypher queries through dynamic few-shot prompting. To motivate why we need this, let’s first explore some major limitations of database query generation.</p>
+<h2 class="wp-block-heading">The Problem With Query Generation</h2>
+<p class="wp-block-paragraph">LLM query generation tasks like Text-To-SQL and Text-To-Cypher are popular because of their potential to abstract away complex query logic. For non-technical stakeholders, LLM query generation can help answer critical questions without needing to understand a query language, request a report from an analyst, or wait for someone to build a dashboard. Instead, the stakeholder prompts a chatbot with a natural language query, and the results are returned in a digestible text summary.</p>
+<p class="wp-block-paragraph">At a high level, a database query generation workflow looks something like this:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fafafa" data-has-transparency="true" style="--dominant-color: #fafafa;" loading="lazy" decoding="async" width="2032" height="570" src="../Images/379b5bb7478096141ceac41c90d68a29.png" alt="LLM database query generation workflow. Image by Author." class="wp-image-191782 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1eLZamLRquAFs8vF5gPBjFg.png 2032w, https://towardsdatascience.com/wp-content/uploads/2024/08/1eLZamLRquAFs8vF5gPBjFg-300x84.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1eLZamLRquAFs8vF5gPBjFg-1024x287.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1eLZamLRquAFs8vF5gPBjFg-768x215.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/08/1eLZamLRquAFs8vF5gPBjFg-1536x431.png 1536w" sizes="auto, (max-width: 2032px) 100vw, 2032px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1eLZamLRquAFs8vF5gPBjFg.png"/><figcaption class="wp-element-caption">LLM database query generation workflow. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">Here’s a breakdown of the steps:</p>
+<ol class="wp-block-list">
+<li><strong>Natural Language Query:</strong> The user first enters a natural language query, like <em>Show me the average billing amount by state,</em> into an interface like a chatbot.</li>
+<li><strong>Prompt:</strong> The user’s natural language query is injected into a prompt that tells the LLM to generate a database query to answer the natural language query. The prompt needs to include information about the database such as schema definitions, column definitions, and example queries.</li>
+<li><strong>LLM:</strong> The prompt is given to an LLM that attempts to generate and run a query in the database.</li>
+<li><strong>Summarized Response:</strong> If the query executes, the LLM returns the results to the user in a digestible text summary.</li>
+</ol>
+<p class="wp-block-paragraph">The main issue with this approach is that the prompt must contain enough information about the database to generate an accurate query. This task is challenging because most real-world databases have complex designs. For example, transactional databases and data warehouses often store hundreds or thousands of interconnected tables, while a graph database can have hundreds of node and relationship types.</p>
+<p class="wp-block-paragraph">Because of this, it’s challenging, if not impossible, for a static prompt to contain enough information about the database and example queries for the LLM to consistently generate accurate queries. Even if we can fit a complete database description within the LLM’s context window, it might still struggle from a lack of relevant query examples.</p>
+<p class="wp-block-paragraph">To see this shortcoming, consider the Neo4j schema for the hospital system dataset:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fbfbfb" data-has-transparency="true" style="--dominant-color: #fbfbfb;" loading="lazy" decoding="async" width="1434" height="1148" src="../Images/dd66ff90ffa18d2142fd3a3704ff8dbf.png" alt="The Hospital System graph database schema. Image by Author" class="wp-image-191783 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/14QK9z2rso3oxqD-k0mFPqQ.png 1434w, https://towardsdatascience.com/wp-content/uploads/2024/08/14QK9z2rso3oxqD-k0mFPqQ-300x240.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/14QK9z2rso3oxqD-k0mFPqQ-1024x820.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/14QK9z2rso3oxqD-k0mFPqQ-768x615.png 768w" sizes="auto, (max-width: 1434px) 100vw, 1434px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/14QK9z2rso3oxqD-k0mFPqQ.png"/><figcaption class="wp-element-caption">The Hospital System graph database schema. Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">Each node and relationship can also have properties. For instance, the <code>Visit</code> node has the following properties:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f6f7" data-has-transparency="true" style="--dominant-color: #f6f6f7;" loading="lazy" decoding="async" width="854" height="692" src="../Images/dc92369d196bc7d9770ffc06cfacc1e3.png" alt="Visit node properties. Image by Author." class="wp-image-191784 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1sEIBAFDNtOWTEJarsYV39A.png 854w, https://towardsdatascience.com/wp-content/uploads/2024/08/1sEIBAFDNtOWTEJarsYV39A-300x243.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1sEIBAFDNtOWTEJarsYV39A-768x622.png 768w" sizes="auto, (max-width: 854px) 100vw, 854px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1sEIBAFDNtOWTEJarsYV39A.png"/><figcaption class="wp-element-caption">Visit node properties. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">This Neo4j database is relatively simple with six distinct node and relationship types. Although you can still write complex queries on this schema, a real-world database will be much more intricate and require more complex queries. Given the schema information and a few examples, we might expect an LLM to perform well at generating queries for this database.</p>
+<p class="wp-block-paragraph">Now suppose we create the following prompt for the LLM that generates Cypher queries for this data:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-">Task:
+Generate Cypher query for a Neo4j graph database.
+
+Instructions:
+Use only the provided relationship types and properties in the schema.
+Do not use any other relationship types or properties that are not provided.
+
+Schema:
+{schema}
+
+Note:
+Do not include any explanations or apologies in your responses.
+Do not respond to any questions that might ask anything other than
+for you to construct a Cypher statement. Do not include any text except
+the generated Cypher statement. Make sure the direction of the relationship is
+correct in your queries. Make sure you alias both entities and relationships
+properly (e.g. [c:COVERED_BY] instead of [:COVERED_BY]). Do not run any
+queries that would add to or delete from
+the database. Make sure to alias all statements that follow as with
+statement (e.g. WITH v as visit, c.billing_amount as billing_amount)
+If you need to divide numbers, make sure to
+filter the denominator to be non zero.
+
+Warning:
+- Never return a review node without explicitly returning all of the properties
+besides the embedding property
+- Make sure to use IS NULL or IS NOT NULL when analyzing missing properties.
+- You must never include the
+statement "GROUP BY" in your query.
+- Make sure to alias all statements that
+follow as with statement (e.g. WITH v as visit, c.billing_amount as
+billing_amount)
+- If you need to divide numbers, make sure to filter the denominator to be non
+zero.
+
+String category values:
+Test results are one of: 'Inconclusive', 'Normal', 'Abnormal'
+Visit statuses are one of: 'OPEN', 'DISCHARGED'
+Admission Types are one of: 'Elective', 'Emergency', 'Urgent'
+Payer names are one of: 'Cigna', 'Blue Cross', 'UnitedHealthcare', 'Medicare',
+'Aetna'
+
+If you're filtering on a string, make sure to lowercase the property and filter
+value.
+
+A visit is considered open if its status is 'OPEN' and the discharge date is
+missing.
+
+Use state abbreviations instead of their full name. For example, you should
+change "Texas" to "TX", "Colorado" to "CO", "North Carolina" to "NC", and so on.
+
+The question is:
+{question}</code></pre>
+<p class="wp-block-paragraph">This prompt has two parameters – <code>schema</code> and <code>question</code>. The <code>schema</code> parameter should contain all of the node and relationship definitions in the graph, and the <code>question</code> parameter is the user’s natural language query. As you can see, there are no examples of queries in this prompt.</p>
+<p class="wp-block-paragraph">With this prompt, we can ask the chatbot basic questions about the hospital:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f7f7" data-has-transparency="true" style="--dominant-color: #f8f7f7;" loading="lazy" decoding="async" width="1460" height="302" src="../Images/7a8d6a7b29b9a5c076017904a2a8ea8c.png" alt="Asking the Hospital System Chatbot a query-generation question. Image by Author." class="wp-image-191785 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1ooiph2Ga_clL0whAz3v4qw.png 1460w, https://towardsdatascience.com/wp-content/uploads/2024/08/1ooiph2Ga_clL0whAz3v4qw-300x62.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1ooiph2Ga_clL0whAz3v4qw-1024x212.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1ooiph2Ga_clL0whAz3v4qw-768x159.png 768w" sizes="auto, (max-width: 1460px) 100vw, 1460px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1ooiph2Ga_clL0whAz3v4qw.png"/><figcaption class="wp-element-caption">Asking the Hospital System Chatbot a query-generation question. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">The chatbot successfully generated a query to count the number of hospitals in the system using only the above prompt. Now, let’s see what happens when we ask the chatbot a slightly more complicated question:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f2f3" data-has-transparency="true" style="--dominant-color: #f3f2f3;" loading="lazy" decoding="async" width="1458" height="358" src="../Images/8c598c13818fb5d24469a8b175674c69.png" alt="Asking the Hospital System Chatbot a query-generation question that it can't answer. Image by Author." class="wp-image-191786 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1l1vf1S0PaSwTeXhLGwAvow.png 1458w, https://towardsdatascience.com/wp-content/uploads/2024/08/1l1vf1S0PaSwTeXhLGwAvow-300x74.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1l1vf1S0PaSwTeXhLGwAvow-1024x251.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1l1vf1S0PaSwTeXhLGwAvow-768x189.png 768w" sizes="auto, (max-width: 1458px) 100vw, 1458px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1l1vf1S0PaSwTeXhLGwAvow.png"/><figcaption class="wp-element-caption">Asking the Hospital System Chatbot a query-generation question that it can’t answer. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">In response to this question, the Cypher generation chain generated and attempted to execute this Cypher query:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">MATCH (v:Visit)
+WHERE v.status = 'closed' AND v.admission_type = 'emergency'
+RETURN AVG(duration(between(date(v.admission_date), date(v.discharge_date)))) 
+AS average_duration_days</code></pre>
+<p class="wp-block-paragraph">There are two issues with this query:</p>
+<ol class="wp-block-list">
+<li>The LLM ignored the information in the prompt stating that <code>Visit statuses are one of: 'OPEN', 'DISCHARGED'</code>. Instead, it tried to filter the visit status to <code>closed</code>.</li>
+<li>The LLM tried to use a function called <code>between()</code> which doesn’t exist in Neo4j.</li>
+</ol>
+<p class="wp-block-paragraph">These results are quite concerning, and this isn’t an isolated example. Without any Cypher examples in the prompt, the Cypher generation chain has no chance of generating accurate queries in many scenarios:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f6f7" data-has-transparency="true" style="--dominant-color: #f7f6f7;" loading="lazy" decoding="async" width="1480" height="1466" src="../Images/179f5b7a6af34c850e48727083b561f2.png" alt="The Cypher generation chain, and subsequently the Hospital System Chabot, struggling to generation Cypher queries for various question. Image by Author." class="wp-image-191787 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1iCakGfYFFC8r-dYdy-EKXg.png 1480w, https://towardsdatascience.com/wp-content/uploads/2024/08/1iCakGfYFFC8r-dYdy-EKXg-300x297.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1iCakGfYFFC8r-dYdy-EKXg-1024x1014.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1iCakGfYFFC8r-dYdy-EKXg-150x150.png 150w, https://towardsdatascience.com/wp-content/uploads/2024/08/1iCakGfYFFC8r-dYdy-EKXg-768x761.png 768w" sizes="auto, (max-width: 1480px) 100vw, 1480px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1iCakGfYFFC8r-dYdy-EKXg.png"/><figcaption class="wp-element-caption">The Cypher generation chain, and subsequently the Hospital System Chabot, struggling to generation Cypher queries for various question. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">We can improve the Cypher chain’s query generation accuracy by including example questions and corresponding Cypher queries in the prompt. Here’s an updated version of the prompt:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-">Task:
+Generate Cypher query for a Neo4j graph database.
+
+Instructions:
+Use only the provided relationship types and properties in the schema.
+Do not use any other relationship types or properties that are not provided.
+
+Schema:
+{schema}
+
+Note:
+Do not include any explanations or apologies in your responses.
+Do not respond to any questions that might ask anything other than
+for you to construct a Cypher statement. Do not include any text except
+the generated Cypher statement. Make sure the direction of the relationship is
+correct in your queries. Make sure you alias both entities and relationships
+properly (e.g. [c:COVERED_BY] instead of [:COVERED_BY]). Do not run any
+queries that would add to or delete from
+the database. Make sure to alias all statements that follow as with
+statement (e.g. WITH v as visit, c.billing_amount as billing_amount)
+If you need to divide numbers, make sure to
+filter the denominator to be non zero.
+
+Example queries for this schema:
+
+# Who is the oldest patient and how old are they?
+MATCH (p:Patient)
+RETURN p.name AS oldest_patient,
+    duration.between(date(p.dob), date()).years AS age
+ORDER BY age DESC
+LIMIT 1
+
+# Which physician has billed the least to Cigna?
+MATCH (p:Payer)&lt;-[c:COVERED_BY]-(v:Visit)-[t:TREATS]-(phy:Physician)
+WHERE lower(p.name) = 'cigna'
+RETURN phy.name AS physician_name, SUM(c.billing_amount) AS total_billed
+ORDER BY total_billed
+LIMIT 1
+
+# How many non-emergency patients in North Carolina have written reviews?
+match (r:Review)&lt;-[:WRITES]-(v:Visit)-[:AT]-&gt;(h:Hospital)
+where lower(h.state_name) = 'nc' and lower(v.admission_type) &lt;&gt; 'emergency'
+return count(*)
+
+# Which state had the largest percent increase in Cigna visits from 2022 to 2023?
+MATCH (h:Hospital)&lt;-[:AT]-(v:Visit)-[:COVERED_BY]-&gt;(p:Payer)
+WHERE lower(p.name) = 'cigna' AND v.admission_date &gt;= '2022-01-01' AND
+v.admission_date &lt; '2024-01-01'
+WITH h.state_name AS state, COUNT(v) AS visit_count,
+    SUM(CASE WHEN v.admission_date &gt;= '2022-01-01' AND
+    v.admission_date &lt; '2023-01-01' THEN 1 ELSE 0 END) AS count_2022,
+    SUM(CASE WHEN v.admission_date &gt;= '2023-01-01' AND
+    v.admission_date &lt; '2024-01-01' THEN 1 ELSE 0 END) AS count_2023
+WITH state, visit_count, count_2022, count_2023,
+    (toFloat(count_2023) - toFloat(count_2022)) / toFloat(count_2022) * 100
+    AS percent_increase
+RETURN state, percent_increase
+ORDER BY percent_increase DESC
+LIMIT 1
+
+Warning:
+- Never return a review node without explicitly returning all of the properties
+besides the embedding property
+- Make sure to use IS NULL or IS NOT NULL when analyzing missing properties.
+- You must never include the
+statement "GROUP BY" in your query.
+- Make sure to alias all statements that
+follow as with statement (e.g. WITH v as visit, c.billing_amount as
+billing_amount)
+- If you need to divide numbers, make sure to filter the denominator to be non
+zero.
+
+String category values:
+Test results are one of: 'Inconclusive', 'Normal', 'Abnormal'
+Visit statuses are one of: 'OPEN', 'DISCHARGED'
+Admission Types are one of: 'Elective', 'Emergency', 'Urgent'
+Payer names are one of: 'Cigna', 'Blue Cross', 'UnitedHealthcare', 'Medicare',
+'Aetna'
+
+If you're filtering on a string, make sure to lowercase the property and filter
+value.
+
+A visit is considered open if its status is 'OPEN' and the discharge date is
+missing.
+
+Use state abbreviations instead of their full name. For example, you should
+change "Texas" to "TX", "Colorado" to "CO", "North Carolina" to "NC", and so on.
+
+The question is:
+{question}</code></pre>
+<p class="wp-block-paragraph">This new prompt includes four example questions along with their corresponding Cypher statements. Let’s see how this improves answers to the previous questions:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f7f7" data-has-transparency="true" style="--dominant-color: #f8f7f7;" loading="lazy" decoding="async" width="1512" height="942" src="../Images/500b0c3e618b1f170268dc7587f419ea.png" alt="Asking the Hospital System Chatbot the same questions as before but with a new Cypher generation prompt. Image by Author." class="wp-image-191788 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1VBuw2wFoQgcioBG_qBa1gg.png 1512w, https://towardsdatascience.com/wp-content/uploads/2024/08/1VBuw2wFoQgcioBG_qBa1gg-300x187.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1VBuw2wFoQgcioBG_qBa1gg-1024x638.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1VBuw2wFoQgcioBG_qBa1gg-768x478.png 768w" sizes="auto, (max-width: 1512px) 100vw, 1512px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1VBuw2wFoQgcioBG_qBa1gg.png"/><figcaption class="wp-element-caption">Asking the Hospital System Chatbot the same questions as before but with a new Cypher generation prompt. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">And the other two questions:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f5f6" data-has-transparency="true" style="--dominant-color: #f6f5f6;" loading="lazy" decoding="async" width="1456" height="1000" src="../Images/cda6299cac9ce1e56659da6378abbc34.png" alt="Asking the Hospital System Chatbot the same questions as before but with a new Cypher generation prompt. Image by Author." class="wp-image-191789 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1fbh_A3wJ-uPESgwM8poQSQ.png 1456w, https://towardsdatascience.com/wp-content/uploads/2024/08/1fbh_A3wJ-uPESgwM8poQSQ-300x206.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1fbh_A3wJ-uPESgwM8poQSQ-1024x703.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1fbh_A3wJ-uPESgwM8poQSQ-768x527.png 768w" sizes="auto, (max-width: 1456px) 100vw, 1456px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1fbh_A3wJ-uPESgwM8poQSQ.png"/><figcaption class="wp-element-caption">Asking the Hospital System Chatbot the same questions as before but with a new Cypher generation prompt. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">While the examples in the updated prompt helped the Cypher generation chain answer a few more questions, it still struggles to answer questions.</p>
+<p class="wp-block-paragraph">We could continue adding more example questions to the prompt, but there are two fundamental flaws with fixed prompts for query generation:</p>
+<ol class="wp-block-list">
+<li>Many of the example queries included in the prompt are not relevant to the current natural language query given by the user.</li>
+<li>If we continue to add example queries to the prompt, we’ll incur more costs and eventually surpass the LLM’s context window.</li>
+</ol>
+<p class="wp-block-paragraph">If we want the LLM to generate reliable quieres, we need a better strategy – this is where dynamic few-shot prompting comes in.</p>
+<h2 class="wp-block-heading">Dynamic Few-Shot Prompting</h2>
+<p class="wp-block-paragraph">In database query generation, dynamic few-shot prompting is a technique that updates the prompt with example database queries relevant to the user’s current natural language query. The following diagram illustrates the general workflow for dynamic few-shot prompting in query generation:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fbfbfb" data-has-transparency="true" style="--dominant-color: #fbfbfb;" loading="lazy" decoding="async" width="2138" height="1028" src="../Images/b1d8a1d28669ae35e064c01fd64db6c2.png" alt="Dynamic few-shot prompting for database query generation. Image by Author." class="wp-image-135524 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1HrssL2oiui3ZDW2WhmDyHw.png 2138w, https://towardsdatascience.com/wp-content/uploads/2024/08/1HrssL2oiui3ZDW2WhmDyHw-300x144.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1HrssL2oiui3ZDW2WhmDyHw-1024x492.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1HrssL2oiui3ZDW2WhmDyHw-768x369.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/08/1HrssL2oiui3ZDW2WhmDyHw-1536x739.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/08/1HrssL2oiui3ZDW2WhmDyHw-2048x985.png 2048w" sizes="auto, (max-width: 2138px) 100vw, 2138px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1HrssL2oiui3ZDW2WhmDyHw.png"/><figcaption class="wp-element-caption">Dynamic few-shot prompting for database query generation. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">Dynamic few-shot prompting adds a few additional steps on top of the original query generation workflow:</p>
+<ol class="wp-block-list">
+<li><strong>Example Database Queries:</strong> Natural language queries are embedded and stored along with database queries as metadata in a vector index, allowing us to search for semantically relevant natural language queries and extract their corresponding database query.</li>
+<li><strong>Vector Index:</strong> At inference time, we run the user’s natural language query through the vector index to extract semantically similar natural language queries and their respective database queries. Ideally, this gives us a set of example database queries relevant to answering the current natural language query.</li>
+<li><strong>Prompt:</strong> We inject the natural language query and relevant example database queries into the prompt, creating a prompt that changes with the user’s natural language query.</li>
+</ol>
+<p class="wp-block-paragraph">When done correctly, dynamic few-shot prompting overcomes the limitations of our original query generation strategy. Namely, we don’t have to store hundreds or thousands of static (and potentially irrelevant) example database queries in the prompt. Instead, the examples are updated based on the current natural language query.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><strong>Dynamic Few-Shot Prompting:</strong> a prompting technique that dynamically selects examples based on an input and formats them into a final prompt for a model.</p></blockquote>
+<p class="wp-block-paragraph">Moreover, this strategy allows us to iteratively improve our chatbot’s query generation accuracy. If the chatbot generates an incorrect database query for a given natural language query, and we know the correct database query, we can add the example to our vector index.</p>
+<p class="wp-block-paragraph">To see how this works in more detail, let’s look at the code changes made to the Hospital System Chatbot to implement dynamic few-shot prompting.</p>
+<h3 class="wp-block-heading">Implementation</h3>
+<p class="wp-block-paragraph">Let’s walk through the main code updates to the Hospital System Chatbot – the complete code is available on <a href="https://github.com/hfhoffman1144/langchain_neo4j_rag_app/tree/main">GitHub</a>.</p>
+<p class="wp-block-paragraph">Out of the box, LangChain does not support dynamic few-shot prompting for Cypher query generation, so we have to modify the <code>[[GraphCypherQAChain](https://python.langchain.com/v0.2/docs/integrations/graphs/neo4j_cypher/)](https://python.langchain.com/v0.2/docs/integrations/graphs/neo4j_cypher/)</code> class – a class that creates a Text-To-Cypher chain. We first need to add a retriever attribute to <code>GraphCypherQAChain</code> that will retrieve example database queries to inject into the prompt:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># chatbot_api/src/langchain_custom/graph_qa/cypher.py
+
+...
+
+class GraphCypherQAChain(Chain):
+    """Chain for question-answering against a graph by generating Cypher statements.
+
+    *Security note*: Make sure that the database connection uses credentials
+        that are narrowly-scoped to only include necessary permissions.
+        Failure to do so may result in data corruption or loss, since the calling
+        code may attempt commands that would result in deletion, mutation
+        of data if appropriately prompted or reading sensitive data if such
+        data is present in the database.
+        The best way to guard against such negative outcomes is to (as appropriate)
+        limit the permissions granted to the credentials used with this tool.
+
+        See https://python.langchain.com/docs/security for more information.
+    """
+
+    graph: GraphStore = Field(exclude=True)
+    cypher_generation_chain: Union[LLMChain, Runnable]
+    qa_chain: Union[LLMChain, Runnable]
+    graph_schema: str
+    input_key: str = "query"  #: :meta private:
+    output_key: str = "result"  #: :meta private:
+    top_k: int = 10
+    """Number of results to return from the query"""
+    return_intermediate_steps: bool = False
+    """Whether or not to return the intermediate steps along with the final answer."""
+    return_direct: bool = False
+    """Whether or not to return the result of querying the graph directly."""
+    cypher_query_corrector: Optional[CypherQueryCorrector] = None
+    """Optional cypher validation tool"""
+    use_function_response: bool = False
+    """Whether to wrap the database context as tool/function response"""
+    cypher_example_retriever: Optional[VectorStoreRetriever] = None
+    """Optional retriever to augment the prompt with example Cypher queries"""
+    node_properties_to_exclude: Optional[list[str]] = None
+    """Optional list of node properties to exclude from context in the QA prompt"""
+
+...</code></pre>
+<p class="wp-block-paragraph">Here, we’ve added a <code>cypher_example_retriever</code> attribute that is an optional LangChain <code>[VectorStoreRetriever](https://python.langchain.com/v0.1/docs/modules/data_connection/retrievers/)</code>. We’ll use <code>cypher_example_retriever</code> to inject semantically-relevant Cypher queries into our prompt.</p>
+<p class="wp-block-paragraph">Next, we need to modify the <code>.from_llm()</code> classmethod that we’ll use to instantiate <code>GraphCypherQAChain</code>:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># chatbot_api/src/langchain_custom/graph_qa/cypher.py
+
+...
+
+class GraphCypherQAChain(Chain):
+    """Chain for question-answering against a graph by generating Cypher statements.
+
+    *Security note*: Make sure that the database connection uses credentials
+        that are narrowly-scoped to only include necessary permissions.
+        Failure to do so may result in data corruption or loss, since the calling
+        code may attempt commands that would result in deletion, mutation
+        of data if appropriately prompted or reading sensitive data if such
+        data is present in the database.
+        The best way to guard against such negative outcomes is to (as appropriate)
+        limit the permissions granted to the credentials used with this tool.
+
+        See https://python.langchain.com/docs/security for more information.
+    """
+
+    ...
+
+    cypher_example_retriever: Optional[VectorStoreRetriever] = None
+    """Optional retriever to augment the prompt with example Cypher queries"""
+
+    ...
+
+    @classmethod
+    def from_llm(
+        cls,
+        llm: Optional[BaseLanguageModel] = None,
+        *,
+        qa_prompt: Optional[BasePromptTemplate] = None,
+        cypher_prompt: Optional[BasePromptTemplate] = None,
+        cypher_llm: Optional[BaseLanguageModel] = None,
+        cypher_example_retriever: Optional[VectorStoreRetriever] = None,
+        qa_llm: Optional[Union[BaseLanguageModel, Any]] = None,
+        exclude_types: List[str] = [],
+        include_types: List[str] = [],
+        validate_cypher: bool = False,
+        qa_llm_kwargs: Optional[Dict[str, Any]] = None,
+        cypher_llm_kwargs: Optional[Dict[str, Any]] = None,
+        use_function_response: bool = False,
+        function_response_system: str = FUNCTION_RESPONSE_SYSTEM,
+        node_properties_to_exclude: Optional[list[str]] = None,
+        **kwargs: Any,
+    ) -&gt; GraphCypherQAChain:
+        """Initialize from LLM."""
+
+        ...
+
+        if cypher_example_retriever is not None:
+            cypher_generation_chain = (
+                {
+                    "example_queries": itemgetter("question")
+                    | cypher_example_retriever
+                    | RunnableLambda(format_retrieved_documents),
+                    "schema": itemgetter("schema"),
+                    "question": itemgetter("question"),
+                }
+                | CYPHER_GENERATION_PROMPT_USE
+                | cypher_llm
+                | StrOutputParser()
+            )
+        else:
+            cypher_generation_chain = LLMChain(
+                llm=cypher_llm or llm,  # type: ignore[arg-type]
+                **use_cypher_llm_kwargs,  # type: ignore[arg-type]
+            )
+
+        ...
+
+        return cls(
+            graph_schema=graph_schema,
+            qa_chain=qa_chain,
+            cypher_generation_chain=cypher_generation_chain,
+            cypher_query_corrector=cypher_query_corrector,
+            use_function_response=use_function_response,
+            cypher_example_retriever=cypher_example_retriever,
+            node_properties_to_exclude=node_properties_to_exclude,
+            **kwargs,
+        )</code></pre>
+<p class="wp-block-paragraph">The primary change to<code>.from_llm()</code> is that we create a different <code>cypher_generation_chain</code> if the user specifies a <code>cypher_example_retriever</code> attribute. This chain passes the <code>question</code> input through <code>cypher_example_retriever</code> to extract relevant example Cypher queries from the vector index. We format the example queries with a utility function called <code>format_retrieved_documents()</code>, and pass the <code>schema</code>, <code>question</code>, and <code>example_queries</code> into the prompt.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>If the code that creates <code>cypher_generation_chain</code> looks unfamiliar, check out the LangChain docs on the <a href="https://python.langchain.com/v0.1/docs/expression_language/">LangChain Expression Language (LCEL).</a></p></blockquote>
+<p class="wp-block-paragraph">These are the primary changes to <code>GraphCypherQAChain</code> needed to implement dynamic few-shot prompting. Next, we create an instance of <code>GraphCypherQAChain</code> to use as a tool for the hospital agent:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># chatbot_api/src/chains/hospital_cypher_chain.py
+
+import os
+from langchain_community.graphs import Neo4jGraph
+from langchain_openai import ChatOpenAI
+from langchain.prompts import PromptTemplate
+from langchain_community.vectorstores.neo4j_vector import Neo4jVector
+from langchain_openai import OpenAIEmbeddings
+from src.langchain_custom.graph_qa.cypher import GraphCypherQAChain
+
+NEO4J_URI = os.getenv("NEO4J_URI")
+NEO4J_USERNAME = os.getenv("NEO4J_USERNAME")
+NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
+
+HOSPITAL_QA_MODEL = os.getenv("HOSPITAL_QA_MODEL")
+HOSPITAL_CYPHER_MODEL = os.getenv("HOSPITAL_CYPHER_MODEL")
+NEO4J_URI = os.getenv("NEO4J_URI")
+NEO4J_USERNAME = os.getenv("NEO4J_USERNAME")
+NEO4J_PASSWORD = os.getenv("NEO4J_Password")
+NEO4J_CYPHER_EXAMPLES_INDEX_NAME = os.getenv("NEO4J_CYPHER_EXAMPLES_INDEX_NAME")
+NEO4J_CYPHER_EXAMPLES_TEXT_NODE_PROPERTY = os.getenv(
+    "NEO4J_CYPHER_EXAMPLES_TEXT_NODE_PROPERTY"
+)
+NEO4J_CYPHER_EXAMPLES_NODE_NAME = os.getenv("NEO4J_CYPHER_EXAMPLES_NODE_NAME")
+NEO4J_CYPHER_EXAMPLES_METADATA_NAME = os.getenv("NEO4J_CYPHER_EXAMPLES_METADATA_NAME")
+
+graph = Neo4jGraph(
+    url=NEO4J_URI,
+    username=NEO4J_USERNAME,
+    password=NEO4J_PASSWORD,
+)
+
+graph.refresh_schema()
+
+cypher_example_index = Neo4jVector.from_existing_graph(
+    embedding=OpenAIEmbeddings(),
+    url=NEO4J_URI,
+    username=NEO4J_USERNAME,
+    password=NEO4J_PASSWORD,
+    index_name=NEO4J_CYPHER_EXAMPLES_INDEX_NAME,
+    node_label=NEO4J_CYPHER_EXAMPLES_TEXT_NODE_PROPERTY.capitalize(),
+    text_node_properties=[
+        NEO4J_CYPHER_EXAMPLES_TEXT_NODE_PROPERTY,
+    ],
+    text_node_property=NEO4J_CYPHER_EXAMPLES_TEXT_NODE_PROPERTY,
+    embedding_node_property="embedding",
+)
+
+cypher_example_retriever = cypher_example_index.as_retriever(search_kwargs={"k": 8})</code></pre>
+<p class="wp-block-paragraph">After importing dependencies and loading environment variables, we instantiate a <code>Neo4jGraph</code> object that connects to our Neo4j database. We then define <code>cypher_example_index</code> – a <code>Neo4jVector</code> object that connects to the vector index that stores example Cypher queries.</p>
+<p class="wp-block-paragraph">Here’s a description of each argument to <code>.from_existing_graph()</code>:</p>
+<ul class="wp-block-list">
+<li><code>embedding</code> – The embedding model used to embed our example natural language queries. We’ll use <code>OpenAIEmbedding()</code>.</li>
+<li><code>url</code>, <code>username</code>, <code>password</code> – Credentials needed to connect to the Neo4j database.</li>
+<li><code>index_name</code> – The name of the vector index. We’ll name our index <em>questions.</em></li>
+<li><code>node_label</code> – The name to give the nodes that store example queries. We’ll name these nodes <em>Question.</em></li>
+<li><code>text_node_property</code>—The name of the node property to give to the natural language query/question. We’ll use <em>question.</em></li>
+<li><code>embedding_node_property</code> – The name of the property that stores the embedded question.</li>
+</ul>
+<p class="wp-block-paragraph">If the <code>index_name</code> doesn’t already exist in the graph, <code>.from_existing_graph()</code> creates a new one. Otherwise, it references the existing index.</p>
+<p class="wp-block-paragraph">We then create a retriever object, <code>cypher_example_retriever</code>, from <code>cypher_example_index</code> that we’ll use to search for semantically-relevant questions. By passing <code>search_kwargs={"k": 8}</code> to <code>.as_retriever()</code>, we instantiate a retriever that fetches the top 8 most similar questions to the input. The <code>k</code> parameter can be tuned to optimize query generation performance.</p>
+<p class="wp-block-paragraph">After this, we define the prompt used by the Cypher generation LLM:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># chatbot_api/src/chains/hospital_cypher_chain.py
+
+...
+
+cypher_generation_template = """
+Task:
+Generate Cypher query for a Neo4j graph database.
+
+Instructions:
+Use only the provided relationship types and properties in the schema.
+Do not use any other relationship types or properties that are not provided.
+
+Schema:
+{schema}
+
+Note:
+Do not include any explanations or apologies in your responses.
+Do not respond to any questions that might ask anything other than
+for you to construct a Cypher statement. Do not include any text except
+the generated Cypher statement. Make sure the direction of the relationship is
+correct in your queries. Make sure you alias both entities and relationships
+properly (e.g. [c:COVERED_BY] instead of [:COVERED_BY]). Do not run any
+queries that would add to or delete from
+the database. Make sure to alias all statements that follow as with
+statement (e.g. WITH v as visit, c.billing_amount as billing_amount)
+If you need to divide numbers, make sure to
+filter the denominator to be non zero.
+
+Example queries for this schema:
+{example_queries}
+
+Warning:
+- Never return a review node without explicitly returning all of the properties
+besides the embedding property
+- Make sure to use IS NULL or IS NOT NULL when analyzing missing properties.
+- You must never include the
+statement "GROUP BY" in your query.
+- Make sure to alias all statements that
+follow as with statement (e.g. WITH v as visit, c.billing_amount as
+billing_amount)
+- If you need to divide numbers, make sure to filter the denominator to be non
+zero.
+
+String category values:
+Test results are one of: 'Inconclusive', 'Normal', 'Abnormal'
+Visit statuses are one of: 'OPEN', 'DISCHARGED'
+Admission Types are one of: 'Elective', 'Emergency', 'Urgent'
+Payer names are one of: 'Cigna', 'Blue Cross', 'UnitedHealthcare', 'Medicare',
+'Aetna'
+
+If you're filtering on a string, make sure to lowercase the property and filter
+value.
+
+A visit is considered open if its status is 'OPEN' and the discharge date is
+missing.
+
+Use state abbreviations instead of their full name. For example, you should
+change "Texas" to "TX", "Colorado" to "CO", "North Carolina" to "NC", and so on.
+
+The question is:
+{question}
+"""
+
+cypher_generation_prompt = PromptTemplate(
+    input_variables=["schema", "example_queries", "question"],
+    template=cypher_generation_template,
+)</code></pre>
+<p class="wp-block-paragraph">The only difference between this prompt and the original is that we’ve included a parameter, <code>example_queries</code>, that we’ll use to store the example Cypher queries retrieved from the vector index. We also need to define a prompt to summarize the Cypher query results as an answer to the user’s question, but we won’t cover that here since it’s the same as in the original chain.</p>
+<p class="wp-block-paragraph">Next, we instantiate the Cypher generation chain:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># chatbot_api/src/chains/hospital_cypher_chain.py
+
+...
+
+hospital_cypher_chain = GraphCypherQAChain.from_llm(
+    cypher_llm=ChatOpenAI(model=HOSPITAL_CYPHER_MODEL, temperature=0),
+    qa_llm=ChatOpenAI(model=HOSPITAL_QA_MODEL, temperature=0),
+    cypher_example_retriever=cypher_example_retriever,
+    node_properties_to_exclude=["embedding"],
+    graph=graph,
+    verbose=True,
+    qa_prompt=qa_generation_prompt,
+    cypher_prompt=cypher_generation_prompt,
+    validate_cypher=True,
+    top_k=100,
+)</code></pre>
+<p class="wp-block-paragraph">Here, we’ve instantiated a <code>GraphCypherQAChain</code> object and passed in the <code>cypher_example_retriever</code> to retrieve semantically relevant Cypher query examples and inject them into the prompt.</p>
+<p class="wp-block-paragraph">Lastly, we include <code>hospital_cypher_chain</code> as a tool for the final chatbot agent.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># chatbot_api/src/chains/hospital_cypher_chain.py
+
+import os
+from typing import Any
+from langchain_openai import ChatOpenAI
+from langchain.agents import AgentExecutor, tool
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain.agents.format_scratchpad.openai_tools import (
+    format_to_openai_tool_messages,
+)
+from langchain.agents.output_parsers.openai_tools import OpenAIToolsAgentOutputParser
+from src.chains.hospital_review_chain import reviews_vector_chain
+from src.chains.hospital_cypher_chain import hospital_cypher_chain
+from src.tools.wait_times import (
+    get_current_wait_times,
+    get_most_available_hospital,
+)
+
+HOSPITAL_AGENT_MODEL = os.getenv("HOSPITAL_AGENT_MODEL")
+
+agent_chat_model = ChatOpenAI(
+    model=HOSPITAL_AGENT_MODEL,
+    temperature=0
+)
+
+...
+
+@tool
+def explore_hospital_database(question: str) -&gt; str:
+    """
+    Useful for answering questions about patients,
+    physicians, hospitals, insurance payers, patient review
+    statistics, and hospital visit details. Use the entire prompt as
+    input to the tool. For instance, if the prompt is "How many visits
+    have there been?", the input should be "How many visits have
+    there been?".
+    """
+
+    return hospital_cypher_chain.invoke(question)
+
+...
+
+agent_tools = [
+    explore_patient_experiences,
+    explore_hospital_database,
+    get_hospital_wait_time,
+    find_most_available_hospital,
+]
+
+agent_prompt = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            """
+            You are a helpful chatbot designed to answer questions
+            about patient experiences, patient data, hospitals,
+            insurance payers, patient review statistics, hospital
+            visit details, wait times, and availability for
+            stakeholders in a hospital system.
+            """,
+        ),
+        ("user", "{input}"),
+        MessagesPlaceholder(variable_name="agent_scratchpad"),
+    ]
+)
+
+agent_llm_with_tools = agent_chat_model.bind_tools(agent_tools)
+
+hospital_rag_agent = (
+    {
+        "input": lambda x: x["input"],
+        "agent_scratchpad": lambda x: format_to_openai_tool_messages(
+            x["intermediate_steps"]
+        ),
+    }
+    | agent_prompt
+    | agent_llm_with_tools
+    | OpenAIToolsAgentOutputParser()
+)
+
+hospital_rag_agent_executor = AgentExecutor(
+    agent=hospital_rag_agent,
+    tools=agent_tools,
+    verbose=True,
+    return_intermediate_steps=True,
+)</code></pre>
+<p class="wp-block-paragraph">Our chatbot agent can now call the <code>explore_hospital_database</code> tool with dynamic-few shot prompting to answer questions requiring Cypher queries.</p>
+<h3 class="wp-block-heading">Adding Cypher Examples</h3>
+<p class="wp-block-paragraph">To add Cypher examples to the <code>questions</code> index, we can use the retriever’s <code>.add_texts()</code> method:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">cypher_example_index = Neo4jVector.from_existing_graph(
+    embedding=OpenAIEmbeddings(),
+    url=NEO4J_URI,
+    username=NEO4J_USERNAME,
+    password=NEO4J_PASSWORD,
+    index_name=NEO4J_CYPHER_EXAMPLES_INDEX_NAME,
+    node_label=NEO4J_CYPHER_EXAMPLES_TEXT_NODE_PROPERTY.capitalize(),
+    text_node_properties=[
+        NEO4J_CYPHER_EXAMPLES_TEXT_NODE_PROPERTY,
+    ],
+    text_node_property=NEO4J_CYPHER_EXAMPLES_TEXT_NODE_PROPERTY,
+    embedding_node_property="embedding",
+)
+
+question = "who is the oldest patient and how old are they?"
+cypher_example = """
+  MATCH (p:Patient)
+  RETURN p.name AS oldest_patient,
+      duration.between(date(p.dob), date()).years AS age
+  ORDER BY age DESC
+  LIMIT 1
+"""
+
+node_id = cypher_example_index.add_texts(
+  texts=[question],
+  metadatas=[{"cypher": cypher_example}],
+)</code></pre>
+<p class="wp-block-paragraph">Here, we connect to our Neo4j Cypher example index using <code>Neo4jVector.from_existing_graph()</code>. We then add an example question and its corresponding Cypher query using <code>.add_texts()</code>. The <code>texts</code> argument specifies the property we want to embed – the user’s natural language question/query in this case. We also need to store the Cypher query as metadata so that when searching for semantically similar questions, we extract their corresponding Cypher queries.</p>
+<p class="wp-block-paragraph">After running this, we should see a new <code>Question</code> node in the Neo4j database:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f3" data-has-transparency="true" style="--dominant-color: #f2f2f3;" loading="lazy" decoding="async" width="2398" height="1232" src="../Images/9c691de298680924277d59eb1920e67b.png" alt="A Question node in the Neo4j database. Image by Author." class="wp-image-191790 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1NVyduwv11Ls_QuKU1kCB2g.png 2398w, https://towardsdatascience.com/wp-content/uploads/2024/08/1NVyduwv11Ls_QuKU1kCB2g-300x154.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1NVyduwv11Ls_QuKU1kCB2g-1024x526.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1NVyduwv11Ls_QuKU1kCB2g-768x395.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/08/1NVyduwv11Ls_QuKU1kCB2g-1536x789.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/08/1NVyduwv11Ls_QuKU1kCB2g-2048x1052.png 2048w" sizes="auto, (max-width: 2398px) 100vw, 2398px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1NVyduwv11Ls_QuKU1kCB2g.png"/><figcaption class="wp-element-caption">A <code>Question node in the Neo4j database. Image by Author.</code></figcaption></figure>
+<p class="wp-block-paragraph">This <code>Question</code> node has properties <code>id</code>, <code>question</code>, <code>cypher</code>, and <code>embedding</code>. The <code>embedding</code> property is the vectorized version of the <code>question</code>, and it’s what we search over when looking for relevant questions to the user’s input query.</p>
+<p class="wp-block-paragraph">Now that we’ve built a Cypher generation chain that leverages dynamic few-shot prompting, we need an easy way to provide it with examples – that’s what we’ll cover next.</p>
+<h2 class="wp-block-heading">The Self-Service Portal</h2>
+<p class="wp-block-paragraph">Now that we’ve built a Cypher generation chain that leverages dynamic few-shot prompting, we need an easy way to provide it with examples. Of course, we could load a predefined dataset of example queries, but we also want to build a system that allows us to correct query generation errors as they happen without having to run or change any code. We can accomplish this with a self-service portal.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://github.com/hfhoffman1144/langchain_neo4j_rag_app/tree/main/cypher_example_portal"><strong>langchain_neo4j_rag_app/cypher_example_portal at main · hfhoffman1144/langchain_neo4j_rag_app</strong></a></p></blockquote>
+<p class="wp-block-paragraph">The self-service portal is a UI that allows us to upload Cypher queries to the vector index. To see how this might work, let’s ask the chatbot a question that it currently can’t answer:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="true" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="1516" height="500" src="../Images/05f6516863dff25693e4b6ea46bbe332.png" alt="Asking the Hospital System Chatbot a question it can't answer. Image by Author." class="wp-image-191791 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1JX7sAwKUSmL831bSi_fCcQ.png 1516w, https://towardsdatascience.com/wp-content/uploads/2024/08/1JX7sAwKUSmL831bSi_fCcQ-300x99.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1JX7sAwKUSmL831bSi_fCcQ-1024x338.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1JX7sAwKUSmL831bSi_fCcQ-768x253.png 768w" sizes="auto, (max-width: 1516px) 100vw, 1516px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1JX7sAwKUSmL831bSi_fCcQ.png"/><figcaption class="wp-element-caption">Asking the Hospital System Chatbot a question it can’t answer. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">If we know how to answer this question, we can use the self-service portal to update the Cypher example vector index:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eeeff2" data-has-transparency="true" style="--dominant-color: #eeeff2;" loading="lazy" decoding="async" width="1542" height="984" src="../Images/550a9ef254039e052e8c3ed396ae97bb.png" alt="The Cypher Example Self-Service Portal. Image by Author." class="wp-image-191792 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1JoHU81LGBw11uqN_WDR07g.png 1542w, https://towardsdatascience.com/wp-content/uploads/2024/08/1JoHU81LGBw11uqN_WDR07g-300x191.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1JoHU81LGBw11uqN_WDR07g-1024x653.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1JoHU81LGBw11uqN_WDR07g-768x490.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/08/1JoHU81LGBw11uqN_WDR07g-1536x980.png 1536w" sizes="auto, (max-width: 1542px) 100vw, 1542px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1JoHU81LGBw11uqN_WDR07g.png"/><figcaption class="wp-element-caption">The Cypher Example Self-Service Portal. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">In this first input box, we enter the question the chatbot can’t generate a correct Cypher query. To show that the LLM isn’t just copying example queries, we’ve slightly changed the question.</p>
+<p class="wp-block-paragraph">In the second input box, we enter the Cypher query that helps the LLM answer this question. Next, we press the <em>Validate</em> button to execute input checks:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f0f3f0" data-has-transparency="true" style="--dominant-color: #f0f3f0;" loading="lazy" decoding="async" width="1562" height="1524" src="../Images/0733deac18d2363f16075d4ca4175044.png" alt="Cypher Example Self-Service Portal input checks. Image by Author." class="wp-image-191793 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1GUBQI-pLiiYr0wpfHeHYng.png 1562w, https://towardsdatascience.com/wp-content/uploads/2024/08/1GUBQI-pLiiYr0wpfHeHYng-300x293.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1GUBQI-pLiiYr0wpfHeHYng-1024x999.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1GUBQI-pLiiYr0wpfHeHYng-768x749.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/08/1GUBQI-pLiiYr0wpfHeHYng-1536x1499.png 1536w" sizes="auto, (max-width: 1562px) 100vw, 1562px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1GUBQI-pLiiYr0wpfHeHYng.png"/><figcaption class="wp-element-caption">Cypher Example Self-Service Portal input checks. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">The first input check informs us that the example question doesn’t exist in the vector index, so we’re not adding a duplicate. The self-service portal then executes the query to ensure it’s valid. Lastly, the portal displays an existing example question that has the highest semantic similarity to the example question we want to upload. This allows us to verify that we’re not uploading an example question with the same semantic meaning as an existing question.</p>
+<p class="wp-block-paragraph">After we press the <em>Upload</em> button, the example question is added to the index:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eff3f0" data-has-transparency="true" style="--dominant-color: #eff3f0;" loading="lazy" decoding="async" width="1538" height="1738" src="../Images/91f5535d483da692ad9b008fa9366fe0.png" alt="Cypher Example Self-Service Portal submitted question. Image by Author." class="wp-image-191794 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/10TaEdhkbEcuionHDIGWroQ.png 1538w, https://towardsdatascience.com/wp-content/uploads/2024/08/10TaEdhkbEcuionHDIGWroQ-265x300.png 265w, https://towardsdatascience.com/wp-content/uploads/2024/08/10TaEdhkbEcuionHDIGWroQ-906x1024.png 906w, https://towardsdatascience.com/wp-content/uploads/2024/08/10TaEdhkbEcuionHDIGWroQ-768x868.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/08/10TaEdhkbEcuionHDIGWroQ-1359x1536.png 1359w" sizes="auto, (max-width: 1538px) 100vw, 1538px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/10TaEdhkbEcuionHDIGWroQ.png"/><figcaption class="wp-element-caption">Cypher Example Self-Service Portal submitted question. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">Now we can go back to the chatbot and ask the same question it previously wasn’t able to answer:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f8f8" data-has-transparency="true" style="--dominant-color: #f9f8f8;" loading="lazy" decoding="async" width="1586" height="518" src="../Images/eea6df5764c87446520f88e7fcaa786f.png" alt="This Hospital System Chatbot successfully answering a question because of dynamic few-shot prompting. Image by Author." class="wp-image-191795 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1OivN6U6DuxI1MlNwwfW3sA.png 1586w, https://towardsdatascience.com/wp-content/uploads/2024/08/1OivN6U6DuxI1MlNwwfW3sA-300x98.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1OivN6U6DuxI1MlNwwfW3sA-1024x334.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1OivN6U6DuxI1MlNwwfW3sA-768x251.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/08/1OivN6U6DuxI1MlNwwfW3sA-1536x502.png 1536w" sizes="auto, (max-width: 1586px) 100vw, 1586px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1OivN6U6DuxI1MlNwwfW3sA.png"/><figcaption class="wp-element-caption">This Hospital System Chatbot successfully answering a question because of dynamic few-shot prompting. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">Nice! The Cypher example retriever successfully extracted and injected our new example into the prompt, allowing the Cypher generation chain to generate the correct query. We can also ask slight variations of the example question to see how the chatbot responds:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f7f7" data-has-transparency="true" style="--dominant-color: #f8f7f7;" loading="lazy" decoding="async" width="1492" height="924" src="../Images/6ded1fefa4a030b56698b15f504fceed.png" alt="This Hospital System Chatbot successfully answering questions because of dynamic few-shot prompting. Image by Author." class="wp-image-191796 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1cy9OBw8JDLffWHvkGuM_Jg.png 1492w, https://towardsdatascience.com/wp-content/uploads/2024/08/1cy9OBw8JDLffWHvkGuM_Jg-300x186.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1cy9OBw8JDLffWHvkGuM_Jg-1024x634.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1cy9OBw8JDLffWHvkGuM_Jg-768x476.png 768w" sizes="auto, (max-width: 1492px) 100vw, 1492px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1cy9OBw8JDLffWHvkGuM_Jg.png"/><figcaption class="wp-element-caption">This Hospital System Chatbot successfully answering questions because of dynamic few-shot prompting. Image by Author.</figcaption></figure>
+<p class="wp-block-paragraph">By adding one example to the index, we’ve enabled the chatbot to correctly respond to a new class of questions. Imagine how much we could improve the performance by adding more examples!</p>
+<h2 class="wp-block-heading">Considerations and Closing Remarks</h2>
+<p class="wp-block-paragraph">In this tutorial, we improved the Hospital System Chatbot by implementing dynamic few-shot prompting for Cypher query generation. This enhancement allows the chatbot to generate more accurate and relevant Cypher queries by dynamically selecting and injecting example queries into the prompt based on the user’s current natural language query.</p>
+<h3 class="wp-block-heading">Key Considerations:</h3>
+<ol class="wp-block-list">
+<li><strong>Context Window Limitations</strong>: While dynamic few-shot prompting helps alleviate the issue of context window limitations by only including relevant examples, it’s still essential to monitor and manage the size of the prompt to ensure it remains within the LLM’s context window.</li>
+<li><strong>Quality of Examples</strong>: The accuracy of query generation heavily relies on the quality and relevance of the example queries stored in the vector index. Continuously curating and updating the example set is crucial for maintaining and improving performance.</li>
+<li><strong>Security</strong>: Ensure that the database connection used by the chatbot has narrowly-scoped credentials to prevent any unauthorized data access or modifications. Implementing robust security measures is essential for protecting sensitive data.</li>
+<li><strong>User Feedback Loop</strong>: Implementing a self-service portal allows users to provide feedback and correct errors in query generation, creating a continuous improvement loop that enhances the chatbot’s capabilities over time.</li>
+<li><strong>Performance Monitoring</strong>: Implementing monitoring tools to track the performance and accuracy of the query generation process can help identify areas for improvement and ensure the chatbot meets user expectations.</li>
+</ol>
+<p class="wp-block-paragraph">By implementing dynamic few-shot prompting and continuously iterating on the system, we can build a more accurate, reliable, and production-ready Hospital System Chatbot. This approach not only enhances the chatbot’s current performance but also provides a framework for ongoing improvement and scalability.</p>
+<h2 class="wp-block-heading">References</h2>
+<ol class="wp-block-list">
+<li><em>Build an LLM RAG Chatbot With LangChain –</em> <a href="https://realpython.com/build-llm-rag-chatbot-with-langchain/">https://realpython.com/build-llm-rag-chatbot-with-langchain/</a></li>
+</ol>    
+</body>
+</html>

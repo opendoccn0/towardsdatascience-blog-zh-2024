@@ -1,0 +1,401 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>How to Train a Vision Transformer (ViT) from Scratch</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>How to Train a Vision Transformer (ViT) from Scratch</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/how-to-train-a-vision-transformer-vit-from-scratch-f26641f26af2">https://towardsdatascience.com/how-to-train-a-vision-transformer-vit-from-scratch-f26641f26af2</a></blockquote><p class="wp-block-paragraph">Hi everyone! For those who do not know me yet, my name is Francois, I am a Research Scientist at Meta. I have a passion for explaining advanced AI concepts and making them more accessible.</p>
+<p class="wp-block-paragraph">Today, let’s dive into one of the most significant contribution in the field of Computer Vision: the <strong>Vision Transformer (ViT).</strong></p>
+<p class="wp-block-paragraph">This post focuses on the state-of-the-art implementation of the Vision Transformer since its release. To fully understand how a ViT works, I strongly recommend reading my other post on the theoretical foundations: <a href="https://medium.com/towards-data-science/the-ultimate-guide-to-vision-transformers-0a6df32cb248">The Ultimate Guide to Vision Transformers</a></p>
+<h2 class="wp-block-heading">How to train a VIT From scratch?</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="e9e8e6" data-has-transparency="true" style="--dominant-color: #e9e8e6;" decoding="async" width="999" height="569" src="../Images/cb4b6029679c9aa4d031080f4ea9ad42.png" alt="ViT Architecture, image from original article" class="wp-image-179768 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1bRWpQz9o4qdSdls3oopp6Q.png 999w, https://towardsdatascience.com/wp-content/uploads/2024/09/1bRWpQz9o4qdSdls3oopp6Q-300x171.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1bRWpQz9o4qdSdls3oopp6Q-768x437.png 768w" sizes="(max-width: 999px) 100vw, 999px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1bRWpQz9o4qdSdls3oopp6Q.png"/><figcaption class="wp-element-caption">ViT Architecture, image from <a href="https://arxiv.org/pdf/2010.11929">original article</a></figcaption></figure>
+<h2 class="wp-block-heading">1. Attention Layer</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2ebea" data-has-transparency="true" style="--dominant-color: #f2ebea;" decoding="async" width="1719" height="1000" src="../Images/ef0e7fbdbbec052c3f903192be6218f0.png" alt="Attention Layer, image by author" class="wp-image-189953 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1uXyK5f-JEFMlS3AGb3p3Rw.png 1719w, https://towardsdatascience.com/wp-content/uploads/2024/09/1uXyK5f-JEFMlS3AGb3p3Rw-300x175.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1uXyK5f-JEFMlS3AGb3p3Rw-1024x596.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1uXyK5f-JEFMlS3AGb3p3Rw-768x447.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/09/1uXyK5f-JEFMlS3AGb3p3Rw-1536x894.png 1536w" sizes="(max-width: 1719px) 100vw, 1719px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1uXyK5f-JEFMlS3AGb3p3Rw.png"/><figcaption class="wp-element-caption">Attention Layer, image by author</figcaption></figure>
+<p class="wp-block-paragraph">Let’s start with the most well-known building block of the Transformer Encoder: the Attention Layer.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class Attention(nn.Module):
+    def __init__(self, dim, heads=8, dim_head=64, dropout=0.):
+        super().__init__()
+        inner_dim = dim_head * heads  # Calculate the total inner dimension based on the number of attention heads and the dimension per head
+
+        # Determine if a final projection layer is needed based on the number of heads and dimension per head
+        project_out = not (heads == 1 and dim_head == dim)
+
+        self.heads = heads  # Store the number of attention heads
+        self.scale = dim_head ** -0.5  # Scaling factor for the attention scores (inverse of sqrt(dim_head))
+
+        self.norm = nn.LayerNorm(dim)  # Layer normalization to stabilize training and improve convergence
+
+        self.attend = nn.Softmax(dim=-1)  # Softmax layer to compute attention weights (along the last dimension)
+        self.dropout = nn.Dropout(dropout)  # Dropout layer for regularization during training
+
+        # Linear layer to project input tensor into queries, keys, and values
+        self.to_qkv = nn.Linear(dim, inner_dim * 3, bias=False)
+
+        # Conditional projection layer after attention, to project back to the original dimension if required
+        self.to_out = nn.Sequential(
+            nn.Linear(inner_dim, dim),  # Linear layer to project concatenated head outputs back to the original input dimension
+            nn.Dropout(dropout)         # Dropout layer for regularization
+        ) if project_out else nn.Identity()  # Use Identity (no change) if no projection is needed
+
+    def forward(self, x):
+        x = self.norm(x)  # Apply normalization to the input tensor
+
+        # Apply the linear layer to get queries, keys, and values, then split into 3 separate tensors
+        qkv = self.to_qkv(x).chunk(3, dim=-1)  # Chunk the tensor into 3 parts along the last dimension: (query, key, value)
+
+        # Reshape each chunk tensor from (batch_size, num_patches, inner_dim) to (batch_size, num_heads, num_patches, dim_head)
+        q, k, v = map(lambda t: rearrange(t, 'b n (h d) -&gt; b h n d', h=self.heads), qkv)
+
+        # Calculate dot products between queries and keys, scale by the inverse square root of dimension
+        dots = torch.matmul(q, k.transpose(-1, -2)) * self.scale  # Shape: (batch_size, num_heads, num_patches, num_patches)
+
+        # Apply softmax to get attention weights
+        attn = self.attend(dots)  # Shape: (batch_size, num_heads, num_patches, num_patches)
+        attn = self.dropout(attn)
+
+        # Multiply attention weights by values to get the output
+        out = torch.matmul(attn, v)  # Shape: (batch_size, num_heads, num_patches, dim_head)
+
+        # Rearrange the output tensor to (batch_size, num_patches, inner_dim)
+        out = rearrange(out, 'b h n d -&gt; b n (h d)')  # Combine heads dimension with the output dimension
+
+        # Project the output back to the original input dimension if needed
+        out = self.to_out(out)  # Shape: (batch_size, num_patches, dim)
+
+        return out  # Return the final output tensor</code></pre>
+<p class="wp-block-paragraph"><strong>Key Points:</strong></p>
+<ul class="wp-block-list">
+<li><code>inner_dim</code>: is the product of <code>dim_head</code> and <code>number</code> of heads. For vectorization and be quicker in the computations, we merge these two dimensions before the tensor product.</li>
+<li>For computational speed: Instead of initializing separately Q, K, V, we can just concatenate them into a big tensor called <a href="http://self.to/">self.to</a>_qkv. That way, we compute everything at once.</li>
+<li><code>einops</code> is a great library that is useful to rearrange the tensor sizes by specifying the dimensions. It is very intuitive.</li>
+<li>For example if you have a tensor with a dimension (<code>batch_size</code>, <code>n_tokens</code>, <code>number_heads</code> <code>x</code> <code>head_dim</code>), and you want to split the last dimension into (<code>batch_size, n_tokens, number_heads, head_dim</code>), you can use Einops.rarrange(<code>qvk</code>, <code>'b n (h d) → b n h d'</code>, <code>h = num_heads</code>), which is great to keep track of what dimensions you are manipulating</li>
+</ul>
+<h2 class="wp-block-heading">2. Feed Forward Network (FFN)</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="eaf0f3" data-has-transparency="true" style="--dominant-color: #eaf0f3;" loading="lazy" decoding="async" width="2129" height="1000" src="../Images/fdb66c1f8fd915973cc8a08b90a4b45d.png" alt="Feed Forward Network, Image by author" class="wp-image-189954 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1-wNknvzNn5QBefyOMkuyQw.png 2129w, https://towardsdatascience.com/wp-content/uploads/2024/09/1-wNknvzNn5QBefyOMkuyQw-300x141.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1-wNknvzNn5QBefyOMkuyQw-1024x481.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1-wNknvzNn5QBefyOMkuyQw-768x361.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/09/1-wNknvzNn5QBefyOMkuyQw-1536x721.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/09/1-wNknvzNn5QBefyOMkuyQw-2048x962.png 2048w" sizes="auto, (max-width: 2129px) 100vw, 2129px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1-wNknvzNn5QBefyOMkuyQw.png"/><figcaption class="wp-element-caption">Feed Forward Network, Image by author</figcaption></figure>
+<p class="wp-block-paragraph">Next, we add the second block of the Transformer: the Feed Forward Network.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class FFN(nn.Module):
+    def __init__(self, dim, hidden_dim, dropout = 0.):
+        super().__init__()
+        self.net = nn.Sequential(
+            # norm -&gt; linear -&gt; activation -&gt; dropout -&gt; linear -&gt; dropout
+            # we first norm with a layer norm
+            nn.LayerNorm(dim),
+            nn.Linear(dim, hidden_dim),
+            # we project in a higher dimension hidden_dim
+            nn.GELU(),
+            # we apply the GELU activation function
+            nn.Dropout(dropout),
+            # we apply dropout
+            nn.Linear(hidden_dim, dim),
+            # we project back to the original dimension dim
+            nn.Dropout(dropout)
+            # we apply dropout
+        )
+
+    def forward(self, x):
+        return self.net(x)</code></pre>
+<p class="wp-block-paragraph">There is nothing tricky here. You just have to understand that the FFN is the succession of 2 MLP, and often the first MLP projects the data into a higher dimension, and the second MLP projects it back to the input dimension, this is why we have <code>dim</code> and <code>hidden dim</code></p>
+<p class="wp-block-paragraph"><strong>Key points:</strong></p>
+<ul class="wp-block-list">
+<li><code>dim</code>: Dimension of the input tokens.</li>
+<li><code>hidden_dim:</code> The intermediate dimension for the FFN.</li>
+<li><code>GELU:</code> An activation function. While the original paper uses ReLU, GELU has become more popular due to its smoother transitions.</li>
+</ul>
+<h2 class="wp-block-heading">3. Transformer Encoder: Stacking of L Transformer Layers</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="dae2e4" data-has-transparency="true" style="--dominant-color: #dae2e4;" loading="lazy" decoding="async" width="1600" height="1000" src="../Images/5a2259b75e0d5a76dd274c09ef65da7e.png" alt="Transformer Encoder, Image by author" class="wp-image-189955 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1WIHo403-Ipmcavs3UXAvrQ.png 1600w, https://towardsdatascience.com/wp-content/uploads/2024/09/1WIHo403-Ipmcavs3UXAvrQ-300x188.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1WIHo403-Ipmcavs3UXAvrQ-1024x640.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1WIHo403-Ipmcavs3UXAvrQ-768x480.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/09/1WIHo403-Ipmcavs3UXAvrQ-1536x960.png 1536w" sizes="auto, (max-width: 1600px) 100vw, 1600px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1WIHo403-Ipmcavs3UXAvrQ.png"/><figcaption class="wp-element-caption">Transformer Encoder, Image by author</figcaption></figure>
+<p class="wp-block-paragraph">With the Attention Layer and Feed Forward Network in place, we can assemble a Transformer Layer. The Transformer Encoder is essentially a stack of L Transformer Layers.</p>
+<p class="wp-block-paragraph">Remember, Transformer layers are like Legos – the input dimension is the same as the output dimension, so you can stack as many as you want (or as your memory allows).</p>
+<ul class="wp-block-list">
+<li>Don’t forget that the residual connections are important to maintain the flow of gradients and make the optimization smoother.</li>
+</ul>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class Transformer(nn.Module):
+    def __init__(self, dim, depth, heads, dim_head, mlp_dim_ratio, dropout):
+        super().__init__()
+        self.norm = nn.LayerNorm(dim)
+        self.layers = nn.ModuleList([])
+        mlp_dim = mlp_dim_ratio * dim
+        for _ in range(depth):
+            self.layers.append(nn.ModuleList([
+                Attention(dim=dim, heads=heads, dim_head=dim_head, dropout=dropout),
+                FFN(dim=dim, hidden_dim=mlp_dim, dropout=dropout)
+            ]))
+
+    def forward(self, x):
+        for attn, ffn in self.layers:
+            x = attn(x) + x
+            x = ffn(x) + x
+        return self.norm(x)</code></pre>
+<h2 class="wp-block-heading">Assembling the final ViT</h2>
+<p class="wp-block-paragraph">We have done the hardest, now we can assemble the full Vision Transformer.</p>
+<p class="wp-block-paragraph">We mainly need to add 3 components:</p>
+<ul class="wp-block-list">
+<li>Converting the image into <strong>patches</strong>, and then <strong>vectors</strong>.</li>
+<li>Add <strong>positional embedding</strong></li>
+<li>Add the <code>CLS</code> token</li>
+</ul>
+<figure class="wp-block-image size-large"><img data-dominant-color="edf0e8" data-has-transparency="true" style="--dominant-color: #edf0e8;" loading="lazy" decoding="async" width="1479" height="1000" src="../Images/793214ef1880c42e62377c2910750d7e.png" alt="Patchifying images, image by author" class="wp-image-189956 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1Ay33l98zv2Kt3vhRDZYPjw.png 1479w, https://towardsdatascience.com/wp-content/uploads/2024/09/1Ay33l98zv2Kt3vhRDZYPjw-300x203.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1Ay33l98zv2Kt3vhRDZYPjw-1024x692.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1Ay33l98zv2Kt3vhRDZYPjw-768x519.png 768w" sizes="auto, (max-width: 1479px) 100vw, 1479px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1Ay33l98zv2Kt3vhRDZYPjw.png"/><figcaption class="wp-element-caption">Patchifying images, image by author</figcaption></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="d1c3a7" data-has-transparency="true" style="--dominant-color: #d1c3a7;" loading="lazy" decoding="async" width="700" height="263" src="../Images/f9b65adf7b4694ec9e1c4d981b4df801.png" alt="Converting an image into patches, image by author" class="wp-image-189957 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/0UuFVqwAnkqeuG8qb.png 700w, https://towardsdatascience.com/wp-content/uploads/2024/09/0UuFVqwAnkqeuG8qb-300x113.png 300w" sizes="auto, (max-width: 700px) 100vw, 700px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/0UuFVqwAnkqeuG8qb.png"/><figcaption class="wp-element-caption">Converting an image into patches, image by author</figcaption></figure>
+<p class="wp-block-paragraph">First, we define a simple utility function that helps us convert a scalar into a tuple.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def pair(t):
+    """
+    Converts a single value into a tuple of two values.
+    If t is already a tuple, it is returned as is.
+
+    Args:
+        t: A single value or a tuple.
+
+    Returns:
+        A tuple where both elements are t if t is not a tuple.
+    """
+    return t if isinstance(t, tuple) else (t, t)</code></pre>
+<p class="wp-block-paragraph">Now we are ready to code the ViT!</p>
+<p class="wp-block-paragraph">Let’s begin with a few sanity checks:</p>
+<ul class="wp-block-list">
+<li>We need to check that we are correctly splitting the image into a number of patches that is an integer. In other words, we need to check that <code>image_height</code> and <code>image_width</code> are divisible by <code>patch_dimension</code>.</li>
+</ul>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class ViT(nn.Module):
+    def __init__(self, *, image_size, patch_size, num_classes, dim, depth, heads, mlp_dim_ratio, pool='cls', channels=3, dim_head=64, dropout=0.):
+        """
+        Initializes a Vision Transformer (ViT) model.
+
+        Args:
+            image_size (int or tuple): Size of the input image (height, width).
+            patch_size (int or tuple): Size of each patch (height, width).
+            num_classes (int): Number of output classes.
+            dim (int): Dimension of the embedding space.
+            depth (int): Number of transformer layers.
+            heads (int): Number of attention heads.
+            mlp_dim (int): Dimension of the feedforward network.
+            pool (str): Pooling strategy ('cls' or 'mean').
+            channels (int): Number of input channels (e.g., 3 for RGB images).
+            dim_head (int): Dimension of each attention head.
+            dropout (float): Dropout rate.
+        """
+        super().__init__()
+
+        # Convert image size and patch size to tuples if they are single values
+        image_height, image_width = pair(image_size)
+        patch_height, patch_width = pair(patch_size)
+
+        # Ensure that the image dimensions are divisible by the patch size
+        assert image_height % patch_height == 0 and image_width % patch_width == 0, 'Image dimensions must be divisible by the patch size.'
+
+        # Calculate the number of patches and the dimension of each patch
+        num_patches = (image_height // patch_height) * (image_width // patch_width)
+        patch_dim = channels * patch_height * patch_width</code></pre>
+<p class="wp-block-paragraph">Next step is to convert the patch into embeddings. Remember that here an image has C = 3 dimensions. We need to unfold this dimension, and compress each patch of dimension _patch_size x patch<em>size x c.</em></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Define the patch embedding layer
+self.to_patch_embedding = nn.Sequential(
+    # Rearrange the input tensor to (batch_size, num_patches, patch_dim)
+    Rearrange('b c (h p1) (w p2) -&gt; b (h w) (p1 p2 c)', p1=patch_height, p2=patch_width),
+    nn.LayerNorm(patch_dim),  # Normalize each patch
+    nn.Linear(patch_dim, dim),  # Project patches to embedding dimension
+    nn.LayerNorm(dim)  # Normalize the embedding
+)</code></pre>
+<p class="wp-block-paragraph">Then we need to define the <code>CLS</code> token and the <strong>positional embedding.</strong> The CLS Token is useful to represent the whole image into a single vector, and the positional embedding is what helps the model to have spatial awareness of the tokens. They are both learned parameters (randomly initialized).</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Ensure the pooling strategy is valid
+assert pool in {'cls', 'mean'}, 'pool type must be either cls (cls token) or mean (mean pooling)'
+
+# Define CLS token and positional embeddings
+self.cls_token = nn.Parameter(torch.randn(1, 1, dim))  # Learnable class token
+self.pos_embedding = nn.Parameter(torch.randn(1, num_patches + 1, dim))  # Positional embeddings for patches and class token</code></pre>
+<p class="wp-block-paragraph">Now we just have to define the transformer layer that we have defined before, and add a classification head</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Define the transformer encoder
+self.transformer = Transformer(dim, depth, heads, dim_head, mlp_dim_ratio, dropout)
+
+# Pooling strategy ('cls' token or mean of patches)
+self.pool = pool
+# Identity layer (no change to the tensor)
+self.to_latent = nn.Identity()
+
+# Classification head
+self.mlp_head = nn.Linear(dim, num_classes)</code></pre>
+<h2 class="wp-block-heading">Forward pass</h2>
+<p class="wp-block-paragraph">We have initialized all the components of our ViT, now we just have to call them in the right order for the forward pass.</p>
+<ul class="wp-block-list">
+<li>We first convert the input image into patches, and unfold each patch into a vector.</li>
+<li>Then we repeat <code>CLS</code> tokens (along the <strong>batch dimension</strong>), and we concatenate it on the dimension 1, which is the sequence length. Indeed we learn the parameters for one vector, but it needs to be concatenated to each image, this is why we expand one dimension.</li>
+<li>Then we add the <strong>position embedding</strong> to each token.</li>
+</ul>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def forward(self, img):
+    """
+    Forward pass through the Vision Transformer model.
+
+    Args:
+        img (Tensor): Input image tensor of shape (batch_size, channels, height, width).
+
+    Returns:
+        dict: A dictionary containing the class token, feature map, and classification result.
+    """
+    # Convert image to patch embeddings
+    x = self.to_patch_embedding(img) # Shape: (batch_size, num_patches, dim)
+    b, n, _ = x.shape  # Get batch size, number of patches, and embedding dimension
+
+    # Repeat class token for each image in the batch
+    cls_tokens = repeat(self.cls_token, '1 1 d -&gt; b 1 d', b=b)
+
+    # Concatenate class token with patch embeddings
+    x = torch.cat((cls_tokens, x), dim=1)
+
+    # Add positional embeddings to the input
+    x += self.pos_embedding[:, :(n + 1)]
+
+    # Apply dropout for regularization
+    x = self.dropout(x)</code></pre>
+<p class="wp-block-paragraph">Then we apply the <strong>Transformer Encoder. We then mainly use it to build an output containing 3 things:</strong></p>
+<ul class="wp-block-list">
+<li><strong>The CLS Token</strong> (a single vector representation of the image).</li>
+<li><strong>The Feature Map (</strong>A vectorized representation of each patch of the image)</li>
+<li><strong>Classification Head Logits (Optional):</strong> This is used in the case of classification task. Note that Vision Transformer can be trained with different tasks, but classification is the task that was originally used.</li>
+</ul>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">
+# Pass through transformer encoder
+x = self.transformer(x) # Shape: (batch_size, num_patches + 1, dim)
+
+# Extract class token and feature map
+cls_token = x[:, 0]  # Extract class token
+feature_map = x[:, 1:]  # Remaining tokens are feature map
+
+# Apply pooling operation: 'cls' token or mean of patches
+pooled_output = cls_token if self.pool == 'cls' else feature_map.mean(dim=1)
+
+# Apply the identity transformation (no change to the tensor)
+pooled_output = self.to_latent(pooled_output)
+
+# Apply the classification head to the pooled output
+classification_result = self.mlp_head(pooled_output)
+
+# Return a dictionary with the required components
+return {
+    'cls_token': cls_token,  # Class token
+    'feature_map': feature_map,  # Feature map (patch embeddings)
+    'classification_head_logits': classification_result  # Final classification result
+}</code></pre>
+<p class="wp-block-paragraph">To sum up, here is the final code of the ViT. You can find its updated version of this github repository:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://github.com/FrancoisPorcher/awesome-ai-tutorials"><strong>GitHub – FrancoisPorcher/awesome-ai-tutorials: The best collection of AI tutorials to make you a…</strong></a></p></blockquote>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class ViT(nn.Module):
+    def __init__(self, *, image_size, patch_size, num_classes, dim, depth, heads, mlp_dim_ratio, pool='cls', channels=3, dim_head=64, dropout=0.):
+        """
+        Initializes a Vision Transformer (ViT) model.
+
+        Args:
+            image_size (int or tuple): Size of the input image (height, width).
+            patch_size (int or tuple): Size of each patch (height, width).
+            num_classes (int): Number of output classes.
+            dim (int): Dimension of the embedding space.
+            depth (int): Number of transformer layers.
+            heads (int): Number of attention heads.
+            mlp_dim (int): Dimension of the feedforward network.
+            pool (str): Pooling strategy ('cls' or 'mean').
+            channels (int): Number of input channels (e.g., 3 for RGB images).
+            dim_head (int): Dimension of each attention head.
+            dropout (float): Dropout rate.
+        """
+        super().__init__()
+
+        # Convert image size and patch size to tuples if they are single values
+        image_height, image_width = pair(image_size)
+        patch_height, patch_width = pair(patch_size)
+
+        # Ensure that the image dimensions are divisible by the patch size
+        assert image_height % patch_height == 0 and image_width % patch_width == 0, 'Image dimensions must be divisible by the patch size.'
+
+        # Calculate the number of patches and the dimension of each patch
+        num_patches = (image_height // patch_height) * (image_width // patch_width)
+        patch_dim = channels * patch_height * patch_width
+
+        # Define the patch embedding layer
+        self.to_patch_embedding = nn.Sequential(
+            # Rearrange the input tensor to (batch_size, num_patches, patch_dim)
+            Rearrange('b c (h p1) (w p2) -&gt; b (h w) (p1 p2 c)', p1=patch_height, p2=patch_width),
+            nn.LayerNorm(patch_dim),  # Normalize each patch
+            nn.Linear(patch_dim, dim),  # Project patches to embedding dimension
+            nn.LayerNorm(dim)  # Normalize the embedding
+        )
+
+        # Ensure the pooling strategy is valid
+        assert pool in {'cls', 'mean'}, 'pool type must be either cls (cls token) or mean (mean pooling)'
+
+        # Define CLS token and positional embeddings
+        self.cls_token = nn.Parameter(torch.randn(1, 1, dim))  # Learnable class token
+
+        self.pos_embedding = nn.Parameter(torch.randn(1, num_patches + 1, dim))  # Positional embeddings for patches and class token
+
+        self.dropout = nn.Dropout(dropout)  # Dropout for regularization
+
+        # Define the transformer encoder
+        self.transformer = Transformer(dim, depth, heads, dim_head, mlp_dim_ratio, dropout)
+
+        # Pooling strategy ('cls' token or mean of patches)
+        self.pool = pool
+        # Identity layer (no change to the tensor)
+        self.to_latent = nn.Identity()
+
+        # Classification head
+        self.mlp_head = nn.Linear(dim, num_classes)
+
+    def forward(self, img):
+        """
+        Forward pass through the Vision Transformer model.
+
+        Args:
+            img (Tensor): Input image tensor of shape (batch_size, channels, height, width).
+
+        Returns:
+            dict: A dictionary containing the class token, feature map, and classification result.
+        """
+        # Convert image to patch embeddings
+        x = self.to_patch_embedding(img) # Shape: (batch_size, num_patches, dim)
+        b, n, _ = x.shape  # Get batch size, number of patches, and embedding dimension
+
+        # Repeat class token for each image in the batch
+        cls_tokens = repeat(self.cls_token, '1 1 d -&gt; b 1 d', b=b)
+
+        # Concatenate class token with patch embeddings
+        x = torch.cat((cls_tokens, x), dim=1)
+
+        # Add positional embeddings to the input
+        x += self.pos_embedding[:, :(n + 1)]
+
+        # Apply dropout for regularization
+        x = self.dropout(x)
+
+        # Pass through transformer encoder
+        x = self.transformer(x) # Shape: (batch_size, num_patches + 1, dim)
+
+        # Extract class token and feature map
+        cls_token = x[:, 0]  # Extract class token
+        feature_map = x[:, 1:]  # Remaining tokens are feature map
+
+        # Apply pooling operation: 'cls' token or mean of patches
+        pooled_output = cls_token if self.pool == 'cls' else feature_map.mean(dim=1)
+
+        # Apply the identity transformation (no change to the tensor)
+        pooled_output = self.to_latent(pooled_output)
+
+        # Apply the classification head to the pooled output
+        classification_result = self.mlp_head(pooled_output)
+
+        # Return a dictionary with the required components
+        return {
+            'cls_token': cls_token,  # Class token
+            'feature_map': feature_map,  # Feature map (patch embeddings)
+            'classification_head_logits': classification_result  # Final classification result
+        }</code></pre>
+<p class="wp-block-paragraph">Congratulations, you’ve built a Vision Transformer from scratch!</p>
+<p class="wp-block-paragraph">Thanks for reading! Before you go:</p>
+<p class="wp-block-paragraph">For more awesome tutorials, check my <a href="https://github.com/FrancoisPorcher/awesome-ai-tutorials">compilation of AI tutorials</a> on Github</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://github.com/FrancoisPorcher/awesome-ai-tutorials"><strong>GitHub – FrancoisPorcher/awesome-ai-tutorials: The best collection of AI tutorials to make you a…</strong></a></p></blockquote>
+<p class="wp-block-paragraph">Y<em>ou should get my articles in your inbox. <strong><a href="https://medium.com/@francoisporcher/subscribe">Subscribe here.</a></strong></em></p>
+<p class="wp-block-paragraph"><em>If you want to have access to premium articles on Medium, you only need a membership for $5 a month. If you sign up <strong><a href="https://medium.com/@francoisporcher/membership">with my link</a></strong>, you support me with a part of your fee without additional costs.</em></p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>If you found this article insightful and beneficial, please consider following me and leaving a clap for more in-depth content! Your support helps me continue producing content that aids our collective understanding.</p></blockquote>
+<h2 class="wp-block-heading">References</h2>
+<p class="wp-block-paragraph">• <strong>"An Image is Worth 16×16 Words"</strong> by Alexey Dosovitskiy et al. (2021). You can read the full paper on <a href="https://arxiv.org/abs/2010.11929">arXiv</a>.</p>    
+</body>
+</html>

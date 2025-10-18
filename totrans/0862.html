@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Optimizing Pandas Code: The Impact of Operation Sequence</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Optimizing Pandas Code: The Impact of Operation Sequence</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/optimizing-pandas-code-the-impact-of-operation-sequence-0c5aa159632a">https://towardsdatascience.com/optimizing-pandas-code-the-impact-of-operation-sequence-0c5aa159632a</a></blockquote><h3 class="wp-block-heading">PYTHON PROGRAMMING</h3>
+<figure class="wp-block-image size-large"><img data-dominant-color="8c7749" data-has-transparency="false" style="--dominant-color: #8c7749;" decoding="async" width="2560" height="1707" src="../Images/f79ad25f507a03d36022d95d2f717d85.png" alt="Photo by Nick Fewings on Unsplash" class="wp-image-147153 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/0MUKGrnO_7kp_Kqro-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/03/0MUKGrnO_7kp_Kqro-300x200.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/0MUKGrnO_7kp_Kqro-1024x683.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/0MUKGrnO_7kp_Kqro-768x512.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/03/0MUKGrnO_7kp_Kqro-1536x1024.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/03/0MUKGrnO_7kp_Kqro-2048x1366.jpg 2048w" sizes="(max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/0MUKGrnO_7kp_Kqro-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@jannerboy62?utm_source=medium&amp;utm_medium=referral">Nick Fewings</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">Pandas offer a fantastic framework to operate on dataframes. In data science, we work with small, big – and sometimes very big dataframes. While analyzing small ones can be blazingly fast, even a single operation on a big dataframe can take noticeable time.</p>
+<p class="wp-block-paragraph">In this article I will show that often you can make this time shorter by something that costs practically nothing: the order of operations on a dataframe.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">Imagine the following dataframe:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import pandas as pd
+
+n = 1_000_000
+df = pd.DataFrame({
+    letter: list(range(n))
+    for letter in "abcdefghijklmnopqrstuwxyz"
+})</code></pre>
+<p class="wp-block-paragraph">With a million rows and 25 columns, it’s big. Many operation on such a dataframe will be noticeable on current personal computers.</p>
+<p class="wp-block-paragraph">Imagine we want to filter the rows, in order to take those which follow the following condition: <code>a &lt; 50_000 and b &gt; 3000</code> and select five columns: <code>take_cols=['a', 'b', 'g', 'n', 'x']</code>. We can do this in the following way:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">subdf = df[take_cols]
+subdf = subdf[subdf['a'] &lt; 50_000]
+subdf = subdf[subdf['b'] &gt; 3000]</code></pre>
+<p class="wp-block-paragraph">In this code, we take the required columns first, and then we perform the filtering of rows. We can achieve the same in a different order of the operations, first performing the filtering and then selecting the columns:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">subdf = df[df['a'] &lt; 50_000]
+subdf = subdf[subdf['b'] &gt; 3000]
+subdf = subdf[take_cols]</code></pre>
+<p class="wp-block-paragraph">We can achieve the very same result via chaining Pandas operations. The corresponding pipes of commands are as follows:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># first take columns then filter rows
+df.filter(take_cols).query(query)
+
+# first filter rows then take columns
+df.query(query).filter(take_cols)</code></pre>
+<p class="wp-block-paragraph">Since <code>df</code> is big, the four versions will probably differ in performance. Which will be the fastest and which will be the slowest?</p>
+<h2 class="wp-block-heading">Benchmarks</h2>
+<p class="wp-block-paragraph">Let’s benchmark this operations. We will use the <code>timeit</code> module:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/benchmarking-python-code-with-timeit-80827e131e48"><strong>Benchmarking Python code with timeit</strong></a></p></blockquote>
+<p class="wp-block-paragraph">or rather its version available in <a href="https://ipython.org/">the IPython shell</a>.</p>
+<p class="wp-block-paragraph">These are our benchmarks:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="1f201f" data-has-transparency="true" style="--dominant-color: #1f201f;" decoding="async" width="838" height="882" class="wp-image-487400 has-transparency" src="../Images/26f06c65e0fbbd2411134652021b0032.png" alt="Benchmarking four sequences of Pandas operations on a long dataframe. Source: Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1Zmrc8-1YUDjeGJcWnCC8hw.png 838w, https://towardsdatascience.com/wp-content/uploads/2024/03/1Zmrc8-1YUDjeGJcWnCC8hw-285x300.png 285w, https://towardsdatascience.com/wp-content/uploads/2024/03/1Zmrc8-1YUDjeGJcWnCC8hw-768x808.png 768w" sizes="(max-width: 838px) 100vw, 838px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1Zmrc8-1YUDjeGJcWnCC8hw.png"/><figcaption class="wp-element-caption">Benchmarking four sequences of Pandas operations on a long dataframe. Source: Image by author</figcaption></figure>
+<p class="wp-block-paragraph">In the following section, we’ll analyze the results of the benchmarks, and then we’ll interpret these results.</p>
+<h2 class="wp-block-heading">Results</h2>
+<h3 class="wp-block-heading">Bracketing: select columns, then filter rows (16.5 ms)</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">subdf = df[take_cols]
+subdf = subdf[subdf['a'] &lt; 50_000]
+subdf = subdf[subdf['b'] &gt; 3000]</code></pre>
+<p class="wp-block-paragraph">In this code, we used typical Pandas code based on brackets, Boolean indexing, and assignments. To achieve the expected result, we used three lines in the following order: we started off by selecting a subset of columns and then applied the two filtering conditions sequentially.</p>
+<p class="wp-block-paragraph">Among the four approaches, this one was relatively fast – but not the fastest. Selecting columns first reduces the width of the <code>df</code> dataframe, but note that it is not primarily the width that makes the dataframe so large. It’s the number of rows. Look¹:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">In [7]: n_of_elements = lambda d: d.shape[0]*d.shape[1]
+
+In [8]: n_of_elements(df)
+Out[8]: 25000000
+
+In [9]: n_of_elements(df.filter(take_cols))
+Out[9]: 5000000
+
+In  [10]: n_of_elements(df.query(query))
+Out [10]: 1174975</code></pre>
+<p class="wp-block-paragraph">As we can see, when we remove the columns first (<code>df.filter(take_cols)</code>), we get a dataframe of 5 million elements, while filtering the rows first (<code>df.query(query)</code>) gives a dataframe of just over a million elements, which is more than four times smaller.</p>
+<p class="wp-block-paragraph">It’s no wonder that removing the unnecessary columns first makes the operation slower than removing the unnecessary rows first – as shown in the next section.</p>
+<h3 class="wp-block-heading">Bracketing: filter rows, then select columns (10.7 ms)</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">subdf = df[df['a'] &lt; 50_000]
+subdf = subdf[subdf['b'] &gt; 3000]
+subdf = subdf[take_cols]</code></pre>
+<p class="wp-block-paragraph">This code also uses typical Pandas code based on brackets, Boolean indexing, and assignments, but this time, rows are filtered first in order to reduce the size of the dataframe; then the selected columns are taken.</p>
+<p class="wp-block-paragraph">This is clearly the fastest approach among the four tested. The efficiency gains are due to the reduction in the dataframe size early in the process, thereby providing a smaller dataset to process in the subsequent steps.</p>
+<p class="wp-block-paragraph">In this approach and the previous one, we used truly vectorized Pandas code, meaning that it used direct Boolean indexing. Theoretically, it is vectorized operations that offer the most performant Pandas code – and we can see it. The difference between the two versions results from what we’ve just analyzed: the fact that you should use this operation first which will reduce the dataframe’s size the most.</p>
+<h3 class="wp-block-heading">Pipes: select columns, then filter rows (26.0 ms)</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">df.filter(take_cols).query(query)</code></pre>
+<p class="wp-block-paragraph">This code uses chained Pandas operations. It starts by filtering rows, and then it takes the required columns.</p>
+<p class="wp-block-paragraph">Note that the <code>.query()</code> method of Pandas dataframes doesn’t use vectorized operations in the traditional Pandas/Numpy meaning. Instead, it uses the <code>[numexpr](https://pypi.org/project/numexpr/)</code> Python package. While theoretically, as <a href="https://pypi.org/project/numexpr/">the documentation</a> says,</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>NumExpr is a fast numerical expression evaluator for NumPy.</p></blockquote>
+<p class="wp-block-paragraph">we see that in our experiment it was slower than vectorized operations based on Boolean indexing.</p>
+<p class="wp-block-paragraph">Returning to our benchmarks, it is noticeably the slowest code among the ones observed. There are two reasons for this: chaining Pandas operations is slower than vectorizing them, and as we have just discussed, reducing the number of columns first is less efficient for this dataset than filtering the rows first. Although the <code>.filter()</code> method reduces the dataframe’s size, this reduction is over four times smaller than that achieved after reducing the number of rows via <code>.query()</code>.</p>
+<h3 class="wp-block-heading">Pipes: filter rows, then select columns (17.3 ms)</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">df.query(query).filter(take_cols)</code></pre>
+<p class="wp-block-paragraph">We can consider this code an improved version of the previous one. We know already that we should first get rid of the unnecessary rows, and only then select the required columns – and this code does so via chained Pandas operations.</p>
+<p class="wp-block-paragraph">While this method is more efficient than the previous one (a pipe that selects columns and then applies <code>.query()</code>), it still doesn’t match the performance of the corresponding vectorized code. It’s more or less similarly performant as the vectorized code in the less effective order.</p>
+<h2 class="wp-block-heading">Interpretation</h2>
+<p class="wp-block-paragraph">The benchmarks led to the following observations, which emphasize the role of vectorized operations and operation order:</p>
+<ul class="wp-block-list">
+<li><em>Vectorized row filtering first</em>: The results highlight the importance of minimizing the dataframe size early in the workflow. By reducing the number of rows first, subsequent operations – in our case, column selection – operate on a smaller dataset, which improves speed.</li>
+<li><em>Efficiency of column selection</em>: Starting the workflow by selecting columns does reduce memory usage by narrowing the dataframe – which leads to shorter execution. This reduction in time, however, is smaller than that achieved by starting by filtering rows. Thus, this version is not optimized for processing speed.</li>
+<li><em>Chaining operations</em>: While this is not the topic of this article, we did observe that chaining Pandas operations is less efficient than vectoring them. The execution times for pipes (17.3 ms and 26 ms) illustrate this phenomenon, as they are visible slower than the corresponding vectorized operations (10.7 ms and 16.5 ms, respectively).</li>
+</ul>
+<p class="wp-block-paragraph">Do remember, however, that this interpretation is <em>not</em> general; it refers to our benchmarks and the particular scenario we analyzed.</p>
+<p class="wp-block-paragraph">I will leave you with an exercise: Does it matter which row filtering will you apply first, <code>a &lt; 50_000</code> or <code>b &gt; 3000</code>?</p>
+<h2 class="wp-block-heading">More columns than rows</h2>
+<p class="wp-block-paragraph">Above, we worked with a dataframe that had more rows than columns, but what if the situation is opposite, that is, we work with a dataframe that has many columns and much fewer rows?</p>
+<p class="wp-block-paragraph">From what we learned above, it follows that our main criterion behind choosing the order of operations is the size of the resulting dataframe. So, let’s analyze the following scenario:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="1d1e1d" data-has-transparency="true" style="--dominant-color: #1d1e1d;" loading="lazy" decoding="async" width="1018" height="1001" class="wp-image-487401 has-transparency" src="../Images/5c2dfe8233f33b5f8929a4e23443c221.png" alt="Benchmarking the sequence of Pandas operations on a wide dataframe. Source: Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1ShvVTbNdmJi7EikkVLa4Ow.png 1018w, https://towardsdatascience.com/wp-content/uploads/2024/03/1ShvVTbNdmJi7EikkVLa4Ow-300x295.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1ShvVTbNdmJi7EikkVLa4Ow-768x755.png 768w" sizes="auto, (max-width: 1018px) 100vw, 1018px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1ShvVTbNdmJi7EikkVLa4Ow.png"/><figcaption class="wp-element-caption">Benchmarking the sequence of Pandas operations on a wide dataframe. Source: Image by author</figcaption></figure>
+<p class="wp-block-paragraph">Do you see this? This is 718 µs versus 121 ms, so the first approach (select columns first) is significantly faster— almost… 170 times faster! The reason is just like before – the size of the dataframe after the first operation. This time the difference is huge:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="1d1d1d" data-has-transparency="true" style="--dominant-color: #1d1d1d;" loading="lazy" decoding="async" width="1032" height="196" class="wp-image-487402 has-transparency" src="../Images/4ea572710f4867c6824411859860d291.png" alt="The size of the dataframe. Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1fAkqTcoGFJD468v1DO9-mA.png 1032w, https://towardsdatascience.com/wp-content/uploads/2024/03/1fAkqTcoGFJD468v1DO9-mA-300x57.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1fAkqTcoGFJD468v1DO9-mA-1024x194.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1fAkqTcoGFJD468v1DO9-mA-768x146.png 768w" sizes="auto, (max-width: 1032px) 100vw, 1032px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1fAkqTcoGFJD468v1DO9-mA.png"/><figcaption class="wp-element-caption">The size of the dataframe. Image by author</figcaption></figure>
+<p class="wp-block-paragraph">The second operations also operate on dataframes of very different sizes:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="1d1d1d" data-has-transparency="true" style="--dominant-color: #1d1d1d;" loading="lazy" decoding="async" width="1081" height="373" class="wp-image-487403 has-transparency" src="../Images/7acae1dc74442d6111258feb5fac18f6.png" alt="The size of the dataframe. Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1cyGgj9mkDfuWF4z2WdkbdQ.png 1081w, https://towardsdatascience.com/wp-content/uploads/2024/03/1cyGgj9mkDfuWF4z2WdkbdQ-300x104.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1cyGgj9mkDfuWF4z2WdkbdQ-1024x353.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1cyGgj9mkDfuWF4z2WdkbdQ-768x265.png 768w" sizes="auto, (max-width: 1081px) 100vw, 1081px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1cyGgj9mkDfuWF4z2WdkbdQ.png"/><figcaption class="wp-element-caption">The size of the dataframe. Image by author</figcaption></figure>
+<p class="wp-block-paragraph">Interestingly, chained Pandas operations work very inefficiently for such dataframes:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="282a27" data-has-transparency="true" style="--dominant-color: #282a27;" loading="lazy" decoding="async" width="1047" height="84" class="wp-image-487404 has-transparency" src="../Images/66913069a85b5cb20055d808223c1bda.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1WOMilD8SHvQBNXbJ73CZRg.png 1047w, https://towardsdatascience.com/wp-content/uploads/2024/03/1WOMilD8SHvQBNXbJ73CZRg-300x24.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1WOMilD8SHvQBNXbJ73CZRg-1024x82.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1WOMilD8SHvQBNXbJ73CZRg-768x62.png 768w" sizes="auto, (max-width: 1047px) 100vw, 1047px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1WOMilD8SHvQBNXbJ73CZRg.png"/></figure>
+<p class="wp-block-paragraph">Note that we tool the columns first, and still this pipe required only three times less time than the slow operation above. I did try benchmarking (for <code>-n 1</code>) the corresponding pipe with the reversed order of operations, but after some three hours, I killed the benchmark:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="1e1f1d" data-has-transparency="true" style="--dominant-color: #1e1f1d;" loading="lazy" decoding="async" width="1055" height="131" class="wp-image-487405 has-transparency" src="../Images/1be157b9b03b008b1282abb7d1aaaa5f.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/116zZnD7AoEhR0XtNgopV5g.png 1055w, https://towardsdatascience.com/wp-content/uploads/2024/03/116zZnD7AoEhR0XtNgopV5g-300x37.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/116zZnD7AoEhR0XtNgopV5g-1024x127.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/116zZnD7AoEhR0XtNgopV5g-768x95.png 768w" sizes="auto, (max-width: 1055px) 100vw, 1055px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/116zZnD7AoEhR0XtNgopV5g.png"/></figure>
+<p class="wp-block-paragraph">Clearly chained operations do <em>not</em> work well for dataframes with so many columns (here, a million columns).</p>
+<h2 class="wp-block-heading">Conclusions</h2>
+<p class="wp-block-paragraph">Our experiment illustrates an important principle of data manipulation in Pandas: reducing the dataset size as soon as possible, particularly through vectorized row filtering operations, can significantly improve performance.</p>
+<p class="wp-block-paragraph">While this recommendation doesn’t come as a surprise but looks rather quite obvious, I must admit that in the past, I sometimes failed to follow it. From now on, I will for sure remember to think about the sequence of Pandas operations.</p>
+<p class="wp-block-paragraph">Certainly, when you analyze a small dataframe in an interactive session, you can ignore performance differences and use whatever code you prefer. But in production code, the sequence of operations can make quite a difference – whether analyzing a large dataframe or many small ones.</p>
+<p class="wp-block-paragraph">In our first example, applying row filtering before column selection emerged as the more efficient strategy than the opposite order. It’s not a general observation, however – it depends on the dataframe.</p>
+<p class="wp-block-paragraph">We used the number of elements in a dataframe as the main criterion, but do note that it’s not enough – it also matters whether the dataframe is long or wide. We analyzed two dataframes of the same number of elements, and we saw great differences in performance.</p>
+<p class="wp-block-paragraph">Thus, if performance matters, you should analyze each dataframe individually and choose the order of operations with care, taking its shape and size into account. This insight is invaluable for optimizing pandas workflows, especially when dealing with large datasets.</p>
+<p class="wp-block-paragraph">Let’s summarize. Our benchmarks lead to the following key insights into implementing Pandas operations:</p>
+<ul class="wp-block-list">
+<li>Vectorizing Pandas operations leads to more performant code than chaining Pandas operations.</li>
+<li>Generally, to implement performant code that incorporates several Pandas operations, follow the shape and size of the dataframe in subsequent steps: start with operations that will most significantly reduce the size of the dataframe, and end with those which reduce this to the least extent.</li>
+<li>When performance matters, optimize each piece of code individually, taking into account the shape and size of the dataframe.</li>
+</ul>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>If performance matters, you should analyze each dataframe individually and choose the order of operations with care, taking its shape and size into account.</p></blockquote>
+<h2 class="wp-block-heading">Footnotes</h2>
+<p class="wp-block-paragraph">¹ In this code, I defined a named function using the following <code>lambda</code> definition:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">In [7]: n_of_elements = lambda d: d.shape[0]*d.shape[1]</code></pre>
+<p class="wp-block-paragraph">Yes, I did use a named <code>lambda</code> definition. As I explain here:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/should-you-define-named-python-functions-using-lambda-fb5806c0898b"><strong>Should You Define Named Python Functions Using lambda?</strong></a></p></blockquote>
+<p class="wp-block-paragraph">theoretically you should not use named <code>lambda</code>s, but here:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/data-analysis-with-named-lambda-functions-86e095153058"><strong>Data Analysis with Named Lambda Functions</strong></a></p></blockquote>
+<p class="wp-block-paragraph">I show an exception to this rule: data analysis code that is not going to be saved or distributed.</p>
+<p class="wp-block-paragraph">Ironically, I did distribute this very code, but to make a point rather to make myself a rebel.</p>    
+</body>
+</html>

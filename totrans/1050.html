@@ -1,0 +1,317 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Structured LLM Output Using Ollama</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Structured LLM Output Using Ollama</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/structured-llm-output-using-ollama-73422889c7ad">https://towardsdatascience.com/structured-llm-output-using-ollama-73422889c7ad</a></blockquote><p class="wp-block-paragraph">With version 0.5, Ollama released a significant enhancement to its LLM API. By introducing structured outputs, Ollama now makes it possible to constrain a model’s output to a specific format defined by a JSON schema. Under the hood, most systems use Pydantic’s capabilities to enable this.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="5a6d6c" data-has-transparency="false" style="--dominant-color: #5a6d6c;" decoding="async" width="1792" height="1024" src="../Images/9ac95b944b4e1578f3355945d51e0ebe.png" alt="Image by Author (Dalle-3)" class="wp-image-377528 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/0vzyJ5X_fOuRZg24b.jpg 1792w, https://towardsdatascience.com/wp-content/uploads/2024/12/0vzyJ5X_fOuRZg24b-300x171.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/0vzyJ5X_fOuRZg24b-1024x585.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/12/0vzyJ5X_fOuRZg24b-768x439.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/12/0vzyJ5X_fOuRZg24b-1536x878.jpg 1536w" sizes="(max-width: 1792px) 100vw, 1792px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/0vzyJ5X_fOuRZg24b.jpg"/><figcaption class="wp-element-caption">Image by Author (Dalle-3)</figcaption></figure>
+<p class="wp-block-paragraph">Structured output solves a nagging problem many developers face when a system or process takes the output from an LLM for further processing. It’s important for that system to "know" what to expect as its input to process it accurately with repeatable results each time.</p>
+<p class="wp-block-paragraph">Likewise, you want to display model output in the same format each time you display it to a user to avoid confusion and errors</p>
+<p class="wp-block-paragraph">Until now, ensuring consistent output formats from most models has been a pain, but the new functionality from Ollama makes doing so quite easy, as I hope to show in my example code snippets.</p>
+<p class="wp-block-paragraph">Before that, though, you need to install the latest version of Ollama. This isn’t a tutorial on Ollama or how to run it. If you want that information, click my article below, where I go through all that good stuff.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://levelup.gitconnected.com/introduction-to-ollama-part-1-1156f9563b8d"><strong>Introduction to Ollama – Part 1</strong></a></p></blockquote>
+<p class="wp-block-paragraph">Suffice it to say that Ollama runs on Windows, Linux, and macOS, and you can install the latest version on Windows or MacOS by navigating to <a href="https://ollama.com/">https://ollama.com/</a> and clicking on the big black download button you’ll see onscreen. I’ll be using a Linux system, and for this, you can install it by running this command,</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ruby">$ curl -fsSL https://ollama.com/install.sh | sh</code></pre>
+<p class="wp-block-paragraph">When the download has finished, run the installer. Next, we need to set up our development environment.</p>
+<h3 class="wp-block-heading">Setting up our dev environment</h3>
+<p class="wp-block-paragraph">Before coding, I always create a separate Python development environment where I can install any needed software. Now, anything I do in this environment is siloed and will not impact my other projects.</p>
+<p class="wp-block-paragraph">I use Miniconda for this, but you can use whatever method you know and that suits you best.</p>
+<p class="wp-block-paragraph">If you want to go down the Miniconda route and don’t already have it, you must install Miniconda first. Get it using this link,</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://docs.anaconda.com/miniconda"><strong>Miniconda – Anaconda documentation</strong></a></p></blockquote>
+<p class="wp-block-paragraph"><strong>1/ Create our new dev environment and install the required libraries</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ruby">(base) $ conda create -n ollama_test python=3.12 -y
+(base) $ conda activate ollama_test
+(ollama_test) $ pip install ollama --upgrade
+(ollama_test) $ pip install pydantic bs4
+# Check the installed version is &gt;= 0.5
+(ollama_test) $ ollama --version
+ollama version is 0.5.1
+(ollama_test) $</code></pre>
+<p class="wp-block-paragraph"><strong>2/ Decide what model to use with Ollama</strong></p>
+<p class="wp-block-paragraph">Ollama has access to hundreds of open-source models. Choose which one(s) you want to use and pull them from Ollama. Meta recently released their latest llama model (version 3.3), so I will use it. Also, as I’ll be trying out an image-based task, I’ll use Meta’s Lama3.2 vision model.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ruby">(ollama_test) $ ollama pull llama3.2-vision
+(ollama_test) $ ollama pull llama3.3</code></pre>
+<p class="wp-block-paragraph">I normally code my examples in a Jupyter Notebook. However, there is currently an issue when trying to run the latest versions of Jupyter with Ollama due to an incompatibility with a third-party library.</p>
+<p class="wp-block-paragraph">Jupyter expects a certain version of this library to be present, and Ollama expects a different version of it to be present.</p>
+<p class="wp-block-paragraph">So, this time, I’m simply saving my code in a Python file and running it with Python on the command line.</p>
+<p class="wp-block-paragraph"><strong>Example code 1 – Image interpretation</strong></p>
+<p class="wp-block-paragraph">For this example, I’m asking the model to identify the different animal types in a PNG image. Here is that image.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="9a9b91" data-has-transparency="false" style="--dominant-color: #9a9b91;" decoding="async" width="4090" height="3836" src="../Images/eeeb2298bca58150cbc8e1cd28838c9a.png" alt="Image collage by Author (Individual animal images from pexels.com)" class="wp-image-380399 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1Cc3iAU_UJV5rblg_nv-rCQ.png 4090w, https://towardsdatascience.com/wp-content/uploads/2024/12/1Cc3iAU_UJV5rblg_nv-rCQ-300x281.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/1Cc3iAU_UJV5rblg_nv-rCQ-1024x960.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/12/1Cc3iAU_UJV5rblg_nv-rCQ-768x720.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/12/1Cc3iAU_UJV5rblg_nv-rCQ-1536x1441.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/12/1Cc3iAU_UJV5rblg_nv-rCQ-2048x1921.png 2048w" sizes="(max-width: 4090px) 100vw, 4090px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1Cc3iAU_UJV5rblg_nv-rCQ.png"/><figcaption class="wp-element-caption">Image collage by Author (Individual animal images from pexels.com)</figcaption></figure>
+<p class="wp-block-paragraph">Here is the code. It’s heavily commented and short, so I won’t go into the details of what it’s doing.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ruby">from ollama import chat
+from pydantic import BaseModel
+
+# Define a Pydantic model for representing a single animal with its type.
+class Animal(BaseModel):
+    animal: str
+
+# Define a Pydantic model for representing a list of animals.
+# This model contains a list of Animal objects.
+class AnimalList(BaseModel):
+    animals: list[Animal]
+
+# Function to analyze an image and identify all animals present in it.
+# Uses the Ollama `chat` function to interact with a vision-based model (`llama3.2-vision`).
+# Returns the results as an AnimalList object.
+def analyze_animals_in_image(image_path: str) -&gt; AnimalList:
+    # Call the `chat` function with the specified model, format, and parameters.
+    response = chat(
+        model='llama3.2-vision',
+        format=AnimalList.model_json_schema(),
+        messages=[
+            {
+                'role': 'user',
+                'content': '''Analyze this image and identify all animals present. For each animal, provide:
+                - The type of animal
+                Return information for ALL animal types visible in the image.''',
+                'images': [image_path],
+            },
+        ],
+        options={'temperature': 0}  # Ensure deterministic output by setting temperature to 0
+    )
+    # Validate and parse the response JSON into an AnimalList object.
+    animals_data = AnimalList.model_validate_json(response.message.content)
+    return animals_data
+
+# Main block to execute the script.
+if __name__ == "__main__":
+    # Path to the image to be analyzed.
+    image_path = "D:/photos/2024/animals.png"
+
+    # Print an initial message before starting the analysis.
+    print("nAnalyzing image for animals...")
+
+    # Call the function to analyze the image and get the results.
+    animals_result = analyze_animals_in_image(image_path)
+
+    # Print the analysis results.
+    print("Animal Analysis Results:")
+    print(f"Found {len(animals_result.animals)} animals in the image:")
+
+    # Loop through the list of animals and print details for each one.
+    for i, animal in enumerate(animals_result.animals, 1):
+        print(f"Animal #{i}:")
+        print(animal.model_dump_json)</code></pre>
+<p class="wp-block-paragraph">This produced the following output.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">Analyzing image for animals...
+Animal Analysis Results:
+Found 5 animals in the image:]
+Animal #1:
+&lt;bound method BaseModel.model_dump_json of Animal(animal='Walrus')&gt;
+Animal #2:
+&lt;bound method BaseModel.model_dump_json of Animal(animal='Elephant Seal')&gt;
+Animal #3:
+&lt;bound method BaseModel.model_dump_json of Animal(animal='Zebra')&gt;
+Animal #4:
+&lt;bound method BaseModel.model_dump_json of Animal(animal='Elephants')&gt;
+Animal #5:
+&lt;bound method BaseModel.model_dump_json of Animal(animal='Kittens')&gt;</code></pre>
+<p class="wp-block-paragraph">That’s not too bad at all. The model may have gotten confused with the top left image. I’m unsure if it’s of a Walrus or an elephant seal. The former, I think.</p>
+<p class="wp-block-paragraph"><strong>Example code 2— Text summarisation</strong></p>
+<p class="wp-block-paragraph">This is useful if you have a bunch of different texts you want to summarise but want the summaries to have the same structure. In this example, we’ll process the Wikipedia entries for some famous scientists and retrieve certain key facts about them in a highly organized way.</p>
+<p class="wp-block-paragraph">In our summary, we want to output the following structure for each scientist,</p>
+<p class="wp-block-paragraph"><strong>The name of the Scientist
+When and where they were born
+Their main claim to fame
+The year they won the Nobel Prize
+When and where they died</strong></p>
+<p class="wp-block-paragraph">Here is the code.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from pydantic import BaseModel
+import requests
+from bs4 import BeautifulSoup
+from ollama import chat
+from typing import List
+import json  # For parsing JSON content from the response
+
+# List of Wikipedia URLs
+urls = [
+    "https://en.wikipedia.org/wiki/Albert_Einstein",
+    "https://en.wikipedia.org/wiki/Richard_Feynman",
+    "https://en.wikipedia.org/wiki/James_Clerk_Maxwell",
+    "https://en.wikipedia.org/wiki/Alan_Guth"
+]
+
+# Scientist names extracted from URLs for validation
+specified_scientists = ["Albert Einstein", "Richard Feynman", "James Clerk Maxwell", "Alan Guth"]
+
+# Function to scrape Wikipedia content
+def get_article_content(url):
+    try:
+        print(f"Scraping URL: {url}")  # Debug print
+        response = requests.get(url)
+        soup = BeautifulSoup(response.content, "html.parser")
+        article = soup.find("div", class_="mw-body-content")
+        if article:
+            content = "n".join(p.text for p in article.find_all("p"))
+            print(f"Successfully scraped content from: {url}")  # Debug print
+            return content
+        else:
+            print(f"No content found in: {url}")  # Debug print
+            return ""
+    except requests.exceptions.RequestException as e:
+        print(f"Error scraping {url}: {e}")
+        return ""
+
+# Fetch content from each URL
+print("Fetching content from all URLs...")  # Debug print
+contents = [get_article_content(url) for url in urls]
+print("Finished fetching content from all URLs.")  # Debug print
+
+# Prompt for the summarization task
+summarization_prompt = '''
+    You will be provided with content from an article about a famous scientist.
+    Your goal will be to summarize the article following the schema provided.
+    Focus only on the specified scientist in the article.
+    Here is a description of the parameters:
+    - name: The name of the Scientist
+    - born: When and where the scientist was born
+    - fame: A summary of what their main claim to fame is
+    - prize: The year they won the Nobel Prize
+    - death: When and where they died
+'''
+
+# Pydantic model classes
+class ArticleSummary(BaseModel):
+    name: str
+    born: str
+    fame: str
+    prize: int
+    death: str
+
+class ArticleSummaryList(BaseModel):
+    articles: List[ArticleSummary]
+
+# Function to summarize an article
+def get_article_summary(text: str):
+    try:
+        print("Sending content to chat model for summarization...")  # Debug print
+        completion = chat(
+            model='llama3.3',
+            messages=[
+                {"role": "system", "content": summarization_prompt},
+                {"role": "user", "content": text}
+            ],
+            format=ArticleSummaryList.model_json_schema(),
+        )
+        print("Chat model returned a response.")  # Debug print
+
+        # Parse and validate the JSON response
+        articles = ArticleSummaryList.model_validate_json(completion.message.content)
+        print("Successfully validated and parsed articles.")  # Debug print
+        return articles
+    except Exception as e:
+        print(f"Error during summarization: {e}")
+        return None
+
+# Function to format and filter summaries
+def format_summary(summary: ArticleSummaryList):
+    formatted = []
+    for article in summary.articles:  # Accessing the 'articles' attribute directly
+        # Filter out scientists not in the specified list
+        if article.name in specified_scientists:
+            formatted.append(
+                f"The name of the Scientist: {article.name}n"
+                f"When and where they were born: {article.born}n"
+                f"Their main claim to fame: {article.fame}n"
+                f"The year they won the Nobel Prize: {article.prize}n"
+                f"When and where they died: {article.death}n"
+            )
+    print("Finished formatting summary.")  # Debug print
+    return "n".join(formatted)
+
+# Main function to process all articles
+def main():
+    summaries = []
+    for i, content in enumerate(contents):
+        print(f"Processing content {i+1}/{len(contents)}...")  # Debug print
+        if content.strip():  # Skip empty articles
+            summary = get_article_summary(content)
+            if summary:
+                formatted_summary = format_summary(summary)
+                if formatted_summary:  # Only add if not empty after filtering
+                    summaries.append(formatted_summary)
+
+    # Print all formatted summaries
+    print("Final Summaries:")
+    print("nn".join(summaries))
+
+if __name__ == '__main__':
+     main()</code></pre>
+<p class="wp-block-paragraph">Here is the final output. It took around 5 minutes to fully run, and my system is quite high-spec, so be warned. Also, the quality of the response is highly dependent on the quality of the LLM you use. I tried it with Llama3.2, and the output was significantly worse than when using the 3.3 version.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-yaml">(ollama_test) C:Usersthomaollama-test&gt;python tomtest.py
+Fetching content from all URLs...
+Scraping URL: https://en.wikipedia.org/wiki/Albert_Einstein
+Successfully scraped content from: https://en.wikipedia.org/wiki/Albert_Einstein
+Scraping URL: https://en.wikipedia.org/wiki/Richard_Feynman
+Successfully scraped content from: https://en.wikipedia.org/wiki/Richard_Feynman
+Scraping URL: https://en.wikipedia.org/wiki/James_Clerk_Maxwell
+Successfully scraped content from: https://en.wikipedia.org/wiki/James_Clerk_Maxwell
+Scraping URL: https://en.wikipedia.org/wiki/Alan_Guth
+Successfully scraped content from: https://en.wikipedia.org/wiki/Alan_Guth
+Finished fetching content from all URLs.
+Processing content 1/4...
+Sending content to chat model for summarization...
+Chat model returned a response.
+Successfully validated and parsed articles.
+Finished formatting summary.
+Processing content 2/4...
+Sending content to chat model for summarization...
+Chat model returned a response.
+Successfully validated and parsed articles.
+Finished formatting summary.
+Processing content 3/4...
+Sending content to chat model for summarization...
+Chat model returned a response.
+Successfully validated and parsed articles.
+Finished formatting summary.
+Processing content 4/4...
+Sending content to chat model for summarization...
+Chat model returned a response.
+Successfully validated and parsed articles.
+Finished formatting summary.
+Final Summaries:
+The name of the Scientist: Albert Einstein
+When and where they were born: 14 March 1879
+Their main claim to fame: Einstein became one of the most famous scientific celebrities after the confirmation of his general theory of relativity in 1919.
+The year they won the Nobel Prize: 1921
+When and where they died: 18 April 1955
+
+The name of the Scientist: Richard Feynman
+When and where they were born: May 11, 1918
+Their main claim to fame: Physicist and mathematician
+The year they won the Nobel Prize: 1965
+When and where they died: February 15, 1988
+
+The name of the Scientist: James Clerk Maxwell
+When and where they were born: 13 June 1831
+Their main claim to fame: Scottish physicist and mathematician
+The year they won the Nobel Prize: 0
+When and where they died: 5 November 1879
+
+The name of the Scientist: Alan Guth
+When and where they were born:
+Their main claim to fame: theoretical physics
+The year they won the Nobel Prize: 2014
+When and where they died:</code></pre>
+<p class="wp-block-paragraph">Note that Alan Guth is still alive; hence, the When/Where they died part for him is blank. James Clerk Maxwell did not receive a Nobel prize as they weren’t around during his lifetime. Also, note that the model could not extract the place of death for any of the scientists, even though that information was contained in the Wikipedia extracts.</p>
+<h3 class="wp-block-heading">Summary</h3>
+<p class="wp-block-paragraph">In this article, I’ve provided code and demonstrated two key capabilities of structured outputs using Ollama. The first example showed the use of structured output in image processing, while the second focused on text summarization.</p>
+<p class="wp-block-paragraph">Specifying structured output from LLMs is a big step for Ollama and has many applications. By organizing information in a predictable JSON format, structured outputs improve clarity and make LLMs’ responses more consistent, reducing ambiguities. This structured approach enables seamless integration into downstream applications like APIs, databases, or visualization tools without extensive preprocessing while simplifying data parsing and automation.</p>
+<p class="wp-block-paragraph">Validation against predefined rules becomes easier, minimizing errors and ensuring compliance with expected standards. Ultimately, structured output transforms LLMs into highly practical tools for diverse real-world use cases.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph">_That’s all from me for now. I hope you found this article useful. If you did, please check out my profile page at <a href="https://medium.com/@thomas_reid">this link</a>. From there, you can see my other published stories and subscribe to get notified when I post new content._</p>
+<p class="wp-block-paragraph"><em>I know times are tough and wallets constrained, but if you got real value from this article, please consider <a href="https://ko-fi.com/taupirho">buying me a wee dram</a>.</em></p>
+</blockquote>
+<p class="wp-block-paragraph">If you liked this content, I think you’ll also find these articles interesting.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><a href="https://towardsdatascience.com/introducing-the-new-anthropic-token-counting-api-5afd58bad5ff"><strong>Introducing the New Anthropic Token Counting API</strong></a></p>
+<p class="wp-block-paragraph"><a href="https://levelup.gitconnected.com/polars-but-even-faster-f11819045cc7"><strong>Polars … but even faster!</strong></a></p>
+</blockquote>    
+</body>
+</html>

@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Find Hidden Laws Within Your Data with Symbolic Regression</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Find Hidden Laws Within Your Data with Symbolic Regression</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/find-hidden-laws-within-your-data-with-symbolic-regression-ebe55c1a4922">https://towardsdatascience.com/find-hidden-laws-within-your-data-with-symbolic-regression-ebe55c1a4922</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="795831" data-has-transparency="false" style="--dominant-color: #795831;" decoding="async" width="2560" height="1231" src="../Images/0a7ae11becdb382330eed37c081e14ff.png" alt="Photo by NASA on Unsplash" class="wp-image-150819 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/0GShQbNoxffVn-6ir-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/02/0GShQbNoxffVn-6ir-300x144.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/0GShQbNoxffVn-6ir-1024x492.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/0GShQbNoxffVn-6ir-768x369.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/0GShQbNoxffVn-6ir-1536x738.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/02/0GShQbNoxffVn-6ir-2048x985.jpg 2048w" sizes="(max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/0GShQbNoxffVn-6ir-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@nasa?utm_source=medium&amp;utm_medium=referral">NASA</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">As machine learning practitioners, we usually have a dataset (<em>X</em>, <em>y</em>), and we want to find a function <em>M</em>— also known as a model – such that <em>M</em>(<em>X</em>) ≈ <em>y</em>. Typically, we do not care about the <strong>functional form</strong> of <em>M</em><strong>.</strong> As far as we are concerned, **** our model can be a neural network, a tree-based algorithm, or something completely different – as long as the performance on the test set is good, we are happy.</p>
+<p class="wp-block-paragraph">However, if we use complex models like these, we might miss out on interesting patterns, maybe even <strong>fundamental physics or economic laws</strong> within our data. In order to do better, I will show you how to build models using <strong>symbolic regression</strong>. **** These models have the property that they consist of only a few terms and can be (re-)implemented easily wherever you want. Let us see what I mean by that.</p>
+<h2 class="wp-block-heading">A Physics Experiment</h2>
+<p class="wp-block-paragraph">Let us assume that we are an experimental physicist and want to find out how long it takes for an object to reach the ground when we drop it from some height <em>h</em>. For example, if you drop an object (<em>that is heavy enough not to be influenced by air resistance</em>) from a height of <em>h</em> = 1.5 m, it will take about <em>t</em> = 0.55 s until it reaches the ground. Try it out!</p>
+<p class="wp-block-paragraph">However, this is only true for Earth, or other celestial bodies with a <em>gravitational acceleration</em> of <em>g =</em> 9.8067 m/s². The moon, for example, has a gravitational acceleration of 1.625 m/s², and dropping the same object there from 1.5m would take a longer time of about 1.36s, which should align with what you know from movies.</p>
+<p class="wp-block-paragraph">Now, our task is to find a <strong>general formula <em>t</em>(<em>h</em>, <em>g</em>)</strong> that tells us how long the object needs to reach the ground. This is nothing more than building a model that takes the values height <em>h</em> and gravitational acceleration <em>g</em> and predicts time <em>t</em>. <em>Dear physicists, please bear with me.</em> 😃</p>
+<h3 class="wp-block-heading">Collect data and train a model</h3>
+<p class="wp-block-paragraph">Let us assume that we were flying around with our spaceship, and dropped a few things from different heights and different planets, always measuring how long takes to reach the ground. Here are the first rows of the measurements:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="true" style="--dominant-color: #f3f3f3;" decoding="async" width="235" height="421" class="wp-image-498690 has-transparency" src="../Images/29c9bf22b43e5029f9e64741c9987142.png" alt="Image by the author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1jVNd3lLoZwoP7wGDsS2MhQ.png 235w, https://towardsdatascience.com/wp-content/uploads/2024/02/1jVNd3lLoZwoP7wGDsS2MhQ-167x300.png 167w" sizes="(max-width: 235px) 100vw, 235px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1jVNd3lLoZwoP7wGDsS2MhQ.png"/><figcaption class="wp-element-caption">Image by the author.</figcaption></figure>
+<p class="wp-block-paragraph">We can now split it into train and test, and then train a standard machine learning model.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import pandas as pd
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.model_selection import train_test_split
+
+data = pd.read_csv("https://raw.githubusercontent.com/Garve/towards_data_science/main/Symbolic%20Regression/free_fall.csv")
+X = data[["h", "g"]]
+y = data["t"]
+X_train, X_test, y_train, y_test = train_test_split(X, y, random_state=123)
+
+rf = RandomForestRegressor(random_state=123).fit(X_train, y_train)
+print(rf.score(X_test, y_test))
+
+# Output:
+# 0.9874788707086176</code></pre>
+<p class="wp-block-paragraph">Cool, so we have built a model that learned the underlying pattern very well. But… what is that pattern?</p>
+<h3 class="wp-block-heading">Model interpretation</h3>
+<p class="wp-block-paragraph">It is hard to tell since the actual formula that lives within the model is quite complicated. We can try to see what it has learned using <strong>Shapley values</strong>. It is not really necessary to know what they are for this article, but if you are still interested, I recommend checking out my other article:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/shapley-values-clearly-explained-a7f7ef22b104"><strong>Shapley Values Clearly Explained</strong></a></p></blockquote>
+<p class="wp-block-paragraph">Basically, they let you determine <strong>how the different features drive the model output</strong>. Using the awesome library <code>shap</code>, you can do the following:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># !pip install shap
+import shap
+
+te = shap.TreeExplainer(rf, feature_names=["h", "g"])
+shapley_values = te(X)
+shap.plots.scatter(shap_values=shapley_values)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7fafd" data-has-transparency="true" style="--dominant-color: #f7fafd;" loading="lazy" decoding="async" width="1005" height="453" class="wp-image-498691 has-transparency" src="../Images/78c2207bfa7e2603d5c6a55370a8a41f.png" alt="Image by the author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/13Ozp57Xy8X2b9MJVGWCTyQ.png 1005w, https://towardsdatascience.com/wp-content/uploads/2024/02/13Ozp57Xy8X2b9MJVGWCTyQ-300x135.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/13Ozp57Xy8X2b9MJVGWCTyQ-768x346.png 768w" sizes="auto, (max-width: 1005px) 100vw, 1005px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/13Ozp57Xy8X2b9MJVGWCTyQ.png"/><figcaption class="wp-element-caption">Image by the author.</figcaption></figure>
+<p class="wp-block-paragraph">On the left side, you can see that higher values of <em>h</em> result in higher model outputs, i.e., higher values of <em>t</em>. On the right side, you can see that lower values of <em>g</em> produce higher values of <em>t</em> according to the model. Both observations make sense: if we drop an object from a higher place, it will take longer until it reaches the ground. And if the object gets pulled towards the ground with a stronger force, it will reach the ground faster.</p>
+<p class="wp-block-paragraph">Usually, we are happy with a result like this and can deploy the model. Still, we can argue that this approach has a few issues:</p>
+<ul class="wp-block-list">
+<li>the model is quite complicated, there is <strong>zero theoretical insight</strong>,</li>
+<li>and because of this, we have to <strong>deploy it as a scikit-learn model</strong>, i.e., **** we cannot just reimplement it easily when our deployment service does not like scikit-learn models.</li>
+</ul>
+<p class="wp-block-paragraph">Let us see how we can build another model that fixes both issues.</p>
+<h2 class="wp-block-heading">Symbolic Regression</h2>
+<p class="wp-block-paragraph">We can utilize a technique called <strong>symbolic regression</strong> that tries to find <strong>simple algebraic expressions</strong> that describe the data. For example, the output of a model training on a dataset with the features _x_₁, _x_₂, and _x_₃ with the target <em>y</em> could be <em>y</em> = √_x_₁ + sin(_x_₂/(_x_₃+1)) or <em>y</em> = exp(_x_₁²) – _x_₂. Let us see how it fares on our "free fall" dataset.</p>
+<p class="wp-block-paragraph">There are many packages for symbolic regression, for example, <a href="https://gplearn.readthedocs.io/en/stable/">gplearn</a> and <a href="https://github.com/MilesCranmer/PySR">PySR</a>. I will use gplearn here since it is slightly easier to use, but it has not been updated for 2 years now, unfortunately. PySR is in active development but uses Julia under the hood, so you have another dependency.</p>
+<h3 class="wp-block-heading">Fitting symbolic regression</h3>
+<p class="wp-block-paragraph">First, let us install gplearn via <code>pip install gplearn</code> . Then, we can define a <code>SymbolicRegressor</code> and specify a set of operations – such as addition, or taking a logarithm – that it can use within the formula.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from gplearn.genetic import SymbolicRegressor
+
+sr = SymbolicRegressor(
+    function_set=(
+        "add",
+        "sub",
+        "mul",
+        "div",
+        "sqrt",
+        "log",
+        "abs",
+        "neg",
+    ),
+    random_state=0,
+)
+
+sr.fit(X_train, y_train)</code></pre>
+<p class="wp-block-paragraph">The model now tries to find a formula that</p>
+<ul class="wp-block-list">
+<li>is simple, but</li>
+<li>also describes the data well, i.e., with a small loss.</li>
+</ul>
+<p class="wp-block-paragraph">In my case, this is the result:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="c1d9ed" data-has-transparency="true" style="--dominant-color: #c1d9ed;" loading="lazy" decoding="async" width="345" height="111" class="wp-image-498692 has-transparency" src="../Images/31875dd5f45e8172c9e21b6b7293b440.png" alt="Image by the author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1Uiugp1RviPIGC7RzTUgJdg.png 345w, https://towardsdatascience.com/wp-content/uploads/2024/02/1Uiugp1RviPIGC7RzTUgJdg-300x97.png 300w" sizes="auto, (max-width: 345px) 100vw, 345px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1Uiugp1RviPIGC7RzTUgJdg.png"/><figcaption class="wp-element-caption">Image by the author.</figcaption></figure>
+<p class="wp-block-paragraph">which is the ugly version of</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f1f1" data-has-transparency="false" style="--dominant-color: #f1f1f1;" loading="lazy" decoding="async" width="430" height="96" class="wp-image-498693 not-transparent" src="../Images/18b16bf9d34c63dafb3ad09b4fbf4191.png" alt="Image by the author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/13n8zA7JzerbaNIeiII1iZg.png 430w, https://towardsdatascience.com/wp-content/uploads/2024/02/13n8zA7JzerbaNIeiII1iZg-300x67.png 300w" sizes="auto, (max-width: 430px) 100vw, 430px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/13n8zA7JzerbaNIeiII1iZg.png"/><figcaption class="wp-element-caption">Image by the author.</figcaption></figure>
+<p class="wp-block-paragraph">since _x_₀ = <em>h</em> and _x_₁ = <em>g</em>. Apart from having a <strong>test _r_² of over 0.999</strong>, this is actually the <strong>correct physics formula</strong> that <a href="https://www.google.com/search?q=free+fall+formula">describes falling objects</a> without air resistance! You might also find the equivalent formula <em>h</em> = 0.5 · <em>g</em> · _t_² in literature.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>We have rediscovered what smart physicists found out hundreds of years ago, but without any physics knowledge!</p></blockquote>
+<p class="wp-block-paragraph">And don’t only take it from me. The authors of PySR <a href="https://arxiv.org/abs/2305.01582">published a paper</a> in which they show how many more physical laws could be rediscovered. On page 16, you can see this table:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fafaf9" data-has-transparency="true" style="--dominant-color: #fafaf9;" loading="lazy" decoding="async" width="1045" height="730" class="wp-image-498694 has-transparency" src="../Images/bbee47161a256042f822e285d1f50148.png" alt="From https://arxiv.org/pdf/2305.01582.pdf." srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/19jmJvtDj1k2G7w5b-FEDzw.png 1045w, https://towardsdatascience.com/wp-content/uploads/2024/02/19jmJvtDj1k2G7w5b-FEDzw-300x210.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/19jmJvtDj1k2G7w5b-FEDzw-1024x715.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/19jmJvtDj1k2G7w5b-FEDzw-768x536.png 768w" sizes="auto, (max-width: 1045px) 100vw, 1045px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/19jmJvtDj1k2G7w5b-FEDzw.png"/><figcaption class="wp-element-caption">From <a href="https://arxiv.org/pdf/2305.01582.pdf">https://arxiv.org/pdf/2305.01582.pdf</a>.</figcaption></figure>
+<p class="wp-block-paragraph">In the column, you can see a bunch of symbolic regression libraries. On the left side, there are physical laws. The fractions in the cells are the number of correct expressions rediscovered, divided by the number of total trials. Here are the formulas:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f3" data-has-transparency="true" style="--dominant-color: #f2f2f3;" loading="lazy" decoding="async" width="748" height="339" class="wp-image-498696 has-transparency" src="../Images/8a31a41f90f247a20febcdb8d7464d71.png" alt="From https://arxiv.org/pdf/2305.01582.pdf." srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/10ub_P8AXVgO8aU__o03LMw.png 748w, https://towardsdatascience.com/wp-content/uploads/2024/02/10ub_P8AXVgO8aU__o03LMw-300x136.png 300w" sizes="auto, (max-width: 748px) 100vw, 748px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/10ub_P8AXVgO8aU__o03LMw.png"/><figcaption class="wp-element-caption">From <a href="https://arxiv.org/pdf/2305.01582.pdf">https://arxiv.org/pdf/2305.01582.pdf</a>.</figcaption></figure>
+<p class="wp-block-paragraph">Planck’s law and the Rydberg formula were too hard to discover for any library. Still, (only) PySR was doing a good job in the other cases. gnlearn was not part of the comparison.</p>
+<h3 class="wp-block-heading">How does this sorcery work?</h3>
+<p class="wp-block-paragraph">So, the functional form of our model can be completely crazy. This is fundamentally different from what happens in neural networks, where the formula itself is fixed, and only the parameters are adjusted. Or from tree-based algorithms such as gradient boosting, where the result is always a piecewise constant function.</p>
+<p class="wp-block-paragraph">Long story short, people use <strong>evolutionary algorithms</strong> under the hood that would be too long to cover in this article. These are heavily randomized and heuristic processes that are extremely hard to analyze. Still, they can work quite well in practice, as we have seen above. If you want to have a beginner article about evolutionary algorithms, check out my other one:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/an-extensible-evolutionary-algorithm-example-in-python-7372c56a557b"><strong>An extensible Evolutionary Algorithm Example in Python</strong></a></p></blockquote>
+<p class="wp-block-paragraph">If you don’t feel like reading it now, here is the gist of it for our current use case:</p>
+<ol class="wp-block-list">
+<li>Start with a bunch of simple random formulas, e.g. <em>t = h</em>, <em>t = g², t = g + h, t =</em> √<em>h, …</em></li>
+<li>Check how good they are using a loss function, e.g. mean squared error.</li>
+<li>Pick some of the best formulas and <strong>combine</strong> them, e.g. combining <em>t = h</em> and <em>t = g²</em> could result in <em>t = h + g².</em> Or combining <em>t =</em> √<em>h</em> and <em>t = h</em> · <em>g</em> could result in <em>t =</em> √(<em>h</em> · <em>g</em>).</li>
+<li>You can also <strong>mutate</strong> them, e.g. slightly changing <em>t =</em> √(<em>h</em>·<em>g</em>) to <em>t =</em> √(<em>h</em> + <em>g</em>).</li>
+<li>Now, you have a new set of formulas and can go to step 1 again. Or, if you can spot a very good formula already, stop.</li>
+</ol>
+<p class="wp-block-paragraph">How these steps are implemented depends on the library you use. You have a lot of freedom to design these steps, making writing these algorithms really fun. The PySR authors describe their specific version of evolutionary algorithms in <a href="https://arxiv.org/abs/2305.01582">their paper</a> as well.</p>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">In this article, we have seen how easy it is to build models with meaningful formulas. In our example, not only the performance in the test set was better.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Since our model is just a simple formula, using this model anywhere is trivial.</p></blockquote>
+<p class="wp-block-paragraph">For example, you can go to SQL and write this:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT
+  h,
+  g,
+  SQRT(2 * h / g) AS t_pred
+FROM
+  your_table</code></pre>
+<p class="wp-block-paragraph">and here we go! You can also reimplement this formula in any programming language of your choice easily.</p>
+<p class="wp-block-paragraph">Sure, the formula is not always short or describes the data well. In this case, you could always add more operations the algorithm can choose from, like the sine, the exponential function, or you can even create your own small building blocks. This could help create a crisp formula again.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">I hope that you learned something new, interesting, and valuable today. Thanks for reading!</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><em>If you have any questions, write me on <a href="https://www.linkedin.com/in/dr-robert-k%C3%BCbler-983859150/">LinkedIn</a>!</em></p></blockquote>
+<p class="wp-block-paragraph">And if you want to dive deeper into the world of algorithms, give my new publication All About Algorithms a try! I’m still searching for writers!</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://allaboutalgorithms.com"><strong>All About Algorithms</strong></a></p></blockquote>    
+</body>
+</html>

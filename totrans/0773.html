@@ -1,0 +1,302 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Mastering SQL Optimization: From Functional to Efficient Queries</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Mastering SQL Optimization: From Functional to Efficient Queries</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/mastering-sql-optimization-from-functional-to-efficient-queries-74d8692f10be">https://towardsdatascience.com/mastering-sql-optimization-from-functional-to-efficient-queries-74d8692f10be</a></blockquote><p class="wp-block-paragraph">SQL is probably the most fundamental technical skill every data analyst and data scientist should master. It’s usually part of the interview process, and we spend significant time coding in SQL at work to collect data. Without it, there is no analysis or machine learning models. However, writing a functional query is different from writing a good query.</p>
+<p class="wp-block-paragraph">At my recent job, we have over 1,000 queries scheduled on Airflow daily by our data scientists. I observed our Snowflake credits increased by 50% in just one year. When I volunteered to examine the top 10 credit usage queries, I soon realized there were numerous optimization opportunities, some quite simple. This article highlights six simple yet effective tips that helped me reduce SQL query running time by 50 hours daily. Some of them are extremely simple to apply, but remember, 20% effort in SQL optimization leads to 80% of performance improvements.</p>
+<p class="wp-block-paragraph">Note:</p>
+<ol class="wp-block-list">
+<li>This article is written for those who are already familiar with basic SQL grammar. If you are a fellow data analyst or data scientist who writes SQL daily but wants to improve your queries (and make your data engineer friends happy), this is for you!</li>
+<li>This article is based primarily on my experience with Snowflake SQL. While I focus on universally relevant tips, please remember that each data warehouse operates differently, so some tips may be less applicable to other platforms. Please try and compare query performance in practice.</li>
+</ol>
+<figure class="wp-block-image size-large"><img data-dominant-color="95a09d" data-has-transparency="false" style="--dominant-color: #95a09d;" decoding="async" width="1792" height="1024" src="../Images/224f54071d03342120a8c738af707739.png" alt="ChatGPT Generated Image" class="wp-image-134590 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/0s3hac581CsQK0fz8.jpg 1792w, https://towardsdatascience.com/wp-content/uploads/2024/07/0s3hac581CsQK0fz8-300x171.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/0s3hac581CsQK0fz8-1024x585.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/0s3hac581CsQK0fz8-768x439.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/07/0s3hac581CsQK0fz8-1536x878.jpg 1536w" sizes="(max-width: 1792px) 100vw, 1792px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/0s3hac581CsQK0fz8.jpg"/><figcaption class="wp-element-caption">ChatGPT Generated Image</figcaption></figure>
+<h2 class="wp-block-heading"><strong>Understand Your Query in Snowflake</strong></h2>
+<p class="wp-block-paragraph">Before diving into optimization techniques, it’s essential to understand the underlying mechanism of your query and identify the most resource-intensive parts.</p>
+<p class="wp-block-paragraph">Luckily, if you use Snowflake SQL at work, they have the invaluable <a href="https://docs.snowflake.com/en/user-guide/ui-query-profile">Query Profile</a> tool. Here are the steps:</p>
+<ol class="wp-block-list">
+<li>Go to the ‘History’ tab or the ‘worksheet’ page;</li>
+<li>Find the query you want to analyze and click on the Query ID;</li>
+<li>Go to the ‘Profile’ tab and read through the Operator Tree. This will show you all the specific operations the query took in sequence in the background, how long each took, the execution time breakdown, and the cost.</li>
+</ol>
+<p class="wp-block-paragraph">For example, in the below screenshot, you can see the <code>Join</code> step taking the longest time, followed by the <code>Aggregate (SUM)</code> operation.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f8f8" data-has-transparency="true" style="--dominant-color: #f7f8f8;" decoding="async" width="1544" height="582" class="wp-image-491675 has-transparency" src="../Images/b210243971a18f77d074632755150582.png" alt="Screenshot from Snowflake Query Profile Documentation" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1MArVQYTzmZ7atABwCIx8jQ-1.png 1544w, https://towardsdatascience.com/wp-content/uploads/2024/07/1MArVQYTzmZ7atABwCIx8jQ-1-300x113.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1MArVQYTzmZ7atABwCIx8jQ-1-1024x386.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1MArVQYTzmZ7atABwCIx8jQ-1-768x289.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/07/1MArVQYTzmZ7atABwCIx8jQ-1-1536x579.png 1536w" sizes="(max-width: 1544px) 100vw, 1544px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1MArVQYTzmZ7atABwCIx8jQ-1.png"/><figcaption class="wp-element-caption">Screenshot from Snowflake Query Profile <a href="https://docs.snowflake.com/en/user-guide/ui-query-profile">Documentation</a></figcaption></figure>
+<p class="wp-block-paragraph">This tool is incredibly helpful for identifying inefficient query steps. When you try out the optimization tips below, you can also compare the query profile before and after to understand the underlying changes better.</p>
+<h2 class="wp-block-heading"><strong>SQL Query Dos and Don’ts</strong></h2>
+<p class="wp-block-paragraph">To explain the tips more easily, let’s assume we work at an e-commerce company with the following tables:</p>
+<ul class="wp-block-list">
+<li><strong>users</strong>: a wide user-level table. Each row is a registered user on the e-commerce site. Columns include _user<em>id</em> (primary key), _signup<em>time</em>, and all sorts of demographic info (say, 20+ columns) like <em>age</em>, <em>gender</em>, <em>country</em>, _billing<em>address</em>, etc.</li>
+<li><strong>products</strong>: a product-level table. Each row is a product we sell on the site. Columns include _product<em>id</em> (primary key), _product<em>name</em>, _product<em>category</em>, etc.</li>
+<li><strong>orders</strong>: an order-level table. Each row is an order a user placed on the site. Columns include _order<em>id</em> (primary key), _user<em>id</em> (foreign key), _order<em>time</em>, etc. Let’s also assume it has a large column _payment<em>information</em>, storing a large JSON blob with credit card transaction data.</li>
+<li><strong>ordered_products</strong>: a table at order x product level. It tells which products are included in each order. Columns include _order_product<em>id</em> (primary key), _order<em>id</em> (foreign key), _product<em>id</em> (foreign key), and <em>price</em>.</li>
+</ul>
+<p class="wp-block-paragraph">Now let’s talk about my top six simple yet effective SQL query optimization tips.</p>
+<p class="wp-block-paragraph"><strong>1. Only select the necessary columns</strong></p>
+<p class="wp-block-paragraph">This is the easiest yet often overlooked tip, especially for data warehouses that use columnar storage like Snowflake. You should only select the columns you need, especially when dealing with large tables, running window functions, or multiple joins. Writing <code>SELECT *</code>is easy but can be very expensive and slow down your query. Optimizing column selection helps reduce computational resource usage and costs, and improves readability.</p>
+<p class="wp-block-paragraph">I was able to speed up a query 4x by simply specifying the columns I needed and leaving out the large JSON columns.</p>
+<p class="wp-block-paragraph"><strong>DO:</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT col_a, col_b, col_c</code></pre>
+<p class="wp-block-paragraph"><strong>DON’T:</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT *</code></pre>
+<p class="wp-block-paragraph"><strong>Example</strong>:</p>
+<p class="wp-block-paragraph">Let’s assume we want to get the amount of the first order from each user.</p>
+<p class="wp-block-paragraph">Inefficient version:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">-- Inefficient version
+WITH first_order AS (
+  SELECT *
+  FROM orders
+  QUALIFY ROW_NUMBER() OVER(PARTITION BY user_id ORDER BY order_time) = 1
+
+)
+
+SELECT 
+  first_order.user_id, first_order.order_id, sum(price) AS first_order_amount
+FROM first_order
+JOIN ordered_products
+  ON first_order.order_id = ordered_products.order_id
+GROUP BY 1,2
+;</code></pre>
+<p class="wp-block-paragraph">Better version:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">-- Better version
+WITH first_order AS (
+  SELECT user_id, order_id
+  -- remember we have a large JSON column payment_information in orders table?
+  -- in this CTE, all we need is the user_id and order_id columns
+  -- doing a window function is already expensive, 
+  -- so don't bring that large and uneccessary JSON column with it
+  FROM orders
+  QUALIFY ROW_NUMBER() OVER(PARTITION BY user_id ORDER BY order_time) = 1
+
+)
+
+SELECT 
+  first_order.user_id, first_order.order_id, sum(price) AS first_order_amount
+FROM first_order
+JOIN ordered_products
+  ON first_order.order_id = ordered_products.order_id
+GROUP BY 1,2
+;</code></pre>
+<p class="wp-block-paragraph">Note: <code>QUALIFY</code>is a handy Snowflake SQL grammar to filter on window function output. Check it out <a href="https://docs.snowflake.com/en/sql-reference/constructs/qualify">here</a> if you are not familiar.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph"><strong>2. Filter Early</strong></p>
+<p class="wp-block-paragraph">Always reduce the size of data processed in subsequent operations. If you only need certain rows from a table, apply the filter as early as possible.</p>
+<p class="wp-block-paragraph"><strong>DO:</strong></p>
+<p class="wp-block-paragraph">Filter a table as early as possible.</p>
+<p class="wp-block-paragraph"><strong>DON’T:</strong></p>
+<p class="wp-block-paragraph">Do all the joins, then after several CTEs, realize you need to apply some filters…</p>
+<p class="wp-block-paragraph"><strong>Example</strong>:</p>
+<p class="wp-block-paragraph">Let’s continue our last example – say we only want the amount of first order from <strong>US</strong> users now.</p>
+<p class="wp-block-paragraph">Inefficient version:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">-- Inefficient version
+-- here we run the window function to get the first order of all users
+-- then we filter them in the next step when aggregating order amount
+WITH first_order AS (
+  SELECT user_id, order_id
+  FROM orders
+  QUALIFY ROW_NUMBER() OVER(PARTITION BY user_id ORDER BY order_time) = 1
+
+)
+
+SELECT 
+  first_order.user_id, first_order.order_id, sum(price) AS first_order_amount
+FROM first_order
+JOIN ordered_products
+  ON first_order.order_id = ordered_products.order_id
+JOIN users
+  ON first_order.user_id = users.user_id
+WHERE users.country = 'US'
+GROUP BY 1,2
+;</code></pre>
+<p class="wp-block-paragraph">Better version:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">-- Better version
+WITH first_order AS (
+  -- When you put the users.country filter in the CTE
+  -- Snowflake runs the WHERE before the window function
+  -- so this reduces the size of data being processed in the window function
+  SELECT orders.user_id, orders.order_id
+  FROM orders
+  JOIN users
+    ON orders.user_id = users.user_id
+  WHERE users.country = 'US'
+  QUALIFY ROW_NUMBER() OVER(PARTITION BY users.user_id ORDER BY order_time) = 1
+
+)
+
+SELECT 
+  first_order.user_id, first_order.order_id, sum(price) AS first_order_amount
+FROM first_order
+JOIN ordered_products
+  ON first_order.order_id = ordered_products.order_id
+GROUP BY 1,2
+;</code></pre>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph"><strong>3. Join very large tables at the last step if possible</strong></p>
+<p class="wp-block-paragraph">Sometimes you have a huge table and do need to carry many columns and rows from it. Using that table as the base and joining multiple tables to it would result in crazy scanning and processing time and costs as Snowflake passes data along the joins.</p>
+<p class="wp-block-paragraph">However, by joining the large table at the end, you can filter and aggregate smaller tables first, reducing the data to be joined with the large table. And Snowflakes doesn’t need to carry all the columns from that large table at every step. This can significantly reduce the intermediate data Snowflake needs to handle, improving performance. Yes, you can see the recurring idea here – <strong>the ultimate goal is always to reduce the volume of data being processed.</strong></p>
+<p class="wp-block-paragraph">This strategy of adjusting query sequence sounds very simple, but it helped me to cut a query that took 100 minutes to 50 minutes.</p>
+<p class="wp-block-paragraph"><strong>DO</strong>:</p>
+<p class="wp-block-paragraph">Only join to a very large table at the very end of the query if you can</p>
+<p class="wp-block-paragraph"><strong>DON’T</strong>:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT
+FROM giant_table_a
+LEFT JOIN table_b ON xxx
+LEFT JOIN table_c ON xxx
+LEFT JOIN table_d ON xxx
+LEFT JOIN table_e ON xxx</code></pre>
+<p class="wp-block-paragraph"><strong>Example</strong>:</p>
+<p class="wp-block-paragraph">This time, we want to create a wide table, which keeps all the columns from the <code>users</code> table, but with an additional column <code>first_order_amount</code> that we calculated above.</p>
+<p class="wp-block-paragraph">Inefficient version:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">-- Inefficient version
+WITH first_order AS (
+  SELECT users.*, orders.order_id
+  -- here we are running window function on this already wide users table
+  -- and carry all the data with it
+  FROM users 
+  LEFT JOIN orders
+    ON users.user_id = orders.user_id
+  QUALIFY ROW_NUMBER() OVER(PARTITION BY users.user_id ORDER BY order_time) = 1
+
+),
+
+SELECT first_order.*, sum(price) AS first_order_amount
+-- and here we run aggregation on all those columns from users table
+-- this will really slow things down
+FROM first_order
+LEFT JOIN ordered_products
+  ON first_order.order_id = ordered_products.order_id
+GROUP BY ALL
+-- yes GROUP BY ALL is a legit and handy grammar in snowflake :) 
+-- but don't overuse it just because it is simple
+;</code></pre>
+<p class="wp-block-paragraph">Better version:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">-- Better version
+WITH first_order AS (
+  SELECT user_id, order_id
+  -- here we only run the window function on orders table with two columns
+  FROM orders
+  QUALIFY ROW_NUMBER() OVER(PARTITION BY user_id ORDER BY order_time) = 1
+
+),
+
+first_order_amount AS (
+  SELECT 
+    first_order.user_id, 
+    first_order.order_id, 
+    sum(price) AS first_order_amount
+  -- the aggregation here is also simple with two columns grouped by
+  FROM first_order
+  JOIN ordered_products
+    ON first_order.order_id = ordered_products.order_id
+  GROUP BY 1,2
+)
+
+-- append the column by joining it to our large users table at the last step
+SELECT 
+  users.*,
+  first_order_amount.first_order_amount
+FROM users 
+LEFT JOIN first_order_amount
+  ON users.user_id = first_order_amount.user_id
+;
+</code></pre>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph"><strong>4. Avoid duplicate deduping efforts</strong></p>
+<p class="wp-block-paragraph">It happens a lot when we need to de-duplicate rows. There are several approaches to do it, including using</p>
+<ul class="wp-block-list">
+<li><strong>UNION</strong> (instead of UNION ALL): when you need to combine data from several branches with the same structure while avoiding duplicates,</li>
+<li><strong>DISTINCT</strong>: when you want to remove duplicate rows, and</li>
+<li><strong>window functions like ROW_NUMBER()</strong>: when you want to keep rows with unique partition keys following certain criteria.</li>
+</ul>
+<p class="wp-block-paragraph">I know sometimes we just like to put <code>DISTINCT</code> in every single CTE to avoid duplicates. However, these are all expensive operations, so avoid using them simultaneously.</p>
+<p class="wp-block-paragraph"><strong>DO</strong>:</p>
+<p class="wp-block-paragraph">Avoid mixing UNION, DISTINCT, and window functions for deduplication purposes in one query. Keep in mind what is the granularity of the output from each CTE.</p>
+<p class="wp-block-paragraph"><strong>DON’T</strong>:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT DISTINCT *
+FROM (
+  SELECT * FROM tab_a 
+  UNION 
+  SELECT * FROM tab_b
+)
+QUALIFY ROW_NUMBER() OVER(PARTITION BY primary_key ORDER BY inserted_at) =1</code></pre>
+<p class="wp-block-paragraph"><strong>Example</strong>:</p>
+<p class="wp-block-paragraph">Let’s say we want a table with the first and last order ID of each user.</p>
+<p class="wp-block-paragraph">Inefficient version:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">-- Inefficient version
+-- Using DISTINCT, window function, and UNION at the same time
+
+-- get first orders
+SELECT DISTINCT user_id, order_id, 'first_order' as order_label
+FROM orders
+QUALIFY ROW_NUMBER() OVER(PARTITION BY user_id ORDER BY order_time) = 1
+
+UNION 
+
+-- get last orders
+SELECT DISTINCT user_id, order_id, 'last_order' as order_label
+FROM orders
+QUALIFY ROW_NUMBER() OVER(PARTITION BY user_id ORDER BY order_time DESC) = 1
+;</code></pre>
+<p class="wp-block-paragraph">Better version:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">-- better version
+-- For each branch, the window function already returns one order per user.
+-- Therefore, we don't need to run DISTINCT on each branch.
+-- And when we combine the two branches, 
+-- the new 'order_label' column ensures no duplicates between the two branches.
+-- Therefore, UNION ALL is sufficient, no need to dedup with UNION
+
+-- get first orders
+SELECT user_id, order_id, 'first_order' as order_label
+FROM orders
+QUALIFY ROW_NUMBER() OVER(PARTITION BY user_id ORDER BY order_time) = 1
+
+UNION ALL
+
+-- get last orders
+SELECT user_id, order_id, 'last_order' as order_label
+FROM orders
+QUALIFY ROW_NUMBER() OVER(PARTITION BY user_id ORDER BY order_time DESC) = 1
+;</code></pre>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph"><strong>5. Be mindful of using window functions</strong></p>
+<p class="wp-block-paragraph">Window functions are powerful tools and help retrieve first/last rows or calculate cumulative metrics, but they are also resource-intensive. Therefore, you need to be careful:</p>
+<ul class="wp-block-list">
+<li>It’s better to clean data before running window functions to limit data size;</li>
+<li>Partitioning helps in isolating the calculations to subsets of your data, so use PARTITION BY wisely;</li>
+<li>When using ORDER BY in window functions, ensure the order is meaningful for your calculation;</li>
+<li>Ensure appropriate indexing on columns used in PARTITION BY and ORDER BY to enhance performance.</li>
+</ul>
+<p class="wp-block-paragraph"><strong>DO</strong>:</p>
+<p class="wp-block-paragraph">Use window functions only when necessary and ask yourself how much data it needs to process before adding it.</p>
+<p class="wp-block-paragraph"><strong>DON’T</strong>:</p>
+<p class="wp-block-paragraph">There are many ways to write a bad window function… Again, think twice before using it!</p>
+<p class="wp-block-paragraph"><strong>Example:</strong></p>
+<p class="wp-block-paragraph">For example, in a query I examined, 85% of the partition key values were empty. It is a waste of computation costs as eventually only one random row will be retained from those rows with a NULL partition key, providing zero value. By filtering out the empty rows first, I was able to reduce the query running time by 70%.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph"><strong>6. Avoid layers of nested sub-queries and replace them with CTEs</strong></p>
+<p class="wp-block-paragraph">Writing a huge query with nested sub-queries is hard for people to navigate. Replacing them with CTEs will make the query easier to read and debug. It also makes it possible to optimize the queries step by step (by applying the principles above) and only carry the necessary pieces of data along. However, please note that different SQL engines may optimize CTEs differently, so try optimizing CTEs and compare the impact in practice for your data warehouse.</p>
+<p class="wp-block-paragraph"><strong>DO:</strong></p>
+<p class="wp-block-paragraph">Break down nested sub-queries to CTEs</p>
+<p class="wp-block-paragraph"><strong>DON’T:</strong></p>
+<p class="wp-block-paragraph">Layers and layers of sub-queries…</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT *
+FROM (
+  SELECT * FROM table_a
+  WHERE id IN (
+    SELECT id
+    FROM table_b
+    JOIN table_c ON xxxx)
+  )
+LEFT JOIN table_d ON xxxx</code></pre>
+<p class="wp-block-paragraph"><strong>Example</strong>:</p>
+<p class="wp-block-paragraph">In all the examples above, I used CTEs to structure the SQL query step by step, with intuitive labels and names. It helped me to plot the operation sequences in my mind and optimize them accordingly.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading"><strong>Final Thoughts</strong></h2>
+<p class="wp-block-paragraph">Writing an ad-hoc query that works is different from writing a good query that optimizes speed and costs. Implementing these optimization tips can significantly improve your SQL query performance, eventually giving back your time to work on more exciting data science projects.</p>    
+</body>
+</html>

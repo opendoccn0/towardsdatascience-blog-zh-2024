@@ -1,0 +1,393 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Ways of Improving Your RFM Model in BigQuery</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Ways of Improving Your RFM Model in BigQuery</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/ways-of-improving-your-rfm-model-in-bigquery-40bb83e267f4">https://towardsdatascience.com/ways-of-improving-your-rfm-model-in-bigquery-40bb83e267f4</a></blockquote>
+
+<p class="wp-block-paragraph">The <strong>RFM</strong> (Recency, Frequency, Monetary) model, with its simplicity and ease of implementation, remains a great tool for customer relationship management, offering valuable insights into customer behaviour.</p>
+<p class="wp-block-paragraph">Building on the groundwork from my previous article "<strong><a href="https://medium.com/towards-data-science/how-to-create-an-rfm-model-in-bigquery-5ca7bbbd4687">How to Create an RFM Model in BigQuery</a></strong>", in this article, we will explore ways of improving the model.</p>
+<h3 class="wp-block-heading">Here’s what we’ll cover in this article:</h3>
+<ul class="wp-block-list">
+<li><strong><a href="#24ba">How to Create Customer Score</a></strong></li>
+<li><strong><a href="#b540">Alternative RFM Banding Methods</a></strong></li>
+<li><strong><a href="#4cd4">Adding Milestones to the Model</a></strong></li>
+<li><strong><a href="#2265">Expanding the Model to Include Email Engagement</a></strong></li>
+<li><strong><a href="#38ab">Building a Monthly RFM Model and Backdating Past Months</a></strong></li>
+</ul>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<figure class="wp-block-image size-large"><img data-dominant-color="dae2e6" data-has-transparency="true" style="--dominant-color: #dae2e6;" decoding="async" width="1013" height="163" class="wp-image-407189 has-transparency" src="../Images/2dd93507634720a65609154c91c8c71f.png" alt="Created by Author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1lymEh91ihSKqP63LzJrwlg.png 1013w, https://towardsdatascience.com/wp-content/uploads/2024/03/1lymEh91ihSKqP63LzJrwlg-300x48.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1lymEh91ihSKqP63LzJrwlg-768x124.png 768w" sizes="(max-width: 1013px) 100vw, 1013px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1lymEh91ihSKqP63LzJrwlg.png"/><figcaption class="wp-element-caption">Created by Author</figcaption></figure>
+<p class="wp-block-paragraph">So, you’ve got your RFM model up and running in BigQuery, sorting your customers into groups like <strong>Champions</strong>, <strong>Potential Loyalists</strong>, <strong>At Risk of Losing</strong> and so on. It’s a great start, but we can kick it up a notch.</p>
+<p class="wp-block-paragraph">While breaking down your customers into these groups tells a nice story, adding what I like to call a <strong>Customer Score</strong> can reinforce the model with a single, intuitive metric.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Why and What is a Customer Score?</h3>
+<figure class="wp-block-image size-large"><img data-dominant-color="68563f" data-has-transparency="true" style="--dominant-color: #68563f;" decoding="async" width="1792" height="1024" class="wp-image-407190 has-transparency" src="../Images/0ab1ebd8cd317c056f0fbfe774aae99d.png" alt="Created via DALL-E" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1fADp2dsojzoRYvVVFtSIjw.png 1792w, https://towardsdatascience.com/wp-content/uploads/2024/03/1fADp2dsojzoRYvVVFtSIjw-300x171.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1fADp2dsojzoRYvVVFtSIjw-1024x585.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1fADp2dsojzoRYvVVFtSIjw-768x439.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/03/1fADp2dsojzoRYvVVFtSIjw-1536x878.png 1536w" sizes="(max-width: 1792px) 100vw, 1792px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1fADp2dsojzoRYvVVFtSIjw.png"/><figcaption class="wp-element-caption">Created via DALL-E</figcaption></figure>
+<p class="wp-block-paragraph">Think back to the last time you decided to buy a mobile phone. There are tons of options out there, and trying to figure out which one has the best camera, battery life, or screen while also within your budget can feel like too much.</p>
+<p class="wp-block-paragraph">That’s where tech review sites come in handy. Take <strong>DxOMark</strong> or <strong><a href="https://benchmarks.ul.com/">benchmarks.ul</a></strong> for example. They break down all those complicated rankings into simple scores.</p>
+<p class="wp-block-paragraph">It makes comparing smartphones nice and easy without having to get into the nitty-gritty of how those scores came about.</p>
+<p class="wp-block-paragraph">This is pretty much what the <strong>Customer Score</strong> is. Just like those handy scores make picking a phone easier, the Customer Score simplifies understanding your customers by boiling down all their actions into one easy-to-get number.</p>
+<h3 class="wp-block-heading">How to Create a Customer Score</h3>
+<p class="wp-block-paragraph">Let’s make a Customer Score, building on what we did with the RFM model last time.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">WITH rfm_groupings AS (
+SELECT
+    customer_id,
+    NTILE(5) OVER (ORDER BY days_since_last_visit desc) AS recency_rank,
+    NTILE(5) OVER (ORDER BY total_visits) AS frequency_rank,
+    NTILE(5) OVER (ORDER BY total_spend) AS monetary_rank,
+FROM
+    (
+    SELECT
+        customer_id,
+        DATE_DIFF(current_date() - 1, max(order_date), day) as days_since_last_visit,
+        COUNT(order_date) AS total_visits,
+        SUM(total_spend) as total_spend,
+    FROM
+        `medium_examples.fake_transactions`
+    GROUP BY
+        customer_id
+    )
+)
+
+SELECT
+    *
+FROM
+    rfm_groupings</code></pre>
+<p class="wp-block-paragraph">We grouped customers by how recently they’ve shopped, how often, and how much they’ve spent. Now, we’re going to get even more detailed by breaking it down into 100 segments, not just five. So, instead of saying someone’s in the top 40% for spending (4th quintile), we can also say they’re in the 66th percentile.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">    NTILE(100) OVER (ORDER BY days_since_last_visit desc) AS recency_rank_detailed,
+    NTILE(100) OVER (ORDER BY total_visits) AS frequency_rank_detailed,
+    NTILE(100) OVER (ORDER BY total_spend) AS monetary_rank_detailed,</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="e6e9ef" data-has-transparency="true" style="--dominant-color: #e6e9ef;" loading="lazy" decoding="async" width="1189" height="277" class="wp-image-407191 has-transparency" src="../Images/c53916c3f6dd68c528df5725689f0c59.png" alt="Quin-tile vs Percentile Comparison" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1vesdOsdwQoiJJqpJ7wBHrw.png 1189w, https://towardsdatascience.com/wp-content/uploads/2024/03/1vesdOsdwQoiJJqpJ7wBHrw-300x70.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1vesdOsdwQoiJJqpJ7wBHrw-1024x239.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1vesdOsdwQoiJJqpJ7wBHrw-768x179.png 768w" sizes="auto, (max-width: 1189px) 100vw, 1189px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1vesdOsdwQoiJJqpJ7wBHrw.png"/><figcaption class="wp-element-caption">Quin-tile vs Percentile Comparison</figcaption></figure>
+<p class="wp-block-paragraph">Then, we mix these percentiles with some custom weights that reflect what’s important to us/the business. For example, in my setup, I’ve decided that how recently a customer shopped is 25% of their score, how often they shop is 40%, and how much they spend is 35%. This way, we’re giving extra props to our loyal frequent customers.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">cast
+(
+    ceil
+    (
+        (recency_rank_detailed * 0.25) + 
+        (frequency_rank_detailed * 0.40) + 
+        (monetary_rank_detailed * 0.35)
+    )
+as int64
+) as customer_score</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="e3e7ed" data-has-transparency="true" style="--dominant-color: #e3e7ed;" loading="lazy" decoding="async" width="394" height="270" class="wp-image-407192 has-transparency" src="../Images/5b1b8d8eada9f56a90af5e4632f75f24.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1RrMg3cwwB9KqM_M_jeVBDg.png 394w, https://towardsdatascience.com/wp-content/uploads/2024/03/1RrMg3cwwB9KqM_M_jeVBDg-300x206.png 300w" sizes="auto, (max-width: 394px) 100vw, 394px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1RrMg3cwwB9KqM_M_jeVBDg.png"/></figure>
+<p class="wp-block-paragraph">Now, our customers aren’t just split into broad categories; they get their own score that shows us, at a glance, who’s really more valuable to our brand.</p>
+<p class="wp-block-paragraph">Plus, this Customer Score is super handy for checking out how changes (like A/B tests) actually affect customer behaviour. Seeing the scores before and after a test can help reinforce which version is really winning.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">WITH rfm_groupings AS (
+SELECT
+    customer_id,
+    NTILE(5) OVER (ORDER BY days_since_last_visit desc) AS recency_rank,
+    NTILE(5) OVER (ORDER BY total_transactions) AS frequency_rank,
+    NTILE(5) OVER (ORDER BY total_spend) AS monetary_rank,
+    NTILE(100) OVER (ORDER BY days_since_last_visit desc) AS recency_rank_detailed,
+    NTILE(100) OVER (ORDER BY total_transactions) AS frequency_rank_detailed,
+    NTILE(100) OVER (ORDER BY total_spend) AS monetary_rank_detailed,
+FROM
+    (
+    SELECT
+        customer_id,
+        DATE_DIFF(current_date() - 1, max(order_date), day) as days_since_last_visit,
+        COUNT(order_date) AS total_transactions,
+        SUM(total_spend) as total_spend,
+    FROM
+        `medium_examples.fake_transactions`
+    GROUP BY
+        customer_id
+    )
+)
+
+SELECT
+    customer_id,
+    concat(recency_rank, frequency_rank, monetary_rank) as rfm_segment,
+    cast
+    (
+        ceil
+        (
+            (recency_rank_detailed * 0.25) + 
+            (frequency_rank_detailed * 0.40) + 
+            (monetary_rank_detailed * 0.35)
+        )
+    as int64
+    ) as customer_score
+FROM
+    rfm_groupings</code></pre>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<figure class="wp-block-image size-large"><img data-dominant-color="dbe1e5" data-has-transparency="true" style="--dominant-color: #dbe1e5;" loading="lazy" decoding="async" width="1017" height="161" class="wp-image-407193 has-transparency" src="../Images/bb4dd891aa6de89ae27cf66b41cee585.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1EyFhbjLCP8NfIjn3b4cgfg.png 1017w, https://towardsdatascience.com/wp-content/uploads/2024/03/1EyFhbjLCP8NfIjn3b4cgfg-300x47.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1EyFhbjLCP8NfIjn3b4cgfg-768x122.png 768w" sizes="auto, (max-width: 1017px) 100vw, 1017px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1EyFhbjLCP8NfIjn3b4cgfg.png"/></figure>
+<h2 class="wp-block-heading"><strong>Switching to a Different Banding Approach</strong></h2>
+<p class="wp-block-paragraph">Our model right now uses a function called NTILE to split customers into groups, called quintiles. But here’s the thing: if lots of customers are super similar (or our dataset is just not that varied), you might see customers hopping between groups every time you run the model.</p>
+<p class="wp-block-paragraph">It’s kinda like being right on the border between two counties. One small step could technically flip you from one side to the other, making it look like you’re jumping back and forth between counties without really moving much at all.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="748e7a" data-has-transparency="true" style="--dominant-color: #748e7a;" loading="lazy" decoding="async" width="1792" height="1024" class="wp-image-407194 has-transparency" src="../Images/16426ca8c1066d8b19c66c1374c79185.png" alt="Created via DALL-E" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1uj-W5v6nK4Su0DoLppDs8A.png 1792w, https://towardsdatascience.com/wp-content/uploads/2024/03/1uj-W5v6nK4Su0DoLppDs8A-300x171.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1uj-W5v6nK4Su0DoLppDs8A-1024x585.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1uj-W5v6nK4Su0DoLppDs8A-768x439.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/03/1uj-W5v6nK4Su0DoLppDs8A-1536x878.png 1536w" sizes="auto, (max-width: 1792px) 100vw, 1792px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1uj-W5v6nK4Su0DoLppDs8A.png"/><figcaption class="wp-element-caption">Created via DALL-E</figcaption></figure>
+<p class="wp-block-paragraph">This can throw us off track, making us think people’s habits are changing when they’re actually staying pretty much the same. Let’s look into some different ways to group our customers, beyond the usual NTILE method we’ve been using.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Fixed Values for Grouping</h3>
+<p class="wp-block-paragraph">First up, we can think about setting specific cut-offs for our groups. This has its ups and downs. Below is an example of frequency.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-vbnet">CASE
+    WHEN total_transactions &lt;= 1 THEN 1
+    WHEN total_transactions &lt;= 3 THEN 2
+    WHEN total_transactions &lt;= 5 THEN 3
+    WHEN total_transactions &lt;= 10 THEN 4
+    WHEN total_transactions &gt; 10 THEN 5
+END AS frequency_rank</code></pre>
+<p class="wp-block-paragraph"><strong>Pros:</strong></p>
+<ul class="wp-block-list">
+<li><strong>Clear-Cut:</strong> You know exactly what each group means, making things straightforward and consistent, unlike the NTILE method which can change every time you run it.</li>
+<li><strong>Tailor-Made:</strong> You can set your groups to match what you know about your customers. Say, if you notice most people buy once or twice, you can make that its own group.</li>
+</ul>
+<p class="wp-block-paragraph"><strong>Cons:</strong></p>
+<ul class="wp-block-list">
+<li><strong>Unbalanced Groups:</strong> If you set your own groups, you might end up with a lot of people in some and hardly anyone in others. It’s not necessarily bad, but it’s something to keep in mind.</li>
+<li><strong>Keep It Fresh:</strong> Your groups might need tweaking as time goes on and your business or customers change. What used to be a VIP customer might not cut it anymore.</li>
+</ul>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Getting Finer with NTILE</h3>
+<p class="wp-block-paragraph">Another idea – use NTILE to cut your customer base into even smaller slices, like deciles (10 groups) or percentiles (100 groups).</p>
+<p class="wp-block-paragraph">This method makes those borderline cases less of an issue because you’re dealing with much smaller differences between groups. It’s like zooming in for a closer look.</p>
+<p class="wp-block-paragraph"><strong>But, here’s the catch.</strong> The more you break down your groups, the trickier it can get to segment. Suddenly, you’ve got loads of segments to manage, and it can be tough to figure out how to target or understand them all.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">NTILE(5) OVER (ORDER BY total_visits) AS frequency_rank_quintile,
+NTILE(10) OVER (ORDER BY total_visits) AS frequency_rank_decile,
+NTILE(100) OVER (ORDER BY total_visits) AS frequency_rank_percentile,</code></pre>
+<p class="wp-block-paragraph">Both fixed values and NTILE have their perks. It really boils down to what works best for you, how your data looks, and what your goals are. Finding the right balance between detail and simplicity is key to making sure your customer groups really work for your marketing plan.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<figure class="wp-block-image size-large"><img data-dominant-color="dee4e8" data-has-transparency="true" style="--dominant-color: #dee4e8;" loading="lazy" decoding="async" width="943" height="136" class="wp-image-407195 has-transparency" src="../Images/f27a0bef42543be34de3ec0cb78cccc0.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1a2wztN6XNHoKhXBOACXHdg.png 943w, https://towardsdatascience.com/wp-content/uploads/2024/03/1a2wztN6XNHoKhXBOACXHdg-300x43.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1a2wztN6XNHoKhXBOACXHdg-768x111.png 768w" sizes="auto, (max-width: 943px) 100vw, 943px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1a2wztN6XNHoKhXBOACXHdg.png"/></figure>
+<h2 class="wp-block-heading"><strong>Adding Milestones to the Model</strong></h2>
+<p class="wp-block-paragraph">Let’s refine our RFM model by incorporating a field I’ve termed "Milestones." This focuses on the length of time that has elapsed since a customer’s first purchase. It’s not just about how frequently they shop or their spending, but rather how long they’ve been with your company.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="adc1c6" data-has-transparency="true" style="--dominant-color: #adc1c6;" loading="lazy" decoding="async" width="1792" height="1024" src="../Images/7d88db024966ec752c00f5d508235908.png" alt="Created via DALL-E" class="wp-image-21430 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1_ujtj58Ajc4tGoT0r_DaEw.png 1792w, https://towardsdatascience.com/wp-content/uploads/2024/03/1_ujtj58Ajc4tGoT0r_DaEw-300x171.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1_ujtj58Ajc4tGoT0r_DaEw-1024x585.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1_ujtj58Ajc4tGoT0r_DaEw-768x439.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/03/1_ujtj58Ajc4tGoT0r_DaEw-1536x878.png 1536w" sizes="auto, (max-width: 1792px) 100vw, 1792px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1_ujtj58Ajc4tGoT0r_DaEw.png"/><figcaption class="wp-element-caption">Created via DALL-E</figcaption></figure>
+<p class="wp-block-paragraph">This allows us to more reliably gauge which of our customers are new, loyal in the long term or inactive/lapsed. Here are my milestones:</p>
+<ul class="wp-block-list">
+<li><strong>Newcomers (1 Month)</strong>: Customers who made their first purchase within the last month. They’re the newest additions to our company.</li>
+<li><strong>Nesting (1–3 Months)</strong>: Relatively new and still getting to know us.</li>
+<li><strong>Established (3–12 Months)</strong>: They’ve had some time to engage with our brand.</li>
+<li><strong>Multi-Year (1–3 Years)</strong>: They have a longer history with us.</li>
+<li><strong>Long-Term (3+ Years)</strong>: They represent our longest-standing relationships.</li>
+</ul>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">CASE 
+        WHEN time_since_first_order &lt;= 30 then "Newcomers (1 Month)"
+        WHEN time_since_first_order &lt;= 90 then "Nesting (1 - 3 Months)"
+        WHEN time_since_first_order &lt;= 365 then "Established (3 - 12 Months)"
+        WHEN time_since_first_order &lt;= (365 * 3) then "Multi-Year (1 - 3 Years)"
+        WHEN time_since_first_order &gt; (365 * 3) then "Long-Term (3+ Years)"
+END AS milestones,</code></pre>
+<p class="wp-block-paragraph">Why add this to our model? Well, while it can be insightful to see who’s buying what right now, I believe knowing how long they’ve been shopping with us gives us another layer of insight.</p>
+<p class="wp-block-paragraph">Sometimes, with RFM, we guess who’s new by seeing who recently made a purchase but hasn’t bought much <em>(R = 4–5, F = 1)</em>. But, to be honest, that method might not always hit the mark.</p>
+<p class="wp-block-paragraph">Bringing a "<strong>milestones</strong>" aspect into the RFM model makes things clearer. It’s not just about spotting the latest purchases; it’s about seeing our history with each customer. It helps us see the full story, showing us how our relationship with customers has grown over time, and to tailor our marketing strategy accordingly.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<figure class="wp-block-image size-large"><img data-dominant-color="dde3e7" data-has-transparency="true" style="--dominant-color: #dde3e7;" loading="lazy" decoding="async" width="956" height="150" class="wp-image-407196 has-transparency" src="../Images/22fc72240377a987e98ca61d2e74c8a3.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1Mvpm7XMjdtubcbSeCAtF0w.png 956w, https://towardsdatascience.com/wp-content/uploads/2024/03/1Mvpm7XMjdtubcbSeCAtF0w-300x47.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1Mvpm7XMjdtubcbSeCAtF0w-768x121.png 768w" sizes="auto, (max-width: 956px) 100vw, 956px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1Mvpm7XMjdtubcbSeCAtF0w.png"/></figure>
+<h2 class="wp-block-heading"><strong>Expanding the Model to Include Email Engagement</strong></h2>
+<p class="wp-block-paragraph">Why not take a closer look at how customers interact with your emails? Clicking one of your emails means they’re probably more into what you’re offering than those who don’t click at all.</p>
+<p class="wp-block-paragraph">With <strong>Apple’s Mail Privacy Protection</strong> messing with open rates, we’re focusing on email clicks to gauge interest. But here’s a thing: not everyone gets the same amount of emails. Some people get 15, some only 3, so we need to be fair in how we judge who’s really engaged.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="402b2d" data-has-transparency="false" style="--dominant-color: #402b2d;" loading="lazy" decoding="async" width="2560" height="1920" class="wp-image-407197 not-transparent" src="../Images/83aca43449350f8aaada1926c623feac.png" alt="Photo by Brett Jordan on Unsplash" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/0_LkXT6erbcrySnDP-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/03/0_LkXT6erbcrySnDP-300x225.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/0_LkXT6erbcrySnDP-1024x768.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/0_LkXT6erbcrySnDP-768x576.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/03/0_LkXT6erbcrySnDP-1536x1152.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/03/0_LkXT6erbcrySnDP-2048x1536.jpg 2048w" sizes="auto, (max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/0_LkXT6erbcrySnDP-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@brett_jordan?utm_source=medium&amp;utm_medium=referral">Brett Jordan</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">We start by looking at the click rate, which is a step in the right direction. But there’s still a bit of a challenge.</p>
+<p class="wp-block-paragraph">For example, if someone clicks 1 out of 1 email, that’s a 100% click rate – sounds great, right? But then you have someone else who clicks on 8 out of 10 emails. They’ve got an 80% click rate and therefore sit lower on the leaderboard compared to the first customer, but they’re keeping up with us more consistently.</p>
+<p class="wp-block-paragraph">To level the playing field, we can introduce a scaling system that takes into account not just how often they click, but also how many emails they’ve had the chance to click on. We’re using logarithmic scaling here, which means we reward lots of clicks without unfairly treating those who had fewer emails to click on.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">CEIL(
+  (
+    LOG(1 + emails_clicked) 
+    * 
+    (emails_clicked / NULLIF(emails_received, 0))
+  ) * 100
+, 1) AS weighted_engagement_score</code></pre>
+<p class="wp-block-paragraph">Here is a few examples of what the engagement score could look like.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eaedf1" data-has-transparency="true" style="--dominant-color: #eaedf1;" loading="lazy" decoding="async" width="528" height="353" class="wp-image-407210 has-transparency" src="../Images/71d841d733c22d3a8ab33faf51b2edc6.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1O4ll6VdpRUU1weedVg4UyA.png 528w, https://towardsdatascience.com/wp-content/uploads/2024/03/1O4ll6VdpRUU1weedVg4UyA-300x201.png 300w" sizes="auto, (max-width: 528px) 100vw, 528px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1O4ll6VdpRUU1weedVg4UyA.png"/></figure>
+<p class="wp-block-paragraph">The formula looks at how often you click on emails and how many you get. So, if you’re clicking a lot out of a bunch of emails, like 16 out of 19, you’ll get a high score (104) because it shows you’re really into what we’re sending. But, if you click just once because you only got one email, your score (31) won’t be as high.</p>
+<p class="wp-block-paragraph">This helps us spot the real email enthusiasts – people who not only engage with your email marketing but also have plenty of opportunities to do so. It’s about balancing quantity with enthusiasm, making our model both fair and insightful.</p>
+<p class="wp-block-paragraph">By adding this score to our existing RFM model, using the same NTILE function, we get a new and improved RFM-E model.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<figure class="wp-block-image size-large"><img data-dominant-color="dae1e4" data-has-transparency="true" style="--dominant-color: #dae1e4;" loading="lazy" decoding="async" width="986" height="165" class="wp-image-407211 has-transparency" src="../Images/4903e334ab784c3313a8acabe3fd669d.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1hNEACV5g2Tcj-JnOe6H-fg.png 986w, https://towardsdatascience.com/wp-content/uploads/2024/03/1hNEACV5g2Tcj-JnOe6H-fg-300x50.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1hNEACV5g2Tcj-JnOe6H-fg-768x129.png 768w" sizes="auto, (max-width: 986px) 100vw, 986px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1hNEACV5g2Tcj-JnOe6H-fg.png"/></figure>
+<h2 class="wp-block-heading">Building a Monthly RFM Model Plus Backdating</h2>
+<p class="wp-block-paragraph">Ever wondered how your customers’ shopping habits change over time? Well, I think it’s super important to keep an eye on this by taking snapshots of where each customer stands in your RFM model every month.</p>
+<p class="wp-block-paragraph">Interested? Here’s how to get that set up.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="88817d" data-has-transparency="false" style="--dominant-color: #88817d;" loading="lazy" decoding="async" width="2560" height="1707" class="wp-image-407214 not-transparent" src="../Images/0d190a4a77ad9ed4e2f854a3015a5bc6.png" alt="Photo by Isaac Smith on Unsplash" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/0eiEh90JnOh6zrRVb-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/03/0eiEh90JnOh6zrRVb-300x200.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/0eiEh90JnOh6zrRVb-1024x683.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/0eiEh90JnOh6zrRVb-768x512.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/03/0eiEh90JnOh6zrRVb-1536x1024.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/03/0eiEh90JnOh6zrRVb-2048x1365.jpg 2048w" sizes="auto, (max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/0eiEh90JnOh6zrRVb-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@isaacmsmith?utm_source=medium&amp;utm_medium=referral">Isaac Smith</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">Getting this set up is simpler than it sounds. First, we grab the current month using <code>date_trunc(current_date(), month)</code>. To keep our query neat, we store this date in a variable and use it throughout our query. This way, we’re making sure our snapshot captures the customer segments just as they are at the month’s start.</p>
+<p class="wp-block-paragraph">Here’s the setup in my query. I also included the customer score and milestones as highlighted earlier in the article.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">DECLARE month_snapshot DATE;
+SET month_snapshot = date_trunc(current_date(), month);
+
+WITH rfm_groupings AS (
+SELECT
+    customer_id,
+    milestones,
+    NTILE(5) OVER (ORDER BY days_since_last_visit desc) AS recency_rank,
+    NTILE(5) OVER (ORDER BY total_transactions) AS frequency_rank,
+    NTILE(5) OVER (ORDER BY total_spend) AS monetary_rank,
+    NTILE(100) OVER (ORDER BY days_since_last_visit desc) AS recency_rank_detailed,
+    NTILE(100) OVER (ORDER BY total_transactions) AS frequency_rank_detailed,
+    NTILE(100) OVER (ORDER BY total_spend) AS monetary_rank_detailed,
+FROM
+    (
+    SELECT
+        customer_id,
+        CASE 
+            WHEN DATE_DIFF(month_snapshot, min(order_date), day) &lt;= 30 then "Newcomers (1 Month)"
+            WHEN DATE_DIFF(month_snapshot, min(order_date), day) &lt;= 90 then "Nesting (1 - 3 Months)"
+            WHEN DATE_DIFF(month_snapshot, min(order_date), day) &lt;= 365 then "Established (3 - 12 Months)"
+            WHEN DATE_DIFF(month_snapshot, min(order_date), day) &lt;= (365 * 3) then "Multi-Year (1 - 3 Years)"
+            WHEN DATE_DIFF(month_snapshot, min(order_date), day) &gt; (365 * 3) then "Long-Term (3+ Years)"
+        END AS milestones,
+        DATE_DIFF(month_snapshot, max(order_date), day) as days_since_last_visit,
+        COUNT(order_date) AS total_transactions,
+        SUM(total_spend) as total_spend,
+    FROM
+        `medium_examples.fake_transactions`
+    WHERE
+        order_date &lt; month_snapshot
+    GROUP BY
+        customer_id
+    )
+)
+SELECT
+    month_snapshot,
+    customer_id,
+    milestones,
+    concat(recency_rank, frequency_rank, monetary_rank) as rfm_segment,
+    cast
+    (
+        ceil
+        (
+            (recency_rank_detailed * 0.25) + 
+            (frequency_rank_detailed * 0.40) + 
+            (monetary_rank_detailed * 0.35)
+        )
+    as int64
+    ) as customer_score
+FROM
+    rfm_groupings</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f5f5" data-has-transparency="true" style="--dominant-color: #f5f5f5;" loading="lazy" decoding="async" width="1266" height="407" class="wp-image-407227 has-transparency" src="../Images/d7a7dff686c055327674f5a00c3c963a.png" alt="The Result" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1vDGfudzhFDkzvNcE5Og4Fg.png 1266w, https://towardsdatascience.com/wp-content/uploads/2024/03/1vDGfudzhFDkzvNcE5Og4Fg-300x96.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1vDGfudzhFDkzvNcE5Og4Fg-1024x329.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1vDGfudzhFDkzvNcE5Og4Fg-768x247.png 768w" sizes="auto, (max-width: 1266px) 100vw, 1266px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1vDGfudzhFDkzvNcE5Og4Fg.png"/><figcaption class="wp-element-caption">The Result</figcaption></figure>
+<p class="wp-block-paragraph">Once you run this query, you can save the results in a table. I highly recommend setting up partitioning and clustering.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">&lt;&lt;variables&gt;&gt;
+
+CREATE TABLE medium_examples.rfm_monthly_snapshot
+PARTITION BY month_snapshot
+CLUSTER BY milestones, rfm_segment
+as 
+(
+  &lt;&lt;main query&gt;&gt;
+)
+</code></pre>
+<p class="wp-block-paragraph">By creating your RFM snapshot table with partitioning and clustering, you’re making sure that as your table grows with each monthly snapshot, your queries can remain quick and cost-effective. This is particularly important because you’re likely to query this table frequently to analyse customer behaviour changes over time.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f2f2" data-has-transparency="true" style="--dominant-color: #f1f2f2;" loading="lazy" decoding="async" width="575" height="595" class="wp-image-407228 has-transparency" src="../Images/08506b9275af53a357491be1c8f4aa5a.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1jXPG-01aq98FdEfZzrCr5Q.png 575w, https://towardsdatascience.com/wp-content/uploads/2024/03/1jXPG-01aq98FdEfZzrCr5Q-290x300.png 290w" sizes="auto, (max-width: 575px) 100vw, 575px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1jXPG-01aq98FdEfZzrCr5Q.png"/></figure>
+<p class="wp-block-paragraph">With your table setup, now you need to update your query to insert into the table.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">&lt;&lt;variables&gt;&gt;
+
+INSERT INTO medium_examples.rfm_monthly_snapshot
+(
+  &lt;&lt;main query&gt;&gt;
+)</code></pre>
+<p class="wp-block-paragraph">Next, automate this query to run at the start of each month <em>(or a few days later if you’re waiting on complete data)</em>. This way, without any extra effort, you keep getting fresh snapshots.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="true" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="801" height="804" class="wp-image-407229 has-transparency" src="../Images/c77d238045994365aa9e12a23e7a5595.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1x0etYcaw_vhvzFzcdVjCAA.png 801w, https://towardsdatascience.com/wp-content/uploads/2024/03/1x0etYcaw_vhvzFzcdVjCAA-300x300.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1x0etYcaw_vhvzFzcdVjCAA-150x150.png 150w, https://towardsdatascience.com/wp-content/uploads/2024/03/1x0etYcaw_vhvzFzcdVjCAA-768x771.png 768w" sizes="auto, (max-width: 801px) 100vw, 801px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1x0etYcaw_vhvzFzcdVjCAA.png"/></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<figure class="wp-block-image size-large"><img data-dominant-color="cfcecc" data-has-transparency="false" style="--dominant-color: #cfcecc;" loading="lazy" decoding="async" width="2560" height="1707" class="wp-image-407230 not-transparent" src="../Images/cb3711e1c0fa3a3f5f4bb319b6c779cf.png" alt="Photo by 2H Media on Unsplash" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/0w_WzNARorWMoK6wf-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/03/0w_WzNARorWMoK6wf-300x200.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/0w_WzNARorWMoK6wf-1024x683.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/0w_WzNARorWMoK6wf-768x512.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/03/0w_WzNARorWMoK6wf-1536x1024.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/03/0w_WzNARorWMoK6wf-2048x1365.jpg 2048w" sizes="auto, (max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/0w_WzNARorWMoK6wf-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@2hmedia?utm_source=medium&amp;utm_medium=referral">2H Media</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<h2 class="wp-block-heading">Back filling Previous Months</h2>
+<p class="wp-block-paragraph">If you’ve been collecting transaction data for a few years, you might want to catch up on creating monthly snapshots for all the months you’ve missed.</p>
+<p class="wp-block-paragraph">The straightforward way would be to set a date variable at the start of your query to mark the snapshot’s month, like so:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">DECLARE month_snapshot DATE;
+SET month_snapshot = "2024-02-01";</code></pre>
+<p class="wp-block-paragraph">This method works fine, but imagine doing it month by month going back years if you’re way behind. Sounds like a chore, right?</p>
+<p class="wp-block-paragraph">Here’s a better idea: wrap your query into a stored procedure. This lets you run the same query by simply calling the procedure, and as a bonus, you can move the month_snapshot variable into the procedure declaration.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>You’ll see why it’s a bonus soon!</p></blockquote>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">CREATE OR REPLACE PROCEDURE medium_examples.insert_rfm_monthly_snapshot(month_snapshot DATE)
+BEGIN
+
+--delete the declare and set variable lines--
+&lt;&lt;main_query&gt;&gt;;
+END</code></pre>
+<p class="wp-block-paragraph">This allows us to call the procedure and specify the month we want to backfill from a single line of code.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">CALL `medium_examples.insert_rfm_monthly_snapshot`("2024-02-01");</code></pre>
+<p class="wp-block-paragraph">Here is my final code for the procedure.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">CREATE OR REPLACE PROCEDURE medium_examples.insert_rfm_monthly_snapshot(month_snapshot DATE)
+BEGIN
+
+INSERT INTO medium_examples.rfm_monthly_snapshot
+(
+WITH rfm_groupings AS (
+SELECT
+    customer_id,
+    milestones,
+    NTILE(5) OVER (ORDER BY days_since_last_visit desc) AS recency_rank,
+    NTILE(5) OVER (ORDER BY total_transactions) AS frequency_rank,
+    NTILE(5) OVER (ORDER BY total_spend) AS monetary_rank,
+    NTILE(100) OVER (ORDER BY days_since_last_visit desc) AS recency_rank_detailed,
+    NTILE(100) OVER (ORDER BY total_transactions) AS frequency_rank_detailed,
+    NTILE(100) OVER (ORDER BY total_spend) AS monetary_rank_detailed,
+FROM
+    (
+    SELECT
+        customer_id,
+        CASE 
+            WHEN DATE_DIFF(month_snapshot, min(order_date), day) &lt;= 30 then "Newcomers (1 Month)"
+            WHEN DATE_DIFF(month_snapshot, min(order_date), day) &lt;= 90 then "Nesting (1 - 3 Months)"
+            WHEN DATE_DIFF(month_snapshot, min(order_date), day) &lt;= 365 then "Established (3 - 12 Months)"
+            WHEN DATE_DIFF(month_snapshot, min(order_date), day) &lt;= (365 * 3) then "Multi-Year (1 - 3 Years)"
+            WHEN DATE_DIFF(month_snapshot, min(order_date), day) &gt; (365 * 3) then "Long-Term (3+ Years)"
+        END AS milestones,
+        DATE_DIFF(month_snapshot, max(order_date), day) as days_since_last_visit,
+        COUNT(order_date) AS total_transactions,
+        SUM(total_spend) as total_spend,
+    FROM
+        `medium_examples.fake_transactions`
+    WHERE
+        order_date &lt; month_snapshot
+    GROUP BY
+        customer_id
+    )
+)
+SELECT
+    month_snapshot,
+    customer_id,
+    milestones,
+    concat(recency_rank, frequency_rank, monetary_rank) as rfm_segment,
+    cast
+    (
+        ceil
+        (
+            (recency_rank_detailed * 0.25) + 
+            (frequency_rank_detailed * 0.40) + 
+            (monetary_rank_detailed * 0.35)
+        )
+    as int64
+    ) as customer_score
+FROM
+    rfm_groupings
+);
+END</code></pre>
+<h3 class="wp-block-heading">Looping Through the Past</h3>
+<p class="wp-block-paragraph">But what if you need to create snapshots for several past months? No problem. Use BigQuery’s <strong>GENERATE_DATE_ARRAY</strong> to make a list of all the months you need, then loop through them.</p>
+<p class="wp-block-paragraph">First, in a new query just to familiarise ourselves with how this works, we need to generate an array of every month we wish to backfill. In my case, my earliest transaction is "2017–01–01", therefore my backfilling array starts from "2017–02–01".</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">DECLARE MONTH_RANGE ARRAY&lt;DATE&gt;;
+SET MONTH_RANGE = GENERATE_DATE_ARRAY("2017-02-01", "2024-02-01", INTERVAL 1 MONTH);
+SELECT MONTH_RANGE;</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="true" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="265" height="557" class="wp-image-407232 has-transparency" src="../Images/aec641c07d695a396280fe182850872f.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1X-dd50iChy7GGOpEmEJ34w.png 265w, https://towardsdatascience.com/wp-content/uploads/2024/03/1X-dd50iChy7GGOpEmEJ34w-143x300.png 143w" sizes="auto, (max-width: 265px) 100vw, 265px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1X-dd50iChy7GGOpEmEJ34w.png"/></figure>
+<p class="wp-block-paragraph">Next, we build our <strong>for loop</strong>, telling the query to run through every item that exists in the <strong>month_range</strong> array we created. Then, for each month this iterates through, carrying out a certain task. For demonstration, we can select the value held in the for loop.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">DECLARE MONTH_RANGE ARRAY&lt;DATE&gt;;
+SET MONTH_RANGE = GENERATE_DATE_ARRAY("2017-02-01", "2024-02-01", INTERVAL 1 MONTH);
+
+FOR MONTH IN (SELECT month_snapshot FROM UNNEST(MONTH_RANGE) as month_snapshot)
+DO
+    SELECT MONTH.month_snapshot;
+END FOR;</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f5f5" data-has-transparency="true" style="--dominant-color: #f5f5f5;" loading="lazy" decoding="async" width="1199" height="563" class="wp-image-407234 has-transparency" src="../Images/8303c004005778830115415ad6f23fd8.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/112mVcvGTlpNg7SptZQvaCg.png 1199w, https://towardsdatascience.com/wp-content/uploads/2024/03/112mVcvGTlpNg7SptZQvaCg-300x141.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/112mVcvGTlpNg7SptZQvaCg-1024x481.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/112mVcvGTlpNg7SptZQvaCg-768x361.png 768w" sizes="auto, (max-width: 1199px) 100vw, 1199px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/112mVcvGTlpNg7SptZQvaCg.png"/></figure>
+<p class="wp-block-paragraph">With our loop ready, we just swap out the SELECT statement for our procedure, feeding it the month picked up by the FOR LOOP.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">DECLARE MONTH_RANGE ARRAY&lt;DATE&gt;;
+SET MONTH_RANGE = GENERATE_DATE_ARRAY("2017-02-01", "2024-02-01", INTERVAL 1 MONTH);
+
+FOR MONTH IN (SELECT month_snapshot FROM UNNEST(MONTH_RANGE) as month_snapshot)
+DO
+    CALL `medium_examples.insert_rfm_monthly_snapshot`(MONTH.month_snapshot);
+END FOR;</code></pre>
+<p class="wp-block-paragraph">This way, you’re automating the process, making it a breeze to fill in all those missing months.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fafafa" data-has-transparency="true" style="--dominant-color: #fafafa;" loading="lazy" decoding="async" width="1420" height="181" class="wp-image-407236 has-transparency" src="../Images/d0c31060803c9827b8d7b41d0a13249b.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1nIgEWNkvdGI4z4PPGegTzQ.png 1420w, https://towardsdatascience.com/wp-content/uploads/2024/03/1nIgEWNkvdGI4z4PPGegTzQ-300x38.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1nIgEWNkvdGI4z4PPGegTzQ-1024x131.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1nIgEWNkvdGI4z4PPGegTzQ-768x98.png 768w" sizes="auto, (max-width: 1420px) 100vw, 1420px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1nIgEWNkvdGI4z4PPGegTzQ.png"/></figure>
+<p class="wp-block-paragraph">And don’t forget about partitioning your data table. It’s a smart move because it organises your data by month, so you’re only working with the data you need at any given time, which can save you on costs.</p>
+<p class="wp-block-paragraph">Once your backfill is complete, you can easily see how a customer’s behaviour changes over time. Even if your transactions are a bit random, like in my example, you’ll start to see patterns and shifts in customer segments over the years. It’s a powerful way to understand your customer base and how your relationship with them evolves.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f4" data-has-transparency="true" style="--dominant-color: #f4f4f4;" loading="lazy" decoding="async" width="1349" height="783" class="wp-image-407238 has-transparency" src="../Images/9854fc782f9c66f6f71afb0dc86e0b3e.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1CBQnvxHD6dgvVvddeISMfg.png 1349w, https://towardsdatascience.com/wp-content/uploads/2024/03/1CBQnvxHD6dgvVvddeISMfg-300x174.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1CBQnvxHD6dgvVvddeISMfg-1024x594.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/1CBQnvxHD6dgvVvddeISMfg-768x446.png 768w" sizes="auto, (max-width: 1349px) 100vw, 1349px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1CBQnvxHD6dgvVvddeISMfg.png"/></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<figure class="wp-block-image size-large"><img data-dominant-color="716553" data-has-transparency="false" style="--dominant-color: #716553;" loading="lazy" decoding="async" width="2560" height="1707" class="wp-image-407240 not-transparent" src="../Images/4ca68dcff8094125c5774d66da1cb7ff.png" alt="Photo by Victoria Tronina on Unsplash" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/0r3Gwfh9S-D3W_OaM-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/03/0r3Gwfh9S-D3W_OaM-300x200.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/0r3Gwfh9S-D3W_OaM-1024x683.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/0r3Gwfh9S-D3W_OaM-768x512.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/03/0r3Gwfh9S-D3W_OaM-1536x1024.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/03/0r3Gwfh9S-D3W_OaM-2048x1365.jpg 2048w" sizes="auto, (max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/0r3Gwfh9S-D3W_OaM-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@victoriaorvicky?utm_source=medium&amp;utm_medium=referral">Victoria Tronina</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">That brings this article to an end. I hope you found this helpful and if you have any questions, please feel free to comment, and I’ll reply when I can.</p>
+<p class="wp-block-paragraph">I frequently write articles for BigQuery and Looker Studio. If you’re interested, consider following me here on Medium for more!</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><strong>All images, unless otherwise noted, are by the author.</strong></p></blockquote>
+<p class="wp-block-paragraph"><em><strong>Stay classy folks!
+Tom</strong></em></p>    
+</body>
+</html>

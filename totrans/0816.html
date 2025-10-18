@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Must-Know Techniques for Handling Big Data in Hive</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Must-Know Techniques for Handling Big Data in Hive</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/must-know-techniques-for-handling-big-data-in-hive-fa70e020141d">https://towardsdatascience.com/must-know-techniques-for-handling-big-data-in-hive-fa70e020141d</a></blockquote>
+<figure class="wp-block-image size-large"><img decoding="async" src="../Images/8e9346e3b89821d60f53b5e7dab035a0.png" alt="Image by Christopher Gower on Unsplash" class="wp-image-128920" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1SDYQ20DixkZi9OD1x76FVA-scaled.jpeg"/><figcaption class="wp-element-caption">Image by Christopher Gower on Unsplash</figcaption></figure>
+<p class="wp-block-paragraph">In most tech companies, data teams must possess strong capabilities to manage and process big data. As a result, familiarity with the Hadoop ecosystem is essential for these teams. Hive Query Language (HQL), developed by Apache, is a powerful tool for data professionals to manipulate, query, transform, and analyze data within this ecosystem.</p>
+<p class="wp-block-paragraph">HQL offers a SQL-like interface, making data processing in Hadoop both accessible and user-friendly for a broad range of users. If you’re already proficient in SQL, you’ll likely find it not challenging to transition to HQL. However, it’s important to note that HQL includes quite a few unique functions and features that aren’t available in standard SQL. In this article, I’ll explore some of these key HQL functions and features that require specific knowledge beyond SQL based on my previous experience. Understanding and utilizing these capabilities is critical for anyone working with Hive and big data, as they form the backbone of building scalable and efficient data processing pipelines and analytics systems in the Hadoop ecosystem. To illustrate these concepts, I’ll provide use cases with mock data and the corresponding HQL syntax to demonstrate how these features can be applied effectively.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">PARTITIONED BY</h2>
+<p class="wp-block-paragraph">Let’s imagine an e-commerce company that needs to update its sales data on a daily basis. If all the data is stored in a single dataset without partitioning, the table can become extremely large over a few months, significantly reducing query performance.</p>
+<p class="wp-block-paragraph">Apache Hive uses the <code>PARTITIONED BY</code> clause to create partitioned tables, allowing queries to skip irrelevant subsets of the data and improving efficiency.</p>
+<p class="wp-block-paragraph">In this example, I first create a table named <code>ecom_sales</code>, which includes columns for <code>SKU_id</code>—the unique identifier for each SKU, <code>units_sold</code>—the number of units sold for a specific SKU, and <code>price_USD</code>—the price per unit. The table also includes a partitioning column <code>ymd</code>. Next, I insert values into the partition where <code>ymd = 20240801</code>. Finally, I query all data from this partition.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">-- Create a partitioned table for sales
+CREATE TABLE IF NOT EXISTS ecom_sales (
+    SKU_id STRING,
+    unit_sold INT,
+    price_USD DOUBLE
+)
+PARTITIONED BY (ymd INT)
+STORED AS PARQUET;
+
+-- Insert data into the partitioned table dated August 1st, 2024
+INSERT INTO ecom_sales PARTITION (ymd=20240801)
+VALUES 
+    ('S0002D', 5, 15.99),
+    ('S0002D', 6, 15.99),
+    ('S0001D', 12, 7.99),    
+    ('S0003D', 10, 21.50),
+    ('S0001D', 9, 7.99),
+    ('S0001D', 10, 7.99);
+
+-- Query all data from the partition table dated August 1st, 2024
+SELECT * FROM ecom_sales 
+WHERE ymd=20240801;</code></pre>
+<p class="wp-block-paragraph">Partitioning in Hive undoubtedly leads to faster queries by avoiding full table scans. It also makes it easier to locate and modify specific records. With partitioning, you can prevent concurrency issues by running operations (such as <code>UPDATE</code> and <code>DELETE</code>) on non-overlapping partitions.</p>
+<p class="wp-block-paragraph">However, it’s important to be cautious about small file problems. It’s better to create 100 partitions with 1 GB each rather than 10,000 partitions with 0.01 GB each. Small files can cause several issues:</p>
+<p class="wp-block-paragraph">· <strong>Reduced Query Performance</strong>: A large number of partitions increases the load on the Hive metastore due to the handling of excessive metadata, which slows down query planning and execution. Hadoop’s distributed processing is optimized for large files, and small files can lead to excessive disk I/O, network overhead, and unnecessary MapReduce tasks.</p>
+<p class="wp-block-paragraph">· <strong>Wasted Storage Space</strong>: In HDFS, each file, regardless of its size, occupies a full block of storage, typically 128 MB or 256 MB. Small files result in inefficient use of storage space.</p>
+<p class="wp-block-paragraph">· <strong>Management Challenges</strong>: Managing large numbers of small files complicates tasks like optimization, data consolidation, compaction, and rebalancing, making maintenance more difficult.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">STORED AS</h2>
+<p class="wp-block-paragraph">Hive uses the <code>STORED AS</code> clause to specify the file format for table storage. The choice of file format can significantly impact query performance and storage efficiency.</p>
+<p class="wp-block-paragraph">In the previous section on the <code>PARTITIONED BY</code> clause, I created a partitioned table named <code>ecom_sales</code> and stored it in the PARQUET format.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">-- Create a partitioned table for sales with file format PARQUET
+CREATE TABLE IF NOT EXISTS ecom_sales (
+    SKU_id STRING,
+    unit_sold INT,
+    price_USD DOUBLE
+)
+PARTITIONED BY (ymd INT)
+STORED AS PARQUET;</code></pre>
+<p class="wp-block-paragraph">In addition to PARQUET, Hive supports several other file formats:</p>
+<ul class="wp-block-list">
+<li><strong>PARQUET</strong>: A columnar storage format optimized for analytical workloads and complex queries.</li>
+<li><strong>ORC (Optimized Row Columnar)</strong>: Ideal for write-heavy workloads and transactional processing due to its high compression and fast read/write performance.</li>
+<li><strong>AVRO</strong>: A row-based format that supports both structured and unstructured data, making it suitable for schema evolution.</li>
+<li><strong>TEXTFILE</strong>: A format for plain text, often used for CSV or TSV files. It is the default format if none is specified.</li>
+<li><strong>JSONFILE</strong>: Used for storing data in JSON format.</li>
+</ul>
+<p class="wp-block-paragraph">Beyond these five commonly used formats, Hive also supports others such as: <strong>SEQUENCEFILE</strong> <strong>(</strong>flat file consisting of binary key/value pairs<strong>), RCFILE</strong> (Record Columnar File), <strong>INPUTFORMAT</strong> and <strong>OUTPUTFORMAT</strong> for custom file formats and Compressed formats that you can specify compression for some formats.</p>
+<p class="wp-block-paragraph">When creating a new table in Hive, it’s essential to choose the appropriate format(s) to ensure efficient data ingestion, storage, querying, and processing.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">DISTRIBUTE BY / CLUSTER BY</h2>
+<p class="wp-block-paragraph">Hive employs DISTRIBUTE BY clause to distribute rows across reducers.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SET mapreduce.job.reduces=2;
+SELECT * FROM ecom_sales
+WHERE ymd=20240801
+DISTRIBUTE by SKU_id;</code></pre>
+<p class="wp-block-paragraph">In the example above, I set the number of reducers to 2. After applying the <code>DISTRIBUTE BY</code> clause, all rows with the same <code>SKU_id</code> will be processed by the same reducer, while different <code>SKU_id</code> values may be sent to different reducers. For instance, rows with <code>SKU_id</code> ‘S0001D’ will go to one reducer, ‘S0002D’ to another reducer, and ‘S0003D’ to yet another. Whether <code>S0001D</code> and <code>S0002D</code> end up on the same or different reducers depends on the hashing function employed by Hive.</p>
+<p class="wp-block-paragraph">You can also add a <code>SORT BY</code> clause to the syntax, which sorts the data within each reducer.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-vbnet">SET mapreduce.job.reduces=2;
+SELECT * FROM ecom_sales 
+WHERE ymd = 20240801 
+DISTRIBUTE BY SKU_id
+SORT BY SKU_id;</code></pre>
+<p class="wp-block-paragraph">The result will be as shown:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f6f6" data-has-transparency="true" style="--dominant-color: #f5f6f6;" fetchpriority="high" decoding="async" width="826" height="231" src="../Images/3a781860799ccd19b57f7f09000c5413.png" alt="Image by the author" class="wp-image-191264 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1FSSpsRE1dPGqe4W1MbwdAg.png 826w, https://towardsdatascience.com/wp-content/uploads/2024/08/1FSSpsRE1dPGqe4W1MbwdAg-300x84.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1FSSpsRE1dPGqe4W1MbwdAg-768x215.png 768w" sizes="(max-width: 826px) 100vw, 826px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1FSSpsRE1dPGqe4W1MbwdAg.png"/><figcaption class="wp-element-caption">Image by the author</figcaption></figure>
+<p class="wp-block-paragraph">Alternatively, you can use <code>CLUSTER BY</code> to combine the functionality of both <code>DISTRIBUTE BY</code> and <code>SORT BY</code>, producing the same output.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-vbnet">SET mapreduce.job.reduces=2;
+SELECT * FROM ecom_sales 
+WHERE ymd = 20240801 
+CLUSTER BY SKU_id;</code></pre>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">LATERAL VIEW with EXPLODE</h2>
+<p class="wp-block-paragraph">The LATERAL VIEW combined with the EXPLODE function is a powerful feature in Hive for handling array or map data types. It allows you to flatten nested data structures into a more traditional relational format, making it easier to analyze complex data. To demonstrate this feature, I created another table named <code>products</code> with the following columns: <code>SKU_id</code>—the unique identifier for each SKU, <code>SKU_name</code>—the product name associated with the SKU, and <code>description</code>—an array containing descriptions of the product for that SKU.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">CREATE TABLE products (
+   SKU_id STRING,
+   SKU_name STRING,
+   description ARRAY&lt;STRING&gt;
+);
+
+INSERT INTO products VALUES
+   ('S0001D', 'white_shirt_small',ARRAY('shirt','white','small')),
+   ('S0002D', 'blue_pants_large',ARRAY('pants','blue','large')),
+   ('S0003D', 'yellow_jacket_large',ARRAY('pants','blue','large'));
+
+SELECT * FROM products;</code></pre>
+<p class="wp-block-paragraph">The syntax above create a table which looks like:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f2f3" data-has-transparency="true" style="--dominant-color: #f1f2f3;" decoding="async" width="1386" height="270" src="../Images/86f534343845ed4676ad670bddc9a219.png" alt="Image by the author" class="wp-image-191265 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1d-ziMGM2Lb0NbabxLGUxhg.png 1386w, https://towardsdatascience.com/wp-content/uploads/2024/08/1d-ziMGM2Lb0NbabxLGUxhg-300x58.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1d-ziMGM2Lb0NbabxLGUxhg-1024x199.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1d-ziMGM2Lb0NbabxLGUxhg-768x150.png 768w" sizes="(max-width: 1386px) 100vw, 1386px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1d-ziMGM2Lb0NbabxLGUxhg.png"/><figcaption class="wp-element-caption">Image by the author</figcaption></figure>
+<p class="wp-block-paragraph">Next, I use the EXPLODE function to break down the array <code>description</code> into individual rows, where each element of the array becomes a separate row. LATERAL VIEW is then used to create a virtual table, <code>featureTable</code>, for each row generated from the array in the original <code>products</code> table.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-css">SELECT p.SKU_id, p.SKU_name, feature
+FROM products p
+LATERAL VIEW EXPLODE(p.description) featureTable AS feature;</code></pre>
+<p class="wp-block-paragraph">The querying result will look like:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f5f5" data-has-transparency="true" style="--dominant-color: #f4f5f5;" decoding="async" width="1368" height="662" src="../Images/fa054f4ee2e464ef5f4f6fa06de2693c.png" alt="Image by the author" class="wp-image-191266 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/181T-Ji7xVkfg31cJzr1s6g.png 1368w, https://towardsdatascience.com/wp-content/uploads/2024/08/181T-Ji7xVkfg31cJzr1s6g-300x145.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/181T-Ji7xVkfg31cJzr1s6g-1024x496.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/181T-Ji7xVkfg31cJzr1s6g-768x372.png 768w" sizes="(max-width: 1368px) 100vw, 1368px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/181T-Ji7xVkfg31cJzr1s6g.png"/><figcaption class="wp-element-caption">Image by the author</figcaption></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">COLLECT_SET</h2>
+<p class="wp-block-paragraph">COLLECT_SET function is an aggregation function in Hive that collects unique elements into an array, effectively performing the reverse operation of a <code>LATERAL VIEW</code> combined with the <code>EXPLODE</code> function. The syntax below creates a table named <code>prod_features</code>, where specific elements will be grouped into arrays.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">CREATE TABLE prod_features(
+    SKU_id STRING,
+    SKU_name STRING,
+    feature STRING
+);
+
+INSERT INTO prod_features VALUES
+    ('S0001D', 'white_shirt_small','shirt'),
+    ('S0001D', 'white_shirt_small','white'),
+    ('S0001D', 'white_shirt_small','small'),
+    ('S0002D', 'blue_pants_large','pants'),
+    ('S0002D', 'blue_pants_large','blue'),
+    ('S0002D', 'blue_pants_large','large'),
+    ('S0003D', 'yellow_jacket_large','jacket'),
+    ('S0003D', 'yellow_jacket_large','blue'),
+    ('S0003D', 'yellow_jacket_large','large');
+
+SELECT * FROM prod_features;</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f4f4" data-has-transparency="true" style="--dominant-color: #f3f4f4;" loading="lazy" decoding="async" width="1362" height="658" src="../Images/178589efbc80238c1bf2ce5fe4142ed8.png" alt="prod_features (Image by the author)" class="wp-image-191267 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1XbHBRiIx5wItUfgtv3_Jqg.png 1362w, https://towardsdatascience.com/wp-content/uploads/2024/08/1XbHBRiIx5wItUfgtv3_Jqg-300x145.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1XbHBRiIx5wItUfgtv3_Jqg-1024x495.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1XbHBRiIx5wItUfgtv3_Jqg-768x371.png 768w" sizes="auto, (max-width: 1362px) 100vw, 1362px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1XbHBRiIx5wItUfgtv3_Jqg.png"/><figcaption class="wp-element-caption">prod_features (Image by the author)</figcaption></figure>
+<p class="wp-block-paragraph">The following syntax demonstrates how the COLLECT_SET function aggregates all unique values from the <code>feature</code> column into an array.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-vbnet">SELECT SKU_id, SKU_name, COLLECT_SET(feature) AS description
+FROM prod_features
+GROUP BY SKU_id, SKU_name;</code></pre>
+<p class="wp-block-paragraph">The querying result will appear as:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f4" data-has-transparency="true" style="--dominant-color: #f3f3f4;" loading="lazy" decoding="async" width="1370" height="278" src="../Images/701345d5d3cb9203683cd41f780eafd5.png" alt="Image by the author" class="wp-image-191268 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1w1TW0_4GLg70PByBPdbOUg.png 1370w, https://towardsdatascience.com/wp-content/uploads/2024/08/1w1TW0_4GLg70PByBPdbOUg-300x61.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1w1TW0_4GLg70PByBPdbOUg-1024x208.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1w1TW0_4GLg70PByBPdbOUg-768x156.png 768w" sizes="auto, (max-width: 1370px) 100vw, 1370px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1w1TW0_4GLg70PByBPdbOUg.png"/><figcaption class="wp-element-caption">Image by the author</figcaption></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">This article discussed about the 5 Hive-specific features that set Hive apart from SQL, making it particularly well-suited for big data processing and analytics.</p>
+<ul class="wp-block-list">
+<li><strong>PARTITIONED BY</strong> enables efficient management of large datasets by optimizing data storage and retrieval.</li>
+<li><strong>STORED AS</strong> improves storage efficiency and query performance through the use of specified file formats tailored to the workload.</li>
+<li><strong>DISTRIBUTE BY</strong> and <strong>CLUSTER BY</strong> are critically important for data query performance optimization in distributed systems due to the granular control over the distribution of data across reducers during parallel processing.</li>
+<li><strong>LATERAL VIEW with EXPLODE</strong> transforms array or map data types into individual rows, facilitating detailed analysis of nested data structures.</li>
+<li><strong>COLLECT_SET</strong> aggregates individual elements into arrays, providing a powerful tool for summarizing and grouping data.</li>
+</ul>
+<p class="wp-block-paragraph">By leveraging these Hive-specific capabilities, data professionals can establish more effective and robust big data solutions, tackling challenges that would be difficult or impossible with standard SQL alone.</p>    
+</body>
+</html>

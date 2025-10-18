@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>The Evolution of Llama: From Llama 1 to Llama 3.1</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>The Evolution of Llama: From Llama 1 to Llama 3.1</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/the-evolution-of-llama-from-llama-1-to-llama-3-1-13c4ebe96258">https://towardsdatascience.com/the-evolution-of-llama-from-llama-1-to-llama-3-1-13c4ebe96258</a></blockquote><p class="wp-block-paragraph"><em>This post was co-authored with Rafael Guedes.</em></p>
+<h2 class="wp-block-heading">Introduction</h2>
+<p class="wp-block-paragraph">Meta has released three major versions of its large language model (LLM), Llama, along with a minor (if we can call it that) update (version 3.1). The initial release of Llama in early 2023 marked a significant step forward for the open-source community in natural language processing (NLP). Meta has consistently contributed to this community by sharing its latest LLM versions.</p>
+<p class="wp-block-paragraph">To ensure correctness, we should distinguish between open and open-source LLMs. Open-source software traditionally makes its source code available under specific public use and modification licenses. In the context of LLMs, open LLMs typically disclose model weights and initial code. At the same time, open-source LLMs would also share the entire training process, including training data, with a permissive license. Most models today, including Meta’s Llama, fall under the open LLMs category since they do not release the datasets used for training.</p>
+<p class="wp-block-paragraph">Llama has undergone three key architectural iterations. Version 1 introduced several enhancements to the original Transformer architecture. Version 2 implemented Grouped-Query Attention (GQA) in larger models. Version 3 extended GQA to smaller models, introduced a more efficient tokenizer and expanded the vocabulary size. Version 3.1 did not change the core architecture. The bigger changes were the cleaning process of the training data, the longer context length, and the additional supported languages.</p>
+<p class="wp-block-paragraph">This article explores Llama’s architectural evolution, highlighting key advancements and their implications for the future of LLMs. It concludes with a practical experiment comparing Llama 2 and Llama 3, evaluating their performance on specific tasks using metrics like inference speed, answer length, and the Relative Answer Quality (RAQ) framework [1]. RAQ provides an objective ranking framework to test LLMs’ answers based on their accuracy relative to the ground truth, making it particularly useful for evaluating specific use cases.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="adac9f" data-has-transparency="false" style="--dominant-color: #adac9f;" decoding="async" width="630" height="630" src="../Images/9beb300693fe8d3504a166928fbc4090.png" alt="Figure 1: Llama family (image by author with DALL-E)" class="wp-image-179851 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/0o1-FKMqoYPsJCzTu.png 630w, https://towardsdatascience.com/wp-content/uploads/2024/09/0o1-FKMqoYPsJCzTu-300x300.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/0o1-FKMqoYPsJCzTu-150x150.png 150w" sizes="(max-width: 630px) 100vw, 630px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/0o1-FKMqoYPsJCzTu.png"/><figcaption class="wp-element-caption">Figure 1: Llama family (image by author with DALL-E)</figcaption></figure>
+<p class="wp-block-paragraph">As always, the code is available on our <a href="https://github.com/zaai-ai/lab">GitHub</a>.</p>
+<h2 class="wp-block-heading">Llama: A Family of Open LLMs</h2>
+<h3 class="wp-block-heading">Llama 1: The First Model</h3>
+<p class="wp-block-paragraph">The first model of this family, Llama 1 [2], was built based on the encoder-decoder transformer architecture developed by Vaswani et al. in 2017 [3]. It was (and still is) one of the major breakthroughs in the area of NLP and the backbone architecture of all LLM models.</p>
+<p class="wp-block-paragraph">Llama 1 used it in its core architecture, combining it with several improvements, such as:</p>
+<p class="wp-block-paragraph"><strong>Pre-normalization</strong></p>
+<p class="wp-block-paragraph">Inspired by the improvement of training stability implemented in the architecture of GPT3 [4], Llama 1 also normalizes the input of each transformer sub-layer rather than only the output, as shown in Figure 2.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dfdfdb" data-has-transparency="true" style="--dominant-color: #dfdfdb;" decoding="async" width="630" height="291" src="../Images/5926913adf85d8a09b24fdf532ea40c6.png" alt="Figure 2: Differences between original and Llama 1 architectures where each input in the sub-layer transformer is normalized (image by author)" class="wp-image-189808 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/0BaTDoeDQTPGWfZuY.png 630w, https://towardsdatascience.com/wp-content/uploads/2024/09/0BaTDoeDQTPGWfZuY-300x139.png 300w" sizes="(max-width: 630px) 100vw, 630px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/0BaTDoeDQTPGWfZuY.png"/><figcaption class="wp-element-caption">Figure 2: Differences between original and Llama 1 architectures where each input in the sub-layer transformer is normalized (image by author)</figcaption></figure>
+<p class="wp-block-paragraph">Additionally, they replace the traditional LayerNorm function with RMSNorm [5], which is more computationally efficient while preserving training stability and increasing model convergence.</p>
+<p class="wp-block-paragraph">RMSNorm achieves better efficiency because its authors demonstrated that the benefits of LayerNorm arise from rescaling invariance rather than recentering invariance. This insight allowed them to remove the mean calculation from the normalization process, making it simpler, just as effective, and significantly more efficient.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f8f8" data-has-transparency="true" style="--dominant-color: #f8f8f8;" loading="lazy" decoding="async" width="630" height="283" src="../Images/de42ab55dcc9e01233df4c60e2bbe289.png" alt="Figure 3: Equation differences between LayerNorm and RMSNorm (image by author)" class="wp-image-189809 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/07OWljs7EYEg2j-a0.png 630w, https://towardsdatascience.com/wp-content/uploads/2024/09/07OWljs7EYEg2j-a0-300x135.png 300w" sizes="auto, (max-width: 630px) 100vw, 630px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/07OWljs7EYEg2j-a0.png"/><figcaption class="wp-element-caption">Figure 3: Equation differences between LayerNorm and RMSNorm (image by author)</figcaption></figure>
+<p class="wp-block-paragraph"><strong>SwiGLU activation function</strong></p>
+<p class="wp-block-paragraph">Regarding the activation function, the authors decided to replace the well-known ReLU with the SwiGLU [6] function, which has been shown to improve model performance. The main difference between both functions is that:</p>
+<ul class="wp-block-list">
+<li>ReLU transforms all negative values to 0 and returns the same value if it is positive.</li>
+<li>SwiGLU has a trainable parameter β that controls the degree of interpolation. As the β increases, the behavior becomes more similar to ReLU, as shown in Figure 4.</li>
+</ul>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f7f8" data-has-transparency="true" style="--dominant-color: #f8f7f8;" loading="lazy" decoding="async" width="580" height="434" src="../Images/aa7e312b0c5e907e7131f044063d6e91.png" alt="Figure 4: Behaviour differences between ReLU and SwiGLU, where when β=100, ReLU and SwiGLU overlap." class="wp-image-189810 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/0nmAI6WWeYOBKAiLW.png 580w, https://towardsdatascience.com/wp-content/uploads/2024/09/0nmAI6WWeYOBKAiLW-300x224.png 300w" sizes="auto, (max-width: 580px) 100vw, 580px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/0nmAI6WWeYOBKAiLW.png"/><figcaption class="wp-element-caption">Figure 4: Behaviour differences between ReLU and SwiGLU, where when β=100, ReLU and SwiGLU overlap.</figcaption></figure>
+<p class="wp-block-paragraph"><strong>Rotary Positional Embeddings</strong></p>
+<p class="wp-block-paragraph">Positional Embeddings are crucial for LLMs because the Transformer architecture is order invariant. This means it would represent two sentences in the same way, even if they use the same words in a different order and with different meanings. For example, the following sentences would have the same meaning for a Transformer if positional embeddings were not applied:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><em>Sentence 1: Llama 2 is better than Llama 1 Sentence 2: Llama 1 is better than Llama 2</em></p></blockquote>
+<p class="wp-block-paragraph">The original paper [3] implemented <strong>Absolute Positional Embeddings</strong> represented through two sinusoidal functions (sine and cosine). Each position in the sequence has a unique positional embedding that is summed up in the word embedding, ensuring that two sentences with the same words do not mean the same thing.</p>
+<p class="wp-block-paragraph">Let’s consider that the words in a sentence are encoded with a 1d-vector rather than a multiple-dimensional vector for explainability purposes. As shown in Figure 5, the words "1" and "2" are represented with the same value in the word embedding for both sentences. Still, after adding the positional encoding, they are represented with different values (0.88 → 1.04 and 0.26 → 0.1), respectively.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f0ee" data-has-transparency="true" style="--dominant-color: #f1f0ee;" loading="lazy" decoding="async" width="630" height="348" src="../Images/0e01b946015af32e8ca2d81a7a2a3f2e.png" alt="Figure 5: Absolute Positional Embedding (image by author)" class="wp-image-189811 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/0Ta1cAMoynz5UiavJ.png 630w, https://towardsdatascience.com/wp-content/uploads/2024/09/0Ta1cAMoynz5UiavJ-300x166.png 300w" sizes="auto, (max-width: 630px) 100vw, 630px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/0Ta1cAMoynz5UiavJ.png"/><figcaption class="wp-element-caption">Figure 5: Absolute Positional Embedding (image by author)</figcaption></figure>
+<p class="wp-block-paragraph">Although it already solved the problem of Transformers being order invariant, it still creates positional embeddings independent of each other. The consequence is that the proximity of two positions is not modeled. This means that from the model point of view, there are no differences in the correlation between positions 1 and 2 and positions 1 and 500. We know this is not the case because the similarity between the word in positions 1 and 2, in theory, must be higher than the similarity between the word in positions 1 and 500.</p>
+<p class="wp-block-paragraph">Rotary positional embeddings [7] (RoPE) can tackle this problem and model the relative position of the words by representing each position in the sequence through a rotation of the word embedding. Let’s use the same example as before: <em>‘Llama 2 is better than Llama 1’,</em> and let’s consider that the word embedding now has 2 dimensions. The word _better w_ill be represented by a 2D rotated vector of the original 2D vector based on its position <em>m (4)</em> and a constant θ, as shown in Figure 6.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fdfcfb" data-has-transparency="true" style="--dominant-color: #fdfcfb;" loading="lazy" decoding="async" width="446" height="271" src="../Images/09f14310e2f31686ba33d47e5ef287d8.png" alt="Figure 6: Rotary positional embedding where the original vector is transformed into a new vector based on its position (m=4) and the constant θ (image by author)" class="wp-image-189812 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/0sh9PkJnoPUoF0wIr.png 446w, https://towardsdatascience.com/wp-content/uploads/2024/09/0sh9PkJnoPUoF0wIr-300x182.png 300w" sizes="auto, (max-width: 446px) 100vw, 446px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/0sh9PkJnoPUoF0wIr.png"/><figcaption class="wp-element-caption">Figure 6: Rotary positional embedding where the original vector is transformed into a new vector based on its position (m=4) and the constant θ (image by author)</figcaption></figure>
+<p class="wp-block-paragraph">This approach allows us to preserve the relative distance between words because even if we add more words to the original sentence, the similarity between both vectors remains the same. Imagine this example where we add two words to the sentence, <em>‘The LLM Llama 2 is better than Llama 1’,</em> the position <em>better</em> and <em>than</em> have different positions (4 &amp; 5 → 6 &amp; 7), but since the amount of rotation is the same, the similarity between both vectors also remains the same (the dot product between vectors on the left image is the same as in the right image).</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fdfcfc" data-has-transparency="true" style="--dominant-color: #fdfcfc;" loading="lazy" decoding="async" width="630" height="207" src="../Images/66ea0a6e139295d4d448a8fa0c631a39.png" alt="Figure 7: Ability of rotational embeddings to preserve relative distance between tokens (image by author)" class="wp-image-189813 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/0BH_PQaAnKkUaLYNL.png 630w, https://towardsdatascience.com/wp-content/uploads/2024/09/0BH_PQaAnKkUaLYNL-300x99.png 300w" sizes="auto, (max-width: 630px) 100vw, 630px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/0BH_PQaAnKkUaLYNL.png"/><figcaption class="wp-element-caption">Figure 7: Ability of rotational embeddings to preserve relative distance between tokens (image by author)</figcaption></figure>
+<h3 class="wp-block-heading">Llama 2: The Evolved Form of Llama 1</h3>
+<p class="wp-block-paragraph">Llama 2 [8] kept all the architecture changes made to the original Transformer architecture on Llama 1. Additionally, it increased the context length from 2048 to 4096 and replaced Multi-Head Attention (MHA) [9] with Grouped-Query Attention (GQA) [10] for the larger models (34B and 70B).</p>
+<p class="wp-block-paragraph">MHA is a bottleneck for Transformers due to the high demand for memory resources to load all attention queries, keys, and values heads. There are two different approaches to overcome this problem:</p>
+<ol class="wp-block-list">
+<li>Multi-Query Attention [9] (MQA) significantly decreases the memory needed by just using a single key and value but multiple query heads in the attention layer. However, this solution can lead to quality degradation and training instability, making other open LLMs, such as T5, not choose this approach.</li>
+<li>GQA is placed between MHA and MQA by dividing query values into <em>G</em> groups (GQA-G) that share a single key and value head. A GQA-1 means that all queries are aggregated in one group and, therefore, the same as MQA, while a GQA-<em>H (H = number of Heads)</em> is the equivalent of MHA, where each query is treated as a group. This approach reduces the number of keys and values heads into a single key and value per query group. It reduces the size of the key value cached and, hence, the amount of data needed to be loaded. This more moderate reduction than MQA accelerates the inference speed and reduces the memory requirements during decoding with a quality closer to MHA and nearly the same speed as MQA.</li>
+</ol>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f4" data-has-transparency="true" style="--dominant-color: #f3f3f4;" loading="lazy" decoding="async" width="630" height="202" src="../Images/7a27a07264e684a2d40bc1f44881981e.png" alt="Figure 8: Overview of the different MHA, GQA, and MQA approaches (image by author)" class="wp-image-189814 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/0K62XoBhX1eulbKnn.png 630w, https://towardsdatascience.com/wp-content/uploads/2024/09/0K62XoBhX1eulbKnn-300x96.png 300w" sizes="auto, (max-width: 630px) 100vw, 630px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/0K62XoBhX1eulbKnn.png"/><figcaption class="wp-element-caption">Figure 8: Overview of the different MHA, GQA, and MQA approaches (image by author)</figcaption></figure>
+<h3 class="wp-block-heading">Llama 3: Size and Tokenization</h3>
+<p class="wp-block-paragraph">Llama 3 [11] increased the context length from 4096 to 8192 and extended the GQA to the smaller model (8B). Besides that, the authors replaced the tokenizer Sentence Piece [12] with the TikToken [13] used in OpenAI models. It significantly improved model performance since it has a vocabulary size of 128k tokens instead of 32k.</p>
+<p class="wp-block-paragraph">The main difference between both tokenizers is that TikToken ignores byte pair encoding (BPE) [14] merging rules when an input token is part of the vocabulary. Imagine that <code>generating</code> is part of the vocabulary. It will be returned as a token instead of two tokens coming from the split of the word into the smallest units, <code>generat</code>ing and <code>ing</code> .</p>
+<h3 class="wp-block-heading">Llama 3.1: The Latest (and Biggest) Release</h3>
+<p class="wp-block-paragraph">Released in July 2024, Llama 3.1 introduces a significant leap in context length (128K tokens) and support for eight additional languages. One of the key pieces of the release was the larger model Llama 3.1 405B. Until then, open LLMs were generally released in sizes below 100B.</p>
+<p class="wp-block-paragraph">Lastly, a summary of the evolution can be seen in the table below:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f1ef" data-has-transparency="true" style="--dominant-color: #f1f1ef;" loading="lazy" decoding="async" width="562" height="161" src="../Images/013f2c2091886fed12a6d375e9ee01e7.png" alt="Table 1: Comparing Llama evolution regarding context length, vocabulary size, training data size, and languages they support." class="wp-image-189815 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/01T_585LJu3kC9ES-.png 562w, https://towardsdatascience.com/wp-content/uploads/2024/09/01T_585LJu3kC9ES--300x86.png 300w" sizes="auto, (max-width: 562px) 100vw, 562px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/01T_585LJu3kC9ES-.png"/><figcaption class="wp-element-caption">Table 1: Comparing Llama evolution regarding context length, vocabulary size, training data size, and languages they support.</figcaption></figure>
+<h2 class="wp-block-heading">Llama 2 vs Llama 3: Model Comparison</h2>
+<p class="wp-block-paragraph">In this section, we will apply Llama2 and Llama 3 to a question-answering dataset under the License CC BY-SA 4.0 called SQuAD (it can be found <a href="https://huggingface.co/datasets/rajpurkar/squad">here</a>). This reading comprehension dataset consists of questions about a set of Wikipedia articles. Based on context, the model should be able to retrieve the correct answer to a question. The three more important fields for our use case are:</p>
+<ul class="wp-block-list">
+<li><code>question</code> – the question a model should answer.</li>
+<li><code>context</code> – background information from which the model needs to extract the answer.</li>
+<li><code>answers</code> – the text answer to the question.</li>
+</ul>
+<p class="wp-block-paragraph">The evaluation process will consist of three quantitative metrics: one to assess the inference speed, the second to determine the answer length, and the third to evaluate accuracy. For the latter, we use RAQ [1]. RAQ ranks the answers of Llama 2 and Llama 3 using an independent LLM based on how close they are to the ground truth answer.</p>
+<p class="wp-block-paragraph">We start by downloading both models in a <code>.gguf</code> format to be able to run them in CPU, and we place them under the folder <code>model/</code>.</p>
+<p class="wp-block-paragraph">We used the instruct version of each model with a 4-bit quantization:</p>
+<ul class="wp-block-list">
+<li><code>nous-hermes-Llama-2-7b.Q4_K_M.gguf</code> from <a href="https://huggingface.co/TheBloke/Nous-Hermes-Llama-2-7B-GGUF">https://huggingface.co/TheBloke/Nous-Hermes-Llama-2-7B-GGUF</a></li>
+<li><code>Meta-Llama-3-8B-Instruct-Q4_K_M.gguf</code> from <a href="https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct-GGUF">https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct-GGUF</a></li>
+</ul>
+<p class="wp-block-paragraph">After that, we import all the libraries and our own generator that receives the model we want to use as an argument.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-javascript">import os
+import seaborn as sns
+import matplotlib.pyplot as plt
+import scikit_posthocs as sp
+import pandas as pd
+import utils
+
+from dotenv import load_dotenv
+from generator.generator import Generator
+from datasets import load_dataset
+Llama2 = Generator(model='Llama2')
+Llama3 = Generator(model='Llama3')
+load_dotenv('env/var.env')</code></pre>
+<p class="wp-block-paragraph">This class is responsible for importing the model parameters defined in a config.yaml file with the following characteristics: context_length of 1024, temperature of 0.7, and max_tokens of 2000.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-yaml">generator:
+  Llama2:
+    llm_path: "model/Llama-2-7b-32k-instruct.Q4_K_M.gguf"
+  Llama3:
+    llm_path: "model/Meta-Llama-3-8B-Instruct-Q4_K_M.gguf"
+  context_length: 1024
+  temperature: 0.7
+  max_tokens: 2000</code></pre>
+<p class="wp-block-paragraph">Besides that, it also creates the Prompt Template, which uses LangChain. It formats the query and the context based on the template before passing it to the LLM to get a response.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ruby">from langchain import PromptTemplate
+from langchain.chains import LLMChain
+from langchain.llms import LlamaCpp
+
+from base.config import Config
+class Generator(Config):
+    """Generator, aka LLM, to provide an answer based on some question and context"""
+    def __init__(self, model) -&gt; None:
+        super().__init__()
+    # template
+        self.template = """
+            Use the following pieces of context to answer the question at the end.
+            {context}
+            Question: {question}
+            Answer:
+        """
+   # load llm from local file
+        self.llm = LlamaCpp(
+            model_path=f"{self.parent_path}/{self.config['generator'][model]['llm_path']}",
+            n_ctx=self.config["generator"]["context_length"],
+            temperature=self.config["generator"]["temperature"],
+        )
+        # create prompt template
+        self.prompt = PromptTemplate(
+            template=self.template, input_variables=["context", "question"]
+        )
+    def get_answer(self, context: str, question: str) -&gt; str:
+        """
+        Get the answer from llm based on context and user's question
+        Args:
+            context: most similar document retrieved
+            question: user's question
+        Returns:
+            llm answer
+        """
+        query_llm = LLMChain(
+            llm=self.llm,
+            prompt=self.prompt,
+            llm_kwargs={"max_tokens": self.config["generator"]["max_tokens"]},
+        )
+        return query_llm.run({"context": context, "question": question})</code></pre>
+<p class="wp-block-paragraph">With the LLMs loaded, we fetch the SQuAD dataset from HuggingFace and shuffle it to ensure enough variety regarding the question theme.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ini">squad = load_dataset("squad", split="train")
+squad = squad.shuffle()</code></pre>
+<p class="wp-block-paragraph">Now, we can loop over 30 questions and contexts and record the above metrics.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go">for i in range(30):
+    context = squad[i]['context']
+    query = squad[i]['question']
+    answer = squad[i]['answers']['text'][0]
+
+    # Llama 2
+    answer_Llama2, words_per_second, words = utils.get_llm_response(Llama2, context, query)
+    Llama2_metrics["words_per_second"].append(words_per_second)
+    Llama2_metrics["words"].append(words)
+
+    # Llama 3
+    answer_Llama3, words_per_second, words = utils.get_llm_response(Llama3, context, query)
+    Llama3_metrics["words_per_second"].append(words_per_second)
+    Llama3_metrics["words"].append(words)
+
+    # RAQ
+    llm_answers_dict = {'Llama2': answer_Llama2, 'Llama3': answer_Llama3}
+    rank = utils.get_gpt_rank(answer, llm_answers_dict, os.getenv("OPENAI_API_KEY"))
+    Llama2_metrics["rank"].append(rank.index('1')+1)
+    Llama3_metrics["rank"].append(rank.index('2')+1)</code></pre>
+<p class="wp-block-paragraph">The function <code>get_llm_response</code> receives the loaded LLM, the context, and the question and returns the LLM answer and quantitative metrics.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-php">def get_llm_response(model: Generator, context: str, query: str) -&gt; Tuple[str, int, int]:
+    """
+    Generates an answer from a given LLM based on context and query
+    returns the answer and the number of words per second and the total number of words
+    Args:
+        model: LLM
+        context: context data
+        query: question
+    Returns:
+        answer, words_per_second, words
+    """
+    init_time = time.time()
+    answer_llm = model.get_answer(context, query)
+    total_time = time.time()-init_time
+    words_per_second = len(re.sub("[^a-zA-Z']+", ' ', answer_llm).split())/total_time
+    words = len(re.sub("[^a-zA-Z']+", ' ', answer_llm).split())
+    return answer_llm, words_per_second, words</code></pre>
+<p class="wp-block-paragraph">After completing the evaluation, we plotted the metrics and observed that Llama 3 is faster than Llama 2, generating approximately 1.1 words per second on average, compared to Llama 2’s 0.25 words per second. Regarding answer length, Llama 3 produces longer answers, with an average of 70 words, while Llama 2 7B generates responses averaging 15 words. Finally, according to the Relative Answer Quality (RAQ) framework, Llama 3 achieved the best average rank, approximately 1.25, while Llama 2 performed worse, with an average rank of around 1.8.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="d6c2d9" data-has-transparency="true" style="--dominant-color: #d6c2d9;" loading="lazy" decoding="async" width="1360" height="543" src="../Images/941ff3c9d766399b310aab8c3ddc7e18.png" alt="Figure 9: Model Comparison (image by author)" class="wp-image-189816 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1jer-1xp9WEF3nsdY8VrHcQ.png 1360w, https://towardsdatascience.com/wp-content/uploads/2024/09/1jer-1xp9WEF3nsdY8VrHcQ-300x120.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1jer-1xp9WEF3nsdY8VrHcQ-1024x409.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1jer-1xp9WEF3nsdY8VrHcQ-768x307.png 768w" sizes="auto, (max-width: 1360px) 100vw, 1360px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1jer-1xp9WEF3nsdY8VrHcQ.png"/><figcaption class="wp-element-caption">Figure 9: Model Comparison (image by author)</figcaption></figure>
+<p class="wp-block-paragraph">Table 2 presents the results of the Dunn post-hoc test, which compares the performance of different language models. Each cell indicates whether the difference in performance between the respective models is statistically significant at a 5% significance level. "Significant" denotes a statistically significant difference (p-value ≤ 0.05), while "Not Significant" indicates no statistically significant difference (p-value &gt; 0.05). According to the Dunn test results, Llama 3’s performance is significantly different from that of Llama 2.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">p_values = sp.posthoc_dunn([Llama2_metrics['rank'], Llama3_metrics['rank']], p_adjust='holm')
+p_values &gt; 0.05</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="ecebea" data-has-transparency="true" style="--dominant-color: #ecebea;" loading="lazy" decoding="async" width="328" height="97" src="../Images/ec951904b51bede148cc7d63b17f99c0.png" alt="Table 2: Significance of differences in ranks among the set of LLMs." class="wp-image-189817 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/0bmZt-V2r7-nhN6zz.png 328w, https://towardsdatascience.com/wp-content/uploads/2024/09/0bmZt-V2r7-nhN6zz-300x89.png 300w" sizes="auto, (max-width: 328px) 100vw, 328px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/0bmZt-V2r7-nhN6zz.png"/><figcaption class="wp-element-caption">Table 2: Significance of differences in ranks among the set of LLMs.</figcaption></figure>
+<p class="wp-block-paragraph">Finally, in qualitative terms, we analyze the answers of both models to one of the questions. They both managed to correctly answer the question, <em>‘What percentage of improvement over energy code requirements will be the goal of all new construction and renovations?’</em> based on the following context:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><em><strong>Context:</strong> ‘Northwestern requires that all new buildings be LEED-certified. Silverman Hall on the Evanston campus was awarded Gold LEED Certification in 2010; Wieboldt Hall on the Chicago campus was awarded Gold LEED Certification in 2007, and the Ford Motor Company Engineering Design Center on the Evanston campus was awarded Silver LEED Certification in 2006. New construction and renovation projects will be designed to provide at least a 20% improvement over energy code requirements where technically feasible. The university also released at the beginning of the 2008–09 academic year the Evanston Campus Framework Plan, which outlines plans for future development of the Evanston Campus. The plan not only emphasizes the sustainable construction of buildings, but also discusses improving transportation by optimizing pedestrian and bicycle access. Northwestern has had a comprehensive recycling program in place since 1990. Annually more than 1,500 tons are recycled at Northwestern, which represents 30% of the waste produced on campus. Additionally, all landscape waste at the university is composted.’</em></p></blockquote>
+<p class="wp-block-paragraph">Nevertheless, as shown below, Llama 2 contradicts itself by starting to say that the answer is not in the context and ending with a passage from the context with the answer. Conversely, Llama 3 identifies the answer in the context and provides a concise and correct answer.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><em><strong>Llama 2 answer:</strong> ‘It is not mentioned in the given passage what percentage improvement over energy code requirements will be the goal of all new construction and renovations. However, it is mentioned that "New construction and renovation projects will be designed to provide at least a 20% improvement over energy code requirements where technically feasible.’</em></p>
+<p class="wp-block-paragraph"><em><strong>Llama 3 answer:</strong> ‘According to the provided context, all new construction and renovation projects will aim to provide at least a 20% improvement over energy code requirements where technically feasible.’</em></p>
+</blockquote>
+<h2 class="wp-block-heading">Conclusions</h2>
+<p class="wp-block-paragraph">The evolution of the Llama models shows a steady trajectory of innovation aimed at improving efficiency, performance, and versatility in LLMs. Starting with Llama 1, which introduced foundational changes like input normalization with RMSNorm and smoother activation functions, each subsequent version has built upon these advancements.</p>
+<p class="wp-block-paragraph">Llama 2 refined this approach by optimizing inference efficiency with GQA, setting the stage for even greater improvements in Llama 3. Llama 3 expanded on these capabilities by extending GQA to smaller models, adopting a more efficient tokenizer with a much larger vocabulary, doubling context lengths, and significantly increasing training data.</p>
+<p class="wp-block-paragraph">The recent release of Llama 3.1 marks a new milestone. It further extends context lengths to 128K tokens, adds support for more languages, and introduces the largest open model so far – the 405B model.</p>
+<p class="wp-block-paragraph">These enhancements across the Llama versions have led to models with superior adaptability across diverse applications. So far, the Llama models have been downloaded over 300 million times, and the integration of Llama models into thousands of products that leverage private LLM capabilities is only starting. Ironically, Llama now leads the way in advancing open AI, taking up the position once held by OpenAI when it was, in fact, more open.</p>
+<h2 class="wp-block-heading">About me</h2>
+<p class="wp-block-paragraph">Serial entrepreneur and leader in the AI space. I develop AI products for businesses and invest in AI-focused startups.</p>
+<p class="wp-block-paragraph"><a href="http://zaai.ai/">Founder @ ZAAI</a> | <a href="https://www.linkedin.com/in/luisbrasroque/">LinkedIn</a> | <a href="https://x.com/luisbrasroque">X/Twitter</a></p>
+<h2 class="wp-block-heading">References</h2>
+<p class="wp-block-paragraph">[1] Luís Roque, Rafael Guedes. "Research to Production: Relative Answer Quality (RAQ) and NVIDIA NIM." <em>Towards Data Science</em>. <a href="https://medium.com/@luisroque/research-to-production-relative-answer-quality-raq-and-nvidia-nim-15ce0c45b3b6">Medium</a>, 2024.</p>
+<p class="wp-block-paragraph">[2] Hugo Touvron, Thibaut Lavril, Gautier Izacard, Xavier Martinet, Marie-Anne Lachaux, Timothée Lacroix, Baptiste Rozière, Naman Goyal, Eric Hambro, Faisal Azhar, Aurelien Rodriguez, Armand Joulin, Edouard Grave, Guillaume Lample. "Llama: Open and Efficient Foundation Language Models." <em>arXiv preprint</em> arXiv:2302.13971, 2023.</p>
+<p class="wp-block-paragraph">[3] Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Lukasz Kaiser, Illia Polosukhin. "Attention Is All You Need." <em>arXiv preprint</em> arXiv:1706.03762, 2017.</p>
+<p class="wp-block-paragraph">[4] Tom B. Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah, Jared Kaplan, Prafulla Dhariwal, Arvind Neelakantan, Pranav Shyam, Girish Sastry, Amanda Askell, Sandhini Agarwal, Ariel Herbert-Voss, Gretchen Krueger, Tom Henighan, Rewon Child, Aditya Ramesh, Daniel M. Ziegler, Jeffrey Wu, Clemens Winter, Christopher Hesse, Mark Chen, Eric Sigler, Mateusz Litwin, Scott Gray, Benjamin Chess, Jack Clark, Christopher Berner, Sam McCandlish, Alec Radford, Ilya Sutskever, Dario Amodei. "Language Models are Few-Shot Learners." <em>arXiv preprint</em> arXiv:2005.14165, 2020.</p>
+<p class="wp-block-paragraph">[5] Biao Zhang, Rico Sennrich. "Root Mean Square Layer Normalization." <em>arXiv preprint</em> arXiv:1910.07467, 2019.</p>
+<p class="wp-block-paragraph">[6] Noam Shazeer. "GLU Variants Improve Transformer." <em>arXiv preprint</em> arXiv:2002.05202, 2020.</p>
+<p class="wp-block-paragraph">[7] Jianlin Su, Yu Lu, Shengfeng Pan, Ahmed Murtadha, Bo Wen, Yunfeng Liu. "RoFormer: Enhanced Transformer with Rotary Position Embedding." <em>arXiv preprint</em> arXiv:2104.09864, 2021.</p>
+<p class="wp-block-paragraph">[8] Hugo Touvron, Louis Martin, Kevin Stone, Peter Albert, Amjad Almahairi, Yasmine Babaei, Nikolay Bashlykov, Soumya Batra, Prajjwal Bhargava, Shruti Bhosale, Dan Bikel, Lukas Blecher, Cristian Canton Ferrer, Moya Chen, Guillem Cucurull, David Esiobu, Jude Fernandes, Jeremy Fu, Wenyin Fu, Brian Fuller, Cynthia Gao, Vedanuj Goswami, Naman Goyal, Anthony Hartshorn, Saghar Hosseini, Rui Hou, Hakan Inan, Marcin Kardas, Viktor Kerkez, Madian Khabsa, Isabel Kloumann, Artem Korenev, Punit Singh Koura, Marie-Anne Lachaux, Thibaut Lavril, Jenya Lee, Diana Liskovich, Yinghai Lu, Yuning Mao, Xavier Martinet, Todor Mihaylov, Pushkar Mishra, Igor Molybog, Yixin Nie, Andrew Poulton, Jeremy Reizenstein, Rashi Rungta, Kalyan Saladi, Alan Schelten, Ruan Silva, Eric Michael Smith, Ranjan Subramanian, Xiaoqing Ellen Tan, Binh Tang, Ross Taylor, Adina Williams, Jian Xiang Kuan, Puxin Xu, Zheng Yan, Iliyan Zarov, Yuchen Zhang, Angela Fan, Melanie Kambadur, Sharan Narang, Aurelien Rodriguez, Robert Stojnic, Sergey Edunov, Thomas Scialom. "Llama 2: Open Foundation and Fine-Tuned Chat Models." <em>arXiv preprint</em> arXiv:2307.09288, 2023.</p>
+<p class="wp-block-paragraph">[9] Noam Shazeer. "Fast Transformer Decoding: One Write-Head is All You Need." <em>arXiv preprint</em> arXiv:1911.02150, 2019.</p>
+<p class="wp-block-paragraph">[10] Joshua Ainslie, James Lee-Thorp, Michiel de Jong, Yury Zemlyanskiy, Federico Lebrón, Sumit Sanghai. "GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints." <em>arXiv preprint</em> arXiv:2305.13245, 2023.</p>
+<p class="wp-block-paragraph">[11] Meta AI. "Introducing Llama 3." <a href="https://ai.meta.com/blog/meta-llama-3/">Meta AI Blog</a>, 2024.</p>
+<p class="wp-block-paragraph">[12] Taku Kudo, John Richardson. "SentencePiece: A simple and language independent subword tokenizer and detokenizer for Neural Text Processing." <em>arXiv preprint</em> arXiv:1808.06226, 2018.</p>
+<p class="wp-block-paragraph">[13] OpenAI. "TikToken." <a href="https://github.com/openai/tiktoken">GitHub</a>.</p>
+<p class="wp-block-paragraph">[14] Rico Sennrich, Barry Haddow, Alexandra Birch. "Neural Machine Translation of Rare Words with Subword Units." <em>arXiv preprint</em> arXiv:1508.07909, 2015.</p>    
+</body>
+</html>

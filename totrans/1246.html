@@ -1,0 +1,375 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Validations in Pydantic V2</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Validations in Pydantic V2</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/validations-in-pydantic-v2-15bcbb39a98b">https://towardsdatascience.com/validations-in-pydantic-v2-15bcbb39a98b</a></blockquote>
+<p class="wp-block-paragraph">Pydantic is <em>the</em> data validation library for Python, integrating seamlessly with FastAPI, classes, data classes, and functions. Data validation refers to the validation of input fields to be the appropriate data types (and performing data conversions automatically in non-strict modes), to impose simple numeric or character limits for input fields, or even impose custom and complex constraints.</p>
+<p class="wp-block-paragraph">With larger classes and more fields to perform validation on, and with validations being able to process and modify the raw inputs, it is important to know the <strong>different types of validators</strong>, and their <strong>order of precedence</strong> in execution.</p>
+<p class="wp-block-paragraph">This article will discuss the different types of validation that Pydantic offers and the order of precedence of the different types of validation with code examples, which are not covered in great detail in Pydantic’s documentation. The focus will be on the validation of classes, also referred to as <code>BaseModel</code>.</p>
+<h3 class="wp-block-heading">Table of Contents</h3>
+<ul class="wp-block-list">
+<li><a href="https://medium.com/p/15bcbb39a98b/#d692">Types of Validation</a></li>
+<li><a href="https://medium.com/p/15bcbb39a98b/#6a8b">Validating with Field function</a></li>
+<li><a href="https://medium.com/p/15bcbb39a98b/#6c2b">Validating with Annotated type</a></li>
+<li><a href="https://medium.com/p/15bcbb39a98b/#d28b">Validating with field validator</a></li>
+<li><a href="https://medium.com/p/15bcbb39a98b/#1321">Validating with model validator</a></li>
+<li><a href="https://medium.com/p/15bcbb39a98b/#ddfe">Bonus: Use with computed_field</a></li>
+</ul>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Types of Validation</h2>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Before, After, Plain, and Wrap modes of validation</p></blockquote>
+<p class="wp-block-paragraph">Pydantic performs internal parsing and validation of parameters, such as performing data conversions. User-defined validations can be run before or after Pydantic’s validation.</p>
+<h3 class="wp-block-heading">Before Validators</h3>
+<ul class="wp-block-list">
+<li>Using <code>BeforeValidator</code> or <code>mode="before"</code></li>
+<li>Runs <strong>before</strong> Pydantic’s internal parsing and validation</li>
+<li>Flexible: can modify raw input</li>
+<li>Less type-safe: Have to deal with raw input</li>
+</ul>
+<h3 class="wp-block-heading">After Validators</h3>
+<ul class="wp-block-list">
+<li>Using <code>AfterValidator</code> or <code>mode="after"</code></li>
+<li>Runs <strong>after</strong> Pydantic’s internal parsing and validation</li>
+<li>More type-safe: easier to implement</li>
+</ul>
+<h3 class="wp-block-heading">Plain Validators</h3>
+<ul class="wp-block-list">
+<li>Using <code>PlainValidator</code> or <code>mode="plain"</code></li>
+<li>Similar to before validator but <strong>terminates validation immediately</strong>; no validators (not even Pydantic’s validations) can run after</li>
+</ul>
+<h3 class="wp-block-heading">Wrap Validators</h3>
+<ul class="wp-block-list">
+<li>Using <code>WrapValidator</code> or <code>mode="wrap"</code></li>
+<li>Able to run code before or after Pydantic and other validators, or even terminate validation immediately</li>
+<li>Flexible: Most flexible validator</li>
+</ul>
+<p class="wp-block-paragraph">Validators can be stacked and run in sequence, making the <strong>order of precedence</strong> important. In the next sections, the order of precedence of before, after, wrap and plain validators will be demonstrated.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Validating with Field function</h2>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Perform validation of data types and add metadata</p></blockquote>
+<p class="wp-block-paragraph">Fields are part of Pydantic internal parsing and validation of parameters. It performs simple and basic validations, and can also add metadata to the fields of models.</p>
+<p class="wp-block-paragraph">Some (non-exhaustive) validations include:</p>
+<ul class="wp-block-list">
+<li><strong>Numeric</strong>: <code>gt</code>, <code>lt</code>, <code>ge</code>, <code>le</code> for greater than, less than, greater than or equals to or less than or equals to constraints</li>
+<li><strong>String</strong>: <code>min_length</code>, <code>max_length</code>, <code>pattern</code> for the length of string and regex pattern constraints</li>
+<li><strong>Decimal</strong>: <code>max_digits</code>, <code>decimal_places</code> for decimal constraints</li>
+</ul>
+<h3 class="wp-block-heading">Code Demonstration</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import pytest
+from pydantic import BaseModel, ValidationError
+from pydantic.fields import Field
+from typing_extensions import Annotated
+
+class SampleFieldClass(BaseModel):
+    number: Annotated[int, Field(description="positive number", ge=0)]
+
+# Initialising class
+SampleFieldClass(number=0)
+
+with pytest.raises(ValidationError):
+    SampleFieldClass(number=-1)</code></pre>
+<h2 class="wp-block-heading">Validating with Annotated type</h2>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Perform validation of data types and add more validators</p></blockquote>
+<p class="wp-block-paragraph">In the above code demonstration, we have seen how the <code>Field</code> class can be used together with <code>Annotated</code>. Annotated can accept more arguments – specifically the Before, After, Wrap, and Plain validators discussed in the first section.</p>
+<p class="wp-block-paragraph"><strong>When to use</strong>: To bind validation to a data type (as opposed to a Field or Model)</p>
+<h3 class="wp-block-heading">Order of Precedence</h3>
+<p class="wp-block-paragraph">When ordering the validators, the code reads the validations in a top-to-bottom fashion but inserts before and plain validators at the top, after validators at the bottom, and wrap validators as a sandwich.</p>
+<p class="wp-block-paragraph">For example, defining <code>before validator 1 -&gt; before validator 2</code> inserts the second before-validator above and runs in the order of <code>2 -&gt; 1</code>. While defining <code>after validator 1 -&gt; after validator 2</code> inserts the second after-validator below and runs in the order of <code>1 -&gt; 2</code>.</p>
+<h3 class="wp-block-heading">Code Demonstration</h3>
+<p class="wp-block-paragraph">In the code demonstration below, we define the before, after, wrap, and plain validators. We then use them in different order i.e., <code>before -&gt; after -&gt; wrap</code>, <code>before -&gt; wrap -&gt; after</code>, and so on to see the order of precedence.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from typing import Any
+
+from pydantic import BaseModel, ValidationInfo, ValidatorFunctionWrapHandler
+from pydantic.functional_validators import (
+    AfterValidator,
+    BeforeValidator,
+    PlainValidator,
+    WrapValidator,
+)
+from typing_extensions import Annotated
+
+# Validators
+def wrap_validator(
+    v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
+) -&gt; Any:
+    print(f"Before wrap validation with info {info}")
+    handler(v)
+    print(f"After wrap validation with info {info}")
+    return v
+
+def before_validator1(v: Any, info: ValidationInfo):
+    print(f"Run before-validator1 with info {info}")
+    return v
+
+def before_validator2(v: Any, info: ValidationInfo):
+    print(f"Run before-validator2 with info {info}")
+    return v
+
+def after_validator1(v: Any, info: ValidationInfo):
+    print(f"Run after-validator1 with info {info}")
+    return v
+
+def after_validator2(v: Any, info: ValidationInfo):
+    print(f"Run after-validator2 with info {info}")
+    return v
+
+def plain_validator(v: Any, info: ValidationInfo):
+    print(f"Run plain-validator with info {info}")
+    return v
+
+# Using validators in class (note the order of precedence!)
+class SampleModelBeforeAfter(BaseModel):
+    number: Annotated[
+        int,
+        BeforeValidator(before_validator1),
+        BeforeValidator(before_validator2),
+        AfterValidator(after_validator1),
+        AfterValidator(after_validator2),
+    ]
+
+class SampleModelAfterBefore(BaseModel):
+    number: Annotated[
+        int,
+        AfterValidator(after_validator1),
+        AfterValidator(after_validator2),
+        BeforeValidator(before_validator1),
+        BeforeValidator(before_validator2),
+    ]
+
+class SampleModelWrapBeforeAfter(BaseModel):
+    number: Annotated[
+        int,
+        WrapValidator(wrap_validator),
+        BeforeValidator(before_validator1),
+        AfterValidator(after_validator1),
+    ]
+
+class SampleModelBeforeWrapAfter(BaseModel):
+    number: Annotated[
+        int,
+        BeforeValidator(before_validator1),
+        WrapValidator(wrap_validator),
+        AfterValidator(after_validator1),
+    ]
+
+class SampleModelBeforeAfterWrap(BaseModel):
+    number: Annotated[
+        int,
+        BeforeValidator(before_validator1),
+        AfterValidator(after_validator1),
+        WrapValidator(wrap_validator),
+    ]
+
+class SampleModelBeforeAfterPlainWrap(BaseModel):
+    number: Annotated[
+        int,
+        BeforeValidator(before_validator1),
+        AfterValidator(after_validator1),
+        PlainValidator(plain_validator),
+        WrapValidator(wrap_validator),
+    ]
+
+# Initialising class
+SampleModelBeforeAfter(number=5)  # Before2 -&gt; Before1 -&gt; After1 -&gt; After2
+SampleModelAfterBefore(number=5)  # Before2 -&gt; Before1 -&gt; After1 -&gt; After2
+SampleModelWrapBeforeAfter(number=5)  # Before1 -&gt; Wrap (before) -&gt; Wrap (after) -&gt; After
+SampleModelBeforeWrapAfter(number=5)  # Wrap (before) -&gt; Before -&gt; Wrap (after) -&gt; After
+SampleModelBeforeAfterWrap(number=5)  # Wrap (before) -&gt; Before -&gt; After -&gt; Wrap (after)
+SampleModelBeforeAfterPlainWrap(number=5)  # Wrap (before) -&gt; Plain -&gt; Wrap (after)</code></pre>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Validating with field validator</h2>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Perform validation of fields and able to reuse validators</p></blockquote>
+<p class="wp-block-paragraph">Field validator is similar to Annotated, in the sense that it validates for <strong>only one field</strong> of the model. This requires defining a function and specifying which field name to validate for. Defining function allows for code reuse if needed.</p>
+<p class="wp-block-paragraph"><strong>When to use</strong>: To bind validation to a Field</p>
+<p class="wp-block-paragraph"><strong>How to use</strong>: Implemented as a class method</p>
+<h3 class="wp-block-heading">Order of Precedence</h3>
+<p class="wp-block-paragraph">Within one field, Pydantic’s internal validation is executed before field validator decorator methods, unless <code>mode="before"</code> is specified. Similar to the order of precedence of <code>Annotated</code>, the class methods are read in a top-to-bottom manner with <code>mode="before"</code> class methods inserted at the top of the call stack, and <code>mode="after"</code> methods inserted at the bottom of the call stack. By default, <code>mode="after"</code> if not specified.</p>
+<p class="wp-block-paragraph">Between different fields, model fields are validated in the order they are defined.</p>
+<h3 class="wp-block-heading">Code Demonstration</h3>
+<p class="wp-block-paragraph">In the code demonstration below, we define the before and after validators. We also have multiple fields to validate to see the order of precedence between different fields and within the same field.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import pytest
+from pydantic import BaseModel, ValidationError
+from pydantic.fields import Field
+from pydantic.functional_validators import field_validator
+from typing_extensions import Annotated
+
+class SampleModelFieldValidator(BaseModel):
+    number: Annotated[int, Field(ge=-1)]
+    id: str
+
+    @field_validator("id")  # mode="after" by default
+    @classmethod
+    def validate_id_after(cls, v: str):
+        print("validate_id_after")
+        return v
+
+    @field_validator("number", mode="before")
+    @classmethod
+    def validate_number_before1(cls, v: int):
+        print("validate_number_before1")
+        return v
+
+    @field_validator("number", mode="before")
+    @classmethod
+    def validate_number_before2(cls, v: int):
+        print("validate_number_before2")
+        return v
+
+    @field_validator("number")  # mode="after" by default
+    @classmethod
+    def validate_number_after1(cls, v: int):
+        print("validate_number_after1")
+        if v &lt; 0:
+            raise ValueError("Number should be positive")
+        return v
+
+    @field_validator("number", mode="after")
+    @classmethod
+    def validate_number_after2(cls, v: int):
+        print("validate_number_after2")
+        return v
+
+SampleModelFieldValidator(number=5, id="abc")
+"""
+validate_number_before2
+validate_number_before1
+(internal validation for number happens here)
+validate_number_after1
+validate_number_after2
+(internal validation for id happens here)
+validate_id_after
+"""
+
+with pytest.raises(ValidationError):
+    SampleModelFieldValidator(number=-2, id="abc")
+    # Stops at internal validation
+    # Input should be greater than or equal to -1</code></pre>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Validating with model validator</h2>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Perform validation of multiple fields</p></blockquote>
+<p class="wp-block-paragraph">Unlike field validator which only validates for only one field of the model, model validator can validate the <strong>entire model data</strong> (all fields!).</p>
+<p class="wp-block-paragraph"><strong>When to use</strong>: To bind validation to multiple Fields</p>
+<p class="wp-block-paragraph"><strong>How to use</strong>: In <code>mode="before"</code>, it is implemented as a <strong>class method</strong> with data being passed in as a dictionary that maps all fields to their raw values. In <code>mode="after"</code>, it is implemented as an <strong>instance method</strong> where all the fields are already being mapped to <code>self</code> variables.</p>
+<h3 class="wp-block-heading">Order of Precedence</h3>
+<p class="wp-block-paragraph">The model validator acts as a sandwich for all the field validators, with <code>mode="before"</code> executing before all field validators and <code>mode="after"</code> executing after all field validators.</p>
+<h3 class="wp-block-heading">Code Demonstration</h3>
+<p class="wp-block-paragraph">In the code demonstration below, we define field validators and model validators to see the order of precedence.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from typing import Any
+
+from pydantic import BaseModel
+from pydantic.functional_validators import field_validator, model_validator
+from typing_extensions import Self
+
+class SampleModelModelValidator(BaseModel):
+    number: int
+
+    @field_validator("number", mode="before")
+    @classmethod
+    def validate_number_before(cls, v: int):
+        print("validate_number_before")
+        return v
+
+    @field_validator("number", mode="after")
+    @classmethod
+    def validate_number_after(cls, v: int):
+        print("validate_number_after")
+        return v
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate_model_before(cls, data: Any) -&gt; Any:
+        print("validate_model_before", data)
+        return data
+
+    @model_validator(mode="after")
+    def validate_model_after(self) -&gt; Self:
+        print("validate_model_after", {"number": self.number})
+        return self
+
+SampleModelModelValidator(number=5)
+"""
+validate_model_before {'number': 5}
+validate_number_before
+validate_number_after
+validate_model_after {'number': 5}
+"""</code></pre>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Bonus: Use with computed_field</h2>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Validation order of precedence with computed fields</p></blockquote>
+<p class="wp-block-paragraph">Computed fields are used to create new derived fields without having to explicitly define them. Computed fields have nothing to do with validation, and it is not possible to perform validations using field validators and model validators on the computed fields.</p>
+<h3 class="wp-block-heading">Order of Precedence</h3>
+<p class="wp-block-paragraph">The fields are computed after all field validations and model validations are completed.</p>
+<h3 class="wp-block-heading">Code Demonstration</h3>
+<p class="wp-block-paragraph">In the code demonstration below, we define computed field, field validators, and model validators to see the order of precedence.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from typing import Any
+
+from pydantic import BaseModel
+from pydantic.fields import computed_field
+from pydantic.functional_validators import field_validator, model_validator
+from typing_extensions import Self
+
+class SampleModelComputedField(BaseModel):
+    number: int
+    id: str
+
+    @field_validator("id", mode="after")
+    @classmethod
+    def validate_id_after(cls, v: int):
+        print("validate_id_after")
+        return v
+
+    @field_validator("number", mode="before")
+    @classmethod
+    def validate_number_before(cls, v: int):
+        print("validate_number_before")
+        return v
+
+    @field_validator("number", mode="after")
+    @classmethod
+    def validate_number_after(cls, v: int):
+        print("validate_number_after")
+        return v
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate_model_before(cls, data: Any) -&gt; Any:
+        print("validate_model_before", data)
+        return data
+
+    @model_validator(mode="after")
+    def validate_model_after(self) -&gt; Self:
+        print("validate_model_after", {"number": self.number, "id": self.id})
+        return self
+
+    @computed_field
+    def uuid(self) -&gt; str:
+        print("Create uuid")
+        return f"{self.id}{self.number}"
+
+_ = SampleModelComputedField(number=5, id="abc")
+"""
+validate_model_before {'number': 5, 'id': 'abc'}
+validate_number_before
+validate_number_after
+validate_id_after
+validate_model_after {'number': 5, 'id': 'abc'}
+Create uuid
+"""</code></pre>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">Data validations using Pydantic make the codebase cleaner without having to explicitly perform validations within the function, and it can be done upon function instantiation – before the code even "enters" the function!</p>
+<p class="wp-block-paragraph">Hope you have gained a better understanding of the different validations available and how they are executed in Pydantic. This is just scratching the surface and there are more nuances to data validations, such as validating fields in subclasses, validating default values of class fields, and also the validation of data classes, functions, and more.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Related Links</h3>
+<ul class="wp-block-list">
+<li>Pydantic Documentation on Validators: <a href="https://docs.pydantic.dev/latest/concepts/validators/">https://docs.pydantic.dev/latest/concepts/validators/</a></li>
+<li>Pydantic Documentation on computed field: <a href="https://docs.pydantic.dev/latest/api/pydantic_core_schema">https://docs.pydantic.dev/latest/api/pydantic_core_schema</a></li>
+</ul>    
+</body>
+</html>

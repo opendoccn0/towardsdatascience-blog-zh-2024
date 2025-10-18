@@ -1,0 +1,271 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Introducing the New Anthropic PDF Processing API</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Introducing the New Anthropic PDF Processing API</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/introducing-the-new-anthropic-pdf-processing-api-0010657f595f">https://towardsdatascience.com/introducing-the-new-anthropic-pdf-processing-api-0010657f595f</a></blockquote>
+<p class="wp-block-paragraph">In the last few weeks, Anthropic has released some exciting beta features that have largely gone under the radar. One of these was its new token-counting API. I have already written an article on this, which you can read by clicking the link below.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/introducing-the-new-anthropic-token-counting-api-5afd58bad5ff"><strong>Introducing the New Anthropic Token Counting API</strong></a></p></blockquote>
+<p class="wp-block-paragraph">The other exciting feature, and the subject of this article, is that Claude 3.5 can now process PDFs and understand both text and visual content within PDF documents.</p>
+<h3 class="wp-block-heading">PDF Capabilities</h3>
+<p class="wp-block-paragraph">Claude works with any standard PDF file, allowing you to inquire about text, images, charts, and tables within your documents. Here are some common use cases:</p>
+<ul class="wp-block-list">
+<li>Analyzing financial reports, interpreting charts and tables</li>
+<li>Extracting key information from legal documents</li>
+<li>Assisting with document translations</li>
+<li>Converting document content into structured formats</li>
+</ul>
+<h3 class="wp-block-heading">Limitations</h3>
+<p class="wp-block-paragraph">Because this is still a Beta release, there are a few limitations to its use. Right now, it can handle a maximum file size of 32MB, and the number of pages in any one document is limited to 100.</p>
+<h3 class="wp-block-heading">Supported Platforms and Models</h3>
+<p class="wp-block-paragraph">PDF support is currently available on the latest Claude 3.5 Sonnet model (<code>claude-3-5-sonnet-20241022</code>) through direct API access.</p>
+<h3 class="wp-block-heading">Calculate Expected Token Usage</h3>
+<p class="wp-block-paragraph">The token count for a PDF file is determined by the amount of text extracted and the total number of pages. Each page is converted to an image, and token costs are calculated accordingly. Depending on content density, each page typically requires between 1,500 and 3,000 tokens.</p>
+<p class="wp-block-paragraph">Standard input token pricing applies, with no extra fees for PDF processing.</p>
+<p class="wp-block-paragraph">You can also use token counting (see story link above) to calculate the number of tokens for a message that includes PDFs.</p>
+<p class="wp-block-paragraph">Okay, let’s get started. First, I’m developing using Windows WSL2 Ubuntu. If you’re a Windows user, I have a comprehensive guide on installing WSL2, which you can find <a href="https://medium.com/stackademic/installing-wsl2-ubuntu-for-windows-81122c551bc2">here</a>.</p>
+<h3 class="wp-block-heading">Setting up a dev environment</h3>
+<p class="wp-block-paragraph">Before we start coding, let’s set up a separate development environment. That way, all our projects will be siloed and won’t interfere with each other. I use conda for this, but use whichever tool you’re familiar with.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">(base) $ conda create -n claude_pdf python=3.10 -y
+(base) $ conda activate claude_pdf
+# Install required Libraries
+(claude_pdf) pip install anthropic jupyter</code></pre>
+<h3 class="wp-block-heading">Getting an Anthropic API key</h3>
+<p class="wp-block-paragraph">You’ll need an Anthropic API key if you don’t already have one. You can get that from the <a href="https://console.anthropic.com/">Anthropic Console</a>. Register or Sign-In, then you’ll see a screen like this,</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="181717" data-has-transparency="true" style="--dominant-color: #181717;" decoding="async" width="1000" height="752" src="../Images/bf103ad748a5b987748699df02b4de18.png" alt="Image from Anthropic Website" class="wp-image-183727 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/0zBAzmZH9yezP39un.png 1000w, https://towardsdatascience.com/wp-content/uploads/2024/11/0zBAzmZH9yezP39un-300x226.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/0zBAzmZH9yezP39un-768x578.png 768w" sizes="(max-width: 1000px) 100vw, 1000px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/0zBAzmZH9yezP39un.png"/><figcaption class="wp-element-caption">Image from Anthropic Website</figcaption></figure>
+<p class="wp-block-paragraph">Click the <strong><code>Get API Keys</code></strong> button and follow the instructions from there. Take note of your key and set the environment variable ANTHROPIC_API_KEY to it.</p>
+<h3 class="wp-block-heading">The code</h3>
+<p class="wp-block-paragraph">For my input PDF, I’ll use a copy of Tesla’s Q10 September 2023 quarterly submission to the Securities and Exchange Commission that I downloaded to my local PC.</p>
+<p class="wp-block-paragraph">This document is 51 pages of mixed text and tabular data. You can see what it looks like online by clicking <a href="https://www.sec.gov/Archives/edgar/data/1318605/000162828023034847/tsla-20230930.htm">here</a>.</p>
+<p class="wp-block-paragraph"><strong>Example 1 – Asking a basic question</strong></p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>"What is tesla’s phone number?"</p></blockquote>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import anthropic
+import base64
+
+# First fetch the file
+with open("/mnt/d/tesla/tesla_q10_sept_23.pdf", "rb") as pdf_file:
+    pdf_data = base64.standard_b64encode(pdf_file.read()).decode("utf-8")
+
+# Finally send the API request
+client = anthropic.Anthropic()
+
+message = client.beta.messages.create(
+    model="claude-3-5-sonnet-20241022",
+    betas=["pdfs-2024-09-25"],
+    max_tokens=1024,
+    messages=[
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "document",
+                    "source": {
+                        "type": "base64",
+                        "media_type": "application/pdf",
+                        "data": pdf_data
+                    }
+                },
+                {
+                    "type": "text",
+                    "text": "What is tesla's phone number?"
+                }
+            ]
+        }
+    ],
+)
+
+print(message.content)</code></pre>
+<p class="wp-block-paragraph">It came back with this answer.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-plaintext">[BetaTextBlock(text="According to the document, Tesla's phone number 
+is (512) 516-8177. This is listed on the first page of the Form 10-Q as 
+their registrant's telephone number.", type='text')]</code></pre>
+<p class="wp-block-paragraph">Not too shabby. It’s an impressive start.</p>
+<p class="wp-block-paragraph"><strong>Example 2 – Let’s try a harder question.</strong></p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>What were the energy generation and storage sales for the Three Months Ended September 30 in 2022 and 2023 ?</p></blockquote>
+<p class="wp-block-paragraph">If we look at the PDF, we can see that the answer to this is in a table on Page 10. The figures are 966 and 1416 million dollars, respectively.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eaf0ee" data-has-transparency="true" style="--dominant-color: #eaf0ee;" decoding="async" width="1445" height="390" src="../Images/9e0f8ccc7aca67ea235310fef4da2a8a.png" alt="Image by Author" class="wp-image-183728 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1mnDugn8QObxlZrIkXS3Tfg.png 1445w, https://towardsdatascience.com/wp-content/uploads/2024/11/1mnDugn8QObxlZrIkXS3Tfg-300x81.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1mnDugn8QObxlZrIkXS3Tfg-1024x276.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1mnDugn8QObxlZrIkXS3Tfg-768x207.png 768w" sizes="(max-width: 1445px) 100vw, 1445px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1mnDugn8QObxlZrIkXS3Tfg.png"/><figcaption class="wp-element-caption">Image by Author</figcaption></figure>
+<pre class="wp-block-prismatic-blocks"><code class="language-lua">message = client.beta.messages.create(
+    model="claude-3-5-sonnet-20241022",
+    betas=["pdfs-2024-09-25"],
+    max_tokens=1024,
+    messages=[
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "document",
+                    "source": {
+                        "type": "base64",
+                        "media_type": "application/pdf",
+                        "data": pdf_data
+                    }
+                },
+                {
+                    "type": "text",
+                    "text": "What were the energy generation and storage sales for the Three Months Ended September 30 in 2022 and 2023 ?"
+                }
+            ]
+        }
+    ],
+)
+
+print(message.content)</code></pre>
+<p class="wp-block-paragraph">And the response from Claude.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">[BetaTextBlock(text="According to the financial statements, Tesla's 
+energy generation and storage sales were:nn- Three months ended 
+September 30, 2023: $1,416 millionn- 
+Three months ended September 30, 2022: $966 millionnn
+This represents an increase of $450 million or approximately 
+47% year-over-year for that segment's sales revenue.", type='text')]</code></pre>
+<p class="wp-block-paragraph">That’s fantastic. That is a spot-on answer again.</p>
+<h3 class="wp-block-heading">Example 3 – using prompt caching</h3>
+<p class="wp-block-paragraph">For repeated analysis of a PDF, Anthropic recommends the use of prompt caching to reduce your token usage, hence costs. Prompt caching can be "switched on" by simply adding the following small changes in the message API code,</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-makefile">1/ Change 
+
+betas=["pdfs-2024-09-25"],
+
+to
+
+betas=["pdfs-2024-09-25", "prompt-caching-2024-07-31"],
+
+2/ Add the following to the messages content section in the API call
+
+...
+ "cache_control": {"type": "ephemeral"}
+...</code></pre>
+<p class="wp-block-paragraph">Now, when you run your RAG code, all the document contents will be cached, and subsequent calls to interrogate it will use the cached version, resulting in much much less tokens being used. According to the Anthropic documentation,</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><strong>"The cache has a 5-minute lifetime, refreshed each time the cached content is used."</strong></p></blockquote>
+<p class="wp-block-paragraph">Let’s see another full example and include the prompt caching code.</p>
+<p class="wp-block-paragraph">We are asking an old favourite question of mine, which I’ve used in previous articles on implementing RAG on Tesla’s Q10 PDF.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>"What are the Total liabilities and Total assets for 2022 and 2023"</p></blockquote>
+<p class="wp-block-paragraph">To a human, the answer is easy. Just go to page 4 of the PDF, and you’ll see this table,</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dfeff8" data-has-transparency="true" style="--dominant-color: #dfeff8;" loading="lazy" decoding="async" width="700" height="481" src="../Images/8e92a16486bf9324c73c961b88a871ed.png" alt="Image by Author" class="wp-image-183729 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/0vt_vsvIFOIHlxIRg.png 700w, https://towardsdatascience.com/wp-content/uploads/2024/11/0vt_vsvIFOIHlxIRg-300x206.png 300w" sizes="auto, (max-width: 700px) 100vw, 700px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/0vt_vsvIFOIHlxIRg.png"/><figcaption class="wp-element-caption">Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">As you can see, the Total assets for 2022/2023 were (in Millions) $93,941 and $82,338. The Total liabilities were (in Millions) $39,446 and $36,440. Let’s see if Claude can answer this.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-lua">message = client.beta.messages.create(
+    model="claude-3-5-sonnet-20241022",
+    betas=["pdfs-2024-09-25", "prompt-caching-2024-07-31"],
+    max_tokens=1024,
+    messages=[
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "document",
+                    "source": {
+                        "type": "base64",
+                        "media_type": "application/pdf",
+                        "data": pdf_data
+                    },
+                    "cache_control": {"type": "ephemeral"}
+                },
+                {
+                    "type": "text",
+                    "text": ""What are the Total liabilities and Total assets for 2022 and 2023"?"
+                }
+            ]
+        }
+    ],
+)
+print(message.content)</code></pre>
+<p class="wp-block-paragraph">And the answer.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-vbnet">[BetaTextBlock(text='According to the consolidated balance sheets in the 
+document:nnFor September 30, 2023:n- Total liabilities: $39,446 millionn- 
+Total assets: $93,941 millionnnFor December 31, 2022:n- Total liabilities: 
+$36,440 million n- Total assets: $82,338 million', type='text')]</code></pre>
+<p class="wp-block-paragraph">Spot on again.</p>
+<p class="wp-block-paragraph"><strong>Example 4— Interpreting diagrams/images</strong></p>
+<p class="wp-block-paragraph">For my final example, I created a PDF, then pasted an image of an AWS architecture diagram into it, and saved it. Here is what it looks like.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f0f1" data-has-transparency="true" style="--dominant-color: #f2f0f1;" loading="lazy" decoding="async" width="771" height="446" src="../Images/7af5b0f966cc542a6141d3f6aacca22c.png" alt="Image from AWS website" class="wp-image-183730 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1sox4_0bvpH_mpRg_4S4yxQ.png 771w, https://towardsdatascience.com/wp-content/uploads/2024/11/1sox4_0bvpH_mpRg_4S4yxQ-300x174.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1sox4_0bvpH_mpRg_4S4yxQ-768x444.png 768w" sizes="auto, (max-width: 771px) 100vw, 771px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1sox4_0bvpH_mpRg_4S4yxQ.png"/><figcaption class="wp-element-caption">Image from AWS website</figcaption></figure>
+<p class="wp-block-paragraph">Let’s see if the model can interpret what it is.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import anthropic
+import base64
+
+# First fetch the file
+with open("/mnt/d/images/arch.pdf", "rb") as pdf_file:
+    pdf_data = base64.standard_b64encode(pdf_file.read()).decode("utf-8")
+
+# Send the API request
+client = anthropic.Anthropic()
+
+message = client.beta.messages.create(
+    model="claude-3-5-sonnet-20241022",
+    betas=["pdfs-2024-09-25"],
+    max_tokens=1024,
+    messages=[
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "document",
+                    "source": {
+                        "type": "base64",
+                        "media_type": "application/pdf",
+                        "data": pdf_data
+                    }
+                },
+                {
+                    "type": "text",
+                    "text": "What does the diagram depict"
+                }
+            ]
+        }
+    ],
+)
+
+for block in message.content:
+    print(block.text)  # Print only the text attribute</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-vbnet">The diagram (Figure 1) depicts an AWS Cloud architecture workflow for data 
+processing and inventory management. It shows:
+
+1. An ingestion phase starting with Amazon Redshift
+2. Post-processing steps using Amazon RDS for archival metadata
+3. A series of AWS services working together including:
+   - Amazon EventBridge
+   - AWS Lambda functions
+   - Amazon S3
+   - AWS Step Functions
+   - S3 Inventory
+   - S3 Glacier
+
+The workflow appears to handle data movement, processing, and storage with 
+various status updates and notifications. There's a daily inventory process 
+and both temporary and long-term storage solutions implemented through Amazon 
+S3 and S3 Glacier. The diagram shows how data flows through these different 
+AWS services and includes features for data deletion and archival management.
+
+This seems to be a complete data pipeline architecture that handles ingestion, 
+processing, storage, and lifecycle management of data within the AWS ecosystem.</code></pre>
+<p class="wp-block-paragraph">Another impressive response.</p>
+<h3 class="wp-block-heading">Summary</h3>
+<p class="wp-block-paragraph">All I can say is that PDF processing using LLMs has come a long way in a short space of time. Claude’s PDF understanding is very impressive</p>
+<p class="wp-block-paragraph">Until recently, the last question I asked on the Tesla PDF about total liabilities and assets was almost impossible for AI and RAG models to answer correctly. I’ve tried several methods before, most recently by using Google’s Gemini Flash 1.5 model.</p>
+<p class="wp-block-paragraph">The only way I could get that model to answer correctly was by telling it which specific page of the PDF document to go to for the information.</p>
+<p class="wp-block-paragraph">Before that, I also tried using AWS Bedrock with a knowledge base and Claude V1.2 LLM. With that setup, I got close to the correct answer, but it was still not 100% right.</p>
+<p class="wp-block-paragraph">The only time I got the correct answer immediately was when I used LlamaParse.</p>
+<p class="wp-block-paragraph">The big difference between this version of Claude and a traditional RAG system like LlamaParse is its simplicity. There’s …</p>
+<ul class="wp-block-list">
+<li><em>No chunking.</em></li>
+<li><em>No vectorisation / Embedding</em></li>
+<li><em>No vector DB storage</em></li>
+<li><em>No similarity searching.</em></li>
+<li><em>No fuss.</em></li>
+</ul>
+<p class="wp-block-paragraph">I’ve said it before, and I’ll repeat it here: I believe traditional RAG processing is dead in the water for many, not all, use cases. What do you think?</p>
+<p class="wp-block-paragraph">To find out more about PDF processing with Anthropic, check out their documentation using <a href="https://docs.anthropic.com/en/docs/build-with-claude/pdf-support">this link</a>.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph">_Anyway, that’s all for me for now. Hopefully, you found this article useful. If you did, please check out my profile page at <a href="https://medium.com/@thomas_reid">this link</a>. From there, you can see my other published stories and subscribe to get notified when I post new content._</p>
+<p class="wp-block-paragraph"><em><strong>Times are tough and wallets constrained, but if you got real value from this article, please consider <a href="https://ko-fi.com/taupirho">buying me a wee dram</a>.</strong></em></p>
+</blockquote>
+<p class="wp-block-paragraph">If you liked this content, I think you’ll also find these related articles interesting.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><a href="https://ai.gopubby.com/develop-then-deploy-a-webp-to-png-image-converter-app-to-the-web-part-1-0ed2ed6227ce"><strong>Develop, then deploy a WEBP to PNG image converter Taipy App to the web – Part 1</strong></a></p>
+<p class="wp-block-paragraph"><a href="https://towardsdatascience.com/c-programming-using-claudes-new-computer-use-model-feaad7e3e8db"><strong>C Programming Using Claude’s New Computer Use Model</strong></a></p>
+</blockquote>    
+</body>
+</html>

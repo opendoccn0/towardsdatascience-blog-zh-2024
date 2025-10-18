@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Using Vector Steering to Improve Model Guidance</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Using Vector Steering to Improve Model Guidance</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/using-vector-steering-to-improve-model-guidance-9cca64635510">https://towardsdatascience.com/using-vector-steering-to-improve-model-guidance-9cca64635510</a></blockquote>
+<figure class="wp-block-image size-large"><img data-dominant-color="6f7f89" data-has-transparency="true" style="--dominant-color: #6f7f89;" decoding="async" width="1878" height="1454" src="../Images/7368be0c1ae4eff08aabdfa41ee84448.png" alt="Image by Author - Flux.1" class="wp-image-181096 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1cxKzjPxSpCk92Abl5owiGg.png 1878w, https://towardsdatascience.com/wp-content/uploads/2024/10/1cxKzjPxSpCk92Abl5owiGg-300x232.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1cxKzjPxSpCk92Abl5owiGg-1024x793.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1cxKzjPxSpCk92Abl5owiGg-768x595.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/10/1cxKzjPxSpCk92Abl5owiGg-1536x1189.png 1536w" sizes="(max-width: 1878px) 100vw, 1878px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1cxKzjPxSpCk92Abl5owiGg.png"/><figcaption class="wp-element-caption">Image by Author – Flux.1</figcaption></figure>
+<p class="wp-block-paragraph">Large language models are complex and do not always give answers that are perfect. To remedy this, people try many different techniques to guide the model’s output. We’ve seen pre-training on larger datasets, pre-training models with more parameters, and using a vector-database (or some other form of lookup) to add relevant context to the LLM’s input. All of these do see some improvement, but there is no method today that is fool-proof.</p>
+<p class="wp-block-paragraph">One interesting way to guide the model is vector steering. An interesting example of this is the Claude Golden Gate Bridge experiment. Here we see that no matter what the user asks, Claude will find some clever way to bring up its favorite topic: the Golden Gate Bridge.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f1ef" data-has-transparency="true" style="--dominant-color: #f4f1ef;" decoding="async" width="1166" height="1452" src="../Images/21a652a09f465da13f717abe32e7a1c2.png" alt="Image from &quot;Scaling Monosemanticity: Extracting Interpretable Features from Claude 3 Sonnet&quot; Showing Claude Sonnet's Behavior Change With Steering Vector" class="wp-image-186683 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1K0sf3kl6hDOQHJg0BhGxbg.png 1166w, https://towardsdatascience.com/wp-content/uploads/2024/10/1K0sf3kl6hDOQHJg0BhGxbg-241x300.png 241w, https://towardsdatascience.com/wp-content/uploads/2024/10/1K0sf3kl6hDOQHJg0BhGxbg-822x1024.png 822w, https://towardsdatascience.com/wp-content/uploads/2024/10/1K0sf3kl6hDOQHJg0BhGxbg-768x956.png 768w" sizes="(max-width: 1166px) 100vw, 1166px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1K0sf3kl6hDOQHJg0BhGxbg.png"/><figcaption class="wp-element-caption">Image from <a href="https://transformer-circuits.pub/2024/scaling-monosemanticity/">"Scaling Monosemanticity: Extracting Interpretable Features from Claude 3 Sonnet"</a> Showing Claude Sonnet’s Behavior Change With Steering Vector</figcaption></figure>
+<p class="wp-block-paragraph">Today I’ll be going through the research done on this topic and also explaining <a href="https://github.com/abrvkh/explainability_toolkit/blob/main/notebooks/phi3_steering_vectors.ipynb">Anastasia Borovykh’s excellent code</a> implementation. If you’re interested more in this topic, I highly recommend <a href="https://www.youtube.com/watch?v=cp-YSyc5aW8">checking out her video</a>.</p>
+<p class="wp-block-paragraph">Let’s dive in!</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Theory</h2>
+<p class="wp-block-paragraph">To gain an intuition, it’s important to understand how vector steering is different from prompt engineering on a data level. When we prompt engineer to change the models behavior, we are adjusting the tokens we put into a model in the hope that this will cause the model to create a different output.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e2e9ed" data-has-transparency="true" style="--dominant-color: #e2e9ed;" loading="lazy" decoding="async" width="1864" height="864" src="../Images/5c08cb72a85936f59a54fd5e428ef3d5.png" alt="Figure 1 from &quot;STEERING LANGUAGE MODELS WITH ACTIVATION ENGINEERING&quot;" class="wp-image-186684 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1rt10tP3yGWWGoyv6H02hXA.png 1864w, https://towardsdatascience.com/wp-content/uploads/2024/10/1rt10tP3yGWWGoyv6H02hXA-300x139.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1rt10tP3yGWWGoyv6H02hXA-1024x475.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1rt10tP3yGWWGoyv6H02hXA-768x356.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/10/1rt10tP3yGWWGoyv6H02hXA-1536x712.png 1536w" sizes="auto, (max-width: 1864px) 100vw, 1864px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1rt10tP3yGWWGoyv6H02hXA.png"/><figcaption class="wp-element-caption">Figure 1 from<a href="https://arxiv.org/pdf/2308.10248"> "STEERING LANGUAGE MODELS WITH ACTIVATION ENGINEERING"</a></figcaption></figure>
+<p class="wp-block-paragraph">Vector steering instead focuses on injecting information as vectors into specific layers of the model during a forward pass. Thus, the same input into the model will produce a different output if vector steering is used.</p>
+<h3 class="wp-block-heading">Hidden State Subtraction</h3>
+<p class="wp-block-paragraph">First, we have to figure out how to get a vector representation of our information. The below algorithm shows us exactly the operations necessary to do this. We start by creating 2 prompts and running our model on them separately.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f2" data-has-transparency="false" style="--dominant-color: #f2f2f2;" loading="lazy" decoding="async" width="2008" height="962" src="../Images/43a7b7d6f929abdc26482d09300ae6e3.png" alt="Algorithm 1 from &quot;STEERING LANGUAGE MODELS WITH ACTIVATION ENGINEERING&quot;" class="wp-image-186685 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1-ejcvXbZxMtxZGz_0gzDtg.png 2008w, https://towardsdatascience.com/wp-content/uploads/2024/10/1-ejcvXbZxMtxZGz_0gzDtg-300x144.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1-ejcvXbZxMtxZGz_0gzDtg-1024x491.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1-ejcvXbZxMtxZGz_0gzDtg-768x368.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/10/1-ejcvXbZxMtxZGz_0gzDtg-1536x736.png 1536w" sizes="auto, (max-width: 2008px) 100vw, 2008px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1-ejcvXbZxMtxZGz_0gzDtg.png"/><figcaption class="wp-element-caption">Algorithm 1 from <a href="https://arxiv.org/pdf/2308.10248">"STEERING LANGUAGE MODELS WITH ACTIVATION ENGINEERING"</a></figcaption></figure>
+<p class="wp-block-paragraph">Rather than using the end-state of the model to predict the next token (like we would typically do for inference), we instead focus on a specific layer and capture its hidden state vector (called activations in the above). Using the hidden state vectors from the two different prompts, we then perform a subtraction between the two vectors to find our steering vector.</p>
+<p class="wp-block-paragraph">We can now inject this steering vector into any forward pass we want and have it adjust the model’s behavior. Note, that we have a coefficient next to the steering vector. This is done to give us more control over how much of an impact the steering vector should have.</p>
+<h3 class="wp-block-heading">Choices</h3>
+<p class="wp-block-paragraph">You likely noticed that I did not tell you exactly which layer we are pulling the vectors from. I also didn’t tell you where we’re adding the steering vector. These are purposeful omissions as deciding these questions is still open for discussion.</p>
+<p class="wp-block-paragraph">The authors did some experiments to determine which layers were best for injection. To do so, they created a steering vector to have the LLM discuss weddings. Using this vector, they injected it into different layers and then found the average number of wedding-related words as a fraction of all tokens output.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f8f9" data-has-transparency="true" style="--dominant-color: #f8f8f9;" loading="lazy" decoding="async" width="1140" height="1002" src="../Images/50acf18cc6a89584f27f8c88de0ba58e.png" alt="Figure 3 from &quot;STEERING LANGUAGE MODELS WITH ACTIVATION ENGINEERING&quot;" class="wp-image-186686 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1dRgeQPB00ZHaMptyr1RxIA.png 1140w, https://towardsdatascience.com/wp-content/uploads/2024/10/1dRgeQPB00ZHaMptyr1RxIA-300x264.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1dRgeQPB00ZHaMptyr1RxIA-1024x900.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1dRgeQPB00ZHaMptyr1RxIA-768x675.png 768w" sizes="auto, (max-width: 1140px) 100vw, 1140px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1dRgeQPB00ZHaMptyr1RxIA.png"/><figcaption class="wp-element-caption">Figure 3 from <a href="https://arxiv.org/pdf/2308.10248">"STEERING LANGUAGE MODELS WITH ACTIVATION ENGINEERING"</a></figcaption></figure>
+<p class="wp-block-paragraph">The above graph shows that earlier layers have an outsize impact on the steering layer, with layer 6 being the maximum impact. Note, however, that for different prompts different coefficients are used to have the best impact. In the paper these coefficients vary from 1 to 100.</p>
+<h3 class="wp-block-heading">Example Results from Paper</h3>
+<p class="wp-block-paragraph">To see if this is working, we want to determine both that it steers the model successfully and also that it doesn’t degrade performance on unrelated tasks.</p>
+<p class="wp-block-paragraph">To examine this, the authors created a dataset from OpenWebText. If the data contained wedding-related words, then it was considered wedding-related. They sampled 300,000 documents where roughly half were wedding-related.</p>
+<p class="wp-block-paragraph">The authors broke these documents into sentences and then measured the model’s perplexity. They did this by calculating the log loss after every token generated by the model on a sentence, then averaging this value for each document and model. The graph below shows the comparison of an unmodified model with our vector injected model.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f3" data-has-transparency="true" style="--dominant-color: #f2f2f3;" loading="lazy" decoding="async" width="1026" height="1076" src="../Images/8bcfc6b84263c039c11a56282ee44052.png" alt="Figure 2 from &quot;STEERING LANGUAGE MODELS WITH ACTIVATION ENGINEERING&quot;" class="wp-image-186687 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1CWw05Os8RsvCIDC-wlOojw.png 1026w, https://towardsdatascience.com/wp-content/uploads/2024/10/1CWw05Os8RsvCIDC-wlOojw-286x300.png 286w, https://towardsdatascience.com/wp-content/uploads/2024/10/1CWw05Os8RsvCIDC-wlOojw-976x1024.png 976w, https://towardsdatascience.com/wp-content/uploads/2024/10/1CWw05Os8RsvCIDC-wlOojw-768x805.png 768w" sizes="auto, (max-width: 1026px) 100vw, 1026px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1CWw05Os8RsvCIDC-wlOojw.png"/><figcaption class="wp-element-caption">Figure 2 from <a href="https://arxiv.org/pdf/2308.10248">"STEERING LANGUAGE MODELS WITH ACTIVATION ENGINEERING"</a></figcaption></figure>
+<p class="wp-block-paragraph">We can see that as the wedding word frequency increases, the perplexity ratio gets lower. This change is because the base model has more perplexity than the steered model, signaling better comparative performance by the steered model. Interestingly, when there is NO wedding words involved, the two models have the same perplexity. This shows that the vectorized model is not impaired in unrelated situations and still sees improvement when there are relevant questions to answer with the vector.</p>
+<h3 class="wp-block-heading">Theories On Why This Works</h3>
+<p class="wp-block-paragraph">To understand the research here, I need to go over some quick terminology. In Machine Learning, a feature can be thought of as a human-understandable part of the data. If we are creating a model to determine if a baseball player is likely to hit the ball, a feature might be his batting average. Unlike in regression or tree models, it is difficult to say exactly how features are represented in a neural network. Consequently, while we see these models working, interpretability of these systems is quite limited.</p>
+<p class="wp-block-paragraph">Anthropic’s Interpretability Team did a <a href="https://transformer-circuits.pub/2024/scaling-monosemanticity/">study on Claude Sonnet</a>‘s ability to be steered. They based their research off the linear representation hypothesis and the superposition hypothesis. In short, these theories posit that neural networks represent features as directions within their neural networks (activation space). The image below gives a simplified visualization of how a feature is represented.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ccdeee" data-has-transparency="true" style="--dominant-color: #ccdeee;" loading="lazy" decoding="async" width="2082" height="976" src="../Images/53c7a35453b01e9ca72928f7e4aea995.png" alt="Image by Author Comparing Ways to Represent a Feature" class="wp-image-186688 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1IU7C9DMMElJBZ84yLrvEBQ.png 2082w, https://towardsdatascience.com/wp-content/uploads/2024/10/1IU7C9DMMElJBZ84yLrvEBQ-300x141.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1IU7C9DMMElJBZ84yLrvEBQ-1024x480.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1IU7C9DMMElJBZ84yLrvEBQ-768x360.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/10/1IU7C9DMMElJBZ84yLrvEBQ-1536x720.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/10/1IU7C9DMMElJBZ84yLrvEBQ-2048x960.png 2048w" sizes="auto, (max-width: 2082px) 100vw, 2082px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1IU7C9DMMElJBZ84yLrvEBQ.png"/><figcaption class="wp-element-caption">Image by Author Comparing Ways to Represent a Feature</figcaption></figure>
+<p class="wp-block-paragraph">The image shows only two dimensions and no hidden layers thus limiting how many features it could have. Because LLMs have an enormous number of parameters, neurons, and hidden layers, they can have an incredible number of features under this hypothesis.</p>
+<p class="wp-block-paragraph">The Anthropic investigation found that the features within Claude can be extremely diverse— representing multilingual, multimodal, concrete, and abstract topics.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f1ef" data-has-transparency="true" style="--dominant-color: #f4f1ef;" decoding="async" width="1166" height="1452" src="../Images/21a652a09f465da13f717abe32e7a1c2.png" alt="Image from &quot;Scaling Monosemanticity: Extracting Interpretable Features from Claude 3 Sonnet&quot; Showing Claude Sonnet's Behavior Change With Steering Vector" class="wp-image-186683 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1K0sf3kl6hDOQHJg0BhGxbg.png 1166w, https://towardsdatascience.com/wp-content/uploads/2024/10/1K0sf3kl6hDOQHJg0BhGxbg-241x300.png 241w, https://towardsdatascience.com/wp-content/uploads/2024/10/1K0sf3kl6hDOQHJg0BhGxbg-822x1024.png 822w, https://towardsdatascience.com/wp-content/uploads/2024/10/1K0sf3kl6hDOQHJg0BhGxbg-768x956.png 768w" sizes="(max-width: 1166px) 100vw, 1166px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1K0sf3kl6hDOQHJg0BhGxbg.png"/><figcaption class="wp-element-caption">Image from <a href="https://transformer-circuits.pub/2024/scaling-monosemanticity/">"Scaling Monosemanticity: Extracting Interpretable Features from Claude 3 Sonnet"</a> Showing Claude Sonnet’s Behavior Change With Steering Vector</figcaption></figure>
+<h2 class="wp-block-heading">Code</h2>
+<p class="wp-block-paragraph">For this section, I’ll be explaining the code written by Anastasia Borovykh <a href="https://www.youtube.com/watch?v=cuUUWYtEJKY">in part two of her video</a> series. <a href="https://github.com/abrvkh/explainability_toolkit/blob/main/notebooks/phi3_steering_vectors.ipynb">You can find her full code here</a>.</p>
+<p class="wp-block-paragraph">From a high-level, we’ll be using PyTorch to generate steering vectors and then injecting them into the Phi-3 model.</p>
+<h3 class="wp-block-heading">Finding Steering Vectors</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def find_steering_vecs(model, base_toks, target_toks, batch_size = 16): 
+    '''
+    We want to find the steering vector from base_toks to target_toks (we do target_toks - base_toks)
+    Inputs: 
+        :param model: the model to use
+        :param base_toks: the base tokens [len, seq_len]
+        :param target_toks: the target tokens [len, seq_len]
+    Output: 
+        :return steering_vecs: the steering vectors [hidden_size]
+    '''
+    device = model.device
+    num_its = len(range(0, base_toks.shape[0], batch_size))
+    steering_vecs = {}
+    for i in tqdm(range(0, base_toks.shape[0], batch_size)): 
+        # pass through the model 
+        base_out = model(base_toks[i:i+batch_size].to(device), output_hidden_states=True).hidden_states # tuple of length num_layers with each element size [batch_size, seq_len, hidden_size]
+        target_out = model(target_toks[i:i+batch_size].to(device), output_hidden_states=True).hidden_states
+        for layer in range(len(base_out)): 
+            # average over the batch_size, take last token 
+            if i == 0: 
+                steering_vecs[layer] = torch.mean(target_out[layer][:,-1,:].detach().cpu() - base_out[layer][:,-1,:].detach().cpu(), dim=0)/num_its # [hidden_size]
+            else: 
+                steering_vecs[layer] += torch.mean(target_out[layer][:,-1,:].detach().cpu() - base_out[layer][:,-1,:].detach().cpu(), dim=0)/num_its
+    return steering_vecs</code></pre>
+<p class="wp-block-paragraph">We start off by running our model on the 2 different prompts. <code>base_toks</code> are the regular ones and <code>target_toks</code> are the direction we want it to go. For each batch in our tuple, we do the following.</p>
+<p class="wp-block-paragraph">We perform a forward pass on the model using the <code>base_toks</code> in the batch. We then do the same for the <code>target_toks</code> and take both run’s entire hidden state. We now iterate through each layer, taking the hidden state from only the last token to be generated. With these new tuples, we now subtract <code>target_tok</code>‘s tuple from <code>base_tok</code>‘s and then pull out the <code>batch_size</code> dimension (the first dimension). We then divide by the number of batches we’re iterating through to give us the average of the batch in the shape of <code>[hidden_state]</code>.</p>
+<p class="wp-block-paragraph">All of this gives us back the average difference between the hidden states for every layer within the model.</p>
+<h3 class="wp-block-heading">Using the Steering Vectors</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def do_steering(model, test_toks, steering_vec, scale = 1, normalise = True, layer = None, proj=True, batch_size=16): 
+    '''
+    Input: 
+        :param model: the model to use
+        :param test_toks: the test tokens [len, seq_len]
+        :param steering_vec: the steering vector [hidden_size]
+        :param scale: the scale to use
+        :param layer: the layer to modify; if None: we modify all layers. 
+        :param proj: whether to project the steering vector
+    Output:
+        :return output: the steered model output [len, generated_seq_len]
+    '''
+    # define a hook to modify the input into the layer
+    if steering_vec is not None: 
+        def modify_activation():
+            def hook(model, input): 
+                if normalise:
+                    sv = steering_vec / steering_vec.norm()
+                else: 
+                    sv = steering_vec
+                if proj:
+                    sv = einsum(input[0], sv.view(-1,1), 'b l h, h s -&gt; b l s') * sv
+                input[0][:,:,:] = input[0][:,:,:] - scale * sv
+            return hook
+        handles = [] 
+        for i in range(len(model.model.layers)):
+            if layer is None: # append to each layer
+                handles.append(model.model.layers[i].register_forward_pre_hook(modify_activation()))
+            elif layer is not None and i == layer:
+                handles.append(model.model.layers[i].register_forward_pre_hook(modify_activation()))
+    # pass through the model
+    outs_all = []
+    for i in tqdm(range(0, test_toks.shape[0], batch_size)):
+        outs = model.generate(test_toks[i:i+batch_size], num_beams=4, do_sample=True, max_new_tokens=60) # [num_samples, seq_len]
+        outs_all.append(outs)
+    outs_all = torch.cat(outs_all, dim=0)
+    # remove all hooks
+    if steering_vec is not None: 
+        for handle in handles: 
+            handle.remove()
+    return outs_all</code></pre>
+<p class="wp-block-paragraph">This is the function that will modify our model’s forward pass. We have logic to check if the steering vector is present. If it isn’t, then we simply generate as we normally would and then return the tokens generated.</p>
+<p class="wp-block-paragraph">If the steering vector is present, we will then use the hook we have defined to modify forward passes of our model. We have two parameters for our hook: <code>normalize</code> and <code>proj</code> . If normalize is true, we will normalize the vector’s values so as to avoid having a disproportionate impact on the input. If <code>proj</code> is true, we will project the input vector directly onto the steering vector and use this new value as our steering vector. We may sometimes want to have the steering vector apply directly to the input, so the projection is giving us some flexibility. No matter what value <code>proj</code> is though, we will end up subtracting the steering vector from input. Note, we also have a variable <code>scale</code> whose job it is to determine how much of an impact the steering vector should have on the input.</p>
+<p class="wp-block-paragraph">We finally either register the hook for every layer of the model or only to a specific layer. Now that we’re setup, we can do our forward pass over <code>test_toks</code> in batches of size <code>batch_size</code>. Finally to clean up, we remove the hooks from our model, and return the generated tokens.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Closing</h2>
+<p class="wp-block-paragraph">In closing, we’ve seen both the theory and how to implement steering vectors into your models. Given the lower costs associated with token generation and the increasing compute spent to improve model performance, it will be interesting to see if vector steering gets used for model accuracy.</p>
+<p class="wp-block-paragraph">From a high level view, vector steering works similar to <a href="https://medium.com/p/a4bbd2d85841">Direct Preference Optimization (DPO)</a>, so it makes sense that vector steering would be an effective way to guide behavior.</p>
+<p class="wp-block-paragraph">If you’d like to see more examples of how steering vectors change output, I put together a hugging face spaces. You can use it to build your intuition for how to create steering vectors and which layer to use. Note that the spaces is running on CPU only, so it takes a while to inference.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://huggingface.co/spaces/gpt-99/steering-vectors"><strong>Steering Vectors – a Hugging Face Space by gpt-99</strong></a></p></blockquote>
+<p class="wp-block-paragraph">It’s an exciting time to be building!</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">[1] Borovykh, A., <a href="https://www.youtube.com/watch?v=cp-YSyc5aW8">"Steering vectors: tailor LLMs without training. Part I: Theory (Interpretability Series)"</a> (2024), YouTube</p>
+<p class="wp-block-paragraph">[2] Borovykh, A.,<a href="https://www.youtube.com/watch?v=cuUUWYtEJKY"> "Steering vectors: tailor LLMs without training. Part II: Code (Interpretability Series)"</a> (2024), YouTube</p>
+<p class="wp-block-paragraph">[3] Turner, A., et al., <a href="https://arxiv.org/pdf/2308.10248">"STEERING LANGUAGE MODELS WITH ACTIVATION ENGINEERING"</a> (2024), arXiv</p>
+<p class="wp-block-paragraph">[4] Arditi, A., et al., <a href="https://arxiv.org/pdf/2406.11717">"Refusal in Language Models Is Mediated by a Single Direction"</a> (2024), arXiv</p>
+<p class="wp-block-paragraph">[5] Templeton, A., et al., <a href="https://transformer-circuits.pub/2024/scaling-monosemanticity/">"Scaling Monosemanticity: Extracting Interpretable Features from Claude 3 Sonnet"</a> (2024), Transformer Circuits Thread</p>
+<p class="wp-block-paragraph">[6] Priyanka, <a href="https://medium.com/@priyankads/perplexity-of-language-models-41160427ed72">"Perplexity of Language Models"</a> (2022), Medium</p>    
+</body>
+</html>

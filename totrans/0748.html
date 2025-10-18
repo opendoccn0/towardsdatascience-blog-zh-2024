@@ -1,0 +1,253 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>LLMs and Transformers from Scratch: the Decoder</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>LLMs and Transformers from Scratch: the Decoder</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/llms-and-transformers-from-scratch-the-decoder-d533008629c5">https://towardsdatascience.com/llms-and-transformers-from-scratch-the-decoder-d533008629c5</a></blockquote><p class="wp-block-paragraph"><em>This post was co-authored with Rafael Nardi.</em></p>
+<h2 class="wp-block-heading">Introduction</h2>
+<p class="wp-block-paragraph">In this article, we delve into the decoder component of the transformer architecture, focusing on its differences and similarities with the encoder. The decoder’s unique feature is its loop-like, iterative nature, which contrasts with the encoder’s linear processing. Central to the decoder are two modified forms of the attention mechanism: masked multi-head attention and encoder-decoder multi-head attention.</p>
+<p class="wp-block-paragraph">The masked multi-head attention in the decoder ensures sequential processing of tokens, a method that prevents each generated token from being influenced by subsequent tokens. This masking is important for maintaining the order and coherence of the generated data. The interaction between the decoder’s output (from masked attention) and the encoder’s output is highlighted in the encoder-decoder attention. This last step gives the input context into the decoder’s process.</p>
+<p class="wp-block-paragraph">We will also demonstrate how these concepts are implemented using Python and NumPy. We have created a simple example of translating a sentence from English to Portuguese. This practical approach will help illustrate the inner workings of the decoder in a transformer model and provide a clearer understanding of its role in Large Language Models (LLMs).</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="526069" data-has-transparency="true" style="--dominant-color: #526069;" decoding="async" width="1792" height="1024" src="../Images/3e1fe7a79cd435fc3d647915f9849528.png" alt="Figure 1: We decoded the LLM decoder (image by the author using DALL-E)" class="wp-image-136893 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1ecr3-fUN3z5MYOxipKSV8A.png 1792w, https://towardsdatascience.com/wp-content/uploads/2024/01/1ecr3-fUN3z5MYOxipKSV8A-300x171.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1ecr3-fUN3z5MYOxipKSV8A-1024x585.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1ecr3-fUN3z5MYOxipKSV8A-768x439.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1ecr3-fUN3z5MYOxipKSV8A-1536x878.png 1536w" sizes="(max-width: 1792px) 100vw, 1792px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1ecr3-fUN3z5MYOxipKSV8A.png"/><figcaption class="wp-element-caption">Figure 1: We decoded the LLM decoder (image by the author using DALL-E)</figcaption></figure>
+<p class="wp-block-paragraph">As always, the code is available on our <a href="https://github.com/zaai-ai/large-language-models">GitHub</a>.</p>
+<h2 class="wp-block-heading">One Big While Loop</h2>
+<p class="wp-block-paragraph">After describing the inner workings of the encoder in transformer architecture in our previous <a href="https://medium.com/towards-data-science/decoding-llms-creating-transformer-encoders-and-multi-head-attention-layers-in-python-from-scratch-631429553ce8">article</a>, we shall see the next segment, the decoder part. When comparing the two parts of the transformer we believe it is instructive to emphasize the main similarities and differences. The attention mechanism is the core of both. Specifically, it occurs in two places at the decoder. They both have important modifications compared to the simplest version present at the encoder: masked multi-head attention and encoder-decoder multi-head attention. Talking about differences, we point out the recurrent aspect of the decoder contrasting with the linear encoder. The decoder is a big while loop.</p>
+<p class="wp-block-paragraph">The self-attention mechanism performs the computation of relations between words/tokens using a (scaled) inner product of vector representations Q and K of these tokens, that, upon training, capture the probability these words have to appear in the same sentence. These scalar products form a matrix of weights that multiply by another representation V of the same tokens. Hence, the vectors V are updated by the weights through simple matrix multiplication in such a way that every vector in the stack of V receives the information coming from every other vector in the stacks of Q and K. This encompasses the core idea coming from linguistics that "You shall know a word by the company it keeps" attributed to John Rupert Firth. More formally, we have:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f4" data-has-transparency="false" style="--dominant-color: #f4f4f4;" decoding="async" width="364" height="78" class="wp-image-498878 not-transparent" src="../Images/55f9e62f96e5b8ec0e93553b8a5061da.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1NIxzZ4YnrKobo7CQ7-AZpA.png 364w, https://towardsdatascience.com/wp-content/uploads/2024/01/1NIxzZ4YnrKobo7CQ7-AZpA-300x64.png 300w" sizes="(max-width: 364px) 100vw, 364px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1NIxzZ4YnrKobo7CQ7-AZpA.png"/></figure>
+<p class="wp-block-paragraph">But now, in the decoder part, we want the algorithm to create one token each time only considering the previous ones already generated. To make this work properly, we need to forbid the tokens from getting information from the right of the sentence. This is done by masking the matrix of weights so that it ends up being of triangular shape, having zeros for all its components above the diagonal. Thus, we write:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f4" data-has-transparency="false" style="--dominant-color: #f4f4f4;" loading="lazy" decoding="async" width="495" height="74" class="wp-image-498879 not-transparent" src="../Images/79f78feb0725084e098505b6ef1df4d4.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/19CgTE2BUMYN4YNnzbXuhTg.png 495w, https://towardsdatascience.com/wp-content/uploads/2024/01/19CgTE2BUMYN4YNnzbXuhTg-300x45.png 300w" sizes="auto, (max-width: 495px) 100vw, 495px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/19CgTE2BUMYN4YNnzbXuhTg.png"/></figure>
+<p class="wp-block-paragraph">where M is the mask matrix with components above the diagonal, which produces zeros under exponentiation in softmax. The stack of vectors V gets updated in such a way that the first in the V-stack gets information only from itself, the second gets information from itself and the previous one, and so on.</p>
+<p class="wp-block-paragraph">The other instance where the attention mechanism takes place in the decoder segment is the so-called encoder-decoder attention. The basic difference is that the Q vector is the output of the masked attention (after the residual connection) while K and V vectors come from the encoder part.</p>
+<p class="wp-block-paragraph">This gets clearer when we consider the main difference between the encoder and decoder parts of the transformer, as we mentioned before: the while-loop characteristic of the decoder.</p>
+<p class="wp-block-paragraph">The user does not control the input of the masked attention layer. Instead, it is constituted by the vectors previously generated in their own loop starting with a special token  and ending with another special token that indicates the end of the sentence: . There is a caveat that we need to cover here. If this process worked completely on its own, it would have no source of information from the user at all, and therefore, the task of translation would be impossible. So, the encoder-decoder attention bridges the embeddings K and V from the encoder, which carries the original information one wants to process, and the Q vectors, which are generated in the decoder loop.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e2e1df" data-has-transparency="true" style="--dominant-color: #e2e1df;" loading="lazy" decoding="async" width="535" height="803" class="wp-image-498880 has-transparency" src="../Images/4d6d95c81a873a256f00df02b54f45bc.png" alt="Figure 2: The Transformers architecture (source)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1vGeLxPDsEnOsX3WwQeC6hw.png 535w, https://towardsdatascience.com/wp-content/uploads/2024/01/1vGeLxPDsEnOsX3WwQeC6hw-200x300.png 200w" sizes="auto, (max-width: 535px) 100vw, 535px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1vGeLxPDsEnOsX3WwQeC6hw.png"/><figcaption class="wp-element-caption">Figure 2: The Transformers architecture (<a href="https://arxiv.org/abs/1706.03762">source</a>)</figcaption></figure>
+<p class="wp-block-paragraph">Also, it is worth noticing that it is here where one can capture the motivation for the names of these sets of vectors: the Q vectors generated in the loop work like true Queries (since they find a match for those tokens already generated in the loop) that are paired with the K (Key) vectors through scalar products and produce a result, the updated V (Value) vectors.</p>
+<h2 class="wp-block-heading">Follow the Numbers</h2>
+<p class="wp-block-paragraph">In the following, we consider the same sentence we used in our previous <a href="https://medium.com/towards-data-science/decoding-llms-creating-transformer-encoders-and-multi-head-attention-layers-in-python-from-scratch-631429553ce8">article</a>, now feeding the decoder to perform a translation task to the Portuguese language.</p>
+<p class="wp-block-paragraph">As we saw, the encoder takes the initial embedding X of the sentence ‘Today is sunday’. This time we use a 5-dimensional initial embedding (for reasons that will be clear soon):</p>
+<p class="wp-block-paragraph">‘Today’ – (1,0,0,0,0)</p>
+<p class="wp-block-paragraph">‘is’ – (0,1,0,0,0)</p>
+<p class="wp-block-paragraph">‘sunday’ – (0,0,1,0,0)</p>
+<p class="wp-block-paragraph">from a total of 4 tokens in our dictionary, which also have</p>
+<p class="wp-block-paragraph">‘saturday’ – (0,0,0,1,0).</p>
+<p class="wp-block-paragraph">So, the input of the encoder is:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f4" data-has-transparency="true" style="--dominant-color: #f4f4f4;" loading="lazy" decoding="async" width="219" height="100" class="wp-image-498881 has-transparency" src="../Images/df6b45ceca79a5558f9c998aea156dbd.png" alt="" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1GCdHeUq31QZhIJQVahv2hg.png"/></figure>
+<p class="wp-block-paragraph">X_e is mapped to the 3 sets of vectors, Q, K, and V, by means of matrix multiplication:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="false" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="353" height="49" class="wp-image-498882 not-transparent" src="../Images/53259a0781ea3e51785efe4440c760f1.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1h4c8MFmhCxUsq_u7e0_q6Q.png 353w, https://towardsdatascience.com/wp-content/uploads/2024/01/1h4c8MFmhCxUsq_u7e0_q6Q-300x42.png 300w" sizes="auto, (max-width: 353px) 100vw, 353px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1h4c8MFmhCxUsq_u7e0_q6Q.png"/></figure>
+<p class="wp-block-paragraph">where W matrices are randomly initiated and adjusted along training. Also, we added the subscript <em>e</em> for the encoder. Multi-head attention results in V_e^{updated}.</p>
+<p class="wp-block-paragraph">For the decoder part, we keep the stacks of vectors and V_e^{updated}:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f1f1" data-has-transparency="false" style="--dominant-color: #f1f1f1;" loading="lazy" decoding="async" width="509" height="197" class="wp-image-498883 not-transparent" src="../Images/a079071f2b5044392cdc17986ab85602.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1dRMsSTL4JwqdJEpO2JPOfQ.png 509w, https://towardsdatascience.com/wp-content/uploads/2024/01/1dRMsSTL4JwqdJEpO2JPOfQ-300x116.png 300w" sizes="auto, (max-width: 509px) 100vw, 509px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1dRMsSTL4JwqdJEpO2JPOfQ.png"/></figure>
+<p class="wp-block-paragraph">As we mentioned, the decoder works iteratively from a  token that we chose to be as follows:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eeeeee" data-has-transparency="false" style="--dominant-color: #eeeeee;" loading="lazy" decoding="async" width="326" height="39" class="wp-image-498884 not-transparent" src="../Images/74c3e047ab92af62eed50b5776fbd263.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1-D971VG1adtkOELuZIFLpg.png 326w, https://towardsdatascience.com/wp-content/uploads/2024/01/1-D971VG1adtkOELuZIFLpg-300x36.png 300w" sizes="auto, (max-width: 326px) 100vw, 326px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1-D971VG1adtkOELuZIFLpg.png"/></figure>
+<p class="wp-block-paragraph">This will be the input of the masked attention after positional encoding:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f4" data-has-transparency="false" style="--dominant-color: #f4f4f4;" loading="lazy" decoding="async" width="356" height="95" class="wp-image-498885 not-transparent" src="../Images/460e87d476dcb821fdb8d3c7914eae26.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1v1mjP1KQTutRUFBzb-stEw.png 356w, https://towardsdatascience.com/wp-content/uploads/2024/01/1v1mjP1KQTutRUFBzb-stEw-300x80.png 300w" sizes="auto, (max-width: 356px) 100vw, 356px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1v1mjP1KQTutRUFBzb-stEw.png"/></figure>
+<p class="wp-block-paragraph">In the masked attention sector, other 3 sets of vectors are generated, now named Q_m, K_m, and V_m, from 3 other matrices W^m made out of learnable parameters, randomly initiated:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f0f0f0" data-has-transparency="false" style="--dominant-color: #f0f0f0;" loading="lazy" decoding="async" width="496" height="458" class="wp-image-498886 not-transparent" src="../Images/463cb225e9a1e25d59a697af52534170.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1Q-SzRi02TlRgXzS2Pdb_3g.png 496w, https://towardsdatascience.com/wp-content/uploads/2024/01/1Q-SzRi02TlRgXzS2Pdb_3g-300x277.png 300w" sizes="auto, (max-width: 496px) 100vw, 496px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1Q-SzRi02TlRgXzS2Pdb_3g.png"/></figure>
+<p class="wp-block-paragraph">Which, results in the 3 vectors:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f6f6" data-has-transparency="false" style="--dominant-color: #f6f6f6;" loading="lazy" decoding="async" width="458" height="213" class="wp-image-498887 not-transparent" src="../Images/4cb97088e97976754ab21acdf29b9697.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/14ZH_Qc13q8F27nsTlXCvPw.png 458w, https://towardsdatascience.com/wp-content/uploads/2024/01/14ZH_Qc13q8F27nsTlXCvPw-300x140.png 300w" sizes="auto, (max-width: 458px) 100vw, 458px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/14ZH_Qc13q8F27nsTlXCvPw.png"/></figure>
+<p class="wp-block-paragraph">The attention score matrix is calculated. In this case, it happens to be just one number:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eeeeee" data-has-transparency="false" style="--dominant-color: #eeeeee;" loading="lazy" decoding="async" width="314" height="42" class="wp-image-498888 not-transparent" src="../Images/9a6f0a4b344def5b0ba66133ada28e33.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1j-n0qd_LkuK2UXwNtB_Zjg.png 314w, https://towardsdatascience.com/wp-content/uploads/2024/01/1j-n0qd_LkuK2UXwNtB_Zjg-300x40.png 300w" sizes="auto, (max-width: 314px) 100vw, 314px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1j-n0qd_LkuK2UXwNtB_Zjg.png"/></figure>
+<p class="wp-block-paragraph">It is then added to the masking matrix (which is just the number 0) and then scaled through division by the square root of the dimension of Q and K (in this case d_k=5):</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f1f1" data-has-transparency="false" style="--dominant-color: #f1f1f1;" loading="lazy" decoding="async" width="399" height="59" class="wp-image-498889 not-transparent" src="../Images/4fcd095578d8d538ed6eef35379bea3c.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1ceAGlAjYGU-wJFSGmseQAQ.png 399w, https://towardsdatascience.com/wp-content/uploads/2024/01/1ceAGlAjYGU-wJFSGmseQAQ-300x44.png 300w" sizes="auto, (max-width: 399px) 100vw, 399px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1ceAGlAjYGU-wJFSGmseQAQ.png"/></figure>
+<p class="wp-block-paragraph">For the first iteration, applying the softmax function always results in 1. This works as a weight for the V_m vector:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efefef" data-has-transparency="false" style="--dominant-color: #efefef;" loading="lazy" decoding="async" width="742" height="36" class="wp-image-498890 not-transparent" src="../Images/1271e5965bdc2b988c365669a8dcbd3c.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1LBJfYL1yOdvGcu9rpNHrjA.png 742w, https://towardsdatascience.com/wp-content/uploads/2024/01/1LBJfYL1yOdvGcu9rpNHrjA-300x15.png 300w" sizes="auto, (max-width: 742px) 100vw, 742px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1LBJfYL1yOdvGcu9rpNHrjA.png"/></figure>
+<p class="wp-block-paragraph">The result of this computation is one single vector V_e^{updated} that then undergoes residual connection:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="false" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="501" height="68" class="wp-image-498891 not-transparent" src="../Images/102c623c8c17e53cd3286be9fdc978d2.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/16tahiJkqISc4eGYuh0GZxQ.png 501w, https://towardsdatascience.com/wp-content/uploads/2024/01/16tahiJkqISc4eGYuh0GZxQ-300x41.png 300w" sizes="auto, (max-width: 501px) 100vw, 501px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/16tahiJkqISc4eGYuh0GZxQ.png"/></figure>
+<p class="wp-block-paragraph">We can implement it using Python using only NumPy in the following way:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class One_Head_Masked_Attention:
+    def __init__(self, d_model, d_k, d_v):
+        self.d_model = d_model
+        self.W_mat = W_matrices(self.d_model, d_k, d_v)
+
+    def compute_QKV(self, X):
+        self.Q = np.matmul(X, self.W_mat.W_Q)
+        self.K = np.matmul(X, self.W_mat.W_K)
+        self.V = np.matmul(X, self.W_mat.W_V)
+
+    def print_QKV(self):
+        print('Q : n', self.Q)
+        print('K : n', self.K)
+        print('V : n', self.V)
+
+    def compute_1_head_masked_attention(self):
+        Attention_scores = np.matmul(self.Q, np.transpose(self.K)) 
+        # print('Attention_scores before normalization : n', Attention_scores)
+
+        if Attention_scores.ndim &gt; 1:
+            M = np.zeros(Attention_scores.shape)
+            for i in range(Attention_scores.shape[0]):
+                for j in range(i+1, Attention_scores.shape[1]):
+                    M[i,j] = -np.inf
+        else:
+            M = 0
+
+        Attention_scores += M
+        # print('Attention_scores after masking : n', Attention_scores)
+        Attention_scores = Attention_scores / np.sqrt(self.d_model) 
+        # print('Attention scores after Renormalization: n ', Attention_scores)
+
+        if Attention_scores.ndim &gt; 2:
+            Softmax_Attention_Matrix = np.apply_along_axis(lambda x: np.exp(x) / np.sum(np.exp(x)), 1, Attention_scores)
+        else: 
+            Softmax_Attention_Matrix = np.exp(Attention_scores) / np.sum(np.exp(Attention_scores))
+
+        # print('result after softmax: n', Softmax_Attention_Matrix)
+        if Attention_scores.ndim &gt; 1:
+            if Softmax_Attention_Matrix.shape[1] != self.V.shape[0]:
+                raise ValueError("Incompatible shapes!")
+            result = np.matmul(Softmax_Attention_Matrix, self.V)
+        else: 
+            result = Softmax_Attention_Matrix * self.V
+            # result = np.matmul(Softmax_Attention_Matrix, self.V)
+        # print('softmax result multiplied by V: n', result)
+
+        return result
+
+    def backpropagate(self):
+        # do smth to update W_mat
+        pass
+
+class Multi_Head_Masked_Attention:
+
+    def __init__(self, n_heads, d_model, d_k, d_v):
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.d_k = d_k
+        self.d_v = d_v
+        self.d_concat = self.d_v*self.n_heads
+        self.W_0 = np.random.uniform(-1, 1, size=(self.d_concat, self.d_v))
+        self.heads = []
+        i = 0
+        while i &lt; self.n_heads:
+            self.heads.append(One_Head_Masked_Attention(d_model=d_model, d_k=d_k , d_v=d_v ))
+            i += 1
+
+    def print_W_0(self):
+        print('W_0 : n', self.W_0)
+
+    def print_QKV_each_head(self):
+        i = 0
+        while i &lt; self.n_heads:
+            print(f'Head {i}: n')
+            self.heads[i].print_QKV()
+            i += 1
+
+    def print_W_matrices_each_head(self):
+        i = 0
+        while i &lt; self.n_heads:
+            print(f'Head {i}: n')
+            self.heads[i].W_mat.print_W_matrices()
+            i += 1
+
+    def compute(self, X):
+        self.heads_results = []
+        for head in self.heads:
+            head.compute_QKV(X)
+            self.heads_results.append(head.compute_1_head_masked_attention())
+        if X.ndim &gt; 1:
+            multi_head_results = np.concatenate(self.heads_results, axis=1)
+            V_updated = np.matmul(multi_head_results, self.W_0)
+        else:
+            multi_head_results = np.concatenate(self.heads_results, axis=0)
+            print('Dimension of multihead_results:', multi_head_results.shape)
+            print('Dimension of W_0:', self.W_0.shape)
+            V_updated = np.matmul(multi_head_results, self.W_0)
+        return V_updated
+
+    def back_propagate(self):
+        # backpropagate W_0
+        # call _backprop for each head
+        pass</code></pre>
+<p class="wp-block-paragraph">Now, we are ready to tackle the next section, the encoder-decoder attention:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="false" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="687" height="64" class="wp-image-498892 not-transparent" src="../Images/62130a3f6616fcb14f88d73ac786b6d6.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1WdRJnVW6P4VbhrXvuKZwYg.png 687w, https://towardsdatascience.com/wp-content/uploads/2024/01/1WdRJnVW6P4VbhrXvuKZwYg-300x28.png 300w" sizes="auto, (max-width: 687px) 100vw, 687px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1WdRJnVW6P4VbhrXvuKZwYg.png"/></figure>
+<p class="wp-block-paragraph">Again, we start computing the attention scores, which now form a 1×3 matrix:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="false" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="819" height="171" class="wp-image-498893 not-transparent" src="../Images/889f4edd4a27febbebff5f1c2a44e7d6.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/16soC662NGYoJ1jGbrjuMSw.png 819w, https://towardsdatascience.com/wp-content/uploads/2024/01/16soC662NGYoJ1jGbrjuMSw-300x63.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/16soC662NGYoJ1jGbrjuMSw-768x160.png 768w" sizes="auto, (max-width: 819px) 100vw, 819px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/16soC662NGYoJ1jGbrjuMSw.png"/></figure>
+<p class="wp-block-paragraph">We apply the scaling and softmax:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="false" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="642" height="107" class="wp-image-498894 not-transparent" src="../Images/587ee52f5c1be83ae3fca97d1d19b2c3.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1WlwHIL8X8OFI2_KVtDS7Sg.png 642w, https://towardsdatascience.com/wp-content/uploads/2024/01/1WlwHIL8X8OFI2_KVtDS7Sg-300x50.png 300w" sizes="auto, (max-width: 642px) 100vw, 642px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1WlwHIL8X8OFI2_KVtDS7Sg.png"/></figure>
+<p class="wp-block-paragraph">And finally, we get the updated V-vector V*:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efefef" data-has-transparency="false" style="--dominant-color: #efefef;" loading="lazy" decoding="async" width="441" height="75" class="wp-image-498895 not-transparent" src="../Images/2a80d3d12762a5136c62d233228a3997.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/14CvPN5O10VXm5quQMgWfLA.png 441w, https://towardsdatascience.com/wp-content/uploads/2024/01/14CvPN5O10VXm5quQMgWfLA-300x51.png 300w" sizes="auto, (max-width: 441px) 100vw, 441px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/14CvPN5O10VXm5quQMgWfLA.png"/></figure>
+<p class="wp-block-paragraph">Once again, we can implement the above using NumPy:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class One_Head_Encoder_Decoder_Attention:
+    def __init__(self, d_k):
+        self.d_k = d_k
+
+  def print_QKV(self):
+          print('Q : n', self.Q)
+          print('K : n', self.K)
+          print('V : n', self.V)
+
+  def compute_1_head_attention(self, Q, K, V):
+      self.Q = Q #from masked attention in decoder
+      self.K = K #from encoder
+      self.V = V #final result from encoder
+
+      Attention_scores = np.matmul(self.Q, np.transpose(self.K)) 
+      # print('Attention_scores before normalization : n', Attention_scores)
+
+      Attention_scores = Attention_scores / np.sqrt(self.d_k) 
+      # print('Attention scores after Renormalization: n ', Attention_scores)
+
+      Softmax_Attention_Matrix = np.exp(Attention_scores - np.max(Attention_scores, axis=-1, keepdims=True))
+      Softmax_Attention_Matrix /= np.sum(Softmax_Attention_Matrix, axis=-1, keepdims=True)
+      # print('result after softmax: n', Softmax_Attention_Matrix)
+
+      if Softmax_Attention_Matrix.ndim &gt; 1:
+          if Softmax_Attention_Matrix.shape[1] != self.V.shape[0]:
+              raise ValueError("Incompatible shapes!")
+      result = np.matmul(Softmax_Attention_Matrix, self.V)
+
+      return result</code></pre>
+<p class="wp-block-paragraph">This last step provides the information associated with the semantic relations in the sentence "Today is Sunday" with the decoder loop. The result V* undergoes another instance of residual connection.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f6f6" data-has-transparency="false" style="--dominant-color: #f6f6f6;" loading="lazy" decoding="async" width="425" height="76" class="wp-image-498896 not-transparent" src="../Images/62938cc5f11372bf33b054910e683981.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/14zPRXm2PSzaPSGWllO17Rw.png 425w, https://towardsdatascience.com/wp-content/uploads/2024/01/14zPRXm2PSzaPSGWllO17Rw-300x54.png 300w" sizes="auto, (max-width: 425px) 100vw, 425px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/14zPRXm2PSzaPSGWllO17Rw.png"/></figure>
+<p class="wp-block-paragraph">The next segment is the final feed-forward network (FFN). The original paper is made out of 2 matrices of learnable parameters. It is then followed by another instance of softmax that maps to a probability distribution in a space where the identification of tokens in Portuguese takes place through one-hot encoding. This means that if the result of softmax(FFN(RC)) is</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efefef" data-has-transparency="false" style="--dominant-color: #efefef;" loading="lazy" decoding="async" width="533" height="43" class="wp-image-498897 not-transparent" src="../Images/840004986df14f3b32985385c2faba05.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1M-R776pBBdUngSjTOw8IMQ.png 533w, https://towardsdatascience.com/wp-content/uploads/2024/01/1M-R776pBBdUngSjTOw8IMQ-300x24.png 300w" sizes="auto, (max-width: 533px) 100vw, 533px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1M-R776pBBdUngSjTOw8IMQ.png"/></figure>
+<p class="wp-block-paragraph">then, the associated token will be:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="true" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="295" height="43" class="wp-image-498898 has-transparency" src="../Images/615e2252598eec3bdf0a905643fd3532.png" alt="" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1ZUfbIbzTVFHEnSdk8y1Jaw.png"/></figure>
+<p class="wp-block-paragraph">Using the Portuguese vocabulary, we would get:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-php">vocabulary = {  'Hoje': np.array([1,0,0,0,0]),
+                'é': np.array([0,1,0,0,0]),
+                'domingo': np.array([0,0,1,0,0]),
+                'sábado': np.array([0,0,0,1,0]),
+                'EOS': np.array([0,0,0,0,1]),
+                'START' : np.array([0.2,0.2,0.2,0.2,0.2]) 
+                }</code></pre>
+<p class="wp-block-paragraph">Thus, our token is the following:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efefef" data-has-transparency="true" style="--dominant-color: #efefef;" loading="lazy" decoding="async" width="235" height="41" class="wp-image-498899 has-transparency" src="../Images/c9544e9b8f2f54425ad3cb30c19af677.png" alt="" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1gALhubWp31tnp3SjCvWxMA.png"/></figure>
+<p class="wp-block-paragraph">Considering the sentence in our example, the expected result would be ‘Hoje’ (the translation of ‘Today’ to Portuguese). Recall that we did not train our model yet (there is no backpropagation).</p>
+<p class="wp-block-paragraph">This is the end of the decoder loop. Now the output is used to feed the loop again appending the previous X =  with the vector associated with ‘sábado’, say (0,0,0,1,0), in the Portuguese embedding space.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="true" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="289" height="61" class="wp-image-498900 has-transparency" src="../Images/bf184fbc40084a9a63012d0522a6ac56.png" alt="" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1msRoOn7PLzF0u6pcCJdqPQ.png"/></figure>
+<p class="wp-block-paragraph">Notice that two tokens will be generated in this next round instead of one. This number is added by one at each iteration and the model goes on appending the last generated token to the previous until a token is identified with .</p>
+<h2 class="wp-block-heading">Zooming in the Masked Attention Layer</h2>
+<p class="wp-block-paragraph">To better understand the masked attention, it is instructive to look at what happens when the matrix size is a bit bigger than just one number. We take the third step considering that at the first two, the following tokens were generated:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f0f0f0" data-has-transparency="false" style="--dominant-color: #f0f0f0;" loading="lazy" decoding="async" width="379" height="70" class="wp-image-498901 not-transparent" src="../Images/db7cc5fdd00fd0666a935f782900fc13.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1azOS04Lz2hBX9kozYmOZvA.png 379w, https://towardsdatascience.com/wp-content/uploads/2024/01/1azOS04Lz2hBX9kozYmOZvA-300x55.png 300w" sizes="auto, (max-width: 379px) 100vw, 379px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1azOS04Lz2hBX9kozYmOZvA.png"/></figure>
+<p class="wp-block-paragraph">This means that now, the input of the masked attention sector is made out of the stacking of them with older ones at the top and later ones at the bottom of the stack (since we chose to work with -inf above the diagonal in the mask matrix) starting with the  token:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f6f6" data-has-transparency="false" style="--dominant-color: #f6f6f6;" loading="lazy" decoding="async" width="315" height="105" class="wp-image-498902 not-transparent" src="../Images/a88711d72990421141139d7eb978c5bf.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1P5k1v_VcRgPCecIV53t5FA.png 315w, https://towardsdatascience.com/wp-content/uploads/2024/01/1P5k1v_VcRgPCecIV53t5FA-300x100.png 300w" sizes="auto, (max-width: 315px) 100vw, 315px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1P5k1v_VcRgPCecIV53t5FA.png"/></figure>
+<p class="wp-block-paragraph">This goes through positional encoding,</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ebebeb" data-has-transparency="false" style="--dominant-color: #ebebeb;" loading="lazy" decoding="async" width="972" height="107" class="wp-image-498903 not-transparent" src="../Images/5af8d515f9e253bc98a0a6d12a94d964.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1ov_Y3O_E7f41HKuEdlj1Wg.png 972w, https://towardsdatascience.com/wp-content/uploads/2024/01/1ov_Y3O_E7f41HKuEdlj1Wg-300x33.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1ov_Y3O_E7f41HKuEdlj1Wg-768x85.png 768w" sizes="auto, (max-width: 972px) 100vw, 972px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1ov_Y3O_E7f41HKuEdlj1Wg.png"/></figure>
+<p class="wp-block-paragraph">and results into the Q, K, and V stacks:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f1f1" data-has-transparency="false" style="--dominant-color: #f1f1f1;" loading="lazy" decoding="async" width="480" height="304" class="wp-image-498904 not-transparent" src="../Images/5025d7c7e1655a0ed31737def2058783.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1TCMrHm4PoKVJwZZChh9QdA.png 480w, https://towardsdatascience.com/wp-content/uploads/2024/01/1TCMrHm4PoKVJwZZChh9QdA-300x190.png 300w" sizes="auto, (max-width: 480px) 100vw, 480px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1TCMrHm4PoKVJwZZChh9QdA.png"/></figure>
+<p class="wp-block-paragraph">The attention score matrix is:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f2" data-has-transparency="false" style="--dominant-color: #f2f2f2;" loading="lazy" decoding="async" width="398" height="108" class="wp-image-498905 not-transparent" src="../Images/a31951345d38eed416c1805f765c961b.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1rzZolROwz9avYP71hUwcrA.png 398w, https://towardsdatascience.com/wp-content/uploads/2024/01/1rzZolROwz9avYP71hUwcrA-300x81.png 300w" sizes="auto, (max-width: 398px) 100vw, 398px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1rzZolROwz9avYP71hUwcrA.png"/></figure>
+<p class="wp-block-paragraph">and the mask M matrix is:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f2" data-has-transparency="false" style="--dominant-color: #f2f2f2;" loading="lazy" decoding="async" width="398" height="108" class="wp-image-498905 not-transparent" src="../Images/a31951345d38eed416c1805f765c961b.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1rzZolROwz9avYP71hUwcrA.png 398w, https://towardsdatascience.com/wp-content/uploads/2024/01/1rzZolROwz9avYP71hUwcrA-300x81.png 300w" sizes="auto, (max-width: 398px) 100vw, 398px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1rzZolROwz9avYP71hUwcrA.png"/></figure>
+<p class="wp-block-paragraph">The sum of them is:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="false" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="464" height="119" class="wp-image-498906 not-transparent" src="../Images/d5a780310a0accfb52c12384f7d4280e.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1XKLrAEDybHQ0V-bRJXznxw.png 464w, https://towardsdatascience.com/wp-content/uploads/2024/01/1XKLrAEDybHQ0V-bRJXznxw-300x77.png 300w" sizes="auto, (max-width: 464px) 100vw, 464px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1XKLrAEDybHQ0V-bRJXznxw.png"/></figure>
+<p class="wp-block-paragraph">which after scaling assumes the following form:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="false" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="542" height="91" class="wp-image-498907 not-transparent" src="../Images/78c11be8b3124e4cb0d1e364ca086c38.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1jpE3SvFFMBqZJ-Z22koGVw.png 542w, https://towardsdatascience.com/wp-content/uploads/2024/01/1jpE3SvFFMBqZJ-Z22koGVw-300x50.png 300w" sizes="auto, (max-width: 542px) 100vw, 542px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1jpE3SvFFMBqZJ-Z22koGVw.png"/></figure>
+<p class="wp-block-paragraph">and now goes through softmax:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f5f5" data-has-transparency="false" style="--dominant-color: #f5f5f5;" loading="lazy" decoding="async" width="625" height="98" class="wp-image-498908 not-transparent" src="../Images/cc97f9c7ee8384cff1cb8512ebdcebcd.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1zab8SzTO_pDxmlgQRKOv6Q.png 625w, https://towardsdatascience.com/wp-content/uploads/2024/01/1zab8SzTO_pDxmlgQRKOv6Q-300x47.png 300w" sizes="auto, (max-width: 625px) 100vw, 625px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1zab8SzTO_pDxmlgQRKOv6Q.png"/></figure>
+<p class="wp-block-paragraph">We finally multiply it by the V-vectors to get the V³_updated:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eeeeee" data-has-transparency="false" style="--dominant-color: #eeeeee;" loading="lazy" decoding="async" width="462" height="90" class="wp-image-498909 not-transparent" src="../Images/1192ade3fed45c47155212726d61fc41.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1KLrSg-a_R35f8bS-pBYqmA.png 462w, https://towardsdatascience.com/wp-content/uploads/2024/01/1KLrSg-a_R35f8bS-pBYqmA-300x58.png 300w" sizes="auto, (max-width: 462px) 100vw, 462px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1KLrSg-a_R35f8bS-pBYqmA.png"/></figure>
+<p class="wp-block-paragraph">Here, we can see that the first vector/row didn’t change. Recall that it results from multiplying the first row of softmax(Scaled_Masked_Attention_Scores)³ by all the columns in the V stack. But since this row has zeros for all components other than the first component where it is 1, this first vector in the stack gets contribution coming only from itself multiplied by a weight equal to 1.</p>
+<p class="wp-block-paragraph">The second updated vector gets contributions from the first and second vectors with weights summing up to 1. Analogously, the third updated V-vector gets weighted contributions from itself and the two previous vectors in the V-stack.</p>
+<p class="wp-block-paragraph">We stress the importance of applying the softmax function separately in each row of the masked attention-scaled scores to distribute the weights properly.</p>
+<p class="wp-block-paragraph">We can run the complete process for 10 iterations or until we find an EOS token:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-php">ENDCOLOR = '</code></pre>    
+</body>
+</html>

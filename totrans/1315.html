@@ -1,0 +1,266 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>You Didn’t Conduct an A/B Test. You Can Still Simulate One Retrospectively.</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>You Didn’t Conduct an A/B Test. You Can Still Simulate One Retrospectively.</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/you-didnt-conduct-an-a-b-test-you-can-still-simulate-one-retrospectively-21a2dd60f88f">https://towardsdatascience.com/you-didnt-conduct-an-a-b-test-you-can-still-simulate-one-retrospectively-21a2dd60f88f</a></blockquote>
+<p class="wp-block-paragraph">by <a href="None">Tomas Jancovic (It’s AI Thomas)</a>
+Sunday, 28 Jul 2024 (updated 3 Aug 2024)</p>
+<p class="wp-block-paragraph"/>
+<p class="wp-block-paragraph">We’ve all been there.</p>
+<p class="wp-block-paragraph">Skipping an A/B test even though we knew it was the best way to see if a change had an impact.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Fortunately, you can still conduct a so-called quasi-experiment by creating a synthetic control group as a baseline for your already-implemented treatment.</p></blockquote>
+<p class="wp-block-paragraph"><a href="https://web.stanford.edu/~jhain/Paper/AJPS2015a.pdf">In 2015, researchers from Harvard and Stanford</a> successfully used the synthetic control method to estimate the economic impact of the 1990 German reunification on West Germany.</p>
+<p class="wp-block-paragraph">However, this got me thinking – could a similar approach be used for a business context? – Yes.</p>
+<p class="wp-block-paragraph"><a href="https://static.googleusercontent.com/media/research.google.com/en//pubs/archive/41854.pdf">Google Inc. researchers have used</a> a similar technique by applying Bayesian models to create a synthetic control group, predicting what market responses would have been WITHOUT their advertising campaigns.</p>
+<p class="wp-block-paragraph">So let’s evaluate how the synthetic control groups performs in another interesting business scenario – pricing.</p>
+<p class="wp-block-paragraph">After reading this article, you’ll know:</p>
+<ul class="wp-block-list">
+<li>What a synthetic control method is.</li>
+<li>What are the requirements for the dataset.</li>
+<li>How to model a high-quality synthetic control group.</li>
+<li>How to visualize the results of your synthetic experiment.</li>
+<li>How to infer whether there is a "lift" from your intervention.</li>
+<li>How to stress-test your results with placebos.</li>
+</ul>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">What is a synthetic control method?</h2>
+<p class="wp-block-paragraph">A synthetic control method is a statistical technique used to evaluate the effect of an intervention or treatment in cases where A/B tests aren’t possible (or you simply did not perform them but implemented the change already).</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>We do so by estimating what would have happened if the intervention HAD NOT occurred. We essentially create a fake (but high quality) control group for our RCT experiment and see how the treatment helped lifting/not lifting the main variable of interest compared to this made-up control group. The algorithm creates a synthetic control group by finding a weighted average of control units that closely matches the treated unit in terms of other variables (columns) BEFORE the treatment.</p></blockquote>
+<p class="wp-block-paragraph">This method is useful for understanding what effect a specific action (like a new marketing campaign or new pricing) has had on a particular outcome (like your customer base or sales).</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Synthetic control group example with a dataset.</h2>
+<p class="wp-block-paragraph">In this article, I will show you how to use synthetic groups for a hypothetical B2B business.</p>
+<h3 class="wp-block-heading">B2B case study example.</h3>
+<p class="wp-block-paragraph">The chief commercial officer (CCO) of a B2B manufacturing business recently changed the pricing and adapted a new pricing strategy for just one of their customers, Company_1, starting from January 2024.</p>
+<p class="wp-block-paragraph">This business sells materials to other companies, and the monthly revenue from each customer varies based on their needs.</p>
+<p class="wp-block-paragraph">Now, more than 4 months later, the CCO wants to know if the new pricing strategy for Company_1 should be gradually implemented for all other customers to increase the overall monthly revenue.</p>
+<p class="wp-block-paragraph">However, back in time, the CCO couldn’t perform an A/B test due to several reasons:</p>
+<ul class="wp-block-list">
+<li>lack of funds as it was not planned and accounted in the budget,</li>
+<li>absence of the necessary software to conduct the test on-site,</li>
+<li>insufficient knowledge on how to properly carry out an A/B test.</li>
+</ul>
+<p class="wp-block-paragraph">To bring the mentioned case study about our B2B manufactiring business to life, we simulate a dataset example:</p>
+<p class="wp-block-paragraph"/>
+<p class="wp-block-paragraph">And here is a better look at how the <code>company</code>, <code>date</code>, and <code>month_num</code> columns are sorted:</p>
+<p class="wp-block-paragraph"/>
+<p class="wp-block-paragraph">The structure of the dataset is as follows:</p>
+<ul class="wp-block-list">
+<li>there are <em><strong>5 different variables</strong></em> (columns)</li>
+<li>there are <em><strong>320 observations</strong></em> (rows)</li>
+<li><em><strong>company</strong></em> = the name of the customer</li>
+<li><em><strong>date</strong></em> = the date (month) when the company was a customer</li>
+<li>_<strong>sales_revenue</strong>_ = the total revenue generated from the customer in that specific month</li>
+<li>_<strong>company_size</strong>_ = the number of employees</li>
+<li>_<strong>month_num</strong>_ = the numerical value of the month</li>
+</ul>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>The algorithm requires numerical values for the time series. In this example, you pay monthly for the raw materials you purchase from the company. However, you can also pay yearly. Then, you would only need one column for the date, called "year". As years are numerical (integers), it will work with the synthetic control group algorithm. However, here, I show you a more complicated scenario where the customer pays monthly.</p></blockquote>
+<p class="wp-block-paragraph">You can simulate the same made-up dataset with the code below:</p>
+<pre class="wp-block-code"><code>import pandas as pd
+import numpy as np
+
+np.random.seed(3)
+
+num_companies = 20
+months = pd.date_range(start='2023-01-01', end='2024-04-01', freq='MS')
+num_months = len(months)
+
+companies = np.repeat([f"Company_{i}" for i in range(1, num_companies + 1)], num_months)
+months = np.tile(months, num_companies)
+
+company_sizes = np.random.randint(50, 1000, num_companies)
+company_sizes = np.repeat(company_sizes, num_months)
+
+subscription_revenue = np.random.normal(8000, 2000, num_companies * num_months)
+
+df = pd.DataFrame({
+    'company': companies,
+    'date': months,
+    'subscription_revenue': subscription_revenue,
+    'company_size': company_sizes
+})
+
+treatment_start = pd.to_datetime('2024-01-01')
+df.loc[(df['company'] == 'Company_1') &amp;amp; (df['date'] &amp;gt;= treatment_start), 'subscription_revenue'] += 5000  # Treatment effect
+
+df['month_num'] = df.groupby('company').cumcount() + 1
+
+treatment_period = df[df['date'] == treatment_start]['month_num'].values[0]
+
+df</code></pre>
+<p class="wp-block-paragraph">There are some requirements for the dataset when using the <em>SyntheticControlMethods</em> library in Python:</p>
+<ol class="wp-block-list">
+<li>All variables should be numerical, except for the unit identifier, which can be categorical. In this case, the unit identifier is <code>company</code>.</li>
+<li>The dataset must be sorted by the unit identifier (<code>company</code>) and then by time (<code>month_num</code>) – this can also just be a year column as I have mentioned before, as the year will be automatically an integer.</li>
+<li>Only one unit identifier should be used, preferably in the form of a string with the unit name. For this analysis, use the <code>company</code> column as the unit identifier. Avoid using multiple unit identifiers. If necessary, exclude additional identifiers by dropping the column from the dataframe or using the <code>exclude_columns</code> argument when calling <code>Synth()</code>.</li>
+<li>The dataset must contain one treated unit and multiple control units (in our case, multiple companies). The algorithm will attempt to find a weighted average of these control units (companies) that most closely resembles the treated unit in terms of other variables (columns) and outcome in the pre-treatment period.</li>
+<li>Make sure there are no missing values for the outcome variable (<code>subscription_revenue</code>). The synthetic control method uses the entire outcome timeseries, and thus does not accept missing values. <strong>TIP:</strong> Handle missing outcome data by imputation (averages/medians) or by dropping the units.</li>
+</ol>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Modeling your synthetic group.</h2>
+<p class="wp-block-paragraph">The CCO has changed the pricing for one of the customer (Customer_1).</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>To understand the impact of this change, we need to simulate a synthetic control group that mimics what would have happened if the pricing change HAD NOT been implemented for Customer_1.</p></blockquote>
+<p class="wp-block-paragraph">We can do that by using the <em><a href="https://pypi.org/project/SyntheticControlMethods/">SyntheticControlMethods</a></em> library, importing the <em>Synth</em> class/function, and __ running the following code:</p>
+<pre class="wp-block-code"><code>from SyntheticControlMethods import Synth
+
+sc = Synth(dataset = df,
+           outcome_var = "sales_revenue",
+           id_var = "company",
+           time_var = "month_num",
+           treatment_period = 13, #the first month of the treatment
+           treated_unit = "Company_1",
+           n_optim=30,
+           pen=0,
+           exclude_columns = "date")
+</code></pre>
+<p class="wp-block-paragraph">Where:</p>
+<ul class="wp-block-list">
+<li><em><strong>dataset</strong></em> = pandas data frame containing the dataset.</li>
+<li>_<strong>outcome_var</strong>_ = name of outcome column in data.</li>
+<li>_<strong>id_var</strong>_ = name of unit indicator column in data, e.g. which column contains the other examples of the customers.</li>
+<li>_<strong>time_var</strong>_ = name of time column in data, e.g. "year"</li>
+<li>_<strong>treatment_period</strong>_ = time of first observation after the treatment took place, i.e. first observation affected by the treatment effect for the specific customer.</li>
+<li>_<strong>treated_unit</strong>_ = name of the unit that recieved treatment, e.g. the specific customer "Customer_1".</li>
+<li>_<strong>n_optim</strong>_ = defaults to 10, number of different initialization values for which the optimization is run (higher number means longer runtime, but a higher chance of a globally optimal solution).</li>
+<li><em><strong>pen</strong></em> = defaults to 0, penalization coefficient that controls the importance of minimizing differences between individual control units and the treated unit (higher values give more weight to these pairwise differences).</li>
+<li>_<strong>exclude_columns</strong>_ = columns in the df that are not needed for the analysis (in this case, we have to exclude date, as it’s not an integer, as we have only used that column to calculate our time integer variable month_num).</li>
+</ul>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>The ML algorithm will find the optimal weights (all together equaling 1) for each of the customer, their features and historical data to model a synthetic control group that we will be able to retrospectively use as our baseline comparison for the A/B quasi-experiment.</p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Visualizing the results of your synthetic control method.</h2>
+<p class="wp-block-paragraph">To visualize the results, we will show how the sales revenue from the synthetic company we have just modeled compares to the sales revenue from the real company over time.</p>
+<p class="wp-block-paragraph">We can do that by running the following code:</p>
+<pre class="wp-block-code"><code>sc.plot(["original", "pointwise", "cumulative"], 
+        treated_label="Company_1", 
+        synth_label="Synthetic Company_1", 
+        treatment_label="New Pricing Strategy")</code></pre>
+<p class="wp-block-paragraph">Where:</p>
+<ul class="wp-block-list">
+<li><strong><em>["original", "pointwise", "cumulative"]</em></strong> = the list of three charts we want to create when we use the synthetic control method.</li>
+<li>_<strong>treated_label</strong>_ = the label on the chart you want the treated variable to be named as.</li>
+<li>_<strong>synth_label</strong>_ = the label on the chart you want the synthetic (modeled) variable to be named as.</li>
+<li>_<strong>treatment_label</strong>_ = the label on the chart with the arrow pointing at when the treatment happened.</li>
+</ul>
+<p class="wp-block-paragraph">After running the code, we will get one plot that includes three subplots showing the results of the synthetic control experiment:</p>
+<p class="wp-block-paragraph"/>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Just a note: You see that the new pricing strategy in the chart is indicated from the month 12, even though in our model, we specified the treatment_period = 13. This is because the treatment_period parameter in the model is the time of the FIRST full observation after the treatment took place, i.e. first observation affected by the treatment effect for the specific customer (that’s why on the chart it’s shifted back by one unit, as the treatment had been set to have its first full impact in the 13th month).</p></blockquote>
+<h2 class="wp-block-heading">Three types of charts for visualizing the results of the synthetic control analysis.</h2>
+<p class="wp-block-paragraph">Let’s explain very simply what these three charts show.</p>
+<h3 class="wp-block-heading"><strong>a) Original chart.</strong></h3>
+<p class="wp-block-paragraph"/>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>This chart shows the actual sales revenue for the Company_1 (blue line) and what the machine learning algorithm predicted the sales revenue would be WITHOUT the new pricing strategy (red dashed line).</p></blockquote>
+<p class="wp-block-paragraph"/>
+<p class="wp-block-paragraph">If after the treatment, the actual revenue is consistently higher than the synthetic one, the new pricing strategy shows a positive improvement in revenue.</p>
+<p class="wp-block-paragraph">Notice how the synthetic group (red dashed line) remains consistent after the treatment happens in the 12th month – this is what you would want to see.</p>
+<h3 class="wp-block-heading"><strong>b) Pointwise chart.</strong></h3>
+<p class="wp-block-paragraph"/>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>This chart shows the differences in sales revenue at each moment in time for the Company_1 (blue line) RELATIVE to the synthetic control group (red dashed line). The red synthetic group line is a constant of a 0 because relative to itself: Y_predicted – Y_predicted = 0.</p></blockquote>
+<p class="wp-block-paragraph"/>
+<p class="wp-block-paragraph">If the difference is above 0, it shows a positive improvement in revenue after the treatment.</p>
+<h3 class="wp-block-heading"><strong>c) Cumulative chart.</strong></h3>
+<p class="wp-block-paragraph"/>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>This chart adds up all the differences in sales revenue over time for the Company_1 (blue line) RELATIVE to the synthetic control group (red dashed line). The red synthetic group line is a constant of a 0 because relative to itself: ∑ (Y_predicted – Y_predicted) = 0.</p></blockquote>
+<p class="wp-block-paragraph"/>
+<p class="wp-block-paragraph">If the difference is positive and it accumulates towards a higher positive value, it shows a consistent positive improvement after the treatment.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Printing out weights and RMSPE.</h2>
+<p class="wp-block-paragraph">The machine learning algorithm modeled the synthetic group successfully by using different weights of the combined factors for each company.</p>
+<p class="wp-block-paragraph">If you want to see what companies the algorithm used to modeled your synthetic control group, you can print out the weights with the following code:</p>
+<pre class="wp-block-code"><code>print(sc.original_data.weight_df)</code></pre>
+<p class="wp-block-paragraph">You will then be able to see the exact weights that were used:</p>
+<p class="wp-block-paragraph"/>
+<p class="wp-block-paragraph">The results will show you the names of the companies (which could also be a supplier, store, country, region, competitor, partner) and how much of their variables, including other columns and historical data, were used to create your synthetic group.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>In this case, we can see that company_3, company_5, and company_13 were used because the machine learning algorithm found the biggest similarities between these companies and your main company, company_1, which you are evaluating. Remember that if you sum up all the weights that the ML algorithm used, you always get 1.</p></blockquote>
+<p class="wp-block-paragraph">However, if we change the argument called "pen" to penalize larger deviations in the matching process, we will see how the machine learning algorithm adapts and now chooses different weights.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>This "pen" argument is used to control the penalty for discrepancies between the treated unit and the synthetic control. By increasing this penalty, the algorithm is "forced" to select companies whose data more closely matches the historical data of your main company, company_1. This adjustment may result in either a) selecting different companies or b) altering the contribution of existing ones to better fit the desired criteria. Playing with this "pen" parameter is where you are creating a high-quality synthetic conrol group. However, you can also set pen = "auto", and the algorithm will find the most optimal penalization for your model.</p></blockquote>
+<p class="wp-block-paragraph"/>
+<p class="wp-block-paragraph">After running the synthetic model once again, but now with pen = "auto", we can see that the machine learning algorithm chooses only 2 companies out of 20 to model the synthetic group.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>In general, you should always include at least some penalization in your control group model because it helps prevent overfitting. It simply ensures that the synthetic control group is not too closely matched to the treated unit by minimizing large deviations, which makes the results more robust and reliable.</p></blockquote>
+<p class="wp-block-paragraph">Along with the weights, we can also print out the Root Mean Squared Prediction Error (RMSPE) for both, pre and post treatment, and calculate the post/pre RMSPE ratio.</p>
+<p class="wp-block-paragraph">We can do that with the following code:</p>
+<pre class="wp-block-code"><code>print(sc.original_data.rmspe_df)</code></pre>
+<p class="wp-block-paragraph">We then get these results:</p>
+<p class="wp-block-paragraph"/>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>The RMSPE measures how well the synthetic control (red dashed line) matches the actual sales data (blue line) before AND after the intervention.</p></blockquote>
+<p class="wp-block-paragraph">In our example, Company_1 has a pre-intervention RMSPE of 21854.67 and a post-intervention RMSPE of 63198.92.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph">Thus, these two values are divided, resulting in a post/pre ratio of 2.89, which indicates that the prediction error increased after the intervention (which is – suprisingly – what we want to see in this case). This increase in error suggests that the new pricing strategy had a significant impact on the revenue.</p>
+<p class="wp-block-paragraph">We are looking for a post/pre RMSPE ratio that is at least greater than 1, as this would suggest that the error is larger after the treatment. Simply put, we want the two lines (blue and red) to be as far apart from each other as possible after the treatment.</p>
+</blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Stress-testing your results with a placebo.</h2>
+<p class="wp-block-paragraph">There are two placebo methods to test the reliability of your model.</p>
+<h3 class="wp-block-heading">a) In-time placebo.</h3>
+<p class="wp-block-paragraph">We can find whetehr our results are reliable by stress-testing them with a so-called "in-time placebo".</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>This will run the algorithm to simply "pretend" that the treatment happened EARLIER than it actually happened. We then try to observe whether the actual sales_revenue (blue line) and the synthetic group (red dashed line) are staying close to each UNTIL the ACTUAL treatment happened when we would expect them to start diverging as seen before.</p></blockquote>
+<p class="wp-block-paragraph">We can do that by running the following code:</p>
+<pre class="wp-block-code"><code>sc.in_time_placebo(4)
+
+sc.plot(['in-time placebo'], 
+        treated_label="Company_1", 
+         synth_label="Synthetic Company_1")</code></pre>
+<p class="wp-block-paragraph">Where:</p>
+<ul class="wp-block-list">
+<li><strong><em>4</em></strong> = when you want to pretend the treatment happened (in our case 4th month)</li>
+<li>_<strong>n_optin</strong>_ is not specified here, but it’s automatically chosen as 10 and as mentioned before, it’s the number of repeated initialization of the algorithm.</li>
+<li><em><strong>[‘in-time placebo’]</strong></em> = the method used to test the results</li>
+<li>_<strong>treated_label</strong>_ = a label name for the unit that recieved treatment</li>
+<li>_<strong>synth_label</strong>_ = a label name for the synthetic group</li>
+</ul>
+<p class="wp-block-paragraph">After running the algorithm with the in-time placebo time shift, we get these results:</p>
+<p class="wp-block-paragraph"/>
+<p class="wp-block-paragraph">The results show how the placebo treatment is applied at a different time point where no actual intervention occurred (indicated by the vertical dotted line = 4th month).</p>
+<p class="wp-block-paragraph">The blue line again represents Company_1, and the red dashed line represents the recalculated synthetic control.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>The placebo part comes in when the algorithm pretends there’s a treatment earlier to see if the results are still the same. In this case, the results showed that when the placebo treatment was applied at a sooner time before the actual treatment, the red line (synthetic control) circa stayed close to the blue line (actual sales_revenue). The fact that the actual and synthetic lines stayed approximately close (from the "pretended" placebo treatment in the 4th month, until the "real" treatment in the 12th month) means the placebo had no effect (as expected in real life) and the changes we saw in the first analysis are most likely real and not just random.</p></blockquote>
+<h3 class="wp-block-heading">b) In-space placebo.</h3>
+<p class="wp-block-paragraph">Using the in-space placebo test, we can obtain synthetic control estimates for companies that did not experience the new pricing strategy (treatment).</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>We essentially create multiple control groups for each of the company and will be able to calculate the pre/post RMSPE ratio for all companies individually, visualize the results, and find out whether the Compapny_1 is an outlier with the highest RMSPE ratio.</p></blockquote>
+<p class="wp-block-paragraph">To do so we run this code:</p>
+<pre class="wp-block-code"><code>sc.in_space_placebo(5)</code></pre>
+<p class="wp-block-paragraph">Where:</p>
+<ul class="wp-block-list">
+<li><em><strong>5</strong></em> = placebo replications (how many control units will be used to create placebo treatments for the companies)</li>
+</ul>
+<p class="wp-block-paragraph">To visualize the pre/post RMSPE ratio results for each of the company, we can run this code:</p>
+<pre class="wp-block-code"><code>sc.plot(['rmspe ratio'])</code></pre>
+<p class="wp-block-paragraph">And we get tis bar chart showing the distribution of the RMSPE ratio for each of the company:</p>
+<p class="wp-block-paragraph"/>
+<p class="wp-block-paragraph">From the results we can observe that the Company_1 has the highest post/pre ratio.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>The highest RMSPE ratio shows that our results are reliable. As explained before, the RMSPE measures how well the synthetic control groups (now for each of the company) match the actual sales data before and after the intervention. With this in mind, we can see that this highest error for the Company_1 suggests that the new pricing strategy had a significant impact on the revenue when compared to other companies where the treatment WAS NOT performed. This is a randomly generated dataset, so keep in mind that you should see a bigger difference in your treated unit and other non-treated units. However, we can still conclude that we get the highest RMSPE ratio for the Company_1.</p></blockquote>
+<p class="wp-block-paragraph">We can also visualize all of the in-space placebos using the following code:</p>
+<pre class="wp-block-code"><code>sc.plot(['in-space placebo'], 
+        treated_label="Company_1",
+        synth_label="Synthetic Company_1")</code></pre>
+<p class="wp-block-paragraph">The output will be displayed as a line chart, which will show the comparison of the treated unit against the in-space placebo units:</p>
+<p class="wp-block-paragraph"/>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>The chart shows the rest of 19 companies (grey lines) compared to the treated company (blue line). From the chart, we can easily observe that in the 12th month, something happened for the Company_1, as the sales revenue increased significantly, while the other companies show no change in trend after the 12th month (as expected, as placebos should not have any effect in real life).</p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">FAQ:</h2>
+<p class="wp-block-paragraph">Here are answers for FAQs I got asked.</p>
+<h3 class="wp-block-heading">Can you use the synthetic control method on other examples than "customers"?</h3>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Yes. You can use synthetic control method on multiple different scenarios in your business. In this example, we have implemented a change to one customer in a B2B business. But, you can perform this analysis on: customers, suppliers, stores, countries, regions, competitors, partners, or even your own employees.</p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">How do I model a high-quality synthetic control group?</h3>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>To model a high-quality synthetic control group, use the machine learning algorithm and you don’t forget to manually adjust the pen parameter to pen = "auto" when you fit your model (as it defaults to 0). You should also initialize the algorithm to run multiple times by increasing the n_optim = 30 (as it defaults to 10).</p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">What’s in it for you?</h2>
+<p class="wp-block-paragraph">You now know how to simulate A/B test retrospectively by creating a synthetic made up control group for your quasi-experiment to see whether the change you have implemented in your business has had a causal effect or not.</p>
+<p class="wp-block-paragraph">This can help you:</p>
+<ul class="wp-block-list">
+<li>conduct quick "quasi" A/B tests without needing additional funds or budget adjustments,</li>
+<li>perform evaluations without the need for specific on-site software,</li>
+<li>assess if changes in policy, product, or marketing are effective,</li>
+<li>test changes safely on one unit (customer, supplier, store, country, region, competitor, partner) before wide implementation, minimizing potential negative impacts,</li>
+<li>and quickly compare business performance on your main KPIs and metrics before and after interventions.</li>
+</ul>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">Thank you for reading. If you enjoyed this tutorial or learned something new, please clap 50 times and follow me for more. Feel free to connect and reach out to me on <a href="https://www.linkedin.com/in/tomas-jancovic/">LinkedIn</a>.</p>    
+</body>
+</html>

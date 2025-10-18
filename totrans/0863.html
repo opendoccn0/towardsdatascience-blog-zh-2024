@@ -1,0 +1,370 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Optimizing Small Language Models on a Free T4 GPU</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Optimizing Small Language Models on a Free T4 GPU</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/optimizing-small-language-models-on-a-free-t4-gpu-008c37700d57">https://towardsdatascience.com/optimizing-small-language-models-on-a-free-t4-gpu-008c37700d57</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="bfbfc0" data-has-transparency="false" style="--dominant-color: #bfbfc0;" decoding="async" width="2560" height="1707" src="../Images/89c20ff6b5fa89c36d5f78bb9d4cea28.png" alt="Photo by Donald Wu on Unsplash" class="wp-image-126982 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/0cYC3NdcHds1fIvbJ-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/01/0cYC3NdcHds1fIvbJ-300x200.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/0cYC3NdcHds1fIvbJ-1024x683.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/0cYC3NdcHds1fIvbJ-768x512.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/0cYC3NdcHds1fIvbJ-1536x1024.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/01/0cYC3NdcHds1fIvbJ-2048x1365.jpg 2048w" sizes="(max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/0cYC3NdcHds1fIvbJ-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@donaldwuid?utm_source=medium&amp;utm_medium=referral">Donald Wu</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">"Small" Language Models (LLMs) are rapidly becoming a game-changer in the field of artificial intelligence.</p>
+<p class="wp-block-paragraph">Unlike the traditional LLMs which require significant computational resources, these models are much smaller and more efficient. While their performance would be that of the larger ones, they can easily operate on standard devices such as laptops, and even go to the edge. This also means that they can be easily customized and integrated for use on your data set.</p>
+<p class="wp-block-paragraph">In this article, I will first explain the basics and inner workings of the model fine-tuning and alignment processes. Then, I’ll guide you through the process of preference fine-tuning Phi 2, a small LLM with 2 billion parameters, using a novel approach called Direct Preference Optimization (DPO).</p>
+<p class="wp-block-paragraph">Thanks to the small size of the model and optimization techniques such as quantization and QLoRA, we’ll be able to perform this process through Google Colab using the free T4 GPU! This requires some adaptation of the settings and hyperparameters used by Hugging Face to train its Zephyr 7B model.</p>
+<h3 class="wp-block-heading">Table of Contents:</h3>
+<ol class="wp-block-list">
+<li>
+<p class="wp-block-paragraph"><strong>Why We Need Fine-Tuning and the Mechanics of Direct Preference Optimization (DPO)</strong>1.1. Why We Need Fine-Tuning a LLM
+1.2. What is DPO and DPO vs. RLHF
+1.3. Why Use DPO?
+1.2. How to Implement DPO?</p>
+</li>
+<li>
+<p class="wp-block-paragraph"><strong>An Overview of Key Components in the DPO Process</strong>
+2.1. Hugging Face Transformers Reinforcement Learning (TRL) Library
+2.2. Preparing the Dataset
+2.3. The Microsoft’s Phi2 Model</p>
+</li>
+<li><strong>Step-by-Step Guide to Fine-Tuning Phi2 on T4 GPU</strong></li>
+<li><strong>Closing thoughts</strong></li>
+</ol>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Why We Need Fine-Tuning and the Mechanics of Direct Preference Optimization</h2>
+<h3 class="wp-block-heading">Why We Need Fine-Tuning a LLM?</h3>
+<p class="wp-block-paragraph">Although highly capable, Large Language Models (LLMs)have their limits, especially in handling the latest or specific domain knowledge captured in company’s repositories. To tackle this, we have two options:</p>
+<ul class="wp-block-list">
+<li><strong>Finetuning</strong>, which involves further training the model on specific domains</li>
+<li><strong><a href="https://medium.com/p/4384a8076960">Retrieval Augmented Generation (RAG)</a></strong>. RAG integrates external database data into LLM prompts, enabling more grounded and current responses.</li>
+</ul>
+<p class="wp-block-paragraph">Fine-tuning is more complex and resource-intensive than RAG, but it offers several benefits such as enhanced data privacy, better task completion and accuracy, as well as greater control and transparency.</p>
+<p class="wp-block-paragraph">The typical fine-tuning process involves three key steps:</p>
+<ol class="wp-block-list">
+<li><strong>Instruction Dataset Preparation</strong>: Prepare an instruction dataset tailored to your specific use cases.</li>
+<li><strong><a href="https://medium.com/gitconnected/unleash-mistral-7b-power-how-to-efficiently-fine-tune-a-llm-on-your-own-data-4e4386a6bbdc">Supervised Fine-Tuning (SFT)</a></strong>: This step teaches language models to follow instructions by adjusting the weights of a pre-trained model using a smaller set of labeled data.</li>
+<li><strong>Alignment</strong>: This step aligns the model with human preferences. Significant gains in helpfulness and safety can be had by augmenting SFT with human (or AI) preferences.</li>
+</ol>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Selecting the model’s desired responses and behavior from its very wide knowledge and abilities is crucial to building AI systems that are safe, performant and controllable.</p></blockquote>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f9fa" data-has-transparency="true" style="--dominant-color: #f6f9fa;" decoding="async" width="3051" height="657" class="wp-image-509399 has-transparency" src="../Images/79429775c103aa5cd79f25b86a71664b.png" alt="A high-level overview of building Advanced LLM. Graph by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1orM4nRmdvKcD8aMp6tf84w.png 3051w, https://towardsdatascience.com/wp-content/uploads/2024/01/1orM4nRmdvKcD8aMp6tf84w-300x65.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1orM4nRmdvKcD8aMp6tf84w-1024x221.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1orM4nRmdvKcD8aMp6tf84w-768x165.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1orM4nRmdvKcD8aMp6tf84w-1536x331.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/01/1orM4nRmdvKcD8aMp6tf84w-2048x441.png 2048w" sizes="(max-width: 3051px) 100vw, 3051px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1orM4nRmdvKcD8aMp6tf84w.png"/><figcaption class="wp-element-caption">A high-level overview of building Advanced LLM. Graph by author.</figcaption></figure>
+<h3 class="wp-block-heading">What is DPO and DPO vs. RLHF</h3>
+<p class="wp-block-paragraph">Traditional methods for fine-tuning unsupervised LMs, like RLHF (Reinforcement Learning from Human Feedback), are complex and involve traning multiple Language Models.</p>
+<p class="wp-block-paragraph"><a href="https://arxiv.org/abs/2305.18290">Direct Preference Optimization (DPO)</a> is a simpler alignment approach that shares the same goals as the common RHLF methods for the training of a Language Model. It trains directly the Language Model to align human preferences with respect to the defined reward function.</p>
+<p class="wp-block-paragraph"><strong>DPO Compared to RLHF</strong></p>
+<p class="wp-block-paragraph">RLHF typically follows these steps:</p>
+<ol class="wp-block-list">
+<li>Manually annotating preferred choices: use people (in some cases another LLM) to review two answers provided for the same question and select the one that aligns more with their interest. They typically opt for the answer that is more helpful and less toxic.</li>
+<li>Training a Reward Model: use this preference dataset to train a reward model. This model assigns higher rewards to responses that are particularly favored by people.</li>
+<li>Reinforcement Learning: improve the LLM through reinforcement learning in order to generate answers that receive the highest scores from people.</li>
+</ol>
+<p class="wp-block-paragraph">This process, while effective, is complex and demands substantial resources.</p>
+<p class="wp-block-paragraph">On the contrary, DPO offers a more streamlined method. It involves training the LLM directly based on specified preferences and eliminates the need for a separate reward model. This direct approach simplifies the fine-tuning process and can be equally effective in certain scenarios.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dedddd" data-has-transparency="true" style="--dominant-color: #dedddd;" loading="lazy" decoding="async" width="2000" height="1125" class="wp-image-509403 has-transparency" src="../Images/0de561f5ebf5bf530af2d53ca29c98c1.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/0O7cEZtgC35FVzo9t.png 2000w, https://towardsdatascience.com/wp-content/uploads/2024/01/0O7cEZtgC35FVzo9t-300x169.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/0O7cEZtgC35FVzo9t-1024x576.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/0O7cEZtgC35FVzo9t-768x432.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/0O7cEZtgC35FVzo9t-1536x864.png 1536w" sizes="auto, (max-width: 2000px) 100vw, 2000px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/0O7cEZtgC35FVzo9t.png"/></figure>
+<h3 class="wp-block-heading">Why Use DPO?</h3>
+<ol class="wp-block-list">
+<li><strong>Simplification and Stability</strong>: DPO offers a stable and performant method for aligning LMs with human preferences. It is simpler, more efficient and computationally lightweight than traditional RLHF methods.</li>
+<li><strong>Direct Training from Preferences</strong>: Unlike RLHF, DPO directly trains the LLM to satisfy human preferences using a simple cross-entropy loss, streamlining the preference learning process.</li>
+<li><strong>Comparative Performance</strong>: DPO performs similarly or better than existing RLHF algorithms, including PPO-based methods, especially in controlling sentiment of generations and improving response quality in certain tasks.</li>
+</ol>
+<h3 class="wp-block-heading">How to Implement DPO ?</h3>
+<p class="wp-block-paragraph">We can take inspiration from Hugging Face’s training process for their Zephyr 7B Beta from Mistral 7B to implement the DPO algorithme. It is a three-step process:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<ol class="wp-block-list">
+<li>Supervised fine-tuning (SFT) on instruction datasets generated by other larger models</li>
+<li>Annotating data with preference labels: Scoring/ranking LLMs’ outputs using a state-of-the-art LLM</li>
+<li>Training DPO with the model obtained in Step 1 on the data obtained in Step 2</li>
+</ol>
+<p class="wp-block-paragraph"><a href="https://huggingface.co/blog/dpo-trl">Fine-tune Llama 2 with DPO </a>by Kashif Rasul, Younes Belkada, and Leandro von Werra.</p>
+</blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">An Overview of Key Components in the DPO Process</h2>
+<h3 class="wp-block-heading">Hugging Face TRL Library</h3>
+<p class="wp-block-paragraph">The Hugging Face Transformer Reinforcement Learning (TRL) library is a full stack library, providing a set of tools to train transformer language models with Reinforcement Learning, from the Supervised Fine-tuning step (SFT), Reward Modeling step (RM) to the Proximal Policy Optimization (PPO) step.</p>
+<p class="wp-block-paragraph">TRL supports the DPO Trainer for training language models from preference data.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f7f9" data-has-transparency="true" style="--dominant-color: #f6f7f9;" loading="lazy" decoding="async" width="876" height="303" class="wp-image-509408 has-transparency" src="../Images/8bb6f5c67fa14f4c29388aafaea1f775.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1FRg2BtV7nJh0XDG43B-6mA.png 876w, https://towardsdatascience.com/wp-content/uploads/2024/01/1FRg2BtV7nJh0XDG43B-6mA-300x104.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1FRg2BtV7nJh0XDG43B-6mA-768x266.png 768w" sizes="auto, (max-width: 876px) 100vw, 876px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1FRg2BtV7nJh0XDG43B-6mA.png"/></figure>
+<h3 class="wp-block-heading">Preparing the Dataset</h3>
+<p class="wp-block-paragraph">The DPO trainer expects a very specific format for the preference dataset.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph">It should contain 3 entries:</p>
+<p class="wp-block-paragraph"><code>prompt</code> this consists of the context prompt which is given to a model at inference time for text generation</p>
+<p class="wp-block-paragraph"><code>chosen</code> contains the preferred generated response to the corresponding prompt</p>
+<p class="wp-block-paragraph"><code>rejected</code> contains the response which is not preferred or should not be the sampled response with respect to the given prompt</p>
+<p class="wp-block-paragraph">from Hugging Face Transformer Reinforcement Learning documentation</p>
+</blockquote>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f4f5" data-has-transparency="true" style="--dominant-color: #f3f4f5;" loading="lazy" decoding="async" width="1020" height="528" class="wp-image-509410 has-transparency" src="../Images/372562840cd3c67d9f61284a77c48257.png" alt="Intel orca_dpo_pairs preference dataset" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1PLubTxZnu-N7OHq4dCgmkQ.png 1020w, https://towardsdatascience.com/wp-content/uploads/2024/01/1PLubTxZnu-N7OHq4dCgmkQ-300x155.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1PLubTxZnu-N7OHq4dCgmkQ-768x398.png 768w" sizes="auto, (max-width: 1020px) 100vw, 1020px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1PLubTxZnu-N7OHq4dCgmkQ.png"/><figcaption class="wp-element-caption">Intel <a href="https://huggingface.co/datasets/Intel/orca_dpo_pairs">orca_dpo_pairs preference dataset</a></figcaption></figure>
+<h3 class="wp-block-heading">The Microsoft’s Phi2 Model</h3>
+<p class="wp-block-paragraph">Phi-2, made by Microsoft, is a 2.7 billion-parameter language model. It shows outstanding reasoning and language understanding capabilities, demonstrating state-of-the-art performance among base language models with less than 13 billion parameters.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="c9cfd9" data-has-transparency="true" style="--dominant-color: #c9cfd9;" loading="lazy" decoding="async" width="1154" height="343" class="wp-image-509412 has-transparency" src="../Images/c501a3f984f8c7addf052fcce2c7dd43.png" alt="Averaged performance on grouped benchmarks compared to popular open-source SLMs. Source" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1vUGtCFwQwJOSbWQrhLwv6A.png 1154w, https://towardsdatascience.com/wp-content/uploads/2024/01/1vUGtCFwQwJOSbWQrhLwv6A-300x89.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1vUGtCFwQwJOSbWQrhLwv6A-1024x304.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1vUGtCFwQwJOSbWQrhLwv6A-768x228.png 768w" sizes="auto, (max-width: 1154px) 100vw, 1154px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1vUGtCFwQwJOSbWQrhLwv6A.png"/><figcaption class="wp-element-caption">Averaged performance on grouped benchmarks compared to popular open-source SLMs. <a href="https://www.microsoft.com/en-us/research/blog/phi-2-the-surprising-power-of-small-language-models/">Source</a></figcaption></figure>
+<p class="wp-block-paragraph">I have selected Phi2 for our experimentation because of its compact size but still highly performant. Notably, Phi2 has not been fine-tuned through RLHF. This makes Phi2 an ideal candidate for exploring preference fine-tuning using a free Google Colab T4 instance.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Step-by-Step Guide to Fine-Tuning Phi2 on a T4 GPU</h2>
+<p class="wp-block-paragraph">The first step, as always, is to train your Supervised Fine-Tuning (SFT) model.</p>
+<p class="wp-block-paragraph">In this guide, our focus here will be on preference-tuning Phi2 using a T4 GPU in Google Colab to align the model with human preference.</p>
+<p class="wp-block-paragraph">We’ll assume you already have an SFT-trained model and have signed up for Google Colab. We’ll begin directly with the step of alignment. For a detailed walkthrough of the SFT process and an explanation of optimization techniques like quantization and QLoRa, be sure to check out this article below.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://levelup.gitconnected.com/unleash-mistral-7b-power-how-to-efficiently-fine-tune-a-llm-on-your-own-data-4e4386a6bbdc"><strong>Unleash Mistral 7B’ Power: How to Efficiently Fine-tune a LLM on Your Own Data</strong></a></p></blockquote>
+<h3 class="wp-block-heading">Step 1: Install Dependencies and Import Packages</h3>
+<p class="wp-block-paragraph">In this step, we’ll set up our environment by installing necessary dependencies and importing relevant packages. The Hugging Face <code>transformers</code> and <code>peft</code> libraries are installed directly from their GitHub repositories to ensure we’re using the latest versions.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Install necessary libraries
+!pip install -q datasets trl bitsandbytes sentencepiece
+!pip install -q -U git+https://github.com/huggingface/transformers.git
+!pip install -q -U git+https://github.com/huggingface/peft.git
+
+# Importing packages
+import os
+import gc
+import torch
+import transformers
+from transformers import AutoModelForCausalLM, AutoTokenizer, TrainingArguments, BitsAndBytesConfig
+from datasets import load_dataset
+from peft import LoraConfig, PeftModel, get_peft_model, prepare_model_for_kbit_training, AutoPeftModelForCausalLM
+from trl import DPOTrainer
+import bitsandbytes as bnb
+
+# Define model names and tokens
+hf_token = "[YOUR_HF_TOKEN]"  # Replace [YOUR_HF_TOKEN] with your Hugging Face token
+peft_model_name = "Ronal999/phi2_finance_SFT" # The model obtained after the SFT step
+new_model = "phi2_DPO" #the name of the DPO trained model</code></pre>
+<h3 class="wp-block-heading">Step 2: Prepare the Preference Dataset</h3>
+<p class="wp-block-paragraph">We’ll use a pre-existing preference dataset from Hugging Face for demonstration purposes. Specifically, we’ll utilize the "orca_dpo_pairs" dataset provided by Intel.</p>
+<p class="wp-block-paragraph"><strong>Preference Dataset</strong>: <a href="https://huggingface.co/datasets/Intel/orca_dpo_pairs">https://huggingface.co/datasets/Intel/orca_dpo_pairs</a></p>
+<p class="wp-block-paragraph">we map the dataset entries to return the desired dictionary via the helper function <code>chatml_format</code> and drop all the original columns.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Tokenizer setup
+tokenizer = AutoTokenizer.from_pretrained(peft_model_name)
+tokenizer.pad_token = tokenizer.eos_token
+tokenizer.padding_side = "left"
+
+# Helper function to format the dataset
+def chatml_format(example):
+    # Formatting system response
+    if len(example['system']) &gt; 0:
+        message = {"role": "system", "content": example['system']}
+        system = tokenizer.apply_chat_template([message], tokenize=False)
+    else:
+        system = ""
+
+    # Formatting user instruction
+    message = {"role": "user", "content": example['question']}
+    prompt = tokenizer.apply_chat_template([message], tokenize=False, add_generation_prompt=True)
+
+    # Formatting the chosen answer
+    chosen = example['chosen'] + "n"
+
+    # Formatting the rejected answer
+    rejected = example['rejected'] + "n"
+
+    return {
+        "prompt": system + prompt,
+        "chosen": chosen,
+        "rejected": rejected,
+    }
+
+# Loading the dataset
+dataset = load_dataset("Intel/orca_dpo_pairs")['train']
+
+# Saving original columns for removal
+original_columns = dataset.column_names
+
+# Applying formatting to the dataset
+dataset = dataset.map(
+    chatml_format,
+    remove_columns=original_columns
+)
+
+# Displaying a sample from the dataset
+print(dataset[1])</code></pre>
+<h3 class="wp-block-heading">Step 3 : Train the model with DPO</h3>
+<p class="wp-block-paragraph">This step involves the actual training of the Phi2 model using DPO. We’ll set up the DPOTrainer with the appropriate configurations and initiate the training process.</p>
+<p class="wp-block-paragraph">To do this, we need to initialize DPOTrainer with the model that we want to train along with a reference model (ref_model) which will be used to compute implicit rewards for the preferred as well as rejected responses.</p>
+<p class="wp-block-paragraph">Hugging Face suggests three main options to initialize the reference models:</p>
+<ol class="wp-block-list">
+<li><strong>Create Two Model Instances</strong>: Each instance loads your adapter. This method works fine but is quite inefficient.</li>
+<li><strong>Merge Adapter into Base Model</strong>: Create another adapter on top, and leave the model_ref parameter null. In this case, the DPOTrainer will unload the adapter for reference inference. This method is more efficient but might lead to reduced performance.</li>
+<li><strong>Load the Fine-Tuned Adapter Twice</strong>: To mitigate the downsides of option 2, but with slightly increased VRAM usage, you can load your fine-tuned adapter into the model twice, under different names, and set the respective model/ref adapter names in the DPOTrainer.</li>
+</ol>
+<p class="wp-block-paragraph">In this guide, we’ll use option 3, which offers a good balance between performance and computational resource demands.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># LoRA configuration
+peft_config = LoraConfig(
+    r=16,
+    lora_alpha=16,
+    lora_dropout=0.05,
+    bias="none",
+    task_type="CAUSAL_LM",
+    target_modules=['k_proj', 'v_proj', 'q_proj', 'dense']
+)
+
+# Load the base model with BitsAndBytes configuration
+bnb_config = BitsAndBytesConfig(
+    load_in_4bit=True,
+    llm_int8_threshold=6.0,
+    llm_int8_has_fp16_weight=False,
+    bnb_4bit_compute_dtype=torch.bfloat16,
+    bnb_4bit_use_double_quant=True,
+    bnb_4bit_quant_type="nf4",
+)
+
+model = AutoPeftModelForCausalLM.from_pretrained(
+    peft_model_name,
+    low_cpu_mem_usage=True,
+    torch_dtype=torch.float16,
+    quantization_config=bnb_config,
+    is_trainable=True,
+)
+
+model.config.use_cache = False
+model.load_adapter(peft_model_name, adapter_name="training2")
+model.load_adapter(peft_model_name, adapter_name="reference")
+
+# Initialize Training arguments
+training_args = TrainingArguments(
+    per_device_train_batch_size=2,
+    max_steps=100, # we set up the max_steps to 100 for demo purpose
+    gradient_accumulation_steps=4,
+    gradient_checkpointing=True,
+    learning_rate=5e-5,
+    lr_scheduler_type="cosine",
+    save_strategy="no",
+    logging_steps=1,
+    output_dir=new_model,
+    optim="paged_adamw_32bit",
+    warmup_steps=5,
+    remove_unused_columns=False,
+)
+
+# Initialize DPO Trainer
+dpo_trainer = DPOTrainer(
+    model,
+    model_adapter_name="training2",
+    ref_adapter_name="reference",
+    args=training_args,
+    train_dataset=dataset,
+    tokenizer=tokenizer,
+    peft_config=peft_config,
+    beta=0.1, # The parameter 'beta' is the hyperparameter of the implicit reward and is normally set from 0.1 to 0.5. It's important to note that if beta tends to zero, we tend to ignore the reference model.
+    max_prompt_length=512,
+    max_length=1024,
+)
+
+# Start Fine-tuning with DPO
+dpo_trainer.train()</code></pre>
+<h3 class="wp-block-heading">Step 4: Save and Upload the Model</h3>
+<p class="wp-block-paragraph">After training the Phi2 model using DPO, the next step is to save the fine-tuned model and upload it for future use or sharing.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Saving the fine-tuned model and tokenizer
+dpo_trainer.model.save_pretrained("final_checkpoint")
+tokenizer.save_pretrained("final_checkpoint")
+
+# Releasing memory resources
+del dpo_trainer, model
+gc.collect()
+torch.cuda.empty_cache()
+
+# Loading the base model and tokenizer
+base_model = AutoPeftModelForCausalLM.from_pretrained(
+    peft_model_name,
+    low_cpu_mem_usage=True,
+    torch_dtype=torch.float16,
+    return_dict=True
+)
+tokenizer = AutoTokenizer.from_pretrained(peft_model_name)
+
+# Merging the base model with the adapter and unloading
+model = PeftModel.from_pretrained(base_model, "final_checkpoint")
+model = model.merge_and_unload()
+
+# Saving the merged model and tokenizer
+model.save_pretrained(new_model)
+tokenizer.save_pretrained(new_model)
+
+# Pushing the model and tokenizer to Hugging Face Hub
+model.push_to_hub(new_model, use_temp_dir=False, token=hf_token)
+tokenizer.push_to_hub(new_model, use_temp_dir=False, token=hf_token)</code></pre>
+<h3 class="wp-block-heading">Step 5 : Run inference</h3>
+<p class="wp-block-paragraph">Now, let’s wrap up by testing and running inference on our newly DPO fine-tuned Phi-2 Model. I’d like to demonstrate it quickly through Gradio so I can easily share the results with my friends and colleagues.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f5f9" data-has-transparency="true" style="--dominant-color: #f4f5f9;" loading="lazy" decoding="async" width="1290" height="553" class="wp-image-509414 has-transparency" src="../Images/db0ef59eb3335875894090c0ef93c214.png" alt="Demo of Phi-2 DPO tuned with Gradio." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1490JG5z3L35WlHO7Izbw2w.png 1290w, https://towardsdatascience.com/wp-content/uploads/2024/01/1490JG5z3L35WlHO7Izbw2w-300x129.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1490JG5z3L35WlHO7Izbw2w-1024x439.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1490JG5z3L35WlHO7Izbw2w-768x329.png 768w" sizes="auto, (max-width: 1290px) 100vw, 1290px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1490JG5z3L35WlHO7Izbw2w.png"/><figcaption class="wp-element-caption">Demo of Phi-2 DPO tuned with Gradio.</figcaption></figure>
+<p class="wp-block-paragraph">So here is the code snippet to quickly implement a chatbot interface.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-vbnet"># Install Gradio for creating an interface
+!pip install -q gradio
+
+import gradio as gr
+import torch
+from transformers import AutoPeftModelForCausalLM, AutoTokenizer, StoppingCriteria, StoppingCriteriaList, TextIteratorStreamer
+from threading import Thread
+
+# Load the fine-tuned model and tokenizer
+new_model = "Ronal999/phi2_DPO"
+model = AutoPeftModelForCausalLM.from_pretrained(new_model,
+                                                 low_cpu_mem_usage=True,
+                                                 torch_dtype=torch.float16,
+                                                 load_in_4bit=True,)
+tokenizer = AutoTokenizer.from_pretrained(new_model)
+model = model.to('cuda:0')
+
+# Define stopping criteria
+class StopOnTokens(StoppingCriteria):
+    def __call__(self, input_ids: torch.LongTensor, scores: torch.FloatTensor, **kwargs) -&gt; bool:
+        stop_ids = [29, 0]  # Token IDs to stop the generation
+        for stop_id in stop_ids:
+            if input_ids[0][-1] == stop_id:
+                return True
+        return False
+
+# Define the prediction function
+def predict(message, history):
+    # Transform history into the required format
+    history_transformer_format = history + [[message, ""]]
+    stop = StopOnTokens()
+
+    # Format messages for the model
+    messages = "".join(["".join(["n&lt;human&gt;:"+item[0], "n&lt;bot&gt;:"+item[1]]) for item in history_transformer_format])
+    model_inputs = tokenizer([messages], return_tensors="pt").to("cuda")
+
+    # Set up the streamer and generate responses
+    streamer = TextIteratorStreamer(tokenizer, timeout=10., skip_prompt=True, skip_special_tokens=True)
+    generate_kwargs = dict(
+        model_inputs,
+        streamer=streamer,
+        max_new_tokens=1024,
+        do_sample=True,
+        top_p=0.95,
+        top_k=1000,
+        temperature=1.0,
+        num_beams=1,
+        stopping_criteria=StoppingCriteriaList([stop])
+    )
+    t = Thread(target=model.generate, kwargs=generate_kwargs)
+    t.start()
+
+    # Yield partial messages as they are generated
+    partial_message = ""
+    for new_token in streamer:
+        if new_token != '&lt;':
+            partial_message += new_token
+            yield partial_message
+
+# Launch Gradio Chat Interface
+gr.ChatInterface(predict).queue().launch(debug=True)</code></pre>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Closing Thoughts</h2>
+<p class="wp-block-paragraph">RLHF is a key building block of the most advanced LLMs.</p>
+<p class="wp-block-paragraph">In this article, we’ve explored Direct Preference Optimization (DPO), a powerful alternative of RLHF that dramatically simplifies the alignment process, paving the way for safer and more reliable LLMs.</p>
+<p class="wp-block-paragraph">We have showed how to preference fine-tuning a small language model, specifically Microsoft’s Phi2, using DPO on a free T4 GPU. The potential of small LLMs like Phi2, especially when fine-tuned with efficient methods like DPO, is huge and holds exciting possibilities.</p>
+<p class="wp-block-paragraph">Additionally, for those interested, incorporating tools like Weights &amp; Biases (wandb) can be very useful to track experiments and evaluate model performance.</p>
+<p class="wp-block-paragraph">As usual, you can find my Google Colab notebook <a href="https://colab.research.google.com/drive/1B4MdaJlv-dKyNF3V3brFNFAMZQlthdBs?usp=sharing">here</a>.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/how-to-chat-with-any-open-source-llm-for-free-with-your-iphone-5fa7549efa9a"><strong>How to Chat with Any Open Source LLM for Free with Your iPhone</strong></a></p></blockquote>
+<h3 class="wp-block-heading">Before you go! 🦸🏻 ‍♀️</h3>
+<p class="wp-block-paragraph">If you liked my story and you want to support me:</p>
+<ol class="wp-block-list">
+<li>Throw some Medium love 💕 (claps, comments and highlights), your support means the world to me.👏 </li>
+<li><a href="https://medium.com/@ronal999.liu">Follow me </a>on Medium and <a href="https://medium.com/@yanli.liu/subscribe">subscribe </a>to get my latest article🫶</li>
+</ol>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://medium.com/@yanli.liu/subscribe"><strong>Get an email whenever Yanli Liu publishes.</strong></a></p></blockquote>
+<h3 class="wp-block-heading">References</h3>
+<ol class="wp-block-list">
+<li><a href="https://arxiv.org/abs/2305.18290">Direct Preference Optimization: Your Language Model is Secretly a Reward Model</a> by Rafael Rafailov, Archit Sharma, Eric Mitchell, Stefano Ermon, Christopher D. Manning, Chelsea Finn</li>
+<li><a href="https://huggingface.co/blog/dpo-trl">Fine-tune Llama 2 with DPO </a>by Kashif Rasul, Younes Belkada, and Leandro von Werra.</li>
+<li><a href="https://huggingface.co/blog/pref-tuning">Preference Tuning LLMs with Direct Preference Optimization Methods</a> by Kashif Rasul, Edward Beeching, Lewis Tunstall, Leandro von Werra and Omar Sanseviero.</li>
+<li>Hugging Face <a href="https://huggingface.co/docs/trl/main/en/dpo_trainer">Transformer Reinforcement Learning documentation</a></li>
+<li><a href="https://medium.com/intel-analytics-software/the-practice-of-supervised-finetuning-and-direct-preference-optimization-on-habana-gaudi2-a1197d8a3cd3">Supervised Fine-Tuning and Direct Preference Optimization on Intel Gaudi2</a></li>
+</ol>    
+</body>
+</html>

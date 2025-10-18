@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>The Biggest Weakness Of Boosting Trees</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>The Biggest Weakness Of Boosting Trees</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/the-biggest-weakness-of-boosting-trees-a5d7b15f3d1d">https://towardsdatascience.com/the-biggest-weakness-of-boosting-trees-a5d7b15f3d1d</a></blockquote>
+<h2 class="wp-block-heading">Introduction</h2>
+<p class="wp-block-paragraph">I have been a Data Scientist for five years, and over those five years, I have had the opportunity to work on countless projects of various types. Like many Data Scientists, I began to develop a reflex when working with tabular datasets: "If it is tabular, feature engineering + a boosting algorithm will do the job!" and I wouldn’t ask myself further questions.</p>
+<p class="wp-block-paragraph">Indeed, Boosting Algorithms have topped the state of the art for tabular data for so long that it became very difficult to question their supremacy.</p>
+<p class="wp-block-paragraph">In this article, we will dive into some interesting parts of the theory behind boosting algorithms and, in particular, their core component, the decision trees, and understand the scenarios in which you should be particularly careful when dealing with Boosting Algorithms facing data drift.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">A brief discussion on data drifting through the prism of Linear Regression</h2>
+<p class="wp-block-paragraph">Data drift, in its simplest definition, is the fact that the distribution of your data changes over time, which can impact your machine learning models.</p>
+<p class="wp-block-paragraph">For a long time, I believed that data drift was not a significant issue as long as the underlying relationship between the data remained similar, naively extrapolating my knowledge from linear regression to other model families.</p>
+<h3 class="wp-block-heading">The case of a change in the underlying relation</h3>
+<p class="wp-block-paragraph">The case of an underlying relationship changing over time occurs when, for any given reason, the relationship between your features and your target changes over time.</p>
+<p class="wp-block-paragraph">For example, imagine a model that captures locally the price of real estate in a city. Among other factors, the price of an asset can be related to its geographic location. New construction (for example, a new train station, mall, or park) can affect the relationship that existed before between those features: the underlying relationship has changed.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efefef" data-has-transparency="false" style="--dominant-color: #efefef;" decoding="async" width="309" height="101" src="../Images/dc7f81dea7c31d1418b21f576905de03.png" alt="The relation between X and y change at t=T, author illustration" class="wp-image-406937 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1krf3y6OpHQ0HqWR3qV4kwg.png 309w, https://towardsdatascience.com/wp-content/uploads/2024/02/1krf3y6OpHQ0HqWR3qV4kwg-300x98.png 300w" sizes="(max-width: 309px) 100vw, 309px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1krf3y6OpHQ0HqWR3qV4kwg.png"/><figcaption class="wp-element-caption">The relation between X and y change at t=T, author illustration</figcaption></figure>
+<p class="wp-block-paragraph">If you trained a linear regression model considering only data before the new construction, your model might become completely inaccurate after a while when the effect of the new construction is reflected in the prices of the assets locally, and you would have to retrain a model.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fcfbfb" data-has-transparency="true" style="--dominant-color: #fcfbfb;" decoding="async" width="1121" height="513" src="../Images/650343dfe8ae7f3327ae62a816ed81f1.png" alt="Visualization of the drift before and after T" class="wp-image-406938 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/12yOsMmBWTBbrCeO7cMDWPA.png 1121w, https://towardsdatascience.com/wp-content/uploads/2024/02/12yOsMmBWTBbrCeO7cMDWPA-300x137.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/12yOsMmBWTBbrCeO7cMDWPA-1024x469.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/12yOsMmBWTBbrCeO7cMDWPA-768x351.png 768w" sizes="(max-width: 1121px) 100vw, 1121px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/12yOsMmBWTBbrCeO7cMDWPA.png"/><figcaption class="wp-element-caption">Visualization of the drift before and after T</figcaption></figure>
+<p class="wp-block-paragraph">In this case, it is easy to understand why: your model learned a relationship. The relationship has changed; hence, you need a new model to capture the new relationship.</p>
+<p class="wp-block-paragraph">In the example above, the relationship changed at one point in time, but in real life, the relationship can evolve continuously, and you might want to retrain also continuously to capture this modification over time.</p>
+<h3 class="wp-block-heading">The case of a global distribution drift</h3>
+<p class="wp-block-paragraph">Let’s now consider another situation which is more subtle.</p>
+<p class="wp-block-paragraph">This time, the relationship remains the same over time, but the change occurs in the distribution of values of our variable and our target. Staying with our real estate example: assume there is a linear relationship between the general inflation in a country and the real estate prices, and this relationship remains constant over time. The inflation is measured from a reference date and will grow over time, which will impact the prices of houses and apartments.</p>
+<p class="wp-block-paragraph">In this case, inflation is not bounded and will grow over time, even if the relationship between inflation and prices is not affected by time.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f5f5" data-has-transparency="true" style="--dominant-color: #f5f5f5;" loading="lazy" decoding="async" width="292" height="101" src="../Images/f325a6e3fbe4ca8b5d5e670821e63ceb.png" alt="Example of global distribution drift without change of underlying relation, author illustration" class="wp-image-406939 has-transparency" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1ELrfBVc07sfOcpp22D5wDg.png"/><figcaption class="wp-element-caption">Example of global distribution drift without change of underlying relation, author illustration</figcaption></figure>
+<p class="wp-block-paragraph">In the case of linear regression, this drift will have no impact on the model because the relationship between X and y has not changed.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fcfcfb" data-has-transparency="true" style="--dominant-color: #fcfcfb;" loading="lazy" decoding="async" width="1122" height="497" src="../Images/8b52487c50c9985155ccc13814642250.png" alt="The underlying relation does not change over time, only the distribution of X and y does, Author Illustration" class="wp-image-406940 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/15XsNIwOsV-F10v0-xtokw.png 1122w, https://towardsdatascience.com/wp-content/uploads/2024/02/15XsNIwOsV-F10v0-xtokw-300x133.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/15XsNIwOsV-F10v0-xtokw-1024x454.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/15XsNIwOsV-F10v0-xtokw-768x340.png 768w" sizes="auto, (max-width: 1122px) 100vw, 1122px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/15XsNIwOsV-F10v0-xtokw.png"/><figcaption class="wp-element-caption">The underlying relation does not change over time, only the distribution of X and y does, Author Illustration</figcaption></figure>
+<p class="wp-block-paragraph">While this type of drift might not seem like a significant issue due to the underlying relationship not changing, it becomes a huge problem when you use a model coming from the family of Decision Tree Models (like boosting trees), and we are going to explore this in the next section.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">A real life example of distribution drift</h2>
+<p class="wp-block-paragraph">In a recent <a href="https://www.kaggle.com/competitions/predict-energy-behavior-of-prosumers/overview">Kaggle competition</a>, competitors were asked to provide a model that could predict electricity production in Estonia based on several pieces of information including:</p>
+<ul class="wp-block-list">
+<li>Historical weather / forecast data</li>
+<li>The amount of solar panels installed over time</li>
+<li>Previous production (lagged by a few days)</li>
+</ul>
+<h3 class="wp-block-heading">A simple representation of the problem</h3>
+<p class="wp-block-paragraph">For simplification, and for the sake of this article, I will consider a fairly simple model where:</p>
+<ol class="wp-block-list">
+<li>Solar production is proportional to installed capacity</li>
+<li>Solar production depends on the hour of the day due to solar radiance (with no production at night). We use a Gaussian distribution centered on 12 to model this behavior.</li>
+<li>Cloud coverage negatively impacts production. Random noise is added to the signal to model the cloud coverage impact.</li>
+</ol>
+<p class="wp-block-paragraph">Overall, the formula below can summarize our model:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f6f7" data-has-transparency="true" style="--dominant-color: #f5f6f7;" loading="lazy" decoding="async" width="256" height="34" src="../Images/76bc7b7838351569bb8b2f615ef9bbc7.png" alt="Formula used to simplify the solar production problem, Author Illustration" class="wp-image-406942 has-transparency" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1i1xtp-x2HgbFK4T9pT9X1Q.png"/><figcaption class="wp-element-caption">Formula used to simplify the solar production problem, Author Illustration</figcaption></figure>
+<p class="wp-block-paragraph">With:</p>
+<ul class="wp-block-list">
+<li>y = Electricity production</li>
+<li>C = Cloud coverage</li>
+<li>K = Capacity installed, which grow over time</li>
+<li>S = Solar Radiance due to the hour of the day</li>
+</ul>
+<p class="wp-block-paragraph">This is a very simple model, but it will be good enough for the purpose of this article. Note that the formula is nonlinear.</p>
+<p class="wp-block-paragraph">The code snippet provided below can help you generate a training set following the above formula:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import pandas as pd
+import numpy as np
+
+dates = pd.date_range(start='2019-01-01', end='2021-01-01', freq='H')
+
+#capacity installed, growing by step over time
+capas = np.ones(len(dates))
+for i in [50,180,250,430,440,500,530,600]:
+    capas[i*24:]=capas[i*24:]+np.random.random()*10
+
+#Solar radiance impact, as a gaussian signal centered on 12hr
+hours = np.arange(0, 24)
+mean = 12  
+std_dev = 1.8 
+solar_radiance_list = (1/(std_dev * np.sqrt(2 * np.pi))) * np.exp(-0.5 * ((hours - mean) / std_dev) ** 2)
+
+data = []
+for i,date in enumerate(dates):
+    cloud_coverage = np.random.random()*2-1
+    hour = date.hour
+    solar_radiance = solar_radiance_list[hour]
+    electricity_produced = (np.clip(1-(cloud_coverage*1.3),0,1))*capas[i]*solar_radiance
+
+    data.append(
+        {
+            "datetime":str(date),
+            "solar_radiance":solar_radiance,
+            "capacity":capas[i],
+            "cloud_coverage":cloud_coverage,
+            "electricity_produced":electricity_produced,
+        }
+    )</code></pre>
+<p class="wp-block-paragraph">This will generate, zoomed in on a small window of time:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f6f9" data-has-transparency="true" style="--dominant-color: #f2f6f9;" loading="lazy" decoding="async" width="1036" height="332" src="../Images/2b86959f0c632e54e09b0ebdf70dd4ed.png" alt="Time-series produced by our simulation, Author Illustration" class="wp-image-406943 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1N1uES6lzwa-wlq9DAvZ6zg.png 1036w, https://towardsdatascience.com/wp-content/uploads/2024/02/1N1uES6lzwa-wlq9DAvZ6zg-300x96.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1N1uES6lzwa-wlq9DAvZ6zg-1024x328.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1N1uES6lzwa-wlq9DAvZ6zg-768x246.png 768w" sizes="auto, (max-width: 1036px) 100vw, 1036px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1N1uES6lzwa-wlq9DAvZ6zg.png"/><figcaption class="wp-element-caption">Time-series produced by our simulation, Author Illustration</figcaption></figure>
+<p class="wp-block-paragraph">And, for the longer capacity increase trend:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="c9ddeb" data-has-transparency="true" style="--dominant-color: #c9ddeb;" loading="lazy" decoding="async" width="1032" height="328" src="../Images/8c0f0dcd6d07a872ff2824034c6ae9e8.png" alt="Visualization of the long term trend induced, Author Illustration" class="wp-image-406944 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1xAc0QtA-1Z0nkVyQOxAEdg.png 1032w, https://towardsdatascience.com/wp-content/uploads/2024/02/1xAc0QtA-1Z0nkVyQOxAEdg-300x95.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1xAc0QtA-1Z0nkVyQOxAEdg-1024x325.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1xAc0QtA-1Z0nkVyQOxAEdg-768x244.png 768w" sizes="auto, (max-width: 1032px) 100vw, 1032px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1xAc0QtA-1Z0nkVyQOxAEdg.png"/><figcaption class="wp-element-caption">Visualization of the long term trend induced, Author Illustration</figcaption></figure>
+<p class="wp-block-paragraph">In the figure above, bumps appear when a new solar plant is connected to the grid, providing more solar power.</p>
+<p class="wp-block-paragraph">The problem can be summarized as follows: "Given solar radiance, capacity, and cloud coverage, can we accurately estimate the electricity produced by the system?"</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ececec" data-has-transparency="true" style="--dominant-color: #ececec;" loading="lazy" decoding="async" width="571" height="325" src="../Images/cfe86ad03bb48a2aabee37acb435399b.png" alt="A snapshot of the DataFrame simulated, Author Illustration" class="wp-image-406945 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1Td5cDt_DrKFOrsd5M2ejHQ.png 571w, https://towardsdatascience.com/wp-content/uploads/2024/02/1Td5cDt_DrKFOrsd5M2ejHQ-300x171.png 300w" sizes="auto, (max-width: 571px) 100vw, 571px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1Td5cDt_DrKFOrsd5M2ejHQ.png"/><figcaption class="wp-element-caption">A snapshot of the DataFrame simulated, Author Illustration</figcaption></figure>
+<h3 class="wp-block-heading">Building a model</h3>
+<p class="wp-block-paragraph">The target we are trying to predict is highly nonlinear, but theoretically, we have all the relevant information to build a robust model.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f6f7" data-has-transparency="true" style="--dominant-color: #f5f6f7;" loading="lazy" decoding="async" width="256" height="34" src="../Images/76bc7b7838351569bb8b2f615ef9bbc7.png" alt="Formula used to simplify the solar production problem, Author Illustration" class="wp-image-406942 has-transparency" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1i1xtp-x2HgbFK4T9pT9X1Q.png"/><figcaption class="wp-element-caption">Formula used to simplify the solar production problem, Author Illustration</figcaption></figure>
+<p class="wp-block-paragraph">C, K, and S are known, and I didn’t add any extra noise. The data is tabular, so we can expect a boosting algorithm to perform extremely well on this task. I am using one year of data for training, which provides more than enough data points, and one year for testing, to accurately visualize what is about to happen.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">X = df.drop(['electricity_produced','datetime'],axis=1)
+y = df['electricity_produced']
+
+train_split = 365*24
+Xtrain, Xtest, ytrain, ytest = X.iloc[:train_split],X.iloc[train_split:], y.iloc[:train_split], y.iloc[train_split:]
+
+lr = LGBMRegressor()
+lr.fit(Xtrain,ytrain)
+preds = lr.predict(Xtest)</code></pre>
+<p class="wp-block-paragraph">And now, I am going to pause for a second. How well do you think the model is going to perform?</p>
+<p class="wp-block-paragraph">When I initially started on this, my first thoughts were that the model should perform very well. We have all the data we need, and the relationship we are looking to infer is invariant over time, theoretically protecting us from drifts.</p>
+<p class="wp-block-paragraph">But are we really protected?</p>
+<p class="wp-block-paragraph">Let’s look at the predictions of the model against reality:</p>
+<p class="wp-block-paragraph">When we zoom in on the first dates of the test set, the predictions indeed seem perfect, and the model has correctly captured our formula.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fcf8f5" data-has-transparency="true" style="--dominant-color: #fcf8f5;" loading="lazy" decoding="async" width="1064" height="297" src="../Images/0565ce0895b2b0d5973f78e9710fbc56.png" alt="Real and Inferred Production, Test Set, Author illustration" class="wp-image-406946 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/16q3hRk-0B5FnHMjoAiQI9Q.png 1064w, https://towardsdatascience.com/wp-content/uploads/2024/02/16q3hRk-0B5FnHMjoAiQI9Q-300x84.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/16q3hRk-0B5FnHMjoAiQI9Q-1024x286.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/16q3hRk-0B5FnHMjoAiQI9Q-768x214.png 768w" sizes="auto, (max-width: 1064px) 100vw, 1064px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/16q3hRk-0B5FnHMjoAiQI9Q.png"/><figcaption class="wp-element-caption">Real and Inferred Production, Test Set, Author illustration</figcaption></figure>
+<p class="wp-block-paragraph">However, when we examine more data points, this is what happens:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="d5cbbf" data-has-transparency="true" style="--dominant-color: #d5cbbf;" loading="lazy" decoding="async" width="1094" height="292" src="../Images/ca8b6c042c57975e6bf3efd80b7d43bc.png" alt="Real and Inferred Production, Test Set, Author illustration" class="wp-image-406947 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1oEl2QtNSkBR97IWkrTLt0Q.png 1094w, https://towardsdatascience.com/wp-content/uploads/2024/02/1oEl2QtNSkBR97IWkrTLt0Q-300x80.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1oEl2QtNSkBR97IWkrTLt0Q-1024x273.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1oEl2QtNSkBR97IWkrTLt0Q-768x205.png 768w" sizes="auto, (max-width: 1094px) 100vw, 1094px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1oEl2QtNSkBR97IWkrTLt0Q.png"/><figcaption class="wp-element-caption">Real and Inferred Production, Test Set, Author illustration</figcaption></figure>
+<p class="wp-block-paragraph">It’s not so nice anymore. It looks like the model struggles to capture new variations in installed capacity.</p>
+<p class="wp-block-paragraph">Even if the relationship has not changed over time (I did not modify the formula I used), the model fails to capture the relationship for values outside of its training boundaries: this is a concrete example of failure due to feature drift!</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">When drift matters</h2>
+<p class="wp-block-paragraph">In the example above, the distribution of capacity changes over time (it increases), but the relationship between the capacity and the target does not change (the formula remains the same).</p>
+<p class="wp-block-paragraph">For a long time, I used to believe that once a model has "learned" the underlying relationships between the data, it had learned them for good. However, this is not the case when dealing with decision trees (which are the foundation of boosting tree models).</p>
+<p class="wp-block-paragraph">To understand what is actually happening here, we need to take a closer look at how Decision Trees work.</p>
+<h3 class="wp-block-heading">How works Decision Trees</h3>
+<p class="wp-block-paragraph">The basic behavior of a Decision Tree is to split the training data into areas for which the entropy of the target is minimized (i.e., zones where the target has more or less the same value).</p>
+<p class="wp-block-paragraph">In the case of a decision tree classifier, the model will consider as a reference the predominant class in the area, while a decision tree regressor will consider the average value of the area.</p>
+<p class="wp-block-paragraph">Let’s revisit the simple example from part I and see how a decision tree regressor would build its prediction reference map.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dbd0c4" data-has-transparency="true" style="--dominant-color: #dbd0c4;" loading="lazy" decoding="async" width="982" height="424" src="../Images/26a239d1205b922fc95dff3dbba98aea.png" alt="In red, the prediction of a decision tree after splitting the feature space X, Author Illustration" class="wp-image-406948 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1jmFwz6hwMj0MH5-4cPUhEg.png 982w, https://towardsdatascience.com/wp-content/uploads/2024/02/1jmFwz6hwMj0MH5-4cPUhEg-300x130.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1jmFwz6hwMj0MH5-4cPUhEg-768x332.png 768w" sizes="auto, (max-width: 982px) 100vw, 982px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1jmFwz6hwMj0MH5-4cPUhEg.png"/><figcaption class="wp-element-caption">In red, the prediction of a decision tree after splitting the feature space X, Author Illustration</figcaption></figure>
+<p class="wp-block-paragraph">And now you see the problem here: when X drifts toward higher values (greater than the boundary of the training set), all the points will be interpreted as part of the "reddish" reference area and will be predicted with the same value, regardless of the inner relationship between X and y.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dcd0c3" data-has-transparency="true" style="--dominant-color: #dcd0c3;" loading="lazy" decoding="async" width="1081" height="470" src="../Images/481ea92753f20621bb3b805d8539074f.png" alt="The points in orange are all part of the redish area and will be forecasted with the same value, Author Illustration" class="wp-image-406949 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1xiBn11UzndQzO5bhXCY2pw.png 1081w, https://towardsdatascience.com/wp-content/uploads/2024/02/1xiBn11UzndQzO5bhXCY2pw-300x130.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1xiBn11UzndQzO5bhXCY2pw-1024x445.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1xiBn11UzndQzO5bhXCY2pw-768x334.png 768w" sizes="auto, (max-width: 1081px) 100vw, 1081px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1xiBn11UzndQzO5bhXCY2pw.png"/><figcaption class="wp-element-caption">The points in orange are all part of the redish area and will be forecasted with the same value, Author Illustration</figcaption></figure>
+<h3 class="wp-block-heading">A boosting algorithm is just a smart ensemble of decision trees</h3>
+<p class="wp-block-paragraph">While boosting algorithms are highly efficient, they can ultimately be seen as a sophisticated form of bagging of decision trees. As such, they suffer from the same weaknesses, particularly this sensitivity to training boundaries.</p>
+<p class="wp-block-paragraph">This image represents the output of the prediction of a boosting model after training on the blue points.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fcfaf9" data-has-transparency="true" style="--dominant-color: #fcfaf9;" loading="lazy" decoding="async" width="1112" height="511" src="../Images/cbae9349fc5625229f576fbe80947a75.png" alt="Boosting predictions" class="wp-image-406950 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1BqHQuorIuCApCZcYRr40dg.png 1112w, https://towardsdatascience.com/wp-content/uploads/2024/02/1BqHQuorIuCApCZcYRr40dg-300x138.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1BqHQuorIuCApCZcYRr40dg-1024x471.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1BqHQuorIuCApCZcYRr40dg-768x353.png 768w" sizes="auto, (max-width: 1112px) 100vw, 1112px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1BqHQuorIuCApCZcYRr40dg.png"/><figcaption class="wp-element-caption">Boosting predictions</figcaption></figure>
+<p class="wp-block-paragraph">Although I focused on regression here, the same behavior would occur with classification models.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">How to solve this problem concretely?</h2>
+<p class="wp-block-paragraph">Such data drifts actually occur everywhere in real datasets, and in this article, we have seen two examples where this phenomenon occurs.</p>
+<h3 class="wp-block-heading">Retraining models</h3>
+<p class="wp-block-paragraph">One way to combat this data drift, the more obvious one, would be to adopt a strategy of constantly retraining your model, similar to what we would do if we suspected a change in the relationship over time. This method can adapt well to datasets for which the drift is slow relative to the amount of data available in a given period.</p>
+<p class="wp-block-paragraph">The main drawback is that, depending on your dataset and the amount of data needed to train a model, retraining could quickly become very expensive, especially if it needs to be done frequently.</p>
+<h3 class="wp-block-heading">Bounding your dataset with feature engineering</h3>
+<p class="wp-block-paragraph">Ultimately, the problem of distribution drift, as presented here, comes from a feature going outside of the training bounding box. Sometimes, you can easily normalize your problem so that your features and target stay within fixed bounds.</p>
+<p class="wp-block-paragraph">For example, in the case of the solar farm mentioned earlier, we could recognize that both the target and the installed capacity are drifting, but that there is a simple relationship between them (thanks to field knowledge or data exploration).</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="d2c7ec" data-has-transparency="true" style="--dominant-color: #d2c7ec;" loading="lazy" decoding="async" width="2028" height="534" src="../Images/8220d870c2922101bd5c532531527d7c.png" alt="In red, the feature drifting over time, in blue, the features bounded, Author Illustration" class="wp-image-406952 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/129TPJUWjohsjl0eag1-yKA.png 2028w, https://towardsdatascience.com/wp-content/uploads/2024/02/129TPJUWjohsjl0eag1-yKA-300x79.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/129TPJUWjohsjl0eag1-yKA-1024x270.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/129TPJUWjohsjl0eag1-yKA-768x202.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/129TPJUWjohsjl0eag1-yKA-1536x404.png 1536w" sizes="auto, (max-width: 2028px) 100vw, 2028px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/129TPJUWjohsjl0eag1-yKA.png"/><figcaption class="wp-element-caption">In red, the feature drifting over time, in blue, the features bounded, Author Illustration</figcaption></figure>
+<p class="wp-block-paragraph">Hence, we could build a normalized version of the target divided by the installed capacity.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f4" data-has-transparency="true" style="--dominant-color: #f4f4f4;" loading="lazy" decoding="async" width="159" height="90" src="../Images/8e8244ec6ef13f58913c89e360704886.png" alt="We build a new target feature which is, this time, bounded. Author Illustration" class="wp-image-406953 has-transparency" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1BiBiQSScelmz6Psvt_oUJQ.png"/><figcaption class="wp-element-caption">We build a new target feature which is, this time, bounded. Author Illustration</figcaption></figure>
+<p class="wp-block-paragraph">In this new scenario, we would focus on predicting y_norm (bounded) with features like cloud coverage (bounded) and radiance (bounded). Then, we could determine y by simply multiplying our prediction by the installed capacity.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="aaaaf6" data-has-transparency="true" style="--dominant-color: #aaaaf6;" loading="lazy" decoding="async" width="1522" height="538" src="../Images/855203f352726e8fe34b0d2e7778765a.png" alt="By normalizing the target with the installed capacity, we completely bound our dataset, Author Illustration" class="wp-image-406954 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1CoD6TgXBDU70qZ-Q9kUBqg.png 1522w, https://towardsdatascience.com/wp-content/uploads/2024/02/1CoD6TgXBDU70qZ-Q9kUBqg-300x106.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1CoD6TgXBDU70qZ-Q9kUBqg-1024x362.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1CoD6TgXBDU70qZ-Q9kUBqg-768x271.png 768w" sizes="auto, (max-width: 1522px) 100vw, 1522px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1CoD6TgXBDU70qZ-Q9kUBqg.png"/><figcaption class="wp-element-caption">By normalizing the target with the installed capacity, we completely bound our dataset, Author Illustration</figcaption></figure>
+<p class="wp-block-paragraph">Normalizing the target with installed capacity removes the influence of the drift, allowing us to safely apply our boosting tree model.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">In this article, we observed that boosting trees are very sensitive to distribution drifts due to their inherent nature as a "smart ensemble of decision trees," and this sensitivity persists even if the underlying relationship does not change.</p>
+<p class="wp-block-paragraph">The inspiration for this article came after noticing that many public notebooks for the electricity forecast competition were not considering any strategy to combat data drift. I, myself, had not considered distribution drifts until now unless I suspected a change in the underlying relationship in the data.</p>
+<p class="wp-block-paragraph">Delving deeper into the subject allowed me to truly understand the phenomenon at play here, and I hope this article also sheds light on something new for you. As data scientists, we must never forget that even the most powerful models have their weaknesses and that understanding the fundamentals is crucial to truly deliver high-quality work.</p>
+<p class="wp-block-paragraph">Thank you for reading!</p>    
+</body>
+</html>

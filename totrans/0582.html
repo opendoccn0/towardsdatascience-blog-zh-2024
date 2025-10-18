@@ -1,0 +1,337 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>How to Handle Imbalanced Datasets in Machine Learning Projects</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>How to Handle Imbalanced Datasets in Machine Learning Projects</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/how-to-handle-imbalanced-datasets-in-machine-learning-projects-a95fa2cd491a">https://towardsdatascience.com/how-to-handle-imbalanced-datasets-in-machine-learning-projects-a95fa2cd491a</a></blockquote>
+<p class="wp-block-paragraph">Imagine that you’ve trained a predictive model with an accuracy score as high as 0.9. The evaluation metrics like precision, recall and f1-score also appear promising. But your experience and intuition told you that something isn’t right so you did further investigation and found this:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f1f1" data-has-transparency="true" style="--dominant-color: #f3f1f1;" decoding="async" width="938" height="420" src="../Images/1054c96b3e3bc64e1949fcfe7d69dd68.png" alt="Image_1 - Screenshot by the author" class="wp-image-187695 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1qmG9E5oEUSmHrNnpvxq9Bg.png 938w, https://towardsdatascience.com/wp-content/uploads/2024/10/1qmG9E5oEUSmHrNnpvxq9Bg-300x134.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1qmG9E5oEUSmHrNnpvxq9Bg-768x344.png 768w" sizes="(max-width: 938px) 100vw, 938px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1qmG9E5oEUSmHrNnpvxq9Bg.png"/><figcaption class="wp-element-caption">Image_1 – Screenshot by the author</figcaption></figure>
+<p class="wp-block-paragraph">The model’s seemingly strong performance is driven by the majority class <code>0</code> in its target variable. Due to the evident <em><strong>imbalance</strong></em> between the majority and minority classes, the model excels at predicting its majority class <code>0</code> while the performance of the minority class <code>1</code> is far from satisfactory. However, because class <code>1</code> represents a very small portion of the target variable, its performance has little impact on the overall scores of these evaluation metrics, which gives you an illusion that the model is strong.</p>
+<p class="wp-block-paragraph">This is not a rare case. On the contrary, data scientists frequently come across imbalanced datasets in the real-world projects. <em>An <strong>imbalanced dataset</strong> refers to a dataset where the classes or categories are not represented equally.</em> We shouldn’t ignore the imbalance in datasets because it can lead to the problems of biased model performance, poor generalisation and misleading evaluation metrics.</p>
+<p class="wp-block-paragraph">This article will discuss the techniques to address the challenges brought by imbalanced datasets. For demonstration purposes, I’ll continue using the Bank Marketing dataset from the UCI Machine Learning Repository which I used in my another article. You can check all information about the datasets and download data <a href="https://archive.ics.uci.edu/dataset/222/bank+marketing">here</a>. This dataset is licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) license, which allows for sharing and adaptation for any purpose, provided that appropriate credit is given.</p>
+<p class="wp-block-paragraph">The Bank Marketing dataset contains 16 features and one binary target variable, which indicates whether the client subscribed to a term deposit. The target variable is highly imbalanced, with its majority class <code>0</code> representing 88.3% of the total data while the minority class <code>1</code> making up 11.7%.</p>
+<p class="wp-block-paragraph">If we don’t handle the imbalance in the dataset here, we can simply use the scripts below to train a predictive model to predict whether a client will subscribe to a term deposit and the evaluation metrics are shown in Image_1 at the beginning of this article.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Import libraries
+import pandas as pd
+import numpy as np
+import io
+import requests
+from zipfile import ZipFile
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, classification_report, roc_auc_score, roc_curve
+import matplotlib.pyplot as plt
+
+# Download the data
+url = "https://archive.ics.uci.edu/static/public/222/bank+marketing.zip"
+response = requests.get(url)
+
+# Open the dataset
+with ZipFile(io.BytesIO(response.content)) as outer_zip:
+    with outer_zip.open('bank.zip') as inner_zip_file:
+        with ZipFile(io.BytesIO(inner_zip_file.read())) as inner_zip:
+            with inner_zip.open('bank-full.csv') as csv_file:
+                df = pd.read_csv(csv_file, sep=';')
+
+# Initial EDA: 
+# Check for missing values and basic stats
+print(df.isnull().sum())  # No missing values in this dataset
+
+# Drop columns 'day' and 'month' 
+df = df.drop(columns=['day', 'month'])
+
+# Loop One-Hot Encoding for categorical columns 
+categorical_columns = ['job', 'marital', 'education', 'default', 'housing', 
+                       'loan', 'contact', 'poutcome']
+
+encoder = OneHotEncoder(drop='first', sparse=False)
+for column in categorical_columns:
+    encoded_cols = encoder.fit_transform(df[[column]])
+    encoded_df = pd.DataFrame(encoded_cols, columns=[f"{column}_{cat}" for cat in encoder.categories_[0][1:]])
+    df = pd.concat([df.drop(columns=[column]), encoded_df], axis=1)
+
+# Separate features (X) and the target variable (y)
+X = df.drop('y', axis=1)  # 'y' is the target variable
+y = df['y'].apply(lambda x: 1 if x == 'yes' else 0)  # Convert target to binary
+
+# Split the data into training and testing sets without using SMOTE
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.3, random_state=42)
+
+# Standardizing numerical features
+scaler = StandardScaler()
+numerical_columns = X_train.select_dtypes(include=['int64', 'float64']).columns
+
+for column in numerical_columns:
+    X_train[column] = scaler.fit_transform(X_train[[column]])
+    X_test[column] = scaler.transform(X_test[[column]])
+
+# Train the RandomForestClassifier without any method to handle imbalance
+rf = RandomForestClassifier(n_estimators=100, random_state=42, class_weight=None)
+rf.fit(X_train, y_train)
+
+# Make predictions
+y_pred = rf.predict(X_test)
+y_pred_proba = rf.predict_proba(X_test)[:, 1]
+
+# Evaluation metrics
+accuracy = accuracy_score(y_test, y_pred)
+classification_rep = classification_report(y_test, y_pred)
+roc_auc = roc_auc_score(y_test, y_pred_proba)
+
+# Print evaluation results
+print(f"Accuracy: {accuracy}")
+print("Classification Report:")
+print(classification_rep)
+print(f"ROC-AUC: {roc_auc}")</code></pre>
+<p class="wp-block-paragraph">In the next sections, I’ll introduce the most frequently used methods for handling imbalanced datasets and apply several suitable techniques to this Bank Marketing dataset.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Common Methods to Handle Imbalanced Datasets</h2>
+<h3 class="wp-block-heading">Random UnderSampling</h3>
+<p class="wp-block-paragraph"><strong>Random Undersampling</strong> is a method to remove samples from the majority class to balance the class distribution. It’s often used when the majority class is significantly larger, and the developers can afford to lose some information due to the reduction of data.</p>
+<ul class="wp-block-list">
+<li><strong>Advantages</strong>: Simple and reduces training time.</li>
+<li><strong>Disadvantages</strong>: Potentially removes important information and lead to underfitting.</li>
+</ul>
+<p class="wp-block-paragraph">Python Example:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from imblearn.under_sampling import RandomUnderSampler
+from collections import Counter
+from sklearn.datasets import make_classification
+
+# Create a mock imbalanced dataset
+X, y = make_classification(n_classes=2, weights=[0.99, 0.01], n_samples=1000, random_state=42)
+print('Original class distribution:', Counter(y))
+
+# Apply random undersampling
+rus = RandomUnderSampler(random_state=42)
+X_res, y_res = rus.fit_resample(X, y)
+print('Resampled class distribution:', Counter(y_res))</code></pre>
+<h3 class="wp-block-heading">Random OverSampling</h3>
+<p class="wp-block-paragraph">Opposite to Random Undersampling, <strong>Random Oversampling</strong> duplicates samples from the minority class to balance the dataset. It’s usually used when data is limited, and the developers want to retain all samples while addressing imbalance.</p>
+<ul class="wp-block-list">
+<li><strong>Advantages</strong>: Keeps all original samples.</li>
+<li><strong>Disadvantages</strong>: Possibly lead to overfitting by repeating the same information.</li>
+</ul>
+<p class="wp-block-paragraph">Python Example:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from imblearn.over_sampling import RandomOverSampler
+
+# Apply random oversampling
+ros = RandomOverSampler(random_state=42)
+X_res, y_res = ros.fit_resample(X, y)
+print('Resampled class distribution:', Counter(y_res))</code></pre>
+<h3 class="wp-block-heading">SMOTE (Synthetic Minority Over-sampling Technique)</h3>
+<p class="wp-block-paragraph"><strong>SMOTE</strong> generates synthetic samples for the minority class by interpolating between existing samples. The key difference between SMOTE and Random OverSampling (ROS) is that ROS simply replicates data points without introducing any new information, which can lead to overfitting, while SMOTE generates new, synthetic samples and reduces the risk of overfitting compared to random duplication.</p>
+<ul class="wp-block-list">
+<li><strong>Advantages</strong>: More robust than random oversampling and less prone to overfitting.</li>
+<li><strong>Disadvantages</strong>: May introduce noise if the generated samples are not representative.</li>
+</ul>
+<p class="wp-block-paragraph">Python Example:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from imblearn.over_sampling import SMOTE
+
+# Apply SMOTE
+smote = SMOTE(random_state=42)
+X_smote, y_smote = smote.fit_resample(X, y)
+print('SMOTE class distribution:', Counter(y_smote))</code></pre>
+<h3 class="wp-block-heading">Cost-Sensitive Learning</h3>
+<p class="wp-block-paragraph"><strong>Cost-Sensitive Learning</strong> is a method that adjust model directly by assigning different costs to each class rather than introduce resampling techniques to alter the original dataset. This method is often used when the minority class is of greater importance (e.g., fraud detection, medical diagnoses).</p>
+<ul class="wp-block-list">
+<li><strong>Advantages</strong>: No need to modify the data.</li>
+<li><strong>Disadvantages</strong>: Requires careful tuning of cost parameters.</li>
+</ul>
+<p class="wp-block-paragraph">Python Example:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from sklearn.tree import DecisionTreeClassifier
+from sklearn.metrics import classification_report
+
+# Train a cost-sensitive decision tree
+model = DecisionTreeClassifier(class_weight={0: 1, 1: 10}, random_state=42)
+model.fit(X, y)
+
+# Evaluate the model
+y_pred = model.predict(X)
+print(classification_report(y, y_pred))</code></pre>
+<h3 class="wp-block-heading">Balanced Random Forest</h3>
+<p class="wp-block-paragraph"><strong>Balanced Random Forest</strong> is a method to combine random forests with balanced sampling of the classes. This method enables developers to build a robust model and avoid underfitting.</p>
+<ul class="wp-block-list">
+<li><strong>Advantages</strong>: Maintains model complexity while balancing the dataset.</li>
+<li><strong>Disadvantages</strong>: Computationally intensive.</li>
+</ul>
+<p class="wp-block-paragraph">Python Example:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from imblearn.ensemble import BalancedRandomForestClassifier
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import accuracy_score
+
+# Split the data
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.3, random_state=42)
+
+# Train a Balanced Random Forest model
+brf = BalancedRandomForestClassifier(random_state=42)
+brf.fit(X_train, y_train)
+
+# Evaluate
+y_pred = brf.predict(X_test)
+print('Balanced Random Forest Accuracy:', accuracy_score(y_test, y_pred))</code></pre>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Addressing the Imbalance of Bank Marketing Data</h2>
+<p class="wp-block-paragraph">In order to tackle the imbalance in the bank marketing data mentioned at the beginning of this article, I applied techniques including SMOTE, ADASYN, Balanced Random Forest (BRF) and Cost-Sensitive Learning. Then I selected BRF because it improved f1-score from 0.45 to 0.52 and the improvement is the most significant among all the methods. Additionally, BRF is an ensemble method that balances classes internally and this feature makes the method suitable for this Bank Marketing dataset. By using BRF, we don’t need to worry too much about the issues of overfitting or underfitting as this is a robust method.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Import libraries
+import pandas as pd
+import numpy as np
+import io
+import requests
+from zipfile import ZipFile
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from imblearn.ensemble import BalancedRandomForestClassifier  # Import BRF
+from sklearn.feature_selection import SelectFromModel
+import matplotlib.pyplot as plt
+from sklearn.metrics import accuracy_score, roc_auc_score, precision_score, recall_score, f1_score, classification_report
+
+# Download the data
+url = "https://archive.ics.uci.edu/static/public/222/bank+marketing.zip"
+response = requests.get(url)
+
+# Open the dataset
+with ZipFile(io.BytesIO(response.content)) as outer_zip:
+    with outer_zip.open('bank.zip') as inner_zip_file:
+        with ZipFile(io.BytesIO(inner_zip_file.read())) as inner_zip:
+            with inner_zip.open('bank-full.csv') as csv_file:
+                df = pd.read_csv(csv_file, sep=';')
+
+# Initial EDA: 
+# Check for missing values and basic stats
+print(df.isnull().sum())  # No missing values in this dataset
+
+# Drop columns 'day' and 'month' 
+df = df.drop(columns=['day', 'month'])
+
+# Loop One-Hot Encoding for categorical columns 
+categorical_columns = ['job', 'marital', 'education', 'default', 'housing', 
+                       'loan', 'contact', 'poutcome']
+
+encoder = OneHotEncoder(drop='first', sparse_output=False)
+for column in categorical_columns:
+    encoded_cols = encoder.fit_transform(df[[column]])
+    encoded_df = pd.DataFrame(encoded_cols, columns=[f"{column}_{cat}" for cat in encoder.categories_[0][1:]])
+    df = pd.concat([df.drop(columns=[column]), encoded_df], axis=1)
+
+# Separate features (X) and the target variable (y)
+X = df.drop('y', axis=1)  # 'y' is the target variable
+y = df['y'].apply(lambda x: 1 if x == 'yes' else 0)  # Convert target to binary
+
+# Split the data into training and testing sets
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.3, random_state=42)
+
+# Standardizing numerical features
+scaler = StandardScaler()
+numerical_columns = X_train.select_dtypes(include=['int64', 'float64']).columns
+
+X_train[numerical_columns] = scaler.fit_transform(X_train[numerical_columns])
+X_test[numerical_columns] = scaler.transform(X_test[numerical_columns])
+
+# Feature Selection using BalancedRandomForestClassifier
+selector = BalancedRandomForestClassifier(n_estimators=100, random_state=42)
+selector.fit(X_train, y_train)
+model = SelectFromModel(selector, threshold='median', prefit=True)
+selected_mask = model.get_support()
+selected_columns = X_train.columns[selected_mask]
+
+X_train_selected = model.transform(X_train)
+X_test_selected = model.transform(X_test)
+
+# Visualize feature importance of the selected features
+importances = selector.feature_importances_
+selected_importances = importances[selected_mask]
+indices = np.argsort(selected_importances)[::-1]
+selected_names_sorted = [selected_columns[i] for i in indices]
+
+plt.figure(figsize=(12, 8))
+plt.title("Feature Importance of Selected Features")
+plt.barh(range(len(selected_importances)), selected_importances[indices])
+plt.yticks(range(len(selected_importances)), selected_names_sorted)
+plt.xlabel('Relative Importance')
+plt.gca().invert_yaxis()  
+plt.show()
+
+# Define parameter grid for BalancedRandomForest
+n_estimators_options = [50, 100]
+max_depth_options = [10, 20, 30]
+
+best_f1_score = 0
+best_accuracy = 0
+best_params = {}
+best_classification_report = ""
+best_brf = None  
+
+# Nested loop to iterate through hyperparameters
+for n_estimators in n_estimators_options:
+    for max_depth in max_depth_options:
+        brf = BalancedRandomForestClassifier(
+            n_estimators=n_estimators,
+            max_depth=max_depth,
+            random_state=42
+        )
+        brf.fit(X_train_selected, y_train)
+
+        # Make predictions on the test set
+        y_pred = brf.predict(X_test_selected)
+
+        # Calculate performance metrics for the test set
+        accuracy = accuracy_score(y_test, y_pred)
+        f1 = f1_score(y_test, y_pred, average='weighted')
+
+        # If current model has better F1-score, update best model details
+        if f1 &gt; best_f1_score or (f1 == best_f1_score and accuracy &gt; best_accuracy):
+            best_f1_score = f1
+            best_accuracy = accuracy
+            best_params = {'n_estimators': n_estimators, 'max_depth': max_depth}
+            best_classification_report = classification_report(y_test, y_pred)
+            best_brf = brf  # Store the best model
+
+# Print the best model performance and hyperparameters
+print(f"nBest F1 Score: {best_f1_score:.4f}")
+print(f"Best Accuracy: {best_accuracy:.4f}")
+print(f"Best Parameters: {best_params}")
+
+# Print the classification report of the best model
+print("nClassification Report for the Best Model:n")
+print(best_classification_report)
+
+# Check for overfitting 
+y_train_pred = best_brf.predict(X_train_selected)
+
+# Calculate metrics on the training set
+train_accuracy = accuracy_score(y_train, y_train_pred)
+train_f1 = f1_score(y_train, y_train_pred, average='weighted')
+
+print("nTraining Set Performance:")
+print(f"Accuracy: {train_accuracy:.4f}")
+print(f"F1 Score: {train_f1:.4f}")
+
+print("nTest Set Performance:")
+print(f"Accuracy: {best_accuracy:.4f}")
+print(f"F1 Score: {best_f1_score:.4f}")
+
+# Simple overfitting check
+if train_accuracy &gt; best_accuracy + 0.05:
+    print("nOverfitting Detected: The model performs significantly better on the training set.")
+else:
+    print("nNo significant overfitting detected.")</code></pre>
+<p class="wp-block-paragraph">The output is:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f8f8" data-has-transparency="false" style="--dominant-color: #f8f8f8;" decoding="async" width="574" height="452" src="../Images/82c825f5ee2a26f4d8f5e12f5bf6b3b7.png" alt="Screenshot by the author" class="wp-image-187696 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1UyDlIxVRv4zwU2KYCGX6cw.png 574w, https://towardsdatascience.com/wp-content/uploads/2024/10/1UyDlIxVRv4zwU2KYCGX6cw-300x236.png 300w" sizes="(max-width: 574px) 100vw, 574px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1UyDlIxVRv4zwU2KYCGX6cw.png"/><figcaption class="wp-element-caption">Screenshot by the author</figcaption></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">Is the choice a perfect solution? Although BRF improved the recall for the minority class from 0.36 to 0.86 and the F1-score from 0.45 to 0.52, we saw a decrease in precision. Does that mean the solution is unsuccessful? Not necessarily. The effectiveness of techniques for handling imbalanced datasets depends on the following factors:</p>
+<ul class="wp-block-list">
+<li><strong>Degree of Imbalance:</strong> The more severe the imbalance, the harder it can be for these methods to make significant improvements.</li>
+<li><strong>Model Adaptability:</strong> If models fail to capture all the underlying patterns, they might not fully benefit from the technique designed to handle imbalanced data.</li>
+<li><strong>Evaluation Metrics:</strong> Small gains in certain metrics can be considered significant depending on the specific application.</li>
+</ul>
+<p class="wp-block-paragraph">For this Bank Marketing dataset, improving the F1-score for the minority class from 0.45 to 0.52 is a significant enhancement. Since Balanced Random Forest ensures that each tree receives a balanced view of the data, it improves the model’s ability to learn from the minority class. Although the increased false positives might lead to higher marketing costs, the significantly improved recall score can bring better conversion opportunities, enhanced campaign efficiency, and even greater customer engagement. Therefore, it’s important to realize the trade-offs between precision and recall, and the improved f1-score can be justified in this specific case.</p>    
+</body>
+</html>

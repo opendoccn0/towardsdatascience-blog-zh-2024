@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>How to Handle Time Series Missing Data</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>How to Handle Time Series Missing Data</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/how-to-handle-time-series-missing-data-d45e9aaae72c">https://towardsdatascience.com/how-to-handle-time-series-missing-data-d45e9aaae72c</a></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Introduction</h2>
+<p class="wp-block-paragraph">Problems in data collection can cause missing data. This issue can arise due to various reasons, such as sensor maintenance or transmission failure.</p>
+<p class="wp-block-paragraph">Missing data is usually solved by data imputation strategies, such as replacing the missing value with a central statistic. For time series, the imputation process is more challenging because the observations are ordered. Besides that, it may be useful to choose a strategy that considers the mechanism that causes missing data.</p>
+<p class="wp-block-paragraph">In this article, you’ll learn the main patterns of time series missing data, and how to deal with them.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading"><strong>What causes missing data and why it matters</strong></h2>
+<p class="wp-block-paragraph">The patterns of missing data, such as their frequency, depend on the mechanism that causes the missingness.</p>
+<p class="wp-block-paragraph">Generally, the cause of missing data falls into one of the following categories:</p>
+<ul class="wp-block-list">
+<li>Missing Completely at Random: When there’s no systematic process that causes an observation to miss. So, the missingness is unrelated to both 1) the value of the observation and 2) the past or future values and whether these are also missing. Many examples fall into this category, such as random sensor malfunctions or data corruption during transmission.</li>
+<li>Missing at Random: When the missing value is related to other values in the series, though not related to the value itself (i.e. if it’s high or low). An example is when equipment is shut down for maintenance, so the sensor stops transmitting data for some period that spans several observations.</li>
+<li>Not Missing at Random: The missing observation depends on its value and it can also depend on other variables or observations. For example, a temperature sensor fails during periods of extreme heat conditions.</li>
+</ul>
+<p class="wp-block-paragraph">Understanding the mechanism that causes missing data can help you choose an appropriate imputation strategy. This can improve the robustness of models and analyses.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading"><strong>How to deal with missing data in time series</strong></h2>
+<p class="wp-block-paragraph">Before jumping into different methods to deal with missing values, let’s prepare a time series to run some examples:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import numpy as np
+from datasetsforecast.m3 import M3
+
+# loading a time series from M3
+dataset, *_ = M3.load('./data', 'Quarterly')
+
+series = dataset.query(f'unique_id=="Q1"')
+
+# simulating some missing values 
+## in this case, completely at random
+series_with_nan = series.copy()
+
+n = len(series)
+
+na_size = int(0.3 * n)
+
+idx = np.random.choice(a=range(n), size=na_size, replace=False)
+
+series_with_nan[idx] = np.nan</code></pre>
+<p class="wp-block-paragraph">In the preceding code, we load a time series using the <em>datasetsforecast</em> library. Then, we remove some of the observations to simulate missing data. In this case, we remove observations completely at random.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fcfcfb" data-has-transparency="true" style="--dominant-color: #fcfcfb;" decoding="async" width="1788" height="752" src="../Images/f748d3b3730fa8d5a2eaa3c14fade2ad.png" alt="Time series with missing data. Image by author" class="wp-image-365079 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1ZuhG3f6ZUwkp6fArr5DeVg.png 1788w, https://towardsdatascience.com/wp-content/uploads/2024/02/1ZuhG3f6ZUwkp6fArr5DeVg-300x126.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1ZuhG3f6ZUwkp6fArr5DeVg-1024x431.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1ZuhG3f6ZUwkp6fArr5DeVg-768x323.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/1ZuhG3f6ZUwkp6fArr5DeVg-1536x646.png 1536w" sizes="(max-width: 1788px) 100vw, 1788px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1ZuhG3f6ZUwkp6fArr5DeVg.png"/><figcaption class="wp-element-caption">Time series with missing data. Image by author</figcaption></figure>
+<p class="wp-block-paragraph">Let’s learn about a few methods to deal with missing values.</p>
+<h3 class="wp-block-heading">Forward and backward propagation</h3>
+<p class="wp-block-paragraph">Forward filling is a simple imputation strategy that relies on the sequential nature of time series. It works by filling in missing values using the most recent known observation.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># forward propagation
+series_with_nan.ffill()</code></pre>
+<p class="wp-block-paragraph">Backward filling is a similar approach, but uses the next non-missing observation to fill in missing values.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># backward propagation
+series_with_nan.bfill()</code></pre>
+<p class="wp-block-paragraph">The forward version is preferable to avoid data leakage since it doesn’t introduce future information.</p>
+<p class="wp-block-paragraph">If your series contains a seasonal part, you can also try to use known values from the same season. Alternatively, decompose the series before filling in missing values.</p>
+<p class="wp-block-paragraph">Forward or backward filling can introduce bias if the missingness is related to the unobserved value. That is, when the missing data mechanism is of the type <em>Not Missing at Random</em>.</p>
+<p class="wp-block-paragraph">Usually, imputation works best if you can use data from both sides, past and future. Below are some examples to do this. Yet, you should be cautious not to introduce biases or data leakage by using future information.</p>
+<h3 class="wp-block-heading">Imputation using the average</h3>
+<p class="wp-block-paragraph">A simple imputation technique, for time series and other types of data, is the mean.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">series_with_nan.fillna(series_with_nan.mean())</code></pre>
+<p class="wp-block-paragraph">Mean imputation is usually avoided when working with time series because the temporal aspect is disregarded. Besides, there’s an implicit assumption of stationarity that may not be met.</p>
+<p class="wp-block-paragraph">You can mitigate the limitations of this method by using a moving average. Here’s an example:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">series_with_nan.fillna(series_with_nan.rolling(window=5, min_periods=1).mean()).plot()</code></pre>
+<p class="wp-block-paragraph">A moving average is better at adapting to changes by considering a few nearby data points to compute the mean. Yet, it can still lead to biased results if the data is not missing at random.</p>
+<h3 class="wp-block-heading">Interpolation</h3>
+<p class="wp-block-paragraph">You can use interpolation to impute missing data. Interpolation methods aim to estimate the value of observations that fall between known values.</p>
+<p class="wp-block-paragraph">A linear interpolation method works by assuming a linear relationship between the observed points and drawing a straight line accordingly. Here’s how to use it for time series imputation:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">series_with_nan.interpolate(method='linear')</code></pre>
+<p class="wp-block-paragraph">There are other interpolation methods besides the linear one, such as polynomial curves or splines.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">series_with_nan.interpolate(method='polynomial', order=2)
+series_with_nan.interpolate(method='spline')</code></pre>
+<p class="wp-block-paragraph">You can explore the <a href="https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.interpolate.html">documentation of the interpolate method</a> from pandas for a list of interpolation approaches.</p>
+<p class="wp-block-paragraph">Interpolation is an effective approach to impute missing values in time series. It works best if the time series is reasonably smooth. In case there are sudden changes or outliers, a simpler approach such as forward filling might be a better option.</p>
+<p class="wp-block-paragraph">The following figure shows the application of some of the above methods to the example time series.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fcfbfc" data-has-transparency="true" style="--dominant-color: #fcfbfc;" decoding="async" width="1720" height="1006" src="../Images/64bafedc257b75087bba1019c1ddf983.png" alt="Comparisons between different imputation methods. Image by author." class="wp-image-365082 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1jClfCwCLK5NymzN5i86LUw.png 1720w, https://towardsdatascience.com/wp-content/uploads/2024/02/1jClfCwCLK5NymzN5i86LUw-300x175.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1jClfCwCLK5NymzN5i86LUw-1024x599.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1jClfCwCLK5NymzN5i86LUw-768x449.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/1jClfCwCLK5NymzN5i86LUw-1536x898.png 1536w" sizes="(max-width: 1720px) 100vw, 1720px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1jClfCwCLK5NymzN5i86LUw.png"/><figcaption class="wp-element-caption">Comparisons between different imputation methods. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">Besides imputation, you may consider dropping missing values.</p>
+<h3 class="wp-block-heading">Dropping missing data</h3>
+<p class="wp-block-paragraph">Removing incomplete observations is a simple solution to handle missing data.</p>
+<p class="wp-block-paragraph">Dropping missing values can be a reasonable option if the sample size is large enough so that there’s no significant loss of information. You need to make sure that removing missing data does not introduce some sort of selection bias. Again, in cases where data is not missing at random, for instance.</p>
+<p class="wp-block-paragraph">Let’s see an example where we drop missing values as part of the preprocessing steps before building a forecasting model. First, we convert the time series into a tabular format using a sliding window:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># transforming time series using a sliding window
+df = series_as_supervised(series_with_nan, n_lags=5, horizon=1)
+
+# dropping instances with missing values
+df.dropna()</code></pre>
+<p class="wp-block-paragraph">In the preceding code, we drop any timestep that contains at least one missing value using dropna.</p>
+<p class="wp-block-paragraph">Here’s a sample of this dataset, with and without the missing data:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ebebeb" data-has-transparency="false" style="--dominant-color: #ebebeb;" loading="lazy" decoding="async" width="1940" height="792" src="../Images/a62ee8292fd9b1a100406be4b6cf53e0.png" alt="Sample of the transformed time series, with and without missing data. Image by author." class="wp-image-365084 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1nNCgHdKiclFjegDIx-2FeQ.png 1940w, https://towardsdatascience.com/wp-content/uploads/2024/02/1nNCgHdKiclFjegDIx-2FeQ-300x122.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1nNCgHdKiclFjegDIx-2FeQ-1024x418.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1nNCgHdKiclFjegDIx-2FeQ-768x314.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/1nNCgHdKiclFjegDIx-2FeQ-1536x627.png 1536w" sizes="auto, (max-width: 1940px) 100vw, 1940px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1nNCgHdKiclFjegDIx-2FeQ.png"/><figcaption class="wp-element-caption">Sample of the transformed time series, with and without missing data. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">You can read <a href="https://medium.com/towards-data-science/machine-learning-for-forecasting-transformations-and-feature-extraction-bbbea9de0ac2">a previous article</a> to learn more about transforming a time series for supervised learning.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Takeaways</h2>
+<p class="wp-block-paragraph">Missing data plagues all types of datasets, including time series. This issue can be caused by different factors, which may or may not be random.</p>
+<p class="wp-block-paragraph">You should take into account the mechanism that causes missing data when selecting a strategy to deal with missing values. In this article, we outlined a few approaches for imputation, such as:</p>
+<ul class="wp-block-list">
+<li>forward or backward filling</li>
+<li>average imputation</li>
+<li>interpolation</li>
+</ul>
+<p class="wp-block-paragraph">We also explored when dropping missing values can be a reasonable solution, and how to do that.</p>
+<p class="wp-block-paragraph">Thank you for reading, and see you in the next story.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Code</h3>
+<ul class="wp-block-list">
+<li><a href="https://github.com/vcerqueira/blog/blob/main/posts/missing_data.ipynb">Missing data notebook</a></li>
+</ul>
+<h3 class="wp-block-heading">References</h3>
+<ul class="wp-block-list">
+<li>Moritz, Steffen, and Thomas Bartz-Beielstein. "imputeTS: time series missing value imputation in R." R J. 9.1 (2017): 207.</li>
+<li>Jamshidian, Mortaza, Siavash Jala Jalal, and Camden Jansen. "MissMech: An R package for testing homoscedasticity, multivariate normality, and missing completely at random (MCAR)." <em>Journal of Statistical software</em> 56.6 (2014): 1–31.</li>
+</ul>    
+</body>
+</html>

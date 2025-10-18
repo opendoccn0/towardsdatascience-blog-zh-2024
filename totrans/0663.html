@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Improve Your RAG Context Recall by 95% with an Adapted Embedding Model.</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Improve Your RAG Context Recall by 95% with an Adapted Embedding Model.</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/improve-your-rag-context-recall-by-40-with-an-adapted-embedding-model-5d4a8f583f32">https://towardsdatascience.com/improve-your-rag-context-recall-by-40-with-an-adapted-embedding-model-5d4a8f583f32</a></blockquote>
+
+<p class="wp-block-paragraph">Retrieval-augmented generation (RAG) is one prominent technique employed to integrate LLM into business use cases, allowing proprietary knowledge to be infused into LLM. This post assumes you already possess knowledge about RAG and you are here to improve your RAG accuracy.</p>
+<p class="wp-block-paragraph">Let’s review the process briefly. The RAG model consists of two main steps: retrieval and generation. In the retrieval step, several sub-steps are involved, including converting context text to vectors, indexing the context vector, retrieving the context vector for the user query, and reranking the context vector. Once the contexts for the query are retrieved, we move on to the generation stage. During the generation stage, the contexts are combined with prompts and sent to the LLM to generate a response. Before sending to the LLM, the context-infused prompts may undergo caching and routing steps to optimize efficiency.</p>
+<p class="wp-block-paragraph">For each of the pipeline steps, we will conduct numerous experiments to collectively enhance RAG accuracy. You can refer to the below image that lists(but is not limited to) the experiments performed in each step.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f3" data-has-transparency="true" style="--dominant-color: #f2f2f3;" decoding="async" width="1872" height="1310" src="../Images/4dc2be8668d5a5a5d64037859acedb29.png" alt="" class="wp-image-186962 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1L37_2zYGxUtGghoen6DfKw.png 1872w, https://towardsdatascience.com/wp-content/uploads/2024/10/1L37_2zYGxUtGghoen6DfKw-300x210.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1L37_2zYGxUtGghoen6DfKw-1024x717.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1L37_2zYGxUtGghoen6DfKw-768x537.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/10/1L37_2zYGxUtGghoen6DfKw-1536x1075.png 1536w" sizes="(max-width: 1872px) 100vw, 1872px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1L37_2zYGxUtGghoen6DfKw.png"/></figure>
+<p class="wp-block-paragraph">One of the major problems developers face is the heavy dip in accuracy while deploying the application in production.</p>
+<p class="wp-block-paragraph"><em>RAG does best in POC and worst in production. –</em> This frustration is common among the developers building GenAI applications.</p>
+<p class="wp-block-paragraph">The generation stage has been mostly sorted out with some prompt engineering. However, the main challenge is to retrieve the proper and complete context for the user’s query. This is measured by a metric called context recall, which accounts for the number of relevant contexts retrieved for the given query. The goal of the retrieval stage experiments is to improve the context recall.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Embedding Model Adaption – A Holy Grail</h2>
+<p class="wp-block-paragraph">Adapting the embedding model to your dataset is the key to significantly improving your context recall score by +95% during experiments in the retrieval stage.</p>
+<p class="wp-block-paragraph">Let’s understand the concept behind the embedding model before adapting it. The idea starts from word vectors where we will train the model to understand the meaning of the words from their surrounding context(read more about CBOW and Skipgram). After the word vectors, the embedding models are neural networks specifically designed to capture the relationship between the texts. They extend beyond word-level understanding to grasp sentence-level semantics. It is trained using the masked language modelling objective, where a specific percentage of input texts will be masked to train the embedding model, to predict the masked words. This approach enables the model to understand deeper language constructs and nuances when trained using billions of tokens and resultant embedding models generate context-aware representations. These trained embedding models are meant to produce similar vectors for similar sentences which could then be measured using distance metrics like cosine similarity based on which retrieval context will be prioritised.</p>
+<p class="wp-block-paragraph">So, now we know what these models are trained for. It will produce similar embeddings for the below sentences:</p>
+<p class="wp-block-paragraph"><em>Sentence 1: Roses are red</em></p>
+<p class="wp-block-paragraph"><em>Sentence 2: Violets are blue</em></p>
+<p class="wp-block-paragraph">They are closely related because both sentences talk about colour.</p>
+<p class="wp-block-paragraph">For RAG, the similarity score between the query and context should be higher so that relevant contexts will be retrieved. Let’s take a look at the query below and the context from the PubmedQA dataset.</p>
+<p class="wp-block-paragraph"><em>Query: Do tumour-infiltrating immune cell profiles and their change after neoadjuvant chemotherapy predict the response and prognosis of breast cancer?</em></p>
+<p class="wp-block-paragraph"><em>Context: Tumor microenvironment immunity is associated with breast cancer outcomes. A high lymphocytic infiltration has been associated with response to neoadjuvant chemotherapy, but the contribution to response and prognosis of immune cell subpopulation profiles in both pre-treated and post-treatment residual tumours is still unclear. We analyzed pre- and post-treatment tumour-infiltrating immune cells (CD3, CD4, CD8, CD20, CD68, Foxp3) by immunohistochemistry in a series of 121 breast cancer patients homogeneously treated with neoadjuvant chemotherapy. Immune cell profiles were analyzed and correlated with response and survival. We identified three tumour-infiltrating immune cell profiles, which were able to predict the pathological complete response (pCR) to neoadjuvant chemotherapy (cluster B: 58%, versus clusters A and C: 7%). A higher infiltration by CD4 lymphocytes was the main factor explaining the occurrence of pCR, and this association was validated in six public genomic datasets. A higher chemotherapy effect on lymphocytic infiltration, including an inversion of CD4/CD8 ratio, was associated with pCR and with a better prognosis. Analysis of the immune infiltrate in post-chemotherapy residual tumour identified a profile (cluster Y), mainly characterized by high CD3 and CD68 infiltration, with a worse disease-free survival.</em></p>
+<p class="wp-block-paragraph"><strong>Do the query and context look similar? Are we using embedding models in the way they are designed to be used? Clearly, no!</strong></p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f9f9" data-has-transparency="true" style="--dominant-color: #f8f9f9;" decoding="async" width="1920" height="1080" src="../Images/95a814d47b04312409e32bbf585e9f94.png" alt="Left Image by Author; Right Image Credits: https://github.com/UKPLab/sentence-transformers/blob/master/docs/img/SemanticSearch.png, Apache-2.0 license" class="wp-image-186963 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1n0_jQsNek4nGWHJrvYfYsg.png 1920w, https://towardsdatascience.com/wp-content/uploads/2024/10/1n0_jQsNek4nGWHJrvYfYsg-300x169.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1n0_jQsNek4nGWHJrvYfYsg-1024x576.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1n0_jQsNek4nGWHJrvYfYsg-768x432.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/10/1n0_jQsNek4nGWHJrvYfYsg-1536x864.png 1536w" sizes="(max-width: 1920px) 100vw, 1920px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1n0_jQsNek4nGWHJrvYfYsg.png"/><figcaption class="wp-element-caption">Left Image by Author; Right Image Credits: <a href="https://github.com/UKPLab/sentence-transformers/blob/master/docs/img/SemanticSearch.png">https://github.com/UKPLab/sentence-transformers/blob/master/docs/img/SemanticSearch.png</a>, <a href="https://github.com/UKPLab/sentence-transformers#Apache-2.0-1-ov-file">Apache-2.0 license</a></figcaption></figure>
+<p class="wp-block-paragraph">The reason we need to fine-tune the embedding model is to ensure that the representations of the query and relevant contexts are closer together. Why not train from scratch? It’s not efficient because embedding models already have an understanding of language constructs from billions of token training, which can still be leveraged.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Finetuning an Embedding Model</h2>
+<p class="wp-block-paragraph">In order to refine an embedding model, we require data consisting of queries similar to anticipated user queries and pertinent company documents. We can utilize the Language Model (LLM) to generate queries based on the knowledge base documents. Training LLM with a company’s knowledge base is akin to providing a shortcut, as it allows the embedding model to access context during the training phase itself.</p>
+<p class="wp-block-paragraph"><strong>Preparing the Dataset – Train and test:</strong></p>
+<p class="wp-block-paragraph">Here are the steps for data preparation:</p>
+<p class="wp-block-paragraph">For the training set:</p>
+<ol class="wp-block-list">
+<li>Mine all possible questions from the company’s Knowledge Base using LLM.</li>
+<li>If you’re chunking the knowledge base, ensure that questions are mined from all the chunks.</li>
+</ol>
+<p class="wp-block-paragraph">For the testing set:</p>
+<ol class="wp-block-list">
+<li>Mine a smaller number of questions from the knowledge base.</li>
+<li>If available, use real user questions.</li>
+<li>Paraphrase the questions in the training set.</li>
+<li>Combine and paraphrase questions from both the training and testing sets.</li>
+</ol>
+<p class="wp-block-paragraph">The majority of us do not work on developing domain-wide embedding models. The embedding models we create are intended to perform better on the company’s knowledge base. Therefore, there is no harm in training embedding models using the company’s internal dataset.</p>
+<p class="wp-block-paragraph">For this article, we will use the "<em>qiaojin/PubMedQ"</em> dataset from Hugging Face which contains columns such as pubid, question, and context. pubid will be used as the question IDs.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-java">from datasets import load_dataset
+med_data = load_dataset("qiaojin/PubMedQA", "pqa_artificial", split="train")
+med_data</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="false" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="1442" height="234" src="../Images/7a6d6e379a8b1896674b5ac82b0d9a6d.png" alt="" class="wp-image-186964 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1MjOMCE41wn6HAT8_Arq6rg.png 1442w, https://towardsdatascience.com/wp-content/uploads/2024/10/1MjOMCE41wn6HAT8_Arq6rg-300x49.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1MjOMCE41wn6HAT8_Arq6rg-1024x166.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1MjOMCE41wn6HAT8_Arq6rg-768x125.png 768w" sizes="auto, (max-width: 1442px) 100vw, 1442px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1MjOMCE41wn6HAT8_Arq6rg.png"/></figure>
+<p class="wp-block-paragraph"><em>The pubid is a unique id that refers to the row. We will use the pubid as the question ID.</em></p>
+<p class="wp-block-paragraph">To train the embedding model, we will train using the sentence-transformer trainer but you can also use the huggingface trainer. Furthermore, we are using <em>MultipleNegativeRankingLoss</em> to finetune our model but, the same effect can be achieved using a variety of loss such as <em>TripletLoss</em>, <em>ContrastiveLoss</em>, etc. But, for each loss data needed will be different. For example, for tripletloss, you need (Query, Positive Context, Negative Context) pairs whereas in MultipleNegativeRankingLoss you need only (Query, Positive Context) pairs. All contexts except the positive one for the given Query will be treated as negative.</p>
+<p class="wp-block-paragraph">In our PubMedQA dataset, each row’s "question" column contains a question, and the "context" column contains a list of suitable contexts for that question. Therefore, we need to expand the context list column and create individual rows with their corresponding context in a new column.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">dataset = med_data.remove_columns(['long_answer', 'final_decision'])
+
+df = pd.DataFrame(dataset)
+df['contexts'] = df['context'].apply(lambda x: x['contexts'])
+
+# Flatten the context list and repeat the question
+expanded_df = df.explode('contexts')
+
+# Optionally: Reset index if needed
+expanded_df.reset_index(drop=True, inplace=True)
+
+expanded_df = expanded_df[['question', 'contexts']]
+splitted_dataset = Dataset.from_pandas(expanded_df)
+                   .train_test_split(test_size=0.05)
+
+expanded_df.head()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="e9e9e9" data-has-transparency="false" style="--dominant-color: #e9e9e9;" loading="lazy" decoding="async" width="1352" height="664" src="../Images/5ccc66bfd389a5a6aadbf3bf9a72f83b.png" alt="" class="wp-image-186965 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/11JHVflWzu6aRZzBDcRM8Xw.png 1352w, https://towardsdatascience.com/wp-content/uploads/2024/10/11JHVflWzu6aRZzBDcRM8Xw-300x147.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/11JHVflWzu6aRZzBDcRM8Xw-1024x503.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/11JHVflWzu6aRZzBDcRM8Xw-768x377.png 768w" sizes="auto, (max-width: 1352px) 100vw, 1352px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/11JHVflWzu6aRZzBDcRM8Xw.png"/></figure>
+<p class="wp-block-paragraph"><strong>Preparing the Dataset – Eval:</strong></p>
+<p class="wp-block-paragraph">Now, we have the dataset for training and testing. Let’s form the dataset for evaluation. For evaluation, we will mine the questions from the context using LLM by which we could get a realistic idea of how well our embedding model is improved. From the PubMedDataset, we will take the first 250 rows, join the list of contexts into one string per row and send it to the LLM for mining the questions. So, for each row, LLM might output somewhere around 10 questions. Thus, we will have ~2500 question context pairs for evaluation.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from openai import OpenAI
+from tqdm.auto import tqdm
+
+eval_med_data_seed = med_data.shuffle().take(251)
+
+client = OpenAI(api_key="&lt;YOUR_API_KEY&gt;")
+
+prompt = """Your task is to mine questions from the given context.
+Example question is also given to you. 
+You have to create questions and return as pipe separated values(|)
+
+&lt;Context&gt;
+{context}
+&lt;/Context&gt;
+
+&lt;Example&gt;
+{example_question}
+&lt;/Example&gt;
+"""
+
+questions = []
+for row in tqdm(eval_med_data_seed):
+
+    question = row["question"]
+    context = "nn".join(row["context"]["contexts"])
+    question_count = len(row["context"]["contexts"])
+
+    message = prompt.format(question_count=question_count,
+                            context=context,
+                            example_question=question)
+
+    completion = client.chat.completions.create(
+        model="gpt-4o",
+        messages=[
+            {"role": "system", "content": "You are a helpful assistant."},
+            {
+                "role": "user",
+                "content": message
+            }
+        ]
+    )
+
+    questions.append(completion.choices[0].message.content.split("|"))
+
+eval_med_data_seed = eval_med_data_seed.add_column("test_questions", questions)
+df = eval_med_data_seed.to_pandas()
+
+eval_data = Dataset.from_pandas(df.explode("test_questions"))
+eval_data.to_parquet("test_med_data2.parquet")</code></pre>
+<p class="wp-block-paragraph">Before we start the training, we need to prepare the evaluator using the evaluation dataset created above.</p>
+<p class="wp-block-paragraph"><strong>Preparing the Evaluator:</strong></p>
+<p class="wp-block-paragraph">The sentence transformer library offers various evaluators such as <em>EmbeddingSimilarityEvaluator</em>, <em>BinaryClassificationEvaluator</em>, and <em>InformationRetrievalEvaluator</em>. For our specific use case of training the embedding model for RAG, the InformationRetrievalEvaluator is the most suitable choice. Additionally, multiple evaluators can be added and used for scoring.</p>
+<p class="wp-block-paragraph">Given a set of queries and a large corpus set, the Information Retrieval Evaluator will retrieve the top-k most similar document for each query. The Information Retrieval Evaluator will assess the model using various metrics such as Recall@k, Precision@k, MRR, and Accuracy@K, where k will be 1, 3, 5, and 10. For the RAG, the Recall@K metric is the most important, as it indicates how many relevant contexts the retriever can successfully fetch. This is critical because if the retriever can retrieve the correct contexts, the generation will likely be accurate, even if we have additional irrelevant contexts.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">eval_context_id_map = {}
+
+for row in eval_data:
+    contexts = row["context"]["contexts"]
+    for context, context_id in zip(contexts, row["context_ids"]):
+        eval_context_id_map[context_id] = context
+
+eval_corpus = {} # Our corpus (cid =&gt; document)
+eval_queries = {}  # Our queries (qid =&gt; question)
+eval_relevant_docs = {}  # Query ID to relevant documents (qid =&gt; set([relevant_cids])
+
+for row in eval_data:
+    pubid = row.get("pubid")
+    eval_queries[pubid] = row.get("test_questions")
+    eval_relevant_docs[pubid] = row.get("context_ids")
+
+    for context_id in row.get("context_ids"):
+        eval_corpus[context_id] = eval_context_id_map[context_id]</code></pre>
+<p class="wp-block-paragraph">_<strong>Queries</strong>: M_aps each publication ID to its corresponding question.</p>
+<p class="wp-block-paragraph"><em><strong>Corpus</strong></em>: Maps each context ID to its content from the context map.</p>
+<p class="wp-block-paragraph"><em><strong>Relevant docs</strong></em>: Associate each publication ID with a set of relevant context IDs.</p>
+<p class="wp-block-paragraph">After forming all the dictionaries, we can create an InformationRetrievalEvaluator instance from the sentence_transformer package.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">ir_evaluator = InformationRetrievalEvaluator(
+    queries=eval_queries,
+    corpus=eval_corpus,
+    relevant_docs=eval_relevant_docs,
+    name="med-eval-test",
+)</code></pre>
+<p class="wp-block-paragraph"><strong>Model Training:</strong></p>
+<p class="wp-block-paragraph">At last, let’s train our model and it is simple using a sentence-transformer trainer. Just set training configuration parameters such as</p>
+<ol class="wp-block-list">
+<li>eval_steps – to specify how often your model has to be evaluated.</li>
+<li>save_steps – to specify how often your model has to be saved.</li>
+<li>num_train_epochs – Number of epochs to train</li>
+<li>per_device_train_batch_size – It is a batch size in the case of a single GPU.</li>
+<li>save_total_limit – to specify the maximum allowed save model.</li>
+<li>run_name – the logs will be posted in wandb.ai, so run name is essential.</li>
+</ol>
+<p class="wp-block-paragraph">Then, we pass our args, train dataset, test dataset, loss function, evaluator, and model name to the trainer. Now you can sit back and relax till the training is completed.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="686258" data-has-transparency="true" style="--dominant-color: #686258;" loading="lazy" decoding="async" width="1024" height="512" src="../Images/6541730427a4c5536fe44b72a6696155.png" alt="Relax: You are a good man, Arthur!" class="wp-image-180815 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1wO9_v_1pUsZKsy6nktd0ug.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1wO9_v_1pUsZKsy6nktd0ug-300x150.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1wO9_v_1pUsZKsy6nktd0ug-768x384.png 768w" sizes="auto, (max-width: 1024px) 100vw, 1024px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1wO9_v_1pUsZKsy6nktd0ug.png"/><figcaption class="wp-element-caption">Relax: You are a good man, Arthur!</figcaption></figure>
+<p class="wp-block-paragraph">For our training data, it took around 3 hours to train the model which includes testing data set and evaluation dataset’s inference time.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Load base model
+model = SentenceTransformer("stsb-distilbert-base")
+output_dir = f"output/training_mnrl-{datetime.now():%Y-%m-%d_%H-%M-%S}"
+
+train_loss = MultipleNegativesRankingLoss(model=model)
+
+# Training arguments
+args = SentenceTransformerTrainingArguments(
+    output_dir=output_dir, num_train_epochs=1, per_device_train_batch_size=64,
+    eval_strategy="steps", eval_steps=250, save_steps=250, save_total_limit=2,
+    logging_steps=100, run_name="mnrl"
+)
+
+# Train the model
+trainer = SentenceTransformerTrainer(model=model, 
+                                     args=args, 
+                                     train_dataset=splitted_dataset["train"], 
+                                     eval_dataset=splitted_dataset["test"], 
+                                     loss=train_loss,
+                                     evaluator=ir_evaluator)
+
+trainer.train()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="eaebec" data-has-transparency="true" style="--dominant-color: #eaebec;" loading="lazy" decoding="async" width="2228" height="1242" src="../Images/abf5b0970f3da3936c533e1b7272dbd3.png" alt="Full results on the notebook attached at the end" class="wp-image-186966 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1rwgQo_3tklVf28cGHAo9zg.png 2228w, https://towardsdatascience.com/wp-content/uploads/2024/10/1rwgQo_3tklVf28cGHAo9zg-300x167.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1rwgQo_3tklVf28cGHAo9zg-1024x571.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1rwgQo_3tklVf28cGHAo9zg-768x428.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/10/1rwgQo_3tklVf28cGHAo9zg-1536x856.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/10/1rwgQo_3tklVf28cGHAo9zg-2048x1142.png 2048w" sizes="auto, (max-width: 2228px) 100vw, 2228px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1rwgQo_3tklVf28cGHAo9zg.png"/><figcaption class="wp-element-caption">Full results on the notebook attached at the end</figcaption></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Results</h2>
+<p class="wp-block-paragraph">For comparison, let’s initiate two instances of the model, one with trained weights and another with untrained weights.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">untrained_pubmed_model = SentenceTransformer("stsb-distilbert-base")
+trained_pubmed_model = SentenceTransformer("/kaggle/input/sentencetransformerpubmedmodel/transformers/default/1/final")</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">ir_evaluator(untrained_pubmed_model)
+ir_evaluator(trained_pubmed_model)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="30322d" data-has-transparency="true" style="--dominant-color: #30322d;" loading="lazy" decoding="async" width="2038" height="799" src="../Images/b46fc0fd6a160851f3a2926e0ba25310.png" alt="" class="wp-image-186967 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/10/1c0mquLsithPD2BrdSDrcJQ.png 2038w, https://towardsdatascience.com/wp-content/uploads/2024/10/1c0mquLsithPD2BrdSDrcJQ-300x118.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/10/1c0mquLsithPD2BrdSDrcJQ-1024x401.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/10/1c0mquLsithPD2BrdSDrcJQ-768x301.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/10/1c0mquLsithPD2BrdSDrcJQ-1536x602.png 1536w" sizes="auto, (max-width: 2038px) 100vw, 2038px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/10/1c0mquLsithPD2BrdSDrcJQ.png"/></figure>
+<p class="wp-block-paragraph">The results are so clear and we have astounding improvements on every metric. Below are the improvements for the metric we care about:</p>
+<ul class="wp-block-list">
+<li>recall@1–78.80 %​ over untrained model</li>
+<li>recall@3–137.92 %​ over untrained model</li>
+<li>recall@5–116.36 %​ over untrained model</li>
+<li>recall@10- 95.09 % over untrained model</li>
+</ul>
+<p class="wp-block-paragraph">After analyzing the results, it is apparent that the embedding model enhances context recall, thereby remarkably improving the overall accuracy of RAG generation. However, one drawback is the need to monitor the addition of documents to the knowledge base and periodically retrain the model.</p>
+<p class="wp-block-paragraph">This can be achieved by adhering to the standard machine learning pipeline process, where we monitor the model for any drift and reinitiate the training pipeline if the drift exceeds a certain threshold.</p>
+<p class="wp-block-paragraph"><em>Notebook: <a href="https://www.kaggle.com/code/vigneshboss/embedding-model-training-blog?scriptVersionId=200526579">https://www.kaggle.com/code/vigneshboss/embedding-model-training-blog?scriptVersionId=200526579</a></em></p>
+<p class="wp-block-paragraph">Try to implement the idea and kindly comment on the result about performance improvement.</p>
+<p class="wp-block-paragraph"><em>Kindly follow, clap, and share the content!</em></p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Unless otherwise noted, all images are by the author</p></blockquote>
+<p class="wp-block-paragraph">References:</p>
+<ol class="wp-block-list">
+<li>Domain Adaptation to Proprietary Data Adaptation idea is derived from: <a href="https://arxiv.org/pdf/2112.07577">GPL: Generative Pseudo Labeling for Unsupervised Domain Adaptation of Dense Retrieval</a></li>
+<li>RAG Evaluation – <a href="https://www.pinecone.io/learn/series/vector-databases-in-production-for-busy-engineers/rag-evaluation/">https://www.pinecone.io/learn/series/vector-databases-in-production-for-busy-engineers/rag-evaluation/</a></li>
+<li>SBERT Training – <a href="https://sbert.net/examples/training/ms_marco/cross_encoder_README.html">https://sbert.net/examples/training/ms_marco/cross_encoder_README.html</a></li>
+</ol>    
+</body>
+</html>

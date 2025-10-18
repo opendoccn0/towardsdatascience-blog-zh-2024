@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Quantized Mistral 7B vs TinyLlama for Resource-Constrained Systems</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Quantized Mistral 7B vs TinyLlama for Resource-Constrained Systems</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/quantized-mistral-7b-vs-tinyllama-for-resource-constrained-systems-a6ce4ab95b03">https://towardsdatascience.com/quantized-mistral-7b-vs-tinyllama-for-resource-constrained-systems-a6ce4ab95b03</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="a89284" data-has-transparency="true" style="--dominant-color: #a89284;" decoding="async" width="700" height="631" src="../Images/2e0b54fd82eab374a76da20ffa9bed9d.png" alt="Generated using Canva as prompted by author" class="wp-image-128727 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1Y28qHyN64zrYh3dvpBwbwA.png 700w, https://towardsdatascience.com/wp-content/uploads/2024/02/1Y28qHyN64zrYh3dvpBwbwA-300x270.png 300w" sizes="(max-width: 700px) 100vw, 700px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1Y28qHyN64zrYh3dvpBwbwA.png"/><figcaption class="wp-element-caption">Generated using Canva as prompted by author</figcaption></figure>
+<p class="wp-block-paragraph">With the introduction of the open-source language model Mistral 7B by a French startup, Mistral, the breathtaking performance demonstrated by proprietary models like ChatGPT and claude.ai became available for the open-source community as well. To explore the feasibility of using this model on resource-constrained systems, its <em>quantized</em> versions have been shown to maintain great performance.</p>
+<p class="wp-block-paragraph">Even though 2-bit quantized Mistral 7B model passed accuracy test with flying colors in our <a href="https://medium.com/@heelara/querying-internal-documents-using-mistral-7b-with-context-of-ensemble-retrievers-f40aadaf8a6e">earlier study</a>, it was taking around 2 minutes on average to respond to questions on a Mac. Enter TinyLlama [1], a compact 1.1B language model pretrained on 3 trillion tokens with the same architecture and tokenizer as Llama 2. It is aimed for more resource-constrained environments.</p>
+<p class="wp-block-paragraph">In this article, we will compare the accuracy and response time performance of question answering capabilities of quantized Mistral 7B against quantized TinyLlama 1.1B in an ensemble Retrieval-Augmented Generation (RAG) setup.</p>
+<p class="wp-block-paragraph"><strong>Contents</strong>
+<a href="#d434">Enabling Technologies</a>
+<a href="#9cab">System Architecture</a>
+<a href="#fd36">Environment Setup</a>
+<a href="#2e2c">Implementation</a>
+<a href="#f541">Results and Discussions</a>
+<a href="#a660">Final Thoughts</a></p>
+<h2 class="wp-block-heading">Enabling Technologies</h2>
+<p class="wp-block-paragraph">This test will be conducted on a MacBook Air M1 with 8GB RAM. Due to its limited compute and memory resources, we are adopting quantized versions of these LLMs. In essence, quantization involves representing the model’s parameters using fewer bits, which effectively compresses the model. This compression results in reduced memory usage, faster execution times, and increased energy efficiency but at the compromise of accuracy. We will be using the 2-bit quantized Mistral 7B Instruct and 5-bit quantized TinyLlama 1.1B Chat models in the <a href="https://github.com/ggerganov/ggml/blob/master/docs/gguf.md">GGUF</a> format for this study. GGUF is a binary format that is designed for fast loading and saving of models. To load such a GGUF model, we will be using the <code>llama-cpp-python</code> library, which is a Python bindings for the <code>llama.cpp</code> library.</p>
+<p class="wp-block-paragraph">Retrieval-Augmented Generation (RAG) is the process of enhancing the output of a LLM by referencing an authoritative knowledge base outside of its training data sources prior to its response generation. A RAG application consists of a retriever system to fetch relevant document snippets from a corpus, and an LLM to generate responses using the retrieved snippets as context. Since retriever is a major part of RAG, it has a significant influence on the overall question-answering (QA) system performance. LangChain, a powerful framework library to work with LLMs, includes the <code>EnsembleRetriever</code> that accepts a list of retrievers as input [2]. The latter ensembles and reranks the results based on the <em>Reciprocal Rank Fusion</em> algorithm. By leveraging the strengths of different algorithms, we have previously shown that it achieves better accuracy [3]. In this article, we will combine a BM25 retriever and a FAISS retriever at ratio 0.3:0.7 for our ensemble.</p>
+<p class="wp-block-paragraph">To bring all these enablers together, let’s now take a look at the system architecture.</p>
+<h2 class="wp-block-heading">System Architecture</h2>
+<p class="wp-block-paragraph">We will be reusing the modular architecture introduced in our previous article, as per below:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e0edf5" data-has-transparency="true" style="--dominant-color: #e0edf5;" decoding="async" width="1544" height="606" class="wp-image-515003 has-transparency" src="../Images/ef5675a15cff5c6c088596002042e621.png" alt="Fig. 1. System architecture for our ensemble RAG application. Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1iVyx2L24fNg_TblluYD96Q.png 1544w, https://towardsdatascience.com/wp-content/uploads/2024/02/1iVyx2L24fNg_TblluYD96Q-300x118.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1iVyx2L24fNg_TblluYD96Q-1024x402.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1iVyx2L24fNg_TblluYD96Q-768x301.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/1iVyx2L24fNg_TblluYD96Q-1536x603.png 1536w" sizes="(max-width: 1544px) 100vw, 1544px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1iVyx2L24fNg_TblluYD96Q.png"/><figcaption class="wp-element-caption"><strong>Fig. 1.</strong> System architecture for our ensemble RAG application. Image by author</figcaption></figure>
+<p class="wp-block-paragraph">There are three modules for this QA system, namely:</p>
+<ul class="wp-block-list">
+<li>The first module involves loading and vectorizing an online pdf document.</li>
+<li>The second module involves loading the quantized LLM, instantiating a FAISS retriever and creating an ensemble retriever instance with the FAISS and BM25 retrievers. This is then followed by the creation of a retrieval chain encompassing the LLM, the ensemble and a custom prompt.</li>
+<li>The third module serves as a helper module for this RAG. It facilitates an objective measurement of the LLM performance across a set of questions by computing <em>cosine similarity</em> and the <em>model response time</em>.</li>
+</ul>
+<p class="wp-block-paragraph">Before looking at the implementation, let’s prepare the environment.</p>
+<h2 class="wp-block-heading">Environment Setup</h2>
+<p class="wp-block-paragraph">The version of Python used here is 3.10.5. We will create a virtual environment to manage this project. To create and activate the environment, let’s do the followings:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">python3.10 -m venv mychat
+source mychat/bin/activate</code></pre>
+<p class="wp-block-paragraph">Let’s proceed to install all the required libraries (which will also install quite a number of dependent libraries):</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">pip install langchain==0.0.259
+pip install faiss-cpu
+pip install rank_bm25
+pip install sentence_transformers
+CMAKE_ARGS="-DLLAMA_METAL=on" FORCE_CMAKE=1 pip install --upgrade --force-reinstall llama-cpp-python --no-cache-dir</code></pre>
+<p class="wp-block-paragraph">Since langchain has been refactored recently, a specific version used for our code is shown above. To use <code>llama-cpp-python</code> library with hardware acceleration on M1 processor, the last install command above enables <em>Metal</em> support. Using Metal, the computation runs on the GPU.</p>
+<p class="wp-block-paragraph"><code>faiss-cpu</code> is a library for efficient similarity search and clustering of dense vectors using CPU, instead of GPU. <code>rank_bm25</code> also known as the Okapi BM25, is a ranking function to estimate the relevance of documents to a given search query. <code>sentence-transformers</code> provides easy methods to compute embeddings for sentences and others.</p>
+<p class="wp-block-paragraph">We are now ready to look at the code.</p>
+<h2 class="wp-block-heading">Implementation</h2>
+<p class="wp-block-paragraph">As per our system architecture, there are 3 modules, namely <code>LoadVectorize</code>, <code>LLMPerfMonitor</code> and the <code>main</code> module. The first two modules are reused from our <a href="https://medium.com/@heelara/querying-internal-documents-using-mistral-7b-with-context-of-ensemble-retrievers-f40aadaf8a6e#5858">previous study</a> without any modification. The sample document loaded by the first module is a recently released 600+ page guide of an acceleration appliance, known as SteelHead.</p>
+<p class="wp-block-paragraph">To load either LLM, we will instantiate a <code>LlamaCpp</code> instance with some typical model parameters. The model GGUF file itself was pre-downloaded and saved to a specific directory. Loading either Mistral 7B Instruct or TinyLlama Chat model will just involve the specification of a different value for attribute <code>model_path</code> of the <code>LlamaCpp</code> instance. We will then create an <code>EnsembleRetriever</code> instance with a FAISS and a BM25 retrievers. Finally, a <code>RetrievalQA</code> chain is created with the <code>LLamaCpp</code> instance, the ensemble retriever and the prompt.</p>
+<p class="wp-block-paragraph">Mistral prompt follows the following template:</p>
+<p class="wp-block-paragraph"><code>&lt;s&gt;[INST] {context} [/INST]&lt;/s&gt;{question}</code></p>
+<p class="wp-block-paragraph">whereas TinyLlama prompt follows this:</p>
+<p class="wp-block-paragraph"><code>&lt;|system|&gt;{context}&lt;/s&gt;&lt;|user|&gt;{question}&lt;/s&gt;&lt;|assistant|&gt;</code></p>
+<p class="wp-block-paragraph">Accordingly, the following code listing represents the <code>main</code> module for the TinyLlama application.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># main.py
+from langchain.retrievers import EnsembleRetriever
+from langchain.chains import RetrievalQA
+from langchain.prompts import PromptTemplate
+from langchain.llms import LlamaCpp
+import LoadVectorize
+import LLMPerfMonitor
+import timeit
+
+# Prompt template 
+qa_template = """&lt;|system|&gt;
+You are a friendly chatbot who always responds in a precise manner. If answer is 
+unknown to you, you will politely say so.
+Use the following context to answer the question below:
+{context}&lt;/s&gt;
+&lt;|user|&gt;
+{question}&lt;/s&gt;
+&lt;|assistant|&gt;
+"""
+
+# Create a prompt instance 
+QA_PROMPT = PromptTemplate.from_template(qa_template)
+
+llm = LlamaCpp(
+    model_path="../models/tinyllama_gguf/tinyllama-1.1b-chat-v1.0.Q5_K_M.gguf",
+    temperature=0.01,
+    max_tokens=2000,
+    top_p=1,
+    verbose=False,
+    n_ctx=2048
+)
+# load doc, vectorize and create retrievers
+db,bm25_r = LoadVectorize.load_db()
+faiss_retriever = db.as_retriever(search_type="mmr", search_kwargs={'fetch_k': 3}, max_tokens_limit=1000)
+r = 0.3 # ensemble ratio
+ensemble_retriever = EnsembleRetriever(retrievers=[bm25_r,faiss_retriever],weights=[r,1-r])
+# Custom QA Chain 
+qa_chain = RetrievalQA.from_chain_type(
+    llm,
+    retriever=ensemble_retriever,
+    chain_type_kwargs={"prompt": QA_PROMPT}
+)
+
+# List of questions 
+qa_list = LLMPerfMonitor_EN.get_questions_answers()
+print('model;question;cosine;resp_time')
+for i,query in enumerate(qa_list[::2]):
+   start = timeit.default_timer()
+   result = qa_chain({"query": query})
+   cos_sim = LLMPerfMonitor_EN.calc_similarity(qa_list[i*2+1],result["result"])
+   time = timeit.default_timer() - start # seconds
+   print(f'bm25-{r:.1f}_f-{1-r:.1f};Q{i+1};{cos_sim:.5};{time:.2f}')</code></pre>
+<h2 class="wp-block-heading">Results and Discussions</h2>
+<p class="wp-block-paragraph">To understand the accuracy of the responses, we computed cosine similarity between the model response and the sample answer from an expert. For illustration, here is a question asked against both models:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>When was full transparency support was introduced on SteelHead for IPv6 optimized traffic?</p></blockquote>
+<p class="wp-block-paragraph">The answer for this question is <em>SteelHead RiOS v9.7</em>. Below are the responses of each model.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><strong><em>Mistral:</em></strong>Starting with RiOS 9.7, IPv6 addressing is supported with port transparency and full transparency modes; however, IPv6 transparency is supported only when you select the Enable Enhanced IPv6 Auto-Discovery check box in the Optimization &gt; Network Services: Peering Rules page.</p>
+<p class="wp-block-paragraph"><strong><em>TinyLlama:</em></strong>Full transparency support was introduced on SteelHead for IPv6 optimized traffic starting with RiOS 9.7, which is the latest version of the RiO software.</p>
+</blockquote>
+<p class="wp-block-paragraph">Both LLMs were able to identify the correct code version. However, neither response is fully accurate with the extra details included in their responses. This bodes well especially for TinyLlama. The accuracy for all the 10 questions are captured in Fig. 2 as a Treemap chart. Treemap is useful to represent any data with an inherent hierarchy, and it can use both area of rectangle as well as color shade to differentiate the magnitude of the chosen metric.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="799dbf" data-has-transparency="true" style="--dominant-color: #799dbf;" loading="lazy" decoding="async" width="1658" height="658" class="wp-image-515006 has-transparency" src="../Images/afe3acfb6e771c54c88f1c9505ccf372.png" alt="Fig. 2. Treemap showing model accuracy across all questions. Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1vxwi0nblzb4rEdHkTUC7Ww.png 1658w, https://towardsdatascience.com/wp-content/uploads/2024/02/1vxwi0nblzb4rEdHkTUC7Ww-300x119.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1vxwi0nblzb4rEdHkTUC7Ww-1024x406.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1vxwi0nblzb4rEdHkTUC7Ww-768x305.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/1vxwi0nblzb4rEdHkTUC7Ww-1536x610.png 1536w" sizes="auto, (max-width: 1658px) 100vw, 1658px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1vxwi0nblzb4rEdHkTUC7Ww.png"/><figcaption class="wp-element-caption"><strong>Fig. 2.</strong> Treemap showing model accuracy across all questions. Image by author</figcaption></figure>
+<p class="wp-block-paragraph">The lighter the blue shade, the higher is the cosine indicating higher accuracy. Based on the above, Mistral 7B has better accuracy than Tinyllama. The former’s enclosing rectangle has a light blue shade compared to the latter. Both models had the worst cosine value for question #7. However, when their responses were manually inspected, both models returned good answers but used different words compared to the expert’s answers, which affected their similarity.</p>
+<p class="wp-block-paragraph">Fig. 3 shows how the LLMs differed in terms of their response times. There is a definite winner here. TinyLlama response times were an order smaller than Mistral 7B. All TinyLlama responses were light beige at the bottom end of the colour scale as well as much small rectangles than Mistral 7B’s.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="df7b82" data-has-transparency="true" style="--dominant-color: #df7b82;" loading="lazy" decoding="async" width="1652" height="656" class="wp-image-515008 has-transparency" src="../Images/50474bb98b353c3cfd166d709ffeca0d.png" alt="Fig. 3. Treemap showing model response time across all questions. Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1Nk8mr4CpyrMnz4r_gx8vDA.png 1652w, https://towardsdatascience.com/wp-content/uploads/2024/02/1Nk8mr4CpyrMnz4r_gx8vDA-300x119.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1Nk8mr4CpyrMnz4r_gx8vDA-1024x407.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1Nk8mr4CpyrMnz4r_gx8vDA-768x305.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/1Nk8mr4CpyrMnz4r_gx8vDA-1536x610.png 1536w" sizes="auto, (max-width: 1652px) 100vw, 1652px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1Nk8mr4CpyrMnz4r_gx8vDA.png"/><figcaption class="wp-element-caption"><strong>Fig. 3.</strong> Treemap showing model response time across all questions. Image by author</figcaption></figure>
+<p class="wp-block-paragraph">Based on the results obtained for the chosen questions, TinyLlama performed reasonably well in terms of accuracy. More importantly, it was able to respond a lot quicker than the more accurate Mistral 7B model. As claimed, TinyLlama does appear to be a good performing model on a resource-constrained system.</p>
+<h2 class="wp-block-heading">Final Thoughts</h2>
+<p class="wp-block-paragraph">Since the introduction of the Mistral 7B model a few months ago, open-source LLM experienced a giant jump in their accuracy. Even when this model is not trained on your internal documents, we are able to harness its capabilities in a retrieval-augmented generation (RAG) setup. It is however not entirely feasible to run such large models in an resource-constrained environment. Quantization comes to our aid here by reducing the number of bits used by the model’s parameters. In addition, models with a smaller resource footprint are introduced for such constrained environments, and TinyLlama is one such model.</p>
+<p class="wp-block-paragraph">In this article, we compared the performance of quantized Mistral 7B Instruct against TinyLlama 1.1B Chat in terms of accuracy as well as their question response times. In terms of accuracy, the larger model Mistral 7B is still better than TinyLlama. However, in term of response time, TinyLlama responses were an order quicker than Mistral 7B. In one instance, TinyLlama responded 17 times earlier than Mistral 7B. As such, if an application could tolerate some drop in accuracy, TinyLlama is perfectly suited for more resource constrained systems.</p>
+<p class="wp-block-paragraph">Thank you for reading!</p>
+<h2 class="wp-block-heading">References</h2>
+<p class="wp-block-paragraph">[1] <a href="https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0">https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0</a>
+[2] <a href="https://python.langchain.com/docs/modules/data_connection/retrievers/ensemble">https://python.langchain.com/docs/modules/data_connection/retrievers/ensemble</a>
+[3] <a href="https://medium.com/@heelara/querying-internal-documents-using-mistral-7b-with-context-of-ensemble-retrievers-f40aadaf8a6e">Querying Internal Documents using Mistral 7B with Context from an Ensemble Retriever</a></p>    
+</body>
+</html>

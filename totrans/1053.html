@@ -1,0 +1,421 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Summer Olympic Games Through the Lens of Data</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Summer Olympic Games Through the Lens of Data</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/summer-olympic-games-through-the-lens-of-data-2dadd05993fc">https://towardsdatascience.com/summer-olympic-games-through-the-lens-of-data-2dadd05993fc</a></blockquote>
+<p class="wp-block-paragraph">This year’s Summer Olympic Games, held in Paris, is upon us in a few days, so I decided to dive into the history of the Olympics as a data scientist, otherwise not too deeply vested in the details of Olympic sports, would do.</p>
+<p class="wp-block-paragraph">Namely, relying on public Wikipedia data, I wanted to figure out which countries have been the biggest stars of the Olympics before and who are the biggest competitors of each other. In particular, I collected the total number of Gold, Silver, and Bronze medals won by each country, broken down to the level of individual sports. Then, I put the total number of medals on global maps, using the medal-sport profiles to build and visualize a similar network of countries, illustrating the competing clusters of countries with similar sports profiles.</p>
+<p class="wp-block-paragraph">Let’s get started by building the data set!</p>
+<p class="wp-block-paragraph"><em>All images were created by the author.</em></p>
+<h2 class="wp-block-heading">1. Database</h2>
+<h3 class="wp-block-heading">1. 1. Getting the complete list olympic countries</h3>
+<p class="wp-block-paragraph">First, I went after the Wikipedia site titled <strong><a href="https://en.wikipedia.org/wiki/All-time_Olympic_Games_medal_table">All-time Olympic Games medal table</a></strong>, which has a short summary of each country’s Olympic performance history, including reference links pointing to the detailed history of each country. First, I extract these URLs pointing to the detailed profile of each country as follows:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># libraries needed for the scraping
+import requests
+from bs4 import BeautifulSoup
+import re
+
+# the source urls
+url = 'https://en.wikipedia.org/wiki/All-time_Olympic_Games_medal_table'
+
+# Send a request to the website and get the HTML content
+response = requests.get(url)
+html_content = response.content
+
+# Parse the HTML content using BeautifulSoup
+soup = BeautifulSoup(html_content, 'html.parser')
+
+# Find all &lt;a&gt; tags with the specific URL pattern which matches country-level sites
+pattern = re.compile(r'/wiki/[^"]+_at_the_Olympics')
+
+# Extract the URLs
+urls = []
+for a_tag in soup.find_all('a', href=pattern):
+    url = a_tag['href']
+    urls.append('https://en.wikipedia.org' + url)
+urls = sorted(list(set(urls)))
+print('Number of urls:' , len(urls))   
+
+# Print the extracted URLs
+for url in urls[0:10]:
+    print(url)</code></pre>
+<p class="wp-block-paragraph">The number of country-level urls and the first ten examples of those:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e1eaf2" data-has-transparency="true" style="--dominant-color: #e1eaf2;" decoding="async" width="712" height="245" src="../Images/cfd15e1c34ce58c1b21679743f872280.png" alt="" class="wp-image-192573 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1RHW4abBMgDd8S1Tt3f6juw.png 712w, https://towardsdatascience.com/wp-content/uploads/2024/07/1RHW4abBMgDd8S1Tt3f6juw-300x103.png 300w" sizes="(max-width: 712px) 100vw, 712px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1RHW4abBMgDd8S1Tt3f6juw.png"/></figure>
+<h3 class="wp-block-heading">1.2. Downloading the number of medals per country</h3>
+<p class="wp-block-paragraph">Now, let’s use these country-level URLs to download each country’s summary medal profile first. As an illustration, let’s see what the profile of Greece looks like . We can see that out of the total 121 meals, there were 35 gold, 45 silver, and 41 bronze.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="c2d0dc" data-has-transparency="true" style="--dominant-color: #c2d0dc;" decoding="async" width="437" height="420" src="../Images/c0a6e52d29a477f8f3c350c0eb5bdb9f.png" alt="Medal summary profile of Greece. Source: https://en.wikipedia.org/wiki/Greece_at_the_Olympics" class="wp-image-192574 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1LZeDlfoxEfknm_QaaN4VHw.png 437w, https://towardsdatascience.com/wp-content/uploads/2024/07/1LZeDlfoxEfknm_QaaN4VHw-300x288.png 300w" sizes="(max-width: 437px) 100vw, 437px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1LZeDlfoxEfknm_QaaN4VHw.png"/><figcaption class="wp-element-caption">Medal summary profile of Greece. Source: <a href="https://en.wikipedia.org/wiki/Greece_at_the_Olympics">https://en.wikipedia.org/wiki/Greece_at_the_Olympics</a></figcaption></figure>
+<p class="wp-block-paragraph">Now, let’s download the summary profiles of all countries and then show what the summary profiles look like.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">countries_medals = {}
+
+for idx, url in enumerate(urls):
+
+    # Get teh country's name
+    country = url.split('/')[-1].split('_at')[0]  
+
+    # Send a request to the website and get the HTML content
+    response = requests.get(url)
+    html_content = response.content
+
+    # Parse the HTML content using BeautifulSoup
+    soup = BeautifulSoup(html_content, 'html.parser')
+
+    # Extract the medal counts
+    medals = {}
+    for dt, dd in zip(soup.find_all('dt'), soup.find_all('dd')):
+        medal_type = dt.text.strip()
+        try:
+            count = int(dd.text.strip())
+            medals[medal_type] = count
+        except:
+            pass
+
+    # Save the medal data
+    countries_medals[country] = medals
+
+# re-oreganize and show the results
+countries_medals_winners = {c : medals for c, medals in countries_medals.items() if 'Total' in medals and medals['Total'] &gt; 0}
+print(len(countries_medals_winners))
+
+from itertools import islice
+dict(islice(countries_medals_winners.items(), 5))  </code></pre>
+<p class="wp-block-paragraph">The output of this cell shows that 154 countries have won at least one medal and the first five example country profiles of these.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ececec" data-has-transparency="false" style="--dominant-color: #ececec;" loading="lazy" decoding="async" width="785" height="180" src="../Images/419c3ecd569424d6172d3f5641fd166e.png" alt="" class="wp-image-192575 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1OraM5X8aOiObL6TBRiFB8g.png 785w, https://towardsdatascience.com/wp-content/uploads/2024/07/1OraM5X8aOiObL6TBRiFB8g-300x69.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1OraM5X8aOiObL6TBRiFB8g-768x176.png 768w" sizes="auto, (max-width: 785px) 100vw, 785px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1OraM5X8aOiObL6TBRiFB8g.png"/></figure>
+<h3 class="wp-block-heading">1.3. Get the sport – medals profile for an example country</h3>
+<p class="wp-block-paragraph">Now that we have the summary profile of each country – to be used later in this article -it is time to take a closer look at the sport-level breakdown of these results. Again, let’s see what that looks like for Greece on Wikipedia:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f4f3" data-has-transparency="true" style="--dominant-color: #f3f4f3;" loading="lazy" decoding="async" width="677" height="787" src="../Images/583e1c830497c908a3004590da70ee20.png" alt="The summer sport medal profile of Greece. Source: https://en.wikipedia.org/wiki/Greece_at_the_Olympics" class="wp-image-192576 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1deWv7E7nFQnUnvMs5L6Ozw.png 677w, https://towardsdatascience.com/wp-content/uploads/2024/07/1deWv7E7nFQnUnvMs5L6Ozw-258x300.png 258w" sizes="auto, (max-width: 677px) 100vw, 677px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1deWv7E7nFQnUnvMs5L6Ozw.png"/><figcaption class="wp-element-caption">The summer sport medal profile of Greece. Source: <a href="https://en.wikipedia.org/wiki/Greece_at_the_Olympics">https://en.wikipedia.org/wiki/Greece_at_the_Olympics</a></figcaption></figure>
+<p class="wp-block-paragraph">Now, let’s collect these data using Python. An early warning – some countries will be more problematic and will throw errors, so I will collect them into a dedicated list. Besides, I will also test if the total number of medals coming from the initial profile and coming from the sport-level breakdown are matching or not.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import pandas as pd
+countries_profiles = {}
+mismatch_errors = {}
+errors = []
+
+for url in urls:
+
+    try:
+
+        # Check if the country has medals
+        country = url.split('/')[-1].split('_at')[0]
+        if country in countries_medals_winners:
+
+            # Send a request to the website and get the HTML content
+            response = requests.get(url)
+            html_content = response.content
+
+            # Parse the HTML content using BeautifulSoup
+            soup = BeautifulSoup(html_content, 'html.parser')
+            tables = soup.find_all('table', {'class': 'wikitable'})
+
+            for table in tables:
+
+                if 'sport' in table.text.lower():   
+
+                    # Extract table headers
+                    headers = []
+                    for th in table.find_all('th'):
+                        headers.append(th.get_text(strip=True))
+
+                    # Create the sport profile DF
+                    data = []
+                    headers = headers[0:5]
+                    headers[0] = 'Sport'
+                    print(headers)
+                    for tr in table.find_all('tr')[1:-1]:
+                        cells = tr.find_all(['td', 'th'])
+                        row = [cell.get_text(strip=True) for cell in cells]
+                        row = [row[0]] + [int(r) for r in row[1:]]
+
+                        if len(row)&gt;0:
+                            data.append({h : row[idx] for idx, h in enumerate(headers)})
+
+                    df_profile = pd.DataFrame(data)
+                    df_profile = df_profile.set_index('Sport')
+
+                    #display(df_profile)
+                    countries_profiles[country] = df_profile
+
+                    print(country)
+                    print('Number of medals from the summary pages: ', countries_medals_winners[country]['Total'])
+                    print('Number of medals from the sport profile: ', df_profile['Total'].sum())
+                    if countries_medals_winners[country]['Total'] != df_profile['Total'].sum():
+                        print('MEDAL COUNT MISMATCH ERROR')
+                        mismatch_errors[country] = url
+                    print()
+                    break  
+
+    except:
+        print('ERROR: ', country, url)
+        errors.append((country, url))
+        pass</code></pre>
+<p class="wp-block-paragraph">A sample of this cell’s output:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f2" data-has-transparency="false" style="--dominant-color: #f2f2f2;" loading="lazy" decoding="async" width="887" height="409" src="../Images/0efebf9d5a883caf0a07783beb49e6c5.png" alt="" class="wp-image-192577 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1p4M5Ksd8ZJ0IUQBYR4Z6RA.png 887w, https://towardsdatascience.com/wp-content/uploads/2024/07/1p4M5Ksd8ZJ0IUQBYR4Z6RA-300x138.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1p4M5Ksd8ZJ0IUQBYR4Z6RA-768x354.png 768w" sizes="auto, (max-width: 887px) 100vw, 887px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1p4M5Ksd8ZJ0IUQBYR4Z6RA.png"/></figure>
+<p class="wp-block-paragraph">The summary statistics of this data collection step:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go">print('Number of medal-winning countries', len(countries_medals_winners))
+print()
+print('Results in collecting country-level sport medal profiles:')
+print('Number of errors: ', len(errors))
+print('Number of mismatches: ', len(mismatch_errors))</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f1f1" data-has-transparency="false" style="--dominant-color: #f1f1f1;" loading="lazy" decoding="async" width="724" height="125" src="../Images/028fa001f60c9153bf8a7c861d3a3e02.png" alt="" class="wp-image-192578 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1h-AaAPnFZnlCWh1QBTZN2g.png 724w, https://towardsdatascience.com/wp-content/uploads/2024/07/1h-AaAPnFZnlCWh1QBTZN2g-300x52.png 300w" sizes="auto, (max-width: 724px) 100vw, 724px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1h-AaAPnFZnlCWh1QBTZN2g.png"/></figure>
+<p class="wp-block-paragraph">Here, we can see that there are seven errors – countries that have Olympic medals, but my script was unable to collect their profile. Let’s clean this up in the next section.</p>
+<h3 class="wp-block-heading">1.4. Clean the sport-level medal profiles erros</h3>
+<p class="wp-block-paragraph">First, let’s print all the problematic country-level urls with direct errors:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">for err in errors:
+    print(err[0], err[1], countries_medals_winners[err[0]]['Total'])</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="e6ecf1" data-has-transparency="true" style="--dominant-color: #e6ecf1;" loading="lazy" decoding="async" width="1213" height="164" src="../Images/1c70e0aabfcd83194852b8a8d9eb2adb.png" alt="" class="wp-image-192579 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1wty596WmIeJHH9ZIJcSWyw.png 1213w, https://towardsdatascience.com/wp-content/uploads/2024/07/1wty596WmIeJHH9ZIJcSWyw-300x41.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1wty596WmIeJHH9ZIJcSWyw-1024x138.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1wty596WmIeJHH9ZIJcSWyw-768x104.png 768w" sizes="auto, (max-width: 1213px) 100vw, 1213px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1wty596WmIeJHH9ZIJcSWyw.png"/></figure>
+<p class="wp-block-paragraph">As for the errors, we can see from the URLs that only 4 out of the 7 are actual countries. Then, when clicking on the URLs, we quickly learn that Egypt and Estonia simply do not have that type of tabel information on their Wiki. Then, it also turns out that while India and Pakistan have that in some ways, their site is completelydifferently structured than the rest.</p>
+<p class="wp-block-paragraph">At this point, if this was a serious consulting or research project, I would maybe write scripts for each of them separately.However, now we just want to see cool and reliable maps without any risking shareholder value; I just ask ChatGPT to gather this information and output it in the following data structures. This is also an excellent example of how a streamlined, well-maintained data source, like Wikipedia, can play a trick on us, which highlights the importance of robustness and data cleaning in data processing pipelines. Let’s add the ChatGPT-based clean-up data:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash"># Define the dictionaries for each country
+egypt_medals = {
+    'Swimming': {'Gold': 2, 'Silver': 4, 'Bronze': 1, 'Total': 7},
+    'Field hockey': {'Gold': 1, 'Silver': 0, 'Bronze': 0, 'Total': 1}
+}
+
+estonia_medals = {
+    'Swimming': {'Gold': 2, 'Silver': 4, 'Bronze': 1, 'Total': 7},
+    'Field hockey': {'Gold': 1, 'Silver': 0, 'Bronze': 0, 'Total': 1}
+}
+
+pakistan_medals = {
+    'Swimming': {'Gold': 2, 'Silver': 4, 'Bronze': 1, 'Total': 7},
+    'Field hockey': {'Gold': 1, 'Silver': 0, 'Bronze': 0, 'Total': 1}
+}
+
+india_medals = {
+    'Swimming': {'Gold': 2, 'Silver': 4, 'Bronze': 1, 'Total': 7},
+    'Field hockey': {'Gold': 1, 'Silver': 0, 'Bronze': 0, 'Total': 1}
+}
+
+# Convert each dictionary to a DataFrame
+countries_profiles['Egypt'] = pd.DataFrame.from_dict(egypt_medals, orient='index').rename_axis('Sport')
+countries_profiles['Estonia'] = pd.DataFrame.from_dict(estonia_medals, orient='index').rename_axis('Sport')
+countries_profiles['Pakistan'] = pd.DataFrame.from_dict(pakistan_medals, orient='index').rename_axis('Sport')
+countries_profiles['India'] = pd.DataFrame.from_dict(india_medals, orient='index').rename_axis('Sport')</code></pre>
+<h3 class="wp-block-heading">1.5. Clean the sport-profile-level medal count mismatch erros</h3>
+<p class="wp-block-paragraph">Now also see the medal-number mismatch errors:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-scss">for country, url in mismatch_errors.items():
+    print(url)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="e0eaf2" data-has-transparency="true" style="--dominant-color: #e0eaf2;" loading="lazy" decoding="async" width="747" height="323" src="../Images/219394011abe91ad7ad53a605f77030b.png" alt="" class="wp-image-192580 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1-KrgRhMp_ScMq2g1DoHdbQ.png 747w, https://towardsdatascience.com/wp-content/uploads/2024/07/1-KrgRhMp_ScMq2g1DoHdbQ-300x130.png 300w" sizes="auto, (max-width: 747px) 100vw, 747px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1-KrgRhMp_ScMq2g1DoHdbQ.png"/></figure>
+<p class="wp-block-paragraph">After cleaning through a dozen examples, my conclusion was that the main differences come from the fact that not all tables solely contain the summer game medals. So, the next task was to collect all summer sports and filter all medal profiles to be restricted to the summer medal profiles only.</p>
+<p class="wp-block-paragraph">First, I manually combined Wikipedia and ChatGPT, collected the list of summer sports, and then cleaned up the dictionaries. As the following code block shows, this resulted in 35 different sports covering the entire history of the Summer Olympics Games.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">summer_olympic_sports = [
+    'Archery',
+    'Athletics',
+    'Badminton',
+    'Baseball',
+    'Softball',
+    'Basketball',
+    'Boxing',
+    'Canoeing',
+    'Cycling',
+    'Diving',
+    'Equestrian',
+    'Fencing',
+    'Field hockey',
+    'Football',
+    'Golf',
+    'Gymnastics',
+    'Handball',
+    'Judo',
+    'Karate',
+    'Modern pentathlon',
+    'Rowing',
+    'Rugby sevens',
+    'Sailing',
+    'Shooting',
+    'Skateboarding',
+    'Sport climbing',
+    'Surfing',
+    'Swimming',
+    'Table tennis',
+    'Taekwondo',
+    'Tennis',
+    'Triathlon',
+    'Volleyball',
+    'Weightlifting',
+    'Wrestling'
+]
+
+print(' Number of summer sports: ', len(set(summer_olympic_sports)), 'n',
+      'Number of sports in the Wiki data: ', len(set(all_sports)), 'n',
+      'Their overlap: ', len(set(summer_olympic_sports).intersection(set(all_sports))))
+
+countries_profiles_clean = {}
+for country, profile in countries_profiles.items():
+    if 'Gold' in profile.keys():
+        countries_profiles_clean[country.replace('_', ' ')] = profile[profile.index.isin(summer_olympic_sports)]
+
+countries_medals_winners_summer = {}
+for country, profile in countries_profiles_clean.items():
+    total_d = profile.sum().to_dict()
+    total_d= {k : v for k, v in total_d.items() if k in ['Gold', 'Silver', 'Bronze', 'Total']}
+    countries_medals_winners_summer[country] = total_d        </code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="e8e8e8" data-has-transparency="false" style="--dominant-color: #e8e8e8;" loading="lazy" decoding="async" width="457" height="76" src="../Images/c7662aeb4cd399a1e65e7e2a1963492e.png" alt="" class="wp-image-192581 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1-s1OZEqHDsNbmjpwSoDrMQ.png 457w, https://towardsdatascience.com/wp-content/uploads/2024/07/1-s1OZEqHDsNbmjpwSoDrMQ-300x50.png 300w" sizes="auto, (max-width: 457px) 100vw, 457px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1-s1OZEqHDsNbmjpwSoDrMQ.png"/></figure>
+<p class="wp-block-paragraph">By the end of this step, we officially arrived at the end of the rather tedious data collecting and cleaning process – now we can get the fun stuff going on with the analytics and visualization parts.</p>
+<h2 class="wp-block-heading">2. Analytics</h2>
+<h3 class="wp-block-heading">2.1 Top Olimpic countries</h3>
+<p class="wp-block-paragraph">First, let’s do some basic stats on the data set we created – display the top 10 most prolific countries in terms of the total number of medals, and plot the golden countries – the top 10 countries with the highest number of gold medals.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">df_summary = pd.DataFrame(countries_medals_winners_summer).T
+df_summary.index = [i.replace('_', ' ') for i in list(df_summary.index)]
+df_summary.sort_values(by = 'Total', ascending = False).head(10)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="ececec" data-has-transparency="false" style="--dominant-color: #ececec;" loading="lazy" decoding="async" width="447" height="378" src="../Images/eebfbcbb2dcdd1ebeb3a0d943bacc786.png" alt="" class="wp-image-192582 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/11TWAsxT_vCZg6lW5m_JBpw.png 447w, https://towardsdatascience.com/wp-content/uploads/2024/07/11TWAsxT_vCZg6lW5m_JBpw-300x254.png 300w" sizes="auto, (max-width: 447px) 100vw, 447px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/11TWAsxT_vCZg6lW5m_JBpw.png"/></figure>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">df_summary.sort_values(by = 'Gold', ascending = False).head(10)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="ededed" data-has-transparency="false" style="--dominant-color: #ededed;" loading="lazy" decoding="async" width="462" height="379" src="../Images/a63174ca8247d80a76e45f553ae879af.png" alt="" class="wp-image-192583 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1ooT-qcVllSeOHQwScJRU2w.png 462w, https://towardsdatascience.com/wp-content/uploads/2024/07/1ooT-qcVllSeOHQwScJRU2w-300x246.png 300w" sizes="auto, (max-width: 462px) 100vw, 462px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1ooT-qcVllSeOHQwScJRU2w.png"/></figure>
+<p class="wp-block-paragraph">These two lists show that Great Britain and France seem to be ruling the Olympics, while China is the best in terms of the relative number of gold. Let’s explore these correlations a little further.</p>
+<h3 class="wp-block-heading">2.2. Country-level features, correlations</h3>
+<p class="wp-block-paragraph">To incorporate this dimension, first, I import a world map, stored as a built-in data set of GeoPandas, sourced from Natural Earth. (Note: the latest version of GeoPandas doesn’t have it, so I added my version here as well). This data set contains both the geographical boundaries of each country as polygons and estimated population and GDP levels, which we can contrast to the medal statistics.</p>
+<p class="wp-block-paragraph">Then, I cleaned some country names to match the Wikipedia-based country names to the Natural Earth ones. Additionally, here I will focus on countries with at least ten medals in total, to make the semi-manual name matching a little easier.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import geopandas as gpd
+print(gpd.__version__)
+
+# parse the country-level data table
+world = gpd.read_file(gpd.datasets.get_path('naturalearth_lowres'))
+display(world.head())
+
+# test the country name lists of the Wiki and Natural Earth data sets
+countries_1 = set(world.name)
+countries_2 = set(df_summary[df_summary.Total&gt;9].index)
+print(len(countries_1), len(countries_2), len(countries_1.intersection(countries_2)))
+print('Country name mismatches:')
+print(countries_2.difference(countries_1))
+
+# country name clean-up
+matches = {
+    'Chinese Taipei': 'Taiwan',
+    'Czech Republic': 'Czechia',
+    'Dominican Republic': 'Dominican Rep.',
+    'Great Britain': 'United Kingdom',
+}
+
+for v1, v2 in matches.items():
+    world.name = world.name.str.replace(v2, v1)
+
+df_merged = df_summary.merge(world, left_index = True, right_on = 'name')
+df_merged.head()</code></pre>
+<p class="wp-block-paragraph">The output of this code block:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ededed" data-has-transparency="false" style="--dominant-color: #ededed;" loading="lazy" decoding="async" width="1239" height="557" src="../Images/a09b8b626d94931e64d48d4a8051f982.png" alt="" class="wp-image-192584 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1ymVR1-A2b9AIM0v0qDmOGA.png 1239w, https://towardsdatascience.com/wp-content/uploads/2024/07/1ymVR1-A2b9AIM0v0qDmOGA-300x135.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1ymVR1-A2b9AIM0v0qDmOGA-1024x460.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1ymVR1-A2b9AIM0v0qDmOGA-768x345.png 768w" sizes="auto, (max-width: 1239px) 100vw, 1239px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1ymVR1-A2b9AIM0v0qDmOGA.png"/></figure>
+<p class="wp-block-paragraph">Now all we have left is to compute the correlation matrix of the country-level features:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">df_merged.corr()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="e5e5e5" data-has-transparency="false" style="--dominant-color: #e5e5e5;" loading="lazy" decoding="async" width="620" height="243" src="../Images/5ef02f54b8df553cde3fb052c5e1c29b.png" alt="" class="wp-image-192585 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1O6hc72e2w16MoIvUAGwziA.png 620w, https://towardsdatascience.com/wp-content/uploads/2024/07/1O6hc72e2w16MoIvUAGwziA-300x118.png 300w" sizes="auto, (max-width: 620px) 100vw, 620px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1O6hc72e2w16MoIvUAGwziA.png"/></figure>
+<p class="wp-block-paragraph">It looks that in general, the number of Gold, Silver, and Bronze medals are really highly correlated, implying that there isn’t really any golden nation who always wins, but rather implying a by-chance nature of how the medals get distributed – however, to say this for certain, further statistical tests will be needed.</p>
+<p class="wp-block-paragraph">Interestingly, though, we see a really low (0.25) correlation between the number of medals of any sort and a country’s population. One may expect that sports are fair – and the larger the pool of potential top athletes, the better the chances to excel at different sports. This may be true for one or two sports per country; however, the general trend shows that instead of population, it is money – expressed by GDP estimates – that drives Olympic success.</p>
+<h3 class="wp-block-heading">2.3. Olympic maps</h3>
+<p class="wp-block-paragraph">Now, let’s use the combined map of geographical data and medal information and create Olympic maps showing each country’s color based on the number of gold, silver, and bronze medals they have won. For this, we rely on GeoPandas’ plotting capabilities combined with Matplotlib.</p>
+<p class="wp-block-paragraph">First, let’s create appropriate color maps for the three types of medals.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.colors import LinearSegmentedColormap
+
+# Define the colors for the gradients
+colors_gold = ["#FFFFFF", "#FFD700"]  # White to Gold
+colors_silver = ["#FFFFFF", "#C0C0C0"]  # White to Silver
+colors_bronze = ["#FFFFFF", "#CD7F32"]  # White to Bronze
+
+# Create the colormaps
+cmap_gold = LinearSegmentedColormap.from_list("WhiteToGold", colors_gold)
+cmap_silver = LinearSegmentedColormap.from_list("WhiteToSilver", colors_silver)
+cmap_bronze = LinearSegmentedColormap.from_list("WhiteToBronze", colors_bronze)
+
+# Create a gradient image
+gradient = np.linspace(0, 1, 256)
+gradient = np.vstack((gradient, gradient))
+
+# Plot the gradients
+fig, axes = plt.subplots(nrows=3, figsize=(6, 6))
+
+axes[0].imshow(gradient, aspect='auto', cmap=cmap_gold)
+axes[0].set_title('White to Gold')
+axes[0].axis('off')
+
+axes[1].imshow(gradient, aspect='auto', cmap=cmap_silver)
+axes[1].set_title('White to Silver')
+axes[1].axis('off')
+
+axes[2].imshow(gradient, aspect='auto', cmap=cmap_bronze)
+axes[2].set_title('White to Bronze')
+axes[2].axis('off')
+
+plt.tight_layout()
+plt.show()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3e8ce" data-has-transparency="true" style="--dominant-color: #f3e8ce;" loading="lazy" decoding="async" width="807" height="533" src="../Images/2bd69ca301a1b1bad0eae900eaa3b8f3.png" alt="" class="wp-image-192586 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/19SAyPw9QmX0GA-tH_n9LVA.png 807w, https://towardsdatascience.com/wp-content/uploads/2024/07/19SAyPw9QmX0GA-tH_n9LVA-300x198.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/19SAyPw9QmX0GA-tH_n9LVA-768x507.png 768w" sizes="auto, (max-width: 807px) 100vw, 807px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/19SAyPw9QmX0GA-tH_n9LVA.png"/></figure>
+<p class="wp-block-paragraph">Next, turn the merged geospatial data into a visually appealing map projection, the Mollweidwe projection system:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">gdf_merged = gpd.GeoDataFrame(df_merged)
+gdf_merged.crs = 4326
+gdf_merged = gdf_merged.to_crs('ESRI:54009')</code></pre>
+<p class="wp-block-paragraph">Then, do the maps:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">f, ax = plt.subplots(1,1,figsize=(12,4))
+gdf_merged.plot(column = 'Gold', ax=ax, cmap = cmap_gold, edgecolor = 'w', linewidth = 0, legend = True)
+
+ax.set_title('Number of Gold medals per country', fontsize = 17, pad = 20)
+ax.get_xaxis().set_visible(False)
+ax.get_yaxis().set_visible(False)
+
+fig.patch.set_facecolor('#2f2f2f')
+ax.set_facecolor('#2f2f2f')</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="565449" data-has-transparency="true" style="--dominant-color: #565449;" loading="lazy" decoding="async" width="1636" height="751" src="../Images/09d028dcf9202be381b1cf11e091dbb1.png" alt="" class="wp-image-192587 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/14x498pVfTffRcXPe_hulxw.png 1636w, https://towardsdatascience.com/wp-content/uploads/2024/07/14x498pVfTffRcXPe_hulxw-300x138.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/14x498pVfTffRcXPe_hulxw-1024x470.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/14x498pVfTffRcXPe_hulxw-768x353.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/07/14x498pVfTffRcXPe_hulxw-1536x705.png 1536w" sizes="auto, (max-width: 1636px) 100vw, 1636px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/14x498pVfTffRcXPe_hulxw.png"/></figure>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">f, ax = plt.subplots(1,1,figsize=(12,4))
+gdf_merged.plot(column = 'Silver', ax=ax, cmap = cmap_silver, edgecolor = 'w', linewidth = 0, legend = True)
+
+ax.set_title('Number of Silver medals per country', fontsize = 17, pad = 20)
+ax.get_xaxis().set_visible(False)
+ax.get_yaxis().set_visible(False)
+
+fig.patch.set_facecolor('#2f2f2f')
+ax.set_facecolor('#2f2f2f')
+plt.savefig('silver.png', bbox_inches = 'tight', dpi = 200)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="535353" data-has-transparency="true" style="--dominant-color: #535353;" loading="lazy" decoding="async" width="1637" height="751" src="../Images/70254a9b1b8f62c9a6f066d8d1e87e69.png" alt="" class="wp-image-192588 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1q_eeCo2bo1mIhi-KopS-fg.png 1637w, https://towardsdatascience.com/wp-content/uploads/2024/07/1q_eeCo2bo1mIhi-KopS-fg-300x138.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1q_eeCo2bo1mIhi-KopS-fg-1024x470.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1q_eeCo2bo1mIhi-KopS-fg-768x352.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/07/1q_eeCo2bo1mIhi-KopS-fg-1536x705.png 1536w" sizes="auto, (max-width: 1637px) 100vw, 1637px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1q_eeCo2bo1mIhi-KopS-fg.png"/></figure>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">f, ax = plt.subplots(1,1,figsize=(12,4))
+gdf_merged.plot(column = 'Bronze', ax=ax, cmap = cmap_bronze, edgecolor = 'w', linewidth = 0, legend = True)
+
+ax.set_title('Number of Bronze medals per country', fontsize = 17, pad = 20)
+ax.get_xaxis().set_visible(False)
+ax.get_yaxis().set_visible(False)
+
+fig.patch.set_facecolor('#2f2f2f')
+ax.set_facecolor('#2f2f2f')
+plt.savefig('bronze.png', bbox_inches = 'tight', dpi = 200)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="534f4b" data-has-transparency="true" style="--dominant-color: #534f4b;" loading="lazy" decoding="async" width="1637" height="751" src="../Images/fbac5658b88232edefef23071d124a29.png" alt="" class="wp-image-192589 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1lsTgY5crlrN97x60jH5RFQ.png 1637w, https://towardsdatascience.com/wp-content/uploads/2024/07/1lsTgY5crlrN97x60jH5RFQ-300x138.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1lsTgY5crlrN97x60jH5RFQ-1024x470.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1lsTgY5crlrN97x60jH5RFQ-768x352.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/07/1lsTgY5crlrN97x60jH5RFQ-1536x705.png 1536w" sizes="auto, (max-width: 1637px) 100vw, 1637px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1lsTgY5crlrN97x60jH5RFQ.png"/></figure>
+<h3 class="wp-block-heading"><strong>2.4. Similarity-network of countries</strong></h3>
+<p class="wp-block-paragraph">As a final step of this article, I create the similarity profile of countries based on the number of medal-winning sports they have. In this network, each country is represented by a node, while two countries are linked if they have ever won a medal in the same sport. The more often they won medals in the same sports, the stronger their connection, implying that the bigger competitors they are. In more sports, there are such competitors, and the stronger the overall connection between the countries. To create the network, I will use the library NetworkX as follows.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># first, store the links in a dictionary
+edges = {}
+
+for country1, profile1 in countries_profiles_clean.items():
+    profile1 = profile1.drop(columns = ['Total'])
+
+    for country2, profile2 in countries_profiles_clean.items():
+        profile2 = profile2.drop(columns = ['Total'])
+        profile_merg = profile1.merge(profile2, left_index = True, right_index = True)
+        if len(profile_merg)&gt;0:
+            correlation = profile_merg[['Gold_x', 'Silver_x', 'Bronze_x']].corrwith(profile_merg[['Gold_y', 'Silver_y', 'Bronze_y']].sum(axis=1)).mean()
+            correlation = correlation * np.mean([len(profile1), len(profile2)])
+            if correlation&gt;0:
+                edge = 't'.join(sorted([country1, country2]))
+                edges[edge] = correlation</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># import networks and turn the dictionary-based edge list into a graph
+import networkx as nx
+
+G = nx.Graph()
+for e, w in edges.items():
+    e1, e2 = e.split('t')
+    G.add_edge(e1, e2, weight = w)
+
+# export the graph
+nx.write_gexf(G, 'olympic_competition_network.gexf')
+
+G.number_of_nodes(), G.number_of_edges()</code></pre>
+<p class="wp-block-paragraph">The resulting network contains about 100 countries out of the 150 medalists, originally linked by 2300 similarity ties. For the visualization, I filtered this down to arrive at the following figure, in which, by selecting ego networks, we can highlight countries with the most similar summer Olympic medal-sport profile.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="30362d" data-has-transparency="true" style="--dominant-color: #30362d;" loading="lazy" decoding="async" width="1475" height="1120" src="../Images/142c5ec9b9f02527b074710e9d1f2ab8.png" alt="" class="wp-image-192590 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1VmRrUxi8InnexjzbOZHtOA.png 1475w, https://towardsdatascience.com/wp-content/uploads/2024/07/1VmRrUxi8InnexjzbOZHtOA-300x228.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1VmRrUxi8InnexjzbOZHtOA-1024x778.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1VmRrUxi8InnexjzbOZHtOA-768x583.png 768w" sizes="auto, (max-width: 1475px) 100vw, 1475px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1VmRrUxi8InnexjzbOZHtOA.png"/></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="0d0d0c" data-has-transparency="true" style="--dominant-color: #0d0d0c;" loading="lazy" decoding="async" width="1237" height="929" src="../Images/77e28b0c822ee742fa23d87df668adfa.png" alt="Selection for Italy." class="wp-image-192591 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1x9v_t5GdNNLGTI0FNLnfpg.png 1237w, https://towardsdatascience.com/wp-content/uploads/2024/07/1x9v_t5GdNNLGTI0FNLnfpg-300x225.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1x9v_t5GdNNLGTI0FNLnfpg-1024x769.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1x9v_t5GdNNLGTI0FNLnfpg-768x577.png 768w" sizes="auto, (max-width: 1237px) 100vw, 1237px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1x9v_t5GdNNLGTI0FNLnfpg.png"/><figcaption class="wp-element-caption">Selection for Italy.</figcaption></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="10110f" data-has-transparency="true" style="--dominant-color: #10110f;" loading="lazy" decoding="async" width="1219" height="809" src="../Images/eea439f378cf3591e14c18ca79c7ca05.png" alt="Selection for Norway." class="wp-image-192592 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1gFFQb1trc620RhOayyXgoA.png 1219w, https://towardsdatascience.com/wp-content/uploads/2024/07/1gFFQb1trc620RhOayyXgoA-300x199.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1gFFQb1trc620RhOayyXgoA-1024x680.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1gFFQb1trc620RhOayyXgoA-768x510.png 768w" sizes="auto, (max-width: 1219px) 100vw, 1219px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1gFFQb1trc620RhOayyXgoA.png"/><figcaption class="wp-element-caption">Selection for Norway.</figcaption></figure>
+<h2 class="wp-block-heading">Limitations and conclusion</h2>
+<p class="wp-block-paragraph">This article thoroughly shows how we can collect data from Wikipedia and how the theoretically completely unified and structured information on Wiki can come in rather different forms. This way, we made our way through a number of data cleaning and preprocessing steps, which reflect highly on the real-life difficulties of data collection.</p>
+<p class="wp-block-paragraph">Then, along with a few other data-cleaning steps, we were able to draw the gold, silver, and bronze medal maps of countries and then defined a similarity network capturing the similarities in the medal-wining sport profiles of countries. While this network may not be as spectacular as <a href="https://towardsdatascience.com/dune-a-hidden-network-5ed9dea5c52f">some others</a>, its details can certainly tell stories about the history of the Olympics and the strength of different countries. Additionally, this network could be further improved by incorporating more advanced network filtering and back boning techniques, as well as extending the country-level comparison to the temporal epoch.</p>
+<p class="wp-block-paragraph">In case you would like to read more on how to create nice maps in Python, make sure to check out my brand new book, <strong><a href="https://books.apple.com/hu/book/geospatial-data-science-essentials/id6566194853">Geospatial Data Science Essentials – 101 Practical Python Tips and Tricks!</a></strong></p>    
+</body>
+</html>

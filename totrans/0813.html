@@ -1,0 +1,307 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Multimodal RAG: Process Any File Type with AI</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Multimodal RAG: Process Any File Type with AI</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/multimodal-rag-process-any-file-type-with-ai-e6921342c903">https://towardsdatascience.com/multimodal-rag-process-any-file-type-with-ai-e6921342c903</a></blockquote>
+<p class="wp-block-paragraph">This is the third article in a <a href="https://shawhin.medium.com/list/multimodal-ai-fe9521d0e77a">larger series</a> on multimodal AI. In the previous posts, we discussed <a href="https://towardsdatascience.com/multimodal-models-llms-that-can-see-and-hear-5c6737c981d3">multimodal LLMs</a> and <a href="https://towardsdatascience.com/multimodal-embeddings-an-introduction-5dc36975966f">embedding models</a>, respectively. In this article, we will combine these ideas to enable the development of multimodal RAG systems. I’ll start by reviewing key concepts and then share example code for implementing such a system.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="947964" data-has-transparency="true" style="--dominant-color: #947964;" decoding="async" width="1280" height="720" src="../Images/72dafa5956e648550a30acb8574cde07.png" alt="Image from Canva." class="wp-image-183921 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1KUfCT0odhqkTsPzf1ljx6A.png 1280w, https://towardsdatascience.com/wp-content/uploads/2024/12/1KUfCT0odhqkTsPzf1ljx6A-300x169.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/1KUfCT0odhqkTsPzf1ljx6A-1024x576.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/12/1KUfCT0odhqkTsPzf1ljx6A-768x432.png 768w" sizes="(max-width: 1280px) 100vw, 1280px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1KUfCT0odhqkTsPzf1ljx6A.png"/><figcaption class="wp-element-caption">Image from Canva.</figcaption></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<figure class="tds-iframe__wrapper"><div class="tds-iframe__wrapper-inner"><iframe frameborder="0" scrolling="no" class="wp-block-html" src="https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2FY7pNmocrmi8%3Ffeature%3Doembed&amp;display_name=YouTube&amp;url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DY7pNmocrmi8&amp;image=https%3A%2F%2Fi.ytimg.com%2Fvi%2FY7pNmocrmi8%2Fhqdefault.jpg&amp;type=text%2Fhtml&amp;schema=youtube" height="480" width="854"/></div></figure>
+<p class="wp-block-paragraph">Language models like GPT, LLaMA, and Claude learn a tremendous amount of world knowledge via their pre-training. This makes them powerful tools for solving custom problems and answering complex questions.</p>
+<p class="wp-block-paragraph">However, <strong>there is knowledge that even the most advanced language models are ignorant of</strong>. This includes proprietary information within organizations, events that occurred after a model’s pre-training data collection, and specialized knowledge that is not prevalent on the internet.</p>
+<p class="wp-block-paragraph">Although this ignorance limits a model’s out-of-the-box capabilities, there is <strong>a popular technique to overcome these limitations</strong>: retrieval augmented generation (or RAG for short).</p>
+<h2 class="wp-block-heading"><strong>What is RAG?</strong></h2>
+<p class="wp-block-paragraph"><strong>RAG</strong> is an approach for <strong>improving a model’s response quality by dynamically providing the relevant context</strong> for a given prompt. Here’s an example of when this might be helpful.</p>
+<p class="wp-block-paragraph">Say, I forgot the name of a Python library a colleague mentioned in yesterday’s meeting. This isn’t something ChatGPT can help me with because it does not know the meeting’s contents.</p>
+<p class="wp-block-paragraph">However, RAG could help with this by taking my question (e.g. "What was the name of that Python library that Rachel mentioned in yesterday’s meeting?"), automatically pulling the meeting transcript, then providing my original query and the transcript to an LLM.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="edeeef" data-has-transparency="true" style="--dominant-color: #edeeef;" loading="lazy" decoding="async" width="1304" height="466" src="../Images/38d244ce3dd422d1c7aba287d9d0872a.png" alt="Basic design of a RAG system. Image by author." class="wp-image-184389 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1STVyqpJkhoKZWYdR-2-xqA.png 1304w, https://towardsdatascience.com/wp-content/uploads/2024/12/1STVyqpJkhoKZWYdR-2-xqA-300x107.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/1STVyqpJkhoKZWYdR-2-xqA-1024x366.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/12/1STVyqpJkhoKZWYdR-2-xqA-768x274.png 768w" sizes="auto, (max-width: 1304px) 100vw, 1304px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1STVyqpJkhoKZWYdR-2-xqA.png"/><figcaption class="wp-element-caption">Basic design of a RAG system. Image by author.</figcaption></figure>
+<h2 class="wp-block-heading"><strong>Multimodal RAG</strong></h2>
+<p class="wp-block-paragraph">Although improving LLMs with RAG unlocks several practical use cases, there are some situations where relevant information exists in non-text formats, e.g., images, videos, charts, and tables. In such cases, we can go one step further and build <strong>multimodal RAG systems</strong>, <strong>AI systems capable of processing text and non-text data</strong>.</p>
+<p class="wp-block-paragraph">Multimodal RAG enables more sophisticated inferences beyond what is conveyed by text alone. For example, it could analyze someone’s facial expressions and speech tonality to give a richer context to a meeting’s transcription.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eaebea" data-has-transparency="true" style="--dominant-color: #eaebea;" loading="lazy" decoding="async" width="1275" height="461" src="../Images/30c0c17ccd1a7e125c17a6fdb887007a.png" alt="Basic design of a Multimodal RAG system. Image by author." class="wp-image-184390 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1mqRCTYThFcZmGcVtw6s1cw.png 1275w, https://towardsdatascience.com/wp-content/uploads/2024/12/1mqRCTYThFcZmGcVtw6s1cw-300x108.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/1mqRCTYThFcZmGcVtw6s1cw-1024x370.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/12/1mqRCTYThFcZmGcVtw6s1cw-768x278.png 768w" sizes="auto, (max-width: 1275px) 100vw, 1275px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1mqRCTYThFcZmGcVtw6s1cw.png"/><figcaption class="wp-element-caption">Basic design of a Multimodal RAG system. Image by author.</figcaption></figure>
+<h2 class="wp-block-heading"><strong>3 Levels of MRAG</strong></h2>
+<p class="wp-block-paragraph">While there are several ways to implement a multimodal RAG (MRAG) system, here I will focus on three basic strategies at increasing levels of sophistication.</p>
+<ol class="wp-block-list">
+<li>Translate modalities to text.</li>
+<li>Text-only retrieval + MLLM</li>
+<li>Multimodal retrieval + MLLM</li>
+</ol>
+<p class="wp-block-paragraph">The following discussion assumes <strong>you already have a basic understanding of <a href="https://towardsdatascience.com/how-to-improve-llms-with-rag-abdc132f76ac">RAG</a> and multimodal models</strong>. The following articles discussed these topics: RAG, <a href="https://towardsdatascience.com/multimodal-models-llms-that-can-see-and-hear-5c6737c981d3">Multimodal LLMs</a>, and <a href="https://towardsdatascience.com/multimodal-embeddings-an-introduction-5dc36975966f">Multimodal Embeddings</a>.</p>
+<h3 class="wp-block-heading"><strong>Level 1: Translate modalities to text</strong></h3>
+<p class="wp-block-paragraph">A simple way to make a RAG system multimodal is by <strong>translating new modalities to text before storing them in the knowledge base</strong>. This could be as simple as converting meeting recordings into text transcripts, using an existing multimodal LLM (MLLM) to generate image captions, or converting tables to a readable text format (e.g., .csv or .json).</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dde2e6" data-has-transparency="true" style="--dominant-color: #dde2e6;" loading="lazy" decoding="async" width="839" height="411" src="../Images/9bdee4f799ae328d5fccaa43e413e8b3.png" alt="Visual overview of Level 1 of MRAG. Image by author." class="wp-image-184391 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/17QqhRIlnU7TQsCMnVDb6KA.png 839w, https://towardsdatascience.com/wp-content/uploads/2024/12/17QqhRIlnU7TQsCMnVDb6KA-300x147.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/17QqhRIlnU7TQsCMnVDb6KA-768x376.png 768w" sizes="auto, (max-width: 839px) 100vw, 839px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/17QqhRIlnU7TQsCMnVDb6KA.png"/><figcaption class="wp-element-caption">Visual overview of Level 1 of MRAG. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">The key upside of this approach is that it <strong>requires minimal changes to an existing RAG system</strong>. Additionally, by explicitly generating text representations of non-text modalities, one has better control over the features of the data to extract. For instance, captions of analytical figures may include both a description and key insights.</p>
+<p class="wp-block-paragraph">Of course, the downside of this strategy is that the <strong>model’s responses cannot directly use non-textual data</strong>, which means that the translation from, say, image to text can create a critical information bottleneck.</p>
+<h3 class="wp-block-heading"><strong>Level 2: Text-only retrieval + MLLM</strong></h3>
+<p class="wp-block-paragraph">Another approach is to generate text representations of all items in the knowledge base, e.g., descriptions and meta-tags, for retrieval, but to <strong>pass the original modality to a multimodal LLM (MLLM)</strong>. For example, image metadata is used for the retrieval step, and the associated image is passed to a model for inference.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dee3e6" data-has-transparency="true" style="--dominant-color: #dee3e6;" loading="lazy" decoding="async" width="825" height="399" src="../Images/6e587e03c93490dd0898e2b9e83c472d.png" alt="Visual overview of Level 2 of MRAG. Image by author." class="wp-image-184392 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1JoUZLYezY3q95zngSmDJIA.png 825w, https://towardsdatascience.com/wp-content/uploads/2024/12/1JoUZLYezY3q95zngSmDJIA-300x145.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/1JoUZLYezY3q95zngSmDJIA-768x371.png 768w" sizes="auto, (max-width: 825px) 100vw, 825px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1JoUZLYezY3q95zngSmDJIA.png"/><figcaption class="wp-element-caption">Visual overview of Level 2 of MRAG. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">This maintains many of the benefits of Level 1 while mitigating its limitations. Namely, text features of items in the knowledge base can be optimized for search, but the downstream model can use the full richness of each item’s original modality.</p>
+<p class="wp-block-paragraph">The key difference with this approach is that it requires an <strong>MLLM</strong>, which is <strong>an LLM capable of processing non-text data</strong>. This unlocks more advanced reasoning capabilities, as demonstrated by models like GPT-4o or LLaMA 3.2 Vision.</p>
+<h3 class="wp-block-heading"><strong>Level 3: Multimodal retrieval + MLLM</strong></h3>
+<p class="wp-block-paragraph">Although we could use keyword-based search in the retrieval processes for Level 1 and Level 2, it is a common practice to use so-called <strong>vector search</strong>. This consists of <strong>generating vector representations (i.e., embeddings)</strong> of items in the knowledge base and then <strong>performing a search by computing similarity scores</strong> between an input query and each item in the knowledge base.</p>
+<p class="wp-block-paragraph">Traditionally, this requires that the query and knowledge base items are text-based. However, as we saw in the <a href="https://towardsdatascience.com/multimodal-embeddings-an-introduction-5dc36975966f">previous article</a> of this series, there exist <strong>multimodal embedding models</strong> that <strong>generate aligned vector representations of both text and non-text data</strong>.</p>
+<p class="wp-block-paragraph">Therefore, we can use multimodal embeddings to perform multimodal retrieval. This works the same way as text-based vector search, but now the embedding space co-locates similar concepts independent of its original modality. The results of such a retrieval strategy can then be passed directly to a MLLM.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e0e5e4" data-has-transparency="true" style="--dominant-color: #e0e5e4;" loading="lazy" decoding="async" width="839" height="426" src="../Images/1d8c8a731b9b748228378f15517d18a0.png" alt="Visual overview of Level 3 of MRAG. Image by author." class="wp-image-184393 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1YwMdXXTGBMj9QSjAwkojdA.png 839w, https://towardsdatascience.com/wp-content/uploads/2024/12/1YwMdXXTGBMj9QSjAwkojdA-300x152.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/1YwMdXXTGBMj9QSjAwkojdA-768x390.png 768w" sizes="auto, (max-width: 839px) 100vw, 839px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1YwMdXXTGBMj9QSjAwkojdA.png"/><figcaption class="wp-element-caption">Visual overview of Level 3 of MRAG. Image by author.</figcaption></figure>
+<h2 class="wp-block-heading"><strong>Example Code: Multimodal Blog Question-Answering Assistant</strong></h2>
+<p class="wp-block-paragraph">With a basic understanding of how Multimodal RAG works, let’s see how we can build such a system. Here, I will create a question-answering assistant that can access the text and figures from the previous two blogs in this series.</p>
+<p class="wp-block-paragraph">The Python code for this example is freely available at the <a href="https://github.com/ShawhinT/YouTube-Blog/tree/main/multimodal-ai/3-multimodal-rag">GitHub repo</a>.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Imports &amp; Data Loading</h3>
+<p class="wp-block-paragraph">We start by importing a few handy libraries and modules.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import json
+from transformers import CLIPProcessor, CLIPTextModelWithProjection
+from torch import load, matmul, argsort
+from torch.nn.functional import softmax</code></pre>
+<p class="wp-block-paragraph">Next, we’ll import text and image chunks from the <a href="https://towardsdatascience.com/multimodal-models-llms-that-can-see-and-hear-5c6737c981d3">Multimodal LLMs</a> and <a href="https://towardsdatascience.com/multimodal-embeddings-an-introduction-5dc36975966f">Multimodal Embeddings</a> blog posts. These are saved in .json files, which can be loaded into Python as a list of dictionaries.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># load text chunks
+with open('data/text_content.json', 'r', encoding='utf-8') as f:
+        text_content_list = json.load(f)
+
+# load images
+with open('data/image_content.json', 'r', encoding='utf-8') as f:
+        image_content_list = json.load(f)</code></pre>
+<p class="wp-block-paragraph">While I won’t review the data preparation process here, the code I used is on the <a href="https://github.com/ShawhinT/YouTube-Blog/blob/main/multimodal-ai/3-multimodal-rag/1-data_prep.ipynb">GitHub repo</a>.</p>
+<p class="wp-block-paragraph">We will also load the multimodal embeddings (from CLIP) for each item in _text_content<em>list</em> and _image_content<em>list</em>. These are saved as pytorch tensors.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># load embeddings
+text_embeddings = load('data/text_embeddings.pt', weights_only=True)
+image_embeddings = load('data/image_embeddings.pt', weights_only=True)
+
+print(text_embeddings.shape)
+print(image_embeddings.shape)
+
+# &gt;&gt; torch.Size([86, 512])
+# &gt;&gt; torch.Size([17, 512])</code></pre>
+<p class="wp-block-paragraph">Printing the shape of these tensors, we see they are represented via 512-dimensional embeddings. And we have 86 text chunks and 17 images.</p>
+<h3 class="wp-block-heading">Multimodal Search</h3>
+<p class="wp-block-paragraph">With our knowledge base loaded, we can now define a query for vector search. This will consist of translating an input query into an embedding using CLIP. We do this similarly to the examples from the <a href="https://towardsdatascience.com/multimodal-embeddings-an-introduction-5dc36975966f">previous post</a>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># query
+query = "What is CLIP's contrastive loss function?"
+
+# embed query (4 steps)
+# 1) load model
+model = CLIPTextModelWithProjection.from_pretrained("openai/clip-vit-base-patch16")
+# 2) load data processor
+processor = CLIPProcessor.from_pretrained("openai/clip-vit-base-patch16")
+# 3) pre-process text
+inputs = processor(text=[text], return_tensors="pt", padding=True)
+# 4) compute embeddings with CLIP
+outputs = model(**inputs)
+
+# extract embedding
+query_embed = outputs.text_embeds
+print(query_embed.shape)
+
+# &gt;&gt; torch.Size([1, 512])</code></pre>
+<p class="wp-block-paragraph">Printing the shape, we see we have a single vector representing the query.</p>
+<p class="wp-block-paragraph">To perform a vector search over the knowledge base, we need to do the following.</p>
+<ol class="wp-block-list">
+<li>Compute similarities between the query embedding and all the text and image embeddings.</li>
+<li>Rescale the similarities to range from 0 to 1 via the softmax function.</li>
+<li>Sort the scaled similarities and return the top k results.</li>
+<li>Finally, filter the results to only keep items above a pre-defined similarity threshold.</li>
+</ol>
+<p class="wp-block-paragraph">Here’s what that looks like in code for the text chunks.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># define k and simiarlity threshold
+k = 5
+threshold = 0.05
+
+# multimodal search over articles
+text_similarities = matmul(query_embed, text_embeddings.T)
+
+# rescale similarities via softmax
+temp=0.25
+text_scores = softmax(text_similarities/temp, dim=1)
+
+# return top k filtered text results
+isorted_scores = argsort(text_scores, descending=True)[0]
+sorted_scores = text_scores[0][isorted_scores]
+
+itop_k_filtered = [idx.item() 
+                    for idx, score in zip(isorted_scores, sorted_scores) 
+                    if score.item() &gt;= threshold][:k]
+top_k = [text_content_list[i] for i in itop_k_filtered]
+
+print(top_k)</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-"># top k results
+
+[{'article_title': 'Multimodal Embeddings: An Introduction',
+  'section': 'Contrastive Learning',
+  'text': 'Two key aspects of CL contribute to its effectiveness'}]</code></pre>
+<p class="wp-block-paragraph">Above, we see the top text results. Notice we only have one item, even though <em>k</em>=5. This is because the 2nd-5th items were below the 0.1 threshold.</p>
+<p class="wp-block-paragraph">Interestingly, this item doesn’t seem helpful to our initial query of <em>"What is CLIP’s contrastive loss function?"</em> This highlights <strong>one of the key challenges of vector search</strong>: <em>items similar to a given query may not necessarily help answer it</em>.</p>
+<p class="wp-block-paragraph">One way we can mitigate this issue is having less stringent restrictions on our search results by increasing <em>k</em> and lowering the similarity <em>threshold</em>, then hoping the LLM can work out what’s helpful vs. not.</p>
+<p class="wp-block-paragraph">To do this, I’ll first package the vector search steps into a Python function.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def similarity_search(query_embed, target_embeddings, content_list, 
+                      k=5, threshold=0.05, temperature=0.5):
+    """
+       Perform similarity search over embeddings and return top k results.
+    """
+    # Calculate similarities
+    similarities = torch.matmul(query_embed, target_embeddings.T)
+
+    # Rescale similarities via softmax
+    scores = torch.nn.functional.softmax(similarities/temperature, dim=1)
+
+    # Get sorted indices and scores
+    sorted_indices = scores.argsort(descending=True)[0]
+    sorted_scores = scores[0][sorted_indices]
+
+    # Filter by threshold and get top k
+    filtered_indices = [
+        idx.item() for idx, score in zip(sorted_indices, sorted_scores) 
+        if score.item() &gt;= threshold
+    ][:k]
+
+    # Get corresponding content items and scores
+    top_results = [content_list[i] for i in filtered_indices]
+    result_scores = [scores[0][i].item() for i in filtered_indices]
+
+    return top_results, result_scores</code></pre>
+<p class="wp-block-paragraph">Then, set more inclusive search parameters.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># search over text chunks
+text_results, text_scores = similarity_search(query_embed, text_embeddings, 
+                    text_content_list, k=15, threshold=0.01, temperature=0.25)
+
+# search over images
+image_results, image_scores = similarity_search(query_embed, image_embeddings, 
+                    image_content_list, k=5, threshold=0.25, temperature=0.5)</code></pre>
+<p class="wp-block-paragraph">This results in 15 text results and 1 image result.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-">1 - Two key aspects of CL contribute to its effectiveness
+2 - To make a class prediction, we must extract the image logits and evaluate 
+which class corresponds to the maximum.
+3 - Next, we can import a version of the clip model and its associated data 
+processor. Note: the processor handles tokenizing input text and image 
+preparation.
+4 - The basic idea behind using CLIP for 0-shot image classification is to 
+pass an image into the model along with a set of possible class labels. Then, 
+a classification can be made by evaluating which text input is most similar to 
+the input image.
+5 - We can then match the best image to the input text by extracting the text 
+logits and evaluating the image corresponding to the maximum.
+6 - The code for these examples is freely available on the GitHub repository.
+7 - We see that (again) the model nailed this simple example. But let's try 
+some trickier examples.
+8 - Next, we'll preprocess the image/text inputs and pass them into the model.
+9 - Another practical application of models like CLIP is multimodal RAG, which 
+consists of the automated retrieval of multimodal context to an LLM. In the 
+next article of this series, we will see how this works under the hood and 
+review a concrete example.
+10 - Another application of CLIP is essentially the inverse of Use Case 1. 
+Rather than identifying which text label matches an input image, we can 
+evaluate which image (in a set) best matches a text input (i.e. query)—in 
+other words, performing a search over images.
+11 - This has sparked efforts toward expanding LLM functionality to include 
+multiple modalities.
+12 - GPT-4o - Input: text, images, and audio. Output: text.FLUX - Input: text. 
+Output: images.Suno - Input: text. Output: audio.
+13 - The standard approach to aligning disparate embedding spaces is 
+contrastive learning (CL). A key intuition of CL is to represent different 
+views of the same information similarly [5].
+14 - While the model is less confident about this prediction with a 54.64% 
+probability, it correctly implies that the image is not a meme.
+15 - [8] Mini-Omni2: Towards Open-source GPT-4o with Vision, Speech and Duplex 
+Capabilities</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f0f1f1" data-has-transparency="true" style="--dominant-color: #f0f1f1;" loading="lazy" decoding="async" width="800" height="423" src="../Images/17acbbb4e5aa37d4da846e6f016f7333.png" alt="Image search result." class="wp-image-184394 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1rq89PAcqQ_lHgkYhkf5T4g.png 800w, https://towardsdatascience.com/wp-content/uploads/2024/12/1rq89PAcqQ_lHgkYhkf5T4g-300x159.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/1rq89PAcqQ_lHgkYhkf5T4g-768x406.png 768w" sizes="auto, (max-width: 800px) 100vw, 800px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1rq89PAcqQ_lHgkYhkf5T4g.png"/><figcaption class="wp-element-caption">Image search result.</figcaption></figure>
+<h3 class="wp-block-heading">Prompting MLLM</h3>
+<p class="wp-block-paragraph">Although most of these text item results do not seem helpful to our query, the image result is exactly what we’re looking for. Nevertheless, given these search results, let’s see how LLaMA 3.2 Vision responds to this query.</p>
+<p class="wp-block-paragraph">We first will structure the search results as well-formatted strings.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">text_context = ""
+for text in text_results:
+    if text_results:
+        text_context = text_context + "**Article title:** " 
+                                              + text['article_title'] + "n"
+        text_context = text_context + "**Section:**  " 
+                                              + text['section'] + "n"
+        text_context = text_context + "**Snippet:** " 
+                                              + text['text'] + "nn"</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">image_context = ""
+for image in image_results:
+    if image_results:
+        image_context = image_context + "**Article title:** " 
+                                          + image['article_title'] + "n"
+        image_context = image_context + "**Section:**  " 
+                                          + image['section'] + "n"
+        image_context = image_context + "**Image Path:**  " 
+                                          + image['image_path'] + "n"
+        image_context = image_context + "**Image Caption:** " 
+                                          + image['caption'] + "nn"</code></pre>
+<p class="wp-block-paragraph">Note the metadata that accompanies each text and image item. This will help the LLaMA better understand the context of the content.</p>
+<p class="wp-block-paragraph">Next, we interleave the text and image results in a prompt.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># construct prompt template
+prompt = f"""Given the query "{query}" and the following relevant snippets:
+
+{text_context}
+{image_context}
+
+Please provide a concise and accurate answer to the query, incorporating 
+relevant information from the provided snippets where possible.
+
+"""</code></pre>
+<p class="wp-block-paragraph">The final prompt is quite long, so I won’t print it here. However, it is fully displayed in the <a href="https://github.com/ShawhinT/YouTube-Blog/blob/main/multimodal-ai/3-multimodal-rag/2-mrag_example.ipynb">example notebook</a> on GitHub.</p>
+<p class="wp-block-paragraph">Finally, we can use <a href="https://ollama.com/">ollama</a> to pass this prompt to LLaMA 3.2 Vision.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">ollama.pull('llama3.2-vision')
+
+response = ollama.chat(
+    model='llama3.2-vision',
+    messages=[{
+        'role': 'user',
+        'content': prompt,
+        'images': [image["image_path"] for image in image_results]
+    }]
+)
+
+print(response['message']['content'])</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">The image depicts a contrastive loss function for aligning text and image 
+representations in multimodal models. The function is designed to minimize the 
+difference between the similarity of positive pairs (text-image) and negative 
+pairs (text-text or image-image). This loss function is commonly used in CLIP, 
+which stands for Contrastive Language-Image Pre-training.
+
+**Key Components:**
+
+*   **Positive Pairs:** Text-image pairs where the text describes an image.
+*   **Negative Pairs:** Text-text or image-image pairs that do not belong to 
+the same class.
+*   **Contrastive Loss Function:** Calculates the difference between positive 
+and negative pairs' similarities.
+
+**How it Works:**
+
+1.  **Text-Image Embeddings:** Generate embeddings for both text and images 
+using a multimodal encoder (e.g., CLIP).
+2.  **Positive Pair Similarity:** Calculate the similarity score between each 
+text-image pair.
+3.  **Negative Pair Similarity:** Calculate the similarity scores between all 
+negative pairs.
+4.  **Contrastive Loss Calculation:** Compute the contrastive loss by 
+minimizing the difference between positive and negative pairs' similarities.
+
+**Benefits:**
+
+*   **Multimodal Alignment:** Aligns text and image representations for better 
+understanding of visual content from text descriptions.
+*   **Improved Performance:** Enhances performance in downstream tasks like 
+image classification, retrieval, and generation.</code></pre>
+<p class="wp-block-paragraph">The model correctly picks up that the image contains the information it needs and explains the general intuition of how it works. However, it <strong>misunderstands the meaning of positive and negative pairs</strong>, thinking that a negative pair corresponds to a pair of the same modality.</p>
+<p class="wp-block-paragraph">While we went through the implementation details step-by-step, I packaged everything into a nice UI using Gradio in this <a href="https://github.com/ShawhinT/YouTube-Blog/blob/main/multimodal-ai/3-multimodal-rag/3-mrag_UI.ipynb">notebook</a> on the GitHub repo.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://github.com/ShawhinT/YouTube-Blog/tree/main/multimodal-ai/3-multimodal-rag"><strong>YouTube-Blog/multimodal-ai/3-multimodal-rag at main · ShawhinT/YouTube-Blog</strong></a></p></blockquote>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">Multimodal RAG systems can synthesize knowledge stored in a variety of formats, expanding what’s possible with AI. Here, we reviewed 3 simple strategies for developing such a system and then saw an example implementation of a multimodal blog QA assistant.</p>
+<p class="wp-block-paragraph">Although the example worked well enough for this demonstration, there are clear limitations to the search process. A few techniques that may improve this include using a <strong>reranker to refine similarity search</strong> results and to improve search quality via <strong>fine-tuned multimodal embeddings</strong>.</p>
+<p class="wp-block-paragraph">If you want to see future posts on these topics, let me know in the comments 🙂</p>
+<p class="wp-block-paragraph"><strong>More on Multimodal models 👇</strong></p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://shawhin.medium.com/list/fe9521d0e77a"><strong>Multimodal AI</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph"><strong>My website</strong>: <a href="https://www.shawhintalebi.com/">https://www.shawhintalebi.com/</a></p>
+<p class="wp-block-paragraph">[1] <a href="https://towardsdatascience.com/how-to-improve-llms-with-rag-abdc132f76ac">RAG</a></p>
+<p class="wp-block-paragraph">[2] <a href="https://towardsdatascience.com/multimodal-models-llms-that-can-see-and-hear-5c6737c981d3">Multimodal LLMs</a></p>
+<p class="wp-block-paragraph">[3] <a href="https://towardsdatascience.com/multimodal-embeddings-an-introduction-5dc36975966f">Multimodal Embeddings</a></p>    
+</body>
+</html>

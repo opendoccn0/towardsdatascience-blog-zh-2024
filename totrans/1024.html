@@ -1,0 +1,321 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Spatial Index: Tessellation</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Spatial Index: Tessellation</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/spatial-index-tessellation-aca39463fe9f">https://towardsdatascience.com/spatial-index-tessellation-aca39463fe9f</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="ac9aa3" data-has-transparency="true" style="--dominant-color: #ac9aa3;" decoding="async" width="2440" height="1376" src="../Images/87085a21b3e3161eb128a1702d011127.png" alt="" class="wp-image-21502 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1pl_Ja8Ai09f-B6XFik5SBA.png 2440w, https://towardsdatascience.com/wp-content/uploads/2024/06/1pl_Ja8Ai09f-B6XFik5SBA-300x169.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1pl_Ja8Ai09f-B6XFik5SBA-1024x577.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1pl_Ja8Ai09f-B6XFik5SBA-768x433.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/06/1pl_Ja8Ai09f-B6XFik5SBA-1536x866.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/06/1pl_Ja8Ai09f-B6XFik5SBA-2048x1155.png 2048w" sizes="(max-width: 2440px) 100vw, 2440px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1pl_Ja8Ai09f-B6XFik5SBA.png"/></figure>
+<p class="wp-block-paragraph">This post is a continuation of <a href="https://medium.com/@pyblog/spatial-index-grid-systems-f02880fb147a">Spatial Index: Grid Systems</a> where we will set the foundation for tessellation and head into the details of <a href="https://github.com/uber/h3">Uber H3</a></p>
+<h2 class="wp-block-heading">0. Foundation</h2>
+<p class="wp-block-paragraph">Tessellation or tiling is the process of covering/dividing a space into smaller, non-overlapping shapes that fit together perfectly without gaps or overlaps. In spatial indexing, tessellation is used to break down the Earth’s surface into manageable units for efficient data storage, querying, and analysis.</p>
+<p class="wp-block-paragraph">The rationale behind why a geographical grid system (<a href="https://www.pyblog.xyz/cartograms-documentation#tessellation">Tessellation system</a>) is necessary: The real world is cluttered with various geographical elements, both natural and man-made, none of which follow any consistent structure. To perform geographic algorithms or analyses on it, we need a more abstract form.</p>
+<p class="wp-block-paragraph">Maps are a good start and are the most common abstraction, with which most people are familiar. However, maps still contain all sorts of inconsistencies. This calls for a grid system, which takes the cluttered geographic space and provides a more clean and structured mathematical space, making it much easier to perform computations and queries.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="b0bfc1" data-has-transparency="true" style="--dominant-color: #b0bfc1;" decoding="async" width="1686" height="714" class="wp-image-394774 has-transparency" src="../Images/24d3ada759a7a6d9c5be823ac1bdfe3a.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1FfOXzlBahh3rdBc-yDtPOw-1.png 1686w, https://towardsdatascience.com/wp-content/uploads/2024/06/1FfOXzlBahh3rdBc-yDtPOw-1-300x127.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1FfOXzlBahh3rdBc-yDtPOw-1-1024x434.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1FfOXzlBahh3rdBc-yDtPOw-1-768x325.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/06/1FfOXzlBahh3rdBc-yDtPOw-1-1536x650.png 1536w" sizes="(max-width: 1686px) 100vw, 1686px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1FfOXzlBahh3rdBc-yDtPOw-1.png"/></figure>
+<p class="wp-block-paragraph">The primary principle of the grid is to break the space into uniform cells. These cells are the units of analysis used in geographic systems. Think of it as pixels in an image.</p>
+<p class="wp-block-paragraph">A grid system adds a couple more layers on top of this, consisting of a series of nested grids, usually at increasingly fine resolutions. They include a way to uniquely identify any cell in the system. Other common grid systems include <a href="https://en.wikipedia.org/wiki/Graticule_(cartography)">Graticule</a> (latitude and longitude), <a href="https://learn.microsoft.com/en-us/bingmaps/articles/bing-maps-tile-system#tile-coordinates-and-quadkeys">Quad Key</a> (Mercator projection), <a href="https://www.pyblog.xyz/spatial-index-grid-system#3-geohash">Geohash</a> (Equirectangular projection) and <a href="https://www.pyblog.xyz/spatial-index-grid-system#4-google-s2">Google S2</a> (Spherical projection).</p>
+<h2 class="wp-block-heading">1. Uber H3 – Intuition</h2>
+<p class="wp-block-paragraph">Most systems use four-sided polygons (Square, Rectangle and Quadrilateral). H3 is the grid system developed by Uber, which uses hexagon cells as its base. It covers the space/world with hexagons and has different levels of resolution, with the smallest cells representing about <code>1 cm²</code> of space.</p>
+<h3 class="wp-block-heading">1.1. Why Hexagons?</h3>
+<p class="wp-block-paragraph">Starting off by adding rules or needs for choosing a tile, such as:</p>
+<ul class="wp-block-list">
+<li>Uniform shape</li>
+<li>Uniform edge length</li>
+<li>Uniform angles</li>
+</ul>
+<p class="wp-block-paragraph">Brings down the number of options, with the most commonly used shapes being squares, equilateral triangles, and hexagons.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eeeeec" data-has-transparency="true" style="--dominant-color: #eeeeec;" loading="lazy" decoding="async" width="1492" height="532" class="wp-image-394775 has-transparency" src="../Images/877908f1aa8bca3e6cab8846291c398a.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1FzZGif93pshALCPBwN0Bfg-1.png 1492w, https://towardsdatascience.com/wp-content/uploads/2024/06/1FzZGif93pshALCPBwN0Bfg-1-300x107.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1FzZGif93pshALCPBwN0Bfg-1-1024x365.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1FzZGif93pshALCPBwN0Bfg-1-768x274.png 768w" sizes="auto, (max-width: 1492px) 100vw, 1492px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1FzZGif93pshALCPBwN0Bfg-1.png"/></figure>
+<p class="wp-block-paragraph">Another important property of tiles is uniform adjacency, i.e., how unambiguous the neighbors are. For example, squares have 4 unambiguous neighbors but also have 4 ambiguous neighbors at the corners, which may not provide the best perception of neighbors if you consider a circular radius.</p>
+<p class="wp-block-paragraph">Equilateral triangles are much worse, with 3 unambiguous neighbors and 9 ambiguous neighbors, which is one of the reasons why triangles are not commonly used, along with the rotation of cells necessary for tessellation. Lastly, hexagons are the best, with 6 unambiguous neighbors and a structure very close to finding neighbors by radius.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3e6e6" data-has-transparency="true" style="--dominant-color: #f3e6e6;" loading="lazy" decoding="async" width="1518" height="550" class="wp-image-394776 has-transparency" src="../Images/81de4812b690003d66697e5a21f6bfec.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1n6RYbd1ygap3z7hZNW-YDA-1.png 1518w, https://towardsdatascience.com/wp-content/uploads/2024/06/1n6RYbd1ygap3z7hZNW-YDA-1-300x109.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1n6RYbd1ygap3z7hZNW-YDA-1-1024x371.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1n6RYbd1ygap3z7hZNW-YDA-1-768x278.png 768w" sizes="auto, (max-width: 1518px) 100vw, 1518px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1n6RYbd1ygap3z7hZNW-YDA-1.png"/></figure>
+<p class="wp-block-paragraph">Hexagons are more space-efficient and have optimal space-filling properties. This means that when filling a polygon with uniform cells, hexagons generally result in less over/under filling compared to squares.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f1ee" data-has-transparency="true" style="--dominant-color: #f3f1ee;" loading="lazy" decoding="async" width="1448" height="508" class="wp-image-394777 has-transparency" src="../Images/fe8536764dc6d822b1b16dd96a0cbb47.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/15tkaYv8lpXjd1zXiP6dIRQ-1.png 1448w, https://towardsdatascience.com/wp-content/uploads/2024/06/15tkaYv8lpXjd1zXiP6dIRQ-1-300x105.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/15tkaYv8lpXjd1zXiP6dIRQ-1-1024x359.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/15tkaYv8lpXjd1zXiP6dIRQ-1-768x269.png 768w" sizes="auto, (max-width: 1448px) 100vw, 1448px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/15tkaYv8lpXjd1zXiP6dIRQ-1.png"/></figure>
+<p class="wp-block-paragraph">Hierarchical relationships between resolutions are another important property. Evidently, squares have hierarchical relationships with perfect child containment and can use algorithms such as quad trees to navigate up and down the hierarchy and space-filling curves to traverse the grid. Hexagons, while not having perfect child containment, can still function effectively with a tolerable margin of error.</p>
+<p class="wp-block-paragraph">Without taking triangles into account, the summary of the comparison between squares and hexagons:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f6f5" data-has-transparency="true" style="--dominant-color: #f6f6f5;" loading="lazy" decoding="async" width="1488" height="908" class="wp-image-394778 has-transparency" src="../Images/7211d0512456d6c2663238f9e8135d79.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/11NGijztLnqC8-jiRxG821w-1.png 1488w, https://towardsdatascience.com/wp-content/uploads/2024/06/11NGijztLnqC8-jiRxG821w-1-300x183.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/11NGijztLnqC8-jiRxG821w-1-1024x625.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/11NGijztLnqC8-jiRxG821w-1-768x469.png 768w" sizes="auto, (max-width: 1488px) 100vw, 1488px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/11NGijztLnqC8-jiRxG821w-1.png"/></figure>
+<p class="wp-block-paragraph">More on Hexagons vs Squares at <a href="https://www.pyblog.xyz/cartograms-documentation#hexagonsvssquares">Conceptualization of a Cartogram</a></p>
+<h3 class="wp-block-heading">1.2. Why Icosahedron?</h3>
+<p class="wp-block-paragraph">Lastly, low shape and area distortion is more related to the projection than the shape of the tile. There are many types of projections, but the most commonly used are polyhedra. One such projection is the <a href="https://www.pyblog.xyz/spatial-index-grid-system#3-1-geohash-intuition">cylindrical projection</a>, used in <a href="https://www.pyblog.xyz/spatial-index-grid-system#3-geohash">Geohash</a>, which works well for squares but has the problem of distortion near the poles, making it hard to get equal surface area cells across the projection.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e3e8f0" data-has-transparency="true" style="--dominant-color: #e3e8f0;" loading="lazy" decoding="async" width="1548" height="388" class="wp-image-394780 has-transparency" src="../Images/6445fd391e920fdfa0af71985d7fee80.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1QYtJHGTrJO8_xp4xxUXK5w-1.png 1548w, https://towardsdatascience.com/wp-content/uploads/2024/06/1QYtJHGTrJO8_xp4xxUXK5w-1-300x75.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1QYtJHGTrJO8_xp4xxUXK5w-1-1024x257.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1QYtJHGTrJO8_xp4xxUXK5w-1-768x192.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/06/1QYtJHGTrJO8_xp4xxUXK5w-1-1536x385.png 1536w" sizes="auto, (max-width: 1548px) 100vw, 1548px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1QYtJHGTrJO8_xp4xxUXK5w-1.png"/></figure>
+<p class="wp-block-paragraph">The smaller the face, the lesser the distortion. An icosahedron, with 20 faces, is the better option among the uniform-face polyhedrons for fitting hexagons and triangles on them. Fitting squares on an icosahedron or even a tetrahedron is not ideal. Squares are mostly suitable for cubes (as seen in <a href="https://medium.com/@pyblog/spatial-index-grid-systems-f02880fb147a">S2</a>). Taking the best of both worlds, an icosahedron with hexagons is the way to go.</p>
+<h3 class="wp-block-heading">1.3. H3 Grid System</h3>
+<p class="wp-block-paragraph">Putting it all together, we take the polyhedron, the <a href="https://en.wikipedia.org/wiki/Icosahedron">icosahedron</a>, project it on the surface of the Earth, then each face on the icosahedron is split into hexagon cells. More specifically, 4 full hexagon cells are completely contained by the face, 3 cells are half-contained, and 3 corners form the pentagon.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f3" data-has-transparency="true" style="--dominant-color: #f4f4f3;" loading="lazy" decoding="async" width="1464" height="384" class="wp-image-394781 has-transparency" src="../Images/526b8e4899d494ecfc3f9e9ebc6b40d4.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1IXJWG3GHEEAVNsaPx2EGkA-1.png 1464w, https://towardsdatascience.com/wp-content/uploads/2024/06/1IXJWG3GHEEAVNsaPx2EGkA-1-300x79.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1IXJWG3GHEEAVNsaPx2EGkA-1-1024x269.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1IXJWG3GHEEAVNsaPx2EGkA-1-768x201.png 768w" sizes="auto, (max-width: 1464px) 100vw, 1464px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1IXJWG3GHEEAVNsaPx2EGkA-1.png"/></figure>
+<p class="wp-block-paragraph">Each hexagonal cell can be further subdivided into 7 hexagon cells with marginal error for containment. The number of levels decides the resolution.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f8f8" data-has-transparency="false" style="--dominant-color: #f8f8f8;" loading="lazy" decoding="async" width="1534" height="474" class="wp-image-394782 not-transparent" src="../Images/99c1fc4649d7c83e000ce5050f8bb6e8.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1O8GEhQzdxFTFBWE8M2XweQ-1.png 1534w, https://towardsdatascience.com/wp-content/uploads/2024/06/1O8GEhQzdxFTFBWE8M2XweQ-1-300x93.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1O8GEhQzdxFTFBWE8M2XweQ-1-1024x316.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1O8GEhQzdxFTFBWE8M2XweQ-1-768x237.png 768w" sizes="auto, (max-width: 1534px) 100vw, 1534px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1O8GEhQzdxFTFBWE8M2XweQ-1.png"/></figure>
+<p class="wp-block-paragraph">The H3 grid system divides the surface of the Earth into <code>122</code> (110 hexagons and 12 icosahedron vertex-centered pentagons) base cells (resolution 0), which are used as the foundation for higher resolution cells. Each base cell has a specific orientation relative to the face of the icosahedron it is on. This orientation determines how cells at higher resolutions are positioned and indexed.</p>
+<h3 class="wp-block-heading">1.4. Why Pentagons?</h3>
+<p class="wp-block-paragraph">Looking at the icosahedron, the 5 faces come together at every vertex, and truncating that creates the base cell. Pentagons are unavoidable at the vertices. However, there are only 12 of them at every resolution. But again, for most cases dealing with spaces within a city where the resolution is higher than 9, the pentagons, if far off in the water, are safe to ignore.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dbe6e3" data-has-transparency="true" style="--dominant-color: #dbe6e3;" loading="lazy" decoding="async" width="1638" height="776" class="wp-image-394783 has-transparency" src="../Images/dcdc640e3e2a1a30b6b0f086b955db0c.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1NCOwv1yPO5y9phndFwfEhw-1.png 1638w, https://towardsdatascience.com/wp-content/uploads/2024/06/1NCOwv1yPO5y9phndFwfEhw-1-300x142.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1NCOwv1yPO5y9phndFwfEhw-1-1024x485.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1NCOwv1yPO5y9phndFwfEhw-1-768x364.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/06/1NCOwv1yPO5y9phndFwfEhw-1-1536x728.png 1536w" sizes="auto, (max-width: 1638px) 100vw, 1638px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1NCOwv1yPO5y9phndFwfEhw-1.png"/></figure>
+<p class="wp-block-paragraph">While the layout of the faces on the icosahedron can be done in any fashion, H3 uses the layout developed by Buckminster Fuller called the <a href="https://en.wikipedia.org/wiki/Dymaxion_map">Dymaxion layout</a>.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="222335" data-has-transparency="true" style="--dominant-color: #222335;" loading="lazy" decoding="async" width="480" height="478" class="wp-image-394784 has-transparency" src="../Images/a494f99270180834a481c23f7c1b0cdf.png" alt="Reference Image Source [1] Apache License 2.0" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/0m3uCo9qSm184XpGj-1.png 480w, https://towardsdatascience.com/wp-content/uploads/2024/06/0m3uCo9qSm184XpGj-1-300x300.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/0m3uCo9qSm184XpGj-1-150x150.png 150w" sizes="auto, (max-width: 480px) 100vw, 480px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/0m3uCo9qSm184XpGj-1.png"/><figcaption class="wp-element-caption">Reference Image Source [1] Apache License 2.0</figcaption></figure>
+<p class="wp-block-paragraph">The benefit is that all the vertices end up in the water. For most applications, land is more important than water, and since the vertices are in the water, it reduces the need to deal with pentagons.</p>
+<h3 class="wp-block-heading">1.5. Cell ID</h3>
+<p class="wp-block-paragraph">A cell ID is a 64-bit integer that uniquely identifies a hexagonal cell at a particular resolution. The composition of an H3 cell ID is as follows:</p>
+<ul class="wp-block-list">
+<li>Mode (4 bits): Identifies the H3 mode, which indicates the type of the identifier. For cell IDs, this value defaults set to 1.</li>
+<li>Edge Mode (Reserved, 3 bits): Indicates the edge mode, which is 0 for cell IDs.</li>
+<li>Resolution (4 bits): Specifies the resolution of the cell. H3 supports resolutions from 0 (coarsest) to 15 (finest).</li>
+<li>Base Cell (7 bits): Identifies the base cell, which is one of the 122 base cells that form the foundation of the H3 grid.</li>
+<li>Cell Index (45 bits): Contains the specific index of the cell within the base cell and resolution.</li>
+</ul>
+<p class="wp-block-paragraph">This structure (Figure 14) allows H3 to efficiently encode the hierarchical location and resolution of each hexagonal cell in a compact 64-bit integer.</p>
+<h2 class="wp-block-heading">2. H3 – Implementation</h2>
+<p class="wp-block-paragraph">The implementation below loosely follows the steps of the actual H3 index calculation for demonstration purposes (to better understand the H3 Index). Here’s a step-by-step process with reasonable simplifications:</p>
+<h3 class="wp-block-heading">2.1. LatLong to Vec3D</h3>
+<p class="wp-block-paragraph">Convert latitude and longitude to <a href="https://en.wikipedia.org/wiki/Cartesian_coordinate_system">3D Cartesian coordinates</a> using the formulas (similar to Section <a href="https://medium.com/@pyblog/spatial-index-grid-systems-f02880fb147a">4.2.1 in S2</a>):</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f5f7" data-has-transparency="true" style="--dominant-color: #f6f5f7;" loading="lazy" decoding="async" width="1652" height="756" class="wp-image-394785 has-transparency" src="../Images/37fdba4ff594b93dad0aade2755e8716.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1ik7wykYjzf77uhV67XWhqA-1.png 1652w, https://towardsdatascience.com/wp-content/uploads/2024/06/1ik7wykYjzf77uhV67XWhqA-1-300x137.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1ik7wykYjzf77uhV67XWhqA-1-1024x469.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1ik7wykYjzf77uhV67XWhqA-1-768x351.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/06/1ik7wykYjzf77uhV67XWhqA-1-1536x703.png 1536w" sizes="auto, (max-width: 1652px) 100vw, 1652px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1ik7wykYjzf77uhV67XWhqA-1.png"/></figure>
+<h3 class="wp-block-heading">2.1a. LatLong to Vec3D – Snippet</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-java">private static double[] latLonToVec3D(double lat, double lon) {
+    double r = Math.cos(Math.toRadians(lat));
+    double x = r * Math.cos(Math.toRadians(lon));
+    double y = r * Math.sin(Math.toRadians(lon));
+    double z = Math.sin(Math.toRadians(lat));
+    return new double[]{x, y, z};
+}</code></pre>
+<h3 class="wp-block-heading">2.2. Icosahedron Properties</h3>
+<p class="wp-block-paragraph">We can identify the <code>12</code> vertices of the icosahedron using the <a href="https://en.wikipedia.org/wiki/Golden_ratio">golden ratio</a> <code>(ϕ)</code>. It a well known property of a regular icosahedron, where three mutually perpendicular rectangles of aspect ratio <code>(ϕ)</code> are arranged such that they share a common center.</p>
+<p class="wp-block-paragraph">The icosahedron has 12 vertices, 20 faces, and 30 edges. The 12 vertices are given by: <code>(±1, ±ϕ, 0)</code>, <code>(±ϕ, 0, ±1)</code>, <code>(0, ±1, ±ϕ)</code>. Lastly, the vertices need to be normalized to lie on the surface of a unit sphere.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f0f0f1" data-has-transparency="true" style="--dominant-color: #f0f0f1;" loading="lazy" decoding="async" width="1548" height="548" class="wp-image-394786 has-transparency" src="../Images/545e67753b420232da72df158ed81eb0.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1mKz9qy7a3BjvuMM0iSv9Sg-1.png 1548w, https://towardsdatascience.com/wp-content/uploads/2024/06/1mKz9qy7a3BjvuMM0iSv9Sg-1-300x106.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1mKz9qy7a3BjvuMM0iSv9Sg-1-1024x363.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1mKz9qy7a3BjvuMM0iSv9Sg-1-768x272.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/06/1mKz9qy7a3BjvuMM0iSv9Sg-1-1536x544.png 1536w" sizes="auto, (max-width: 1548px) 100vw, 1548px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1mKz9qy7a3BjvuMM0iSv9Sg-1.png"/></figure>
+<p class="wp-block-paragraph">To calculate the <code>20</code> face centers of the icosahedron:</p>
+<p class="wp-block-paragraph">For each face, average the coordinates of its three vertices and normalize the resulting vector to lie on the unit sphere. Use the formula:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f9f9" data-has-transparency="false" style="--dominant-color: #f9f9f9;" loading="lazy" decoding="async" width="1518" height="414" class="wp-image-394787 not-transparent" src="../Images/85ca812b56829dd8f57d5bec3e69a06b.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1Bro5p7bRIPmGn7h0dpXnrQ-1.png 1518w, https://towardsdatascience.com/wp-content/uploads/2024/06/1Bro5p7bRIPmGn7h0dpXnrQ-1-300x82.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1Bro5p7bRIPmGn7h0dpXnrQ-1-1024x279.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1Bro5p7bRIPmGn7h0dpXnrQ-1-768x209.png 768w" sizes="auto, (max-width: 1518px) 100vw, 1518px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1Bro5p7bRIPmGn7h0dpXnrQ-1.png"/></figure>
+<h3 class="wp-block-heading">2.2a. Icosahedron Vertices – Snippet</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-java">double PHI = (1.0 + Math.sqrt(5.0)) / 2.0;
+double[][] vertices = {
+        {-1, PHI, 0}, {1, PHI, 0}, {-1, -PHI, 0}, {1, -PHI, 0},
+        {0, -1, PHI}, {0, 1, PHI}, {0, -1, -PHI}, {0, 1, -PHI},
+        {PHI, 0, -1}, {PHI, 0, 1}, {-PHI, 0, -1}, {-PHI, 0, 1}
+};
+
+// Normalize the vertices to lie on the unit sphere
+for (int i = 0; i &lt; vertices.length; i++) {
+    vertices[i] = normalize(vertices[i]);
+}
+// Computes the center of a face defined by three vertices.
+private static double[] computeFaceCenter(double[] a, double[] b, double[] c) {
+    double[] center = new double[3];
+    center[0] = (a[0] + b[0] + c[0]) / 3.0;
+    center[1] = (a[1] + b[1] + c[1]) / 3.0;
+    center[2] = (a[2] + b[2] + c[2]) / 3.0;
+    return normalize(center);
+}
+// Normalizes a vector to lie on the unit sphere.
+private static double[] normalize(double[] v) {
+    double length = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    return new double[]{v[0] / length, v[1] / length, v[2] / length};
+}</code></pre>
+<h3 class="wp-block-heading">2.3. Vec3D to Vec2D</h3>
+<p class="wp-block-paragraph">The <code>Vec2D</code> represents the cartesian coordinates on the face of the icosahedron. It provides a 2D projection ( <a href="https://www.pyblog.xyz/spatial-index-tessellation#1-4-why-pentagons-">Figure 7</a>) of a point on the spherical surface of the Earth onto one of the icosahedron’s faces, used to map geographic coordinates (latitude and longitude) onto a planar hexagonal grid. The conversion involves <a href="https://en.wikipedia.org/wiki/Gnomonic_projection">gnomonic projection</a>, which translates 3D coordinates to a 2D plane by projecting from the center of the sphere to the plane tangent to the face of the icosahedron.</p>
+<ul class="wp-block-list">
+<li>Calculate <code>r</code> (Radial Distance): Convert the distance from the face center to an angle using the inverse cosine function.</li>
+<li>Gnomonic Scaling: Scale the angle <code>r</code> for the hexagonal grid at the given resolution.</li>
+<li>Calculate θ (Azimuthal Angle): Determine the angle from the face center, adjusting for face orientation and resolution.</li>
+<li>Convert to local 2D Coordinates: Transform polar coordinates <code>(r, θ)</code> into Cartesian coordinates <code>(x, y)</code>.</li>
+</ul>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f6f6" data-has-transparency="true" style="--dominant-color: #f7f6f6;" loading="lazy" decoding="async" width="1584" height="568" class="wp-image-394788 has-transparency" src="../Images/c7bd71addc533298ae1a98ba153193fb.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/16_sUAqERMEKEMqR3KNKD4Q-1.png 1584w, https://towardsdatascience.com/wp-content/uploads/2024/06/16_sUAqERMEKEMqR3KNKD4Q-1-300x108.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/16_sUAqERMEKEMqR3KNKD4Q-1-1024x367.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/16_sUAqERMEKEMqR3KNKD4Q-1-768x275.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/06/16_sUAqERMEKEMqR3KNKD4Q-1-1536x551.png 1536w" sizes="auto, (max-width: 1584px) 100vw, 1584px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/16_sUAqERMEKEMqR3KNKD4Q-1.png"/></figure>
+<h3 class="wp-block-heading">2.3a. Vec3D to Vec2D – Snippet</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-java">// faceAxesAzRadsCII: Icosahedron face `ijk` axes as azimuth in radians from face center to vertex
+// faceCenterGeo: Icosahedron face centers in lat/lng radians.
+// RES0_U_GNOMONIC: Scaling factor from `Vec2d` resolution 0 unit length (or distance between adjacent cell center points on the plane) to gnomonic unit length.
+// SQRT7_POWERS: Power of √7 for each resolution.
+// AP7_ROT_RADS: Rotation angle between Class II and Class III resolution axes: asin(sqrt(3/28))
+
+public Vec2d toVec2d(int resolution, int face, double distance) {
+    // cos(r) = 1 - 2 * sin^2(r/2) = 1 - 2 * (sqd / 4) = 1 - sqd/2
+    double r = acos(1.0 - distance / 2.0);
+    if (r &lt; EPSILON) {
+        return new Vec2d(0.0, 0.0);
+    }
+
+    // Perform gnomonic scaling of `r` (`tan(r)`) and scale for current
+    r = (tan(r) / RES0_U_GNOMONIC) * SQRT7_POWERS[resolution];
+
+    // Compute counter-clockwise `theta` from Class II i-axis.
+    double theta = faceAxesAzRadsCII[face][0] - this.azimuth(faceCenterGeo[face]);
+
+    // Adjust `theta` for Class III.
+    if ((resolution % 2) != 0) {
+        theta -= AP7_ROT_RADS;
+    }
+
+    // Convert to local x, y.
+    return new Vec2d(r * cos(theta), r * sin(theta));
+}</code></pre>
+<p class="wp-block-paragraph">About <code>SQRT7_POWERS</code> : Each resolution beyond 0 is created using an aperture 7 resolution spacing, i.e. number of cells in the next finer resolution ( <a href="https://www.pyblog.xyz/spatial-index-tessellation#1-uber-h3-intuition">Figure 1 and 3</a>). So, as resolution increases, unit length is scaled by <code>sqrt(7)</code>. H3 has 15 resolutions/levels (+resolution 0).</p>
+<h3 class="wp-block-heading">2.4. Vec2D to FaceIJK</h3>
+<p class="wp-block-paragraph">Hexagonal grids have three primary axes, unlike the two we have for square grids. In <a href="https://www.redblobgames.com/grids/hexagons/#coordinates">Axial coordinates</a> or the Cube coordinates, the three coordinates (i, j, k) ensure that any point in the hexagonal grid can be described without ambiguity.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f0f0f0" data-has-transparency="true" style="--dominant-color: #f0f0f0;" loading="lazy" decoding="async" width="1558" height="700" class="wp-image-394789 has-transparency" src="../Images/32ef6d221ef972b8afcf6a58c7111065.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1XbY3ptCYYHePlTOGLm1knw-1.png 1558w, https://towardsdatascience.com/wp-content/uploads/2024/06/1XbY3ptCYYHePlTOGLm1knw-1-300x135.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1XbY3ptCYYHePlTOGLm1knw-1-1024x460.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1XbY3ptCYYHePlTOGLm1knw-1-768x345.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/06/1XbY3ptCYYHePlTOGLm1knw-1-1536x690.png 1536w" sizes="auto, (max-width: 1558px) 100vw, 1558px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1XbY3ptCYYHePlTOGLm1knw-1.png"/></figure>
+<p class="wp-block-paragraph">There are several other hex coordinate systems based, in this case, the constraints are <code>i + j + k = 0</code>, with <code>120°</code> axis separation.</p>
+<p class="wp-block-paragraph">The <code>faceIJK</code> represents the position/location of a hexagon within a face of the icosahedron using three coordinates <code>(i, j, k)</code>.</p>
+<ul class="wp-block-list">
+<li>Reverse Conversion: Translate Cartesian coordinates into the hexagonal coordinate system by aligning them with the hex grid’s axes.</li>
+<li>Quantize and Round: Convert floating-point coordinates to integer grid positions, determining the closest hexagon center.</li>
+</ul>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="false" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="1506" height="342" class="wp-image-394790 not-transparent" src="../Images/a5598bf33889ea8c691347a93bd8dd0f.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/12yOfU90fo036k_dtB7KxMw-1.png 1506w, https://towardsdatascience.com/wp-content/uploads/2024/06/12yOfU90fo036k_dtB7KxMw-1-300x68.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/12yOfU90fo036k_dtB7KxMw-1-1024x233.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/12yOfU90fo036k_dtB7KxMw-1-768x174.png 768w" sizes="auto, (max-width: 1506px) 100vw, 1506px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/12yOfU90fo036k_dtB7KxMw-1.png"/></figure>
+<ul class="wp-block-list">
+<li>Check Hex Center and Round: Use remainders to accurately determine which hexagon the point falls into by rounding to the nearest hex center.</li>
+</ul>
+<pre class="wp-block-prismatic-blocks"><code class="language-java">// Determine i and j based on r1 and r2
+IF r1 &lt; 0.5 THEN
+    IF r1 &lt; 1 / 3 THEN
+        i = m1
+        j = m2 + (r2 &gt;= (1 + r1) / 2)
+    ELSE
+        i = m1 + ((1 - r1) &lt;= r2 &amp;amp;&amp;amp; r2 &lt; (2 * r1))
+        j = m2 + (r2 &gt;= (1 - r1))
+ELSE IF r1 &lt; 2 / 3 THEN
+    j = m2 + (r2 &gt;= (1 - r1))
+    i = m1 + ((2 * r1 - 1) &gt;= r2 || r2 &gt;= (1 - r1))
+ELSE
+    i = m1 + 1
+    j = m2 + (r2 &gt;= (r1 / 2))</code></pre>
+<ul class="wp-block-list">
+<li>Fold Across Axes if Necessary: Correct the coordinates if they fall into negative regions, ensuring the coordinates remain within the valid grid.</li>
+</ul>
+<pre class="wp-block-prismatic-blocks"><code class="language-java">IF value.x &lt; 0 THEN
+    offset = j % 2
+    axis_i = (j + offset) / 2
+    diff = i - axis_i
+    i = i - 2 * diff - offset
+
+IF value.y &lt; 0 THEN
+    i = i - (2 * j + 1) / 2
+    j = -j</code></pre>
+<ul class="wp-block-list">
+<li>Normalize: Purpose: Adjust the coordinates to maintain the properties of the hexagonal grid, ensuring <code>i + j + k = 0</code>.</li>
+</ul>
+<h3 class="wp-block-heading">2.4a. Vec2D to FaceIJK – Snippet</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-java">public static CoordIJK fromVec2d(Vec2d value) {
+    int k = 0;
+
+    double a1 = Math.abs(value.x);
+    double a2 = Math.abs(value.y);
+
+    // Reverse conversion
+    double x2 = a2 / SIN60;
+    double x1 = a1 + x2 / 2.0;
+
+    // Quantize and round
+    int m1 = (int) x1;
+    int m2 = (int) x2;
+
+    double r1 = x1 - m1;
+    double r2 = x2 - m2;
+
+    int i, j;
+    if (r1 &lt; 0.5) {
+        if (r1 &lt; 1.0 / 3.0) {
+            i = m1;
+            j = m2 + (r2 &gt;= (1.0 + r1) / 2.0 ? 1 : 0);
+        } else {
+            i = m1 + ((1.0 - r1) &lt;= r2 &amp;amp;&amp;amp; r2 &lt; (2.0 * r1) ? 1 : 0);
+            j = m2 + (r2 &gt;= (1.0 - r1) ? 1 : 0);
+        }
+    } else if (r1 &lt; 2.0 / 3.0) {
+        j = m2 + (r2 &gt;= (1.0 - r1) ? 1 : 0);
+        i = m1 + ((2.0 * r1 - 1.0) &gt;= r2 || r2 &gt;= (1.0 - r1) ? 1 : 0);
+    } else {
+        i = m1 + 1;
+        j = m2 + (r2 &gt;= (r1 / 2.0) ? 1 : 0);
+    }
+
+    // Fold Across Axes if Necessary
+    if (value.x &lt; 0) {
+        int offset = j % 2;
+        int axis_i = (j + offset) / 2;
+        int diff = i - axis_i;
+        i = i - 2 * diff - offset;
+    }
+
+    if (value.y &lt; 0) {
+        i = i - (2 * j + 1) / 2;
+        j = -j;
+    }
+
+    return new CoordIJK(i, j, k).normalize();
+}</code></pre>
+<p class="wp-block-paragraph">Each grid resolution is rotated <code>~19.1°</code> relative to the next coarser resolution. The rotation alternates between counterclockwise (CCW) and clockwise (CW) at each successive resolution, so that each resolution will have one of two possible orientations as shown in Figure 13: <code>Class II</code> or <code>Class III</code>. The base cells, which make up resolution 0, are <code>Class II</code>.</p>
+<h3 class="wp-block-heading">2.5. FaceIJK to H3 Index</h3>
+<p class="wp-block-paragraph">Lastly, the <a href="https://h3geo.org/docs/core-library/latLngToCellDesc">face and face-centered ijk coordinates are converted to H3 Index</a>.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efeced" data-has-transparency="true" style="--dominant-color: #efeced;" loading="lazy" decoding="async" width="1672" height="572" class="wp-image-394791 has-transparency" src="../Images/c7636c2e50a85ecc1d9fb3ddfcd3f673.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1BJTGHzEjDQtnGG50lWhxZw-1.png 1672w, https://towardsdatascience.com/wp-content/uploads/2024/06/1BJTGHzEjDQtnGG50lWhxZw-1-300x103.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1BJTGHzEjDQtnGG50lWhxZw-1-1024x350.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1BJTGHzEjDQtnGG50lWhxZw-1-768x263.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/06/1BJTGHzEjDQtnGG50lWhxZw-1-1536x525.png 1536w" sizes="auto, (max-width: 1672px) 100vw, 1672px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1BJTGHzEjDQtnGG50lWhxZw-1.png"/></figure>
+<p class="wp-block-paragraph">If the resolution is not uptill level 15, rest of the vits are set to 1s, for example: <code>83001dfffffffff</code>. The binary representation is as below (Figure 15); <code>Index mode = 1</code> i.e. indexes the regular hexagon type. Resolution = 3; Base Cell = 0; Resolution 1, 2 and 3 are 0, 3 and 5, rest are 1s.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1eef0" data-has-transparency="true" style="--dominant-color: #f1eef0;" loading="lazy" decoding="async" width="1656" height="478" class="wp-image-394792 has-transparency" src="../Images/fe7a9ced128b91ac7dfcfc3b7c99c593.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1_BWCMSLuWc0sB3JX11cJsw-1.png 1656w, https://towardsdatascience.com/wp-content/uploads/2024/06/1_BWCMSLuWc0sB3JX11cJsw-1-300x87.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1_BWCMSLuWc0sB3JX11cJsw-1-1024x296.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1_BWCMSLuWc0sB3JX11cJsw-1-768x222.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/06/1_BWCMSLuWc0sB3JX11cJsw-1-1536x443.png 1536w" sizes="auto, (max-width: 1656px) 100vw, 1656px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1_BWCMSLuWc0sB3JX11cJsw-1.png"/></figure>
+<p class="wp-block-paragraph">This primarily involves converting to Direction bits, representing the hierarchical path from a base cell to a specific cell at a given resolution. These bits encode the sequence of directional steps taken within the hexagonal grid to reach the target cell from the base cell.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-java">// Convert IJK to Direction Bits
+faceIJK.coord = directions_bits_from_ijk(faceIJK.coord, resolution)
+
+// Set the Base Cell
+base_cell = get_base_cell(faceIJK)
+bits = set_base_cell(bits, base_cell)</code></pre>
+<ul class="wp-block-list">
+<li>Build from Finest Resolution Up and Set Base Cell: Convert IJK coordinates to direction bits starting from the finest resolution (r), updating the index progressively. Identify and set the correct base cell for the given IJK coordinates.</li>
+</ul>
+<pre class="wp-block-prismatic-blocks"><code class="language-java">// Handle Pentagon Cells
+IF base_cell.is_pentagon() THEN
+    IF first_axe(bits) == Direction.K THEN
+        // Check for a CW/CCW offset face (default is CCW).
+        IF base_cell.is_cw_offset(faceIJK.face) THEN
+            bits = rotate60(bits, 1, CW)
+        ELSE
+            bits = rotate60(bits, 1, CCW)
+        END IF
+    END IF
+    FOR i = 0 TO rotation_count DO
+        bits = pentagon_rotate60(bits, CCW)
+    END FOR
+ELSE
+    bits = rotate60(bits, rotation_count, CCW)
+END IF</code></pre>
+<ul class="wp-block-list">
+<li>Handle Pentagon Cells: Apply necessary rotations if the base cell is a pentagon to ensure the correct orientation and avoid the missing k-axes subsequence (if the direction bits indicate a move along the <code>k-axis</code>).</li>
+</ul>
+<p class="wp-block-paragraph">Since each base cell can be oriented differently (<a href="https://www.pyblog.xyz/spatial-index-tessellation#1-3-h3-grid-system">Section 1.3</a>) on the icosahedron’s faces, rotations are needed to standardize these orientations. <code>rotation_count</code> <a href="https://h3geo.org/docs/core-library/latLngToCellDesc">refer</a>s to the number of 60-degree rotations that need to be applied to the H3 cell index to align it with the canonical orientation of the base cell (also refer).</p>
+<h3 class="wp-block-heading">2.6. Official H3 library</h3>
+<p class="wp-block-paragraph">Here’s a Java snippet using the official H3 library provided by Uber:</p>
+<h3 class="wp-block-heading">2.6a. Official H3 – Snippet</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-java">import com.uber.h3core.H3Core;
+
+public class H3Index {
+    public static void main(String[] args) throws Exception {
+        H3Core h3 = H3Core.newInstance();
+        double lat = 37.7749;
+        double lon = -122.4194;
+        int resolution = 9;
+
+        long h3Index = h3.geoToH3(lat, lon, resolution);
+        System.out.println(Long.toHexString(h3Index));
+    }
+}</code></pre>
+<h2 class="wp-block-heading">3. H3 – Conclusion</h2>
+<p class="wp-block-paragraph">So far, in the Spatial Index Series, we have seen the use of space-filling curves and their application in grid systems like Geohash and S2. Finally, we explored Uber’s H3, which falls under grid systems and more specifically relies on tessellation. By now, it’s likely clear that H3 indexes are not directly queryable on the database by ranges or prefixes, but they have more importance towards the accuracy of filling a polygon, nearby search by radius, high resolution, and many more.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="9a9fa3" data-has-transparency="true" style="--dominant-color: #9a9fa3;" loading="lazy" decoding="async" width="1839" height="885" class="wp-image-394793 has-transparency" src="../Images/0eca4c10007a36d0431cfa063d5fe9b1.png" alt="Reference Image Source [1] Apache License 2.0" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/0gAiNOwmlINAKHTMJ-1.png 1839w, https://towardsdatascience.com/wp-content/uploads/2024/06/0gAiNOwmlINAKHTMJ-1-300x144.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/0gAiNOwmlINAKHTMJ-1-1024x493.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/0gAiNOwmlINAKHTMJ-1-768x370.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/06/0gAiNOwmlINAKHTMJ-1-1536x739.png 1536w" sizes="auto, (max-width: 1839px) 100vw, 1839px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/0gAiNOwmlINAKHTMJ-1.png"/><figcaption class="wp-element-caption">Reference Image Source [1] Apache License 2.0</figcaption></figure>
+<p class="wp-block-paragraph">If you missed the series, it starts with <a href="https://medium.com/towards-data-science/spatial-index-space-filling-curves-e67baec2186a">Spatial Index: Space-Filling Curves</a>, followed by <a href="https://medium.com/@pyblog/spatial-index-grid-systems-f02880fb147a">Spatial Index: Grid Systems</a>, and finally, the current post, <a href="https://medium.com/@pyblog/spatial-index-tessellation-aca39463fe9f">Spatial Index: Tessellation</a>.</p>
+<h2 class="wp-block-heading">4. References</h2>
+<p class="wp-block-paragraph">Unless otherwise noted, all images are by the author</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-">1. Uber Technologies, Inc., "H3: A Hexagonal Hierarchical Spatial Index," GitHub. [Online]. Available: https://github.com/uber/h3.
+2. Wikipedia, "Graticule," [Online]. Available: https://en.wikipedia.org/wiki/Graticule.
+3. Microsoft, "QuadKey," Microsoft Docs. [Online]. Available: https://learn.microsoft.com/en-us/bingmaps/articles/bing-maps-tile-system.
+4. Wikipedia, "Geohash," [Online]. Available: https://en.wikipedia.org/wiki/Geohash.
+5. Google, "Google S2 Geometry Library," [Online]. Available: https://s2geometry.io/.
+6. Wikipedia, "Icosahedron," [Online]. Available: https://en.wikipedia.org/wiki/Icosahedron.
+7. Wikipedia, "Dot product," [Online]. Available: https://en.wikipedia.org/wiki/Dot_product.
+8. Wikipedia, "Basis vectors," [Online]. Available: https://en.wikipedia.org/wiki/Basis_(linear_algebra).
+9. Wikipedia, "3D Cartesian coordinates," [Online]. Available: https://en.wikipedia.org/wiki/Cartesian_coordinate_system.
+10. A. N. Adimurthy, "Spatial Index: Tessellation," PyBlog. [Online]. Available: https://www.pyblog.xyz/spatial-index-tessellation.
+11. Wikipedia, "Conceptualization of a Cartogram," [Online]. Available: https://en.wikipedia.org/wiki/Cartogram.
+12. Wikipedia, "Golden ratio," [Online]. Available: https://en.wikipedia.org/wiki/Golden_ratio.
+13. Wikipedia, "Icosahedron vertices," [Online]. Available: https://en.wikipedia.org/wiki/Icosahedron#Vertices.
+14. Wikipedia, "H3: A Hexagonal Hierarchical Spatial Index," [Online]. Available: https://en.wikipedia.org/wiki/H3_(spatial_index).
+15. Wikipedia, "Dymaxion map," [Online]. Available: https://en.wikipedia.org/wiki/Dymaxion_map.
+16. K. Sahr, "Geodesic Discrete Global Grid Systems," Southern Oregon University. [Online]. Available: https://webpages.sou.edu/~sahrk/sqspc/pubs/gdggs03.pdf.
+17. D. F. Marble, "The Fundamental Data Structures for Implementing Digital Tessellation," University of Edinburgh. [Online]. Available: https://www.geos.ed.ac.uk/~gisteac/gis_book_abridged/files/ch36.pdf.
+18. J. Castner, "The Application of Tessellation in Geographic Data Handling," Semantic Scholar. [Online]. Available: https://pdfs.semanticscholar.org/feb2/3e69e19875817848ac8694b15f58d2ef52b0.pdf.
+19. "Hexagonal Tessellation and Its Application in Geographic Information Systems," YouTube. [Online]. Available: https://www.youtube.com/watch?v=wDuKeUkNLkQ&amp;amp;list=PL0HGds8aHQsAYm86RzQdZtFFeLpIOjk00.
+20. Hydronium Labs. "h3o: A safer, faster, and more flexible H3 library written in Rust." GitHub Repository. Available: https://github.com/HydroniumLabs/h3o/tree/master.</code></pre>    
+</body>
+</html>

@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Gemma vs. Llama vs. Mistral: Exploring Smaller AI Models</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Gemma vs. Llama vs. Mistral: Exploring Smaller AI Models</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/gemma-vs-llama-vs-mistral-exploring-smaller-ai-models-672a95f4b9b7">https://towardsdatascience.com/gemma-vs-llama-vs-mistral-exploring-smaller-ai-models-672a95f4b9b7</a></blockquote><p class="wp-block-paragraph"><em>This post was co-authored with Rafael Guedes.</em></p>
+<h2 class="wp-block-heading">Introduction</h2>
+<p class="wp-block-paragraph">Large Language Models (LLMs) have been evolving rapidly. Each month, new models are developed to surpass the current top scorers in the market. This healthy competition is beneficial for creating new approaches that increase quality and speed. Additionally, companies are focused on developing smaller models to make them accessible to individuals or organizations without powerful computing resources.</p>
+<p class="wp-block-paragraph">Just a few weeks ago, Apple introduced Apple Intelligence at their Worldwide Developers Conference. This is a set of multiple generative models fine-tuned to help users write and refine text, prioritize and summarize notifications, create images, and take in-app actions. The only foundational and proprietary model developed by Apple in that suite was introduced at the same conference. It is a small model designed to run on-device, where the hardware becomes a significant constraint. In Apple’s case, the model is closed-source. What we know is that it is a ~3 billion parameter model on par with the 7b versions of Gemma, Mistral, and Llama 3 (according to the results shared by Apple).</p>
+<p class="wp-block-paragraph">While Apple’s new model is exciting, we cannot test or reuse it. Hence, we are more interested in publicly available models since developers and companies can use them to build new products and services. It’s important to distinguish between open LLMs and open-source LLMs. Historically, open-source software refers to computer programs released under specific licenses, making the source code available for public use or modification. With LLMs, there is additional complexity, including the training data and model weights. Therefore, open LLMs typically disclose the model weights and initial code. An open-source LLM, on the other hand, would share every step of the training process, including the training data, along with a permissive license. It should allow others to use, build upon, and further distribute the model. Nevertheless, most of the models released these days fall under the category of open LLMs since, for example, they do not publish the datasets used for training purposes. This is the case for Gemma by Google, Mistral by Mistral AI, and Llama by Meta.</p>
+<p class="wp-block-paragraph">In this article, we analyze Gemma more closely to understand what differentiates these smaller models. Gemma is one of the most recently developed models released by Google. It comes in two versions, 2 billion and 7 billion parameters. Thus, it can be used on edge devices, and it aims to outperform state-of-the-art models like Mistral and Llama 3.</p>
+<p class="wp-block-paragraph">Additionally, we apply Gemma, Llama 3, and Mistral to a reading comprehension dataset called SQuAD. The LLMs are tasked with answering specific questions based on given contexts. We assess their performance using quantitative metrics such as inference speed and average answer length. We also use the Relative Answer Quality (RAQ) framework proposed by [1]. RAQ bridges the gap in evaluating LLMs for specific use cases by ranking answers based on their accuracy relative to the ground truth, providing a more nuanced and practical assessment of model performance.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="6b696d" data-has-transparency="false" style="--dominant-color: #6b696d;" decoding="async" width="1024" height="1024" src="../Images/806b6e23a2fea32ce527a664ca98d571.png" alt="Figure 1: Gemma vs. Llama vs. Mistral (image by author with DALL-E)" class="wp-image-137959 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1TJqJ12YQCeYTS5fWOYR5Ig.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1TJqJ12YQCeYTS5fWOYR5Ig-300x300.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1TJqJ12YQCeYTS5fWOYR5Ig-150x150.png 150w, https://towardsdatascience.com/wp-content/uploads/2024/08/1TJqJ12YQCeYTS5fWOYR5Ig-768x768.png 768w" sizes="(max-width: 1024px) 100vw, 1024px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1TJqJ12YQCeYTS5fWOYR5Ig.png"/><figcaption class="wp-element-caption">Figure 1: Gemma vs. Llama vs. Mistral (image by author with DALL-E)</figcaption></figure>
+<p class="wp-block-paragraph">As always, the code is available on our <a href="https://github.com/zaai-ai/lab">GitHub</a>.</p>
+<h2 class="wp-block-heading">Gemma: the base text model of Gemini</h2>
+<p class="wp-block-paragraph">Google released Gemma [2], an open LLM developed based on its powerful, closed-source model, Gemini [3].</p>
+<p class="wp-block-paragraph">Google released pre-trained and fine-tuned checkpoints to promote further research of the model in new use cases, making it available in two different sizes:</p>
+<ul class="wp-block-list">
+<li>The 7B model is to be deployed and further developed on GPU or TPU.</li>
+<li>The 2B model is designed to address computation constraints and allow its use on CPU or on-device applications.</li>
+</ul>
+<p class="wp-block-paragraph">Gemma promises to achieve state-of-the-art performance compared to other open models with roughly the same scale, like Llama 3 7B or Mistral 7B. This should happen across different domains, such as question answering, common sense reasoning, mathematics/science, and coding.</p>
+<h2 class="wp-block-heading">Gemma: what is new?</h2>
+<p class="wp-block-paragraph">Gemma’s architecture is based on a decoder-only [4] Transformer [5] with a context length of 8192 tokens. Let’s explore the approach taken to make it smaller.</p>
+<h2 class="wp-block-heading">Multi-Query Attention</h2>
+<p class="wp-block-paragraph">The 2B model utilizes Multi-Query Attention (MQA) to significantly reduce the memory resources required to load all query, key, and value heads, as opposed to the Multi-Head Attention (MHA) approach. MQA achieves this memory reduction by using a single key and value for multiple query heads in the attention layer, as illustrated in Figure 3.</p>
+<p class="wp-block-paragraph">While this approach allows Gemma 2B to be deployed on devices with smaller memory resources, it can lead to quality degradation and training instability. Therefore, the authors opted to use MHA in the 7B version, following the same method as Llama 3.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f4" data-has-transparency="true" style="--dominant-color: #f3f3f4;" decoding="async" width="506" height="244" src="../Images/14e34cd5cc6f99efbebadca99fd7fe7c.png" alt="Figure 2: Differences between MHA and MQA (image by author)" class="wp-image-191798 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1cgSktHmd_iQeTU4DwWLCPQ.png 506w, https://towardsdatascience.com/wp-content/uploads/2024/08/1cgSktHmd_iQeTU4DwWLCPQ-300x145.png 300w" sizes="(max-width: 506px) 100vw, 506px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1cgSktHmd_iQeTU4DwWLCPQ.png"/><figcaption class="wp-element-caption">Figure 2: Differences between MHA and MQA (image by author)</figcaption></figure>
+<h2 class="wp-block-heading">RoPE Embeddings</h2>
+<p class="wp-block-paragraph">Transformers require Positional Embeddings because they are inherently order-invariant. This means that without positional information, a Transformer would represent sentences with the same words but different orders and meanings in the same way. For example:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><em>Sentence 1:</em> Gemma is better than Llama 3</p>
+<p class="wp-block-paragraph"><em>Sentence 2:</em> Llama 3 is better than Gemma</p>
+</blockquote>
+<p class="wp-block-paragraph">Positional information is typically represented using two sinusoidal functions (sine and cosine). Then, a unique positional embedding is created for each position in the sequence based on its position, the token embedding dimension, and the model dimension.</p>
+<p class="wp-block-paragraph">Therefore, adding positional information is crucial for enabling Transformers to process text properly. The original Transformer architecture used <strong>Absolute Positional Embeddings</strong>, where a vector representation of a position is added to the vector representation of a token.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f7f7" data-has-transparency="true" style="--dominant-color: #f8f7f7;" loading="lazy" decoding="async" width="1376" height="403" src="../Images/1247c09ef00227fe42af80c6e5b6f39a.png" alt="Figure 3: Absolute Positional Embedding (image by author)" class="wp-image-191799 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1cU5a_5-ATKwrQVeka-ViXQ.png 1376w, https://towardsdatascience.com/wp-content/uploads/2024/08/1cU5a_5-ATKwrQVeka-ViXQ-300x88.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1cU5a_5-ATKwrQVeka-ViXQ-1024x300.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1cU5a_5-ATKwrQVeka-ViXQ-768x225.png 768w" sizes="auto, (max-width: 1376px) 100vw, 1376px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1cU5a_5-ATKwrQVeka-ViXQ.png"/><figcaption class="wp-element-caption">Figure 3: Absolute Positional Embedding (image by author)</figcaption></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="ebebeb" data-has-transparency="false" style="--dominant-color: #ebebeb;" loading="lazy" decoding="async" width="778" height="178" src="../Images/c187f858d251cbb8ae1073344b1e5adb.png" alt="Equations 1 and 2: Sine and Cosine functions that generate positional embeddings where pos is the position, i is the dimension of the positional encoding, and model is the total dimension of the vector." class="wp-image-191800 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1JZLrvgvc7l_52uewCrPSbg.png 778w, https://towardsdatascience.com/wp-content/uploads/2024/08/1JZLrvgvc7l_52uewCrPSbg-300x69.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1JZLrvgvc7l_52uewCrPSbg-768x176.png 768w" sizes="auto, (max-width: 778px) 100vw, 778px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1JZLrvgvc7l_52uewCrPSbg.png"/><figcaption class="wp-element-caption">Equations 1 and 2: Sine and Cosine functions that generate positional embeddings where <em>pos is</em> the position, <em>i</em> is the dimension of the positional encoding, and <em>model</em> is the total dimension of the vector.</figcaption></figure>
+<p class="wp-block-paragraph">The challenge with Absolute Positional Embeddings is that they do not explicitly encode the relative distances between tokens. While they capture positional information using sine and cosine functions, these embeddings are calculated independently for each position. This means that the model does not inherently understand the proximity or relational significance of different positions within a sequence. For instance, the embeddings for tokens at positions 1 and 2 may appear similar due to the nature of the sinusoidal functions, but the model doesn’t explicitly recognize that these positions are adjacent.</p>
+<p class="wp-block-paragraph">Because of this, the model might not differentiate the relationship between tokens at positions 1 and 2 from the relationship between tokens at positions 1 and 500. In natural language processing, words that are close together in a sentence often share more context or have a stronger semantic or syntactic relationship than words that are far apart. Absolute Positional Embeddings might not completely capture this nuance. It can lead to limitations in capturing long-range dependencies or the hierarchical structure of language.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="true" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="995" height="471" src="../Images/442f6e1456dee42dcc5e1ab0c12a2b93.png" alt="Figure 4: Relative Position should be included in position encoding (image by author)" class="wp-image-191801 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1p-fG2ydLbOhJHjO7Y0LyUw.png 995w, https://towardsdatascience.com/wp-content/uploads/2024/08/1p-fG2ydLbOhJHjO7Y0LyUw-300x142.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1p-fG2ydLbOhJHjO7Y0LyUw-768x364.png 768w" sizes="auto, (max-width: 995px) 100vw, 995px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1p-fG2ydLbOhJHjO7Y0LyUw.png"/><figcaption class="wp-element-caption">Figure 4: Relative Position should be included in position encoding (image by author)</figcaption></figure>
+<p class="wp-block-paragraph">Rotary Positional Embeddings (RoPE) [6] address this problem by modeling the relative positions of tokens through a rotation of the token embeddings in the sequence.</p>
+<p class="wp-block-paragraph">Let’s use the previous example, <em>‘Gemma is better than Llama</em>,’ and consider each word as a token represented by a 2D vector. The word <em>better</em> will be represented by a 2D vector rotated from the original vector based on its position <em>m</em> and a constant angle θ, as shown in Figure 5.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fdfdfb" data-has-transparency="true" style="--dominant-color: #fdfdfb;" loading="lazy" decoding="async" width="541" height="321" src="../Images/68e02c663cf89aeb3a739d2d0f2e1ad5.png" alt="Figure 5: Rotary positional embedding where the original vector is transformed into a new vector based on its position (m=3) and the constant θ (image by author)" class="wp-image-191802 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1nX3llo0cwBIrCQ8Gn21-gg.png 541w, https://towardsdatascience.com/wp-content/uploads/2024/08/1nX3llo0cwBIrCQ8Gn21-gg-300x178.png 300w" sizes="auto, (max-width: 541px) 100vw, 541px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1nX3llo0cwBIrCQ8Gn21-gg.png"/><figcaption class="wp-element-caption">Figure 5: Rotary positional embedding where the original vector is transformed into a new vector based on its position (m=3) and the constant θ (image by author)</figcaption></figure>
+<p class="wp-block-paragraph">This approach preserves the relative distance between tokens because the rotational transformation maintains the same similarity between vectors, regardless of their position in the sequence. For instance, if we add two words to the original sentence, making it ‘<em>The LLM Gemma is better than Llama</em>‘, the positions of <em>better</em> and <em>than</em> change from (3 &amp; 4) to (5 &amp; 6). However, since the rotation angle remains consistent, the similarity between these vectors (as measured by the dot product) stays the same, ensuring consistent relative positioning.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fdfcfc" data-has-transparency="true" style="--dominant-color: #fdfcfc;" loading="lazy" decoding="async" width="943" height="314" src="../Images/4510b33281425444573118cfd76552a9.png" alt="Figure 6: Ability of rotational embeddings to preserve relative distance between tokens (image by author)" class="wp-image-191803 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/16cpWPXTexZC8YQbnasHOUg.png 943w, https://towardsdatascience.com/wp-content/uploads/2024/08/16cpWPXTexZC8YQbnasHOUg-300x100.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/16cpWPXTexZC8YQbnasHOUg-768x256.png 768w" sizes="auto, (max-width: 943px) 100vw, 943px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/16cpWPXTexZC8YQbnasHOUg.png"/><figcaption class="wp-element-caption">Figure 6: Ability of rotational embeddings to preserve relative distance between tokens (image by author)</figcaption></figure>
+<h2 class="wp-block-heading">GeGLU Activation Function</h2>
+<p class="wp-block-paragraph">The authors replaced the traditional ReLU activation function with a variant of a Gated Linear Unit (GLU) called GeGLU, as another study [7] has shown that it improves the quality of the output generated by the LLM.</p>
+<p class="wp-block-paragraph">There are two differences between the ReLU and GeGLU:</p>
+<ol class="wp-block-list">
+<li><strong>Activation function</strong> – GeGLU uses a Gaussian Error Linear Unit (GELU) [8] function that differs from ReLU in the sense that it multiplies the neuron input <em>x</em> by a cumulative distribution function of the normal distribution. In this case, the probability of <em>x</em> being dropped is higher as <em>x</em> decreases.</li>
+</ol>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9faf9" data-has-transparency="true" style="--dominant-color: #f9faf9;" loading="lazy" decoding="async" width="437" height="277" src="../Images/01d57db7138a332d1e5caf0102f678f4.png" alt="Figure 7: Difference between GELU and ReLU (source)" class="wp-image-191804 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1FXCfQpvdMJXPk5s6AO-RuA.png 437w, https://towardsdatascience.com/wp-content/uploads/2024/08/1FXCfQpvdMJXPk5s6AO-RuA-300x190.png 300w" sizes="auto, (max-width: 437px) 100vw, 437px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1FXCfQpvdMJXPk5s6AO-RuA.png"/><figcaption class="wp-element-caption">Figure 7: Difference between GELU and ReLU (<a href="https://arxiv.org/pdf/1606.08415.pdf">source</a>)</figcaption></figure>
+<ol class="wp-block-list" start="2">
+<li><strong>Sigmoid Activated</strong> – The simple ReLU or GELU activation function is applied between the hidden representation <em>x</em> and _<em> two linear transformations represented by two matrices </em>(W1_ an<em>d W2).</em> The Gating variant in GeGLU applies a gating mechanism (sigmoid) to one of the components, as shown in Equation 3.</li>
+</ol>
+<figure class="wp-block-image size-large"><img data-dominant-color="eaeaea" data-has-transparency="false" style="--dominant-color: #eaeaea;" loading="lazy" decoding="async" width="678" height="40" src="../Images/f0f90e3411e4aa00cebc4a5ea80b1e04.png" alt="Equation 3: Difference between GELU and Gated GELU" class="wp-image-191805 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1Z9hUjuy4NvQVDrPj6iSfrQ.png 678w, https://towardsdatascience.com/wp-content/uploads/2024/08/1Z9hUjuy4NvQVDrPj6iSfrQ-300x18.png 300w" sizes="auto, (max-width: 678px) 100vw, 678px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1Z9hUjuy4NvQVDrPj6iSfrQ.png"/><figcaption class="wp-element-caption">Equation 3: Difference between GELU and Gated GELU</figcaption></figure>
+<h2 class="wp-block-heading">Normalizer Location</h2>
+<p class="wp-block-paragraph">The last modification to the original Transformer architecture is shown in Figure 8. The authors normalize both the input and output of each transformer sub-layer to improve training stability, contrary to the original paper, which only normalized the output.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e2e1dd" data-has-transparency="true" style="--dominant-color: #e2e1dd;" loading="lazy" decoding="async" width="1059" height="481" src="../Images/fefef48ffcce01ae452cc8436bf0a526.png" alt="Figure 8: Normalization added to the inputs of the transformer in Gemma architecture (image by author)" class="wp-image-191806 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1NQe4ME2MhvRWVzobVdIloA.png 1059w, https://towardsdatascience.com/wp-content/uploads/2024/08/1NQe4ME2MhvRWVzobVdIloA-300x136.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1NQe4ME2MhvRWVzobVdIloA-1024x465.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1NQe4ME2MhvRWVzobVdIloA-768x349.png 768w" sizes="auto, (max-width: 1059px) 100vw, 1059px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1NQe4ME2MhvRWVzobVdIloA.png"/><figcaption class="wp-element-caption">Figure 8: Normalization added to the inputs of the transformer in Gemma architecture (image by author)</figcaption></figure>
+<p class="wp-block-paragraph">They also replaced the traditional LayerNorm function with RMSNorm [8]. It is computationally more efficient while maintaining training stability improvements and helping the model converge.</p>
+<p class="wp-block-paragraph">RMSNorm achieves better efficiency because its authors demonstrated that the benefits of LayerNorm come from re-scaling invariance rather than re-centering invariance. Re-scaling invariance means that the output of the normalization process remains unchanged if a constant factor scales the input. In other words, multiplying all the inputs by a constant does not affect the normalized outputs. Re-centering invariance means that the output of the normalization process remains unchanged if a constant value is added to all the inputs. This implies that shifting all inputs by a constant amount does not affect the normalized outputs. This finding allows the removal of the overhead of computing the mean (you only need to compute the standard deviation), making RMSNorm simpler and more efficient.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f8f8" data-has-transparency="true" style="--dominant-color: #f9f8f8;" loading="lazy" decoding="async" width="700" height="314" src="../Images/627a2833c736f2e3885306fdf37fa722.png" alt="Figure 9: Equation differences between LayerNorm and RMSNorm (image by author)" class="wp-image-191807 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1qblXBo8SCcxzPWePhFVlYg.png 700w, https://towardsdatascience.com/wp-content/uploads/2024/08/1qblXBo8SCcxzPWePhFVlYg-300x135.png 300w" sizes="auto, (max-width: 700px) 100vw, 700px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1qblXBo8SCcxzPWePhFVlYg.png"/><figcaption class="wp-element-caption">Figure 9: Equation differences between LayerNorm and RMSNorm (image by author)</figcaption></figure>
+<h2 class="wp-block-heading">Mistral AI vs. Meta vs. Google: a comparison between Gemma 7B vs. Llama 3 7B vs. Mistral 7B</h2>
+<p class="wp-block-paragraph">In this section, we put 3 LLMs – Gemma 7B, Mistral 7B, and Llama 3 7B – to a test. We use a question-answering dataset under the License CC BY-SA 4.0 called SQuAD (it can be found <a href="https://huggingface.co/datasets/rajpurkar/squad">here</a>). This dataset is a reading comprehension dataset consisting of questions about a set of Wikipedia articles. Based on context, the models should be able to retrieve the correct answer to a question. The 3 more important fields for our use case are:</p>
+<ul class="wp-block-list">
+<li><code>question</code> – the question a model should answer.</li>
+<li><code>context</code> – background information from which the model needs to extract the answer.</li>
+<li><code>answers</code> – the text answer to the question.</li>
+</ul>
+<p class="wp-block-paragraph">The evaluation process will consist of two quantitative metrics:</p>
+<ul class="wp-block-list">
+<li><code>words per second</code> – assesses the inference speed.</li>
+<li><code>words</code> – assesses the length of the answer.</li>
+</ul>
+<p class="wp-block-paragraph">To assess the accuracy of the models in our use case, we use RAQ [1]. RAQ ranks the answers of all LLMs using an independent LLM based on how close they are to the ground truth answer.</p>
+<p class="wp-block-paragraph">We start by downloading the models in a <code>.gguf</code> format to be able to run them in CPU, and we place them under the folder <code>model/</code>.</p>
+<p class="wp-block-paragraph">We used the instruct version of each model with a 4-bit quantization:</p>
+<ul class="wp-block-list">
+<li><code>mistral-7b-instruct-v0.1.Q4_K_M.gguf</code> from <a href="https://huggingface.co/TheBloke/Mistral-7B-Instruct-v0.1-GGUF/tree/main">https://huggingface.co/TheBloke/Mistral-7B-Instruct-v0.1-GGUF/tree/main</a></li>
+<li><code>Meta-Llama-3-8B-Instruct-Q4_K_M.gguf</code> from <a href="https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct-GGUF">https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct-GGUF</a></li>
+<li><code>gemma-7b-it-Q4_K_M.gguf</code> from <a href="https://huggingface.co/rahuldshetty/gemma-7b-it-gguf-quantized/tree/main">https://huggingface.co/rahuldshetty/gemma-7b-it-gguf-quantized/tree/main</a></li>
+</ul>
+<p class="wp-block-paragraph">After that, we import all the libraries and our generator that receives the model we want to use as an argument.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import os
+
+import seaborn as sns
+import matplotlib.pyplot as plt
+import scikit_posthocs as sp
+import pandas as pd
+import utils
+
+from dotenv import load_dotenv
+from datasets import load_dataset
+from generator.generator import Generator
+
+llama = Generator(model='llama')
+mistral = Generator(model='mistral')
+gemma = Generator(model='gemma')
+load_dotenv('env/var.env')</code></pre>
+<p class="wp-block-paragraph">This class is responsible for importing the model parameters defined in a <code>config.yaml</code> file with the following characteristics: <code>context_length</code> of 1024, <code>temperature</code> of 0.7, and <code>max_tokens</code> of 2000.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-yaml">generator:
+  llama:
+    llm_path: "model/Meta-llama-3-8B-Instruct-Q4_K_M.gguf"
+  mistral:
+    llm_path: "model/mistral-7b-instruct-v0.1.Q4_K_M.gguf"
+  gemma:
+    llm_path: "model/gemma-7b-it-Q4_K_M.gguf"
+  context_length: 1024
+  temperature: 0.7
+  max_tokens: 2000</code></pre>
+<p class="wp-block-paragraph">It also creates the Prompt Template. This template helps format the query and the context before passing it to the LLM to get a response.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from langchain import PromptTemplate
+from langchain.chains import LLMChain
+from langchain.llms import LlamaCpp
+
+from base.config import Config
+class Generator(Config):
+    """Generator, aka LLM, to provide an answer based on some question and context"""
+    def __init__(self, model) -&gt; None:
+        super().__init__()
+    # template
+        self.template = """
+            Use the following pieces of context to answer the question at the end.
+            {context}
+            Question: {question}
+            Answer:
+        """
+   # load llm from local file
+        self.llm = LlamaCpp(
+            model_path=f"{self.parent_path}/{self.config['generator'][model]['llm_path']}",
+            n_ctx=self.config["generator"]["context_length"],
+            temperature=self.config["generator"]["temperature"],
+        )
+        # create prompt template
+        self.prompt = PromptTemplate(
+            template=self.template, input_variables=["context", "question"]
+        )
+    def get_answer(self, context: str, question: str) -&gt; str:
+        """
+        Get the answer from llm based on context and user's question
+        Args:
+            context: most similar document retrieved
+            question: user's question
+        Returns:
+            llm answer
+        """
+        query_llm = LLMChain(
+            llm=self.llm,
+            prompt=self.prompt,
+            llm_kwargs={"max_tokens": self.config["generator"]["max_tokens"]},
+        )
+        return query_llm.run({"context": context, "question": question})</code></pre>
+<p class="wp-block-paragraph">With the LLMs loaded, we fetch the SQuAD dataset from HuggingFace and shuffle it to ensure enough variety in the question theme.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ini">squad = load_dataset("squad", split="train")
+squad = squad.shuffle()</code></pre>
+<p class="wp-block-paragraph">Now, we can loop over 60 questions and contexts and record the metrics mentioned above.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go">for i in range(60):
+    context = squad[i]['context']
+    query = squad[i]['question']
+    answer = squad[i]['answers']['text'][0]
+
+    # Llama
+    answer_llama, words_per_second, words = utils.get_llm_response(llama, context, query)
+    llama_metrics["words_per_second"].append(words_per_second)
+    llama_metrics["words"].append(words)
+    # mistral
+    answer_mistral, words_per_second, words = utils.get_llm_response(mistral, context, query)
+    mistral_metrics["words_per_second"].append(words_per_second)
+    mistral_metrics["words"].append(words)
+    # gemma
+    answer_gemma, words_per_second, words = utils.get_llm_response(gemma, context, query)
+    gemma_metrics["words_per_second"].append(words_per_second)
+    gemma_metrics["words"].append(words)
+
+    # GPT-3.5 rank
+    llm_answers_dict = {'llama': answer_llama, 'mistral': answer_mistral, 'gemma': answer_gemma}
+    rank = utils.get_gpt_rank(answer, llm_answers_dict, os.getenv("OPENAI_API_KEY"))
+    llama_metrics["rank"].append(rank.index('1')+1)
+    mistral_metrics["rank"].append(rank.index('2')+1)
+    gemma_metrics["rank"].append(rank.index('3')+1)</code></pre>
+<p class="wp-block-paragraph">The function <code>get_llm_response</code> is responsible for receiving the loaded LLM, the context, and the question and return the LLM answer as well as the quantitative metrics.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def get_llm_response(model: Generator, context: str, query: str) -&gt; Tuple[str, int, int]:
+    """
+    Generates an answer from a given LLM based on context and query
+    returns the answer and the number of words per second and the total number of words
+    Args:
+        model: LLM
+        context: context data
+        query: question
+    Returns:
+        answer, words_per_second, words
+    """
+    init_time = time.time()
+    answer_llm = model.get_answer(context, query)
+    total_time = time.time()-init_time
+    words_per_second = len(re.sub("[^a-zA-Z']+", ' ', answer_llm).split())/total_time
+    words = len(re.sub("[^a-zA-Z']+", ' ', answer_llm).split())
+    return answer_llm, words_per_second, words</code></pre>
+<p class="wp-block-paragraph">We can see that Llama 3 is faster than Mistral and Gemma by producing on average ~0.7 words per second, while Mistral produces ~0.26 and Gemma ~0.4 words. In terms of answer length, Llama 3 also produces longer answers than Mistral and Gemma, with an average answer length of 148 words against 20 words for Mistral and 50 for Gemma. Finally, based on RAQ, Mistral had the best average rank of approximately 1.81, followed by Gemma with an average of 2.05, while Llama 3 performed worse with an average rank of approximately 2.1.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="cebec1" data-has-transparency="true" style="--dominant-color: #cebec1;" loading="lazy" decoding="async" width="1360" height="542" src="../Images/f8f96fbea6d022ef33acc1f2ee536978.png" alt="Figure 10: Metrics comparison between all LLMs (image by author)" class="wp-image-191808 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1GVeFQbMZZ5oUScVEHQPu8A.png 1360w, https://towardsdatascience.com/wp-content/uploads/2024/08/1GVeFQbMZZ5oUScVEHQPu8A-300x120.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1GVeFQbMZZ5oUScVEHQPu8A-1024x408.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1GVeFQbMZZ5oUScVEHQPu8A-768x306.png 768w" sizes="auto, (max-width: 1360px) 100vw, 1360px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1GVeFQbMZZ5oUScVEHQPu8A.png"/><figcaption class="wp-element-caption">Figure 10: Metrics comparison between all LLMs (image by author)</figcaption></figure>
+<p class="wp-block-paragraph">The RAQ framework also includes a statistical test to understand if the observed differences are significant. Table 1 displays the results of the Dunn post-hoc test, comparing the performance of different language models. Each cell indicates whether the difference in performance between the respective models is statistically significant at a 5% significance level. "Significant" denotes a statistically significant difference (p-value ≤ 0.05), while "Not Significant" indicates no statistically significant difference (p-value &gt; 0.05). For the selected significance level, the Dunn test result shows that the difference in performance between models is not significant.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">p_values = sp.posthoc_dunn([Llama_metrics['rank'], mistral_metrics['rank'], gemma_metrics['rank']], p_adjust='holm')
+p_values &gt; 0.05</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="efefed" data-has-transparency="true" style="--dominant-color: #efefed;" loading="lazy" decoding="async" width="542" height="165" src="../Images/bcdc14db4e9086b67a4ee50224fd0869.png" alt="Table 1: Significance of differences in ranks among the set of LLMs." class="wp-image-191809 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1ftCaagMKAm5RzeATYm_7Ug.png 542w, https://towardsdatascience.com/wp-content/uploads/2024/08/1ftCaagMKAm5RzeATYm_7Ug-300x91.png 300w" sizes="auto, (max-width: 542px) 100vw, 542px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1ftCaagMKAm5RzeATYm_7Ug.png"/><figcaption class="wp-element-caption">Table 1: Significance of differences in ranks among the set of LLMs.</figcaption></figure>
+<p class="wp-block-paragraph">It is always important to assess qualitatively some examples. Below, we have the answers from the 3 models to the question <em>‘Power House Day is celebrated on what day in New Haven?’</em> based on the following context:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><em><strong>Context:</strong></em> ‘For over a century, New Haven citizens had fought in the colonial militia alongside regular British forces, as in the French and Indian War. As the American Revolution approached, General David Wooster and other influential residents hoped that the conflict with the government in Britain could be resolved short of rebellion. On 23 April 1775, which is still celebrated in New Haven as Powder House Day, the Second Company, Governor’s Foot Guard, of New Haven entered the struggle against the governing British parliament. Under Captain Benedict Arnold, they broke into the powder house to arm themselves and began a three-day march to Cambridge, Massachusetts. Other New Haven militia members were on hand to escort George Washington from his overnight stay in New Haven on his way to Cambridge. Contemporary reports, from both sides, remark on the New Haven volunteers’ professional military bearing, including uniforms.’</p></blockquote>
+<p class="wp-block-paragraph">All 3 models gave correct answers. While Llama 3 and Gemma provided more complete answers, Mistral was more succinct.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><em><strong>Llama 3 answer:</strong></em> ‘New Haven’s Powder House Day is celebrated on April 23rd.’</p>
+<p class="wp-block-paragraph"><em><strong>Gemma answer:</strong></em> ‘Sure! The text states on which day Powder House Day is celebrated on: Powder House Day is celebrated on <strong>23 April</strong> in New Haven.’</p>
+<p class="wp-block-paragraph"><em><strong>Mistral answer:</strong></em> ’23 April’</p>
+</blockquote>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">On-device models present a great opportunity to enhance user experiences by making powerful LLMs accessible on devices with lower computational resources. Both Apple and Google are actively developing smaller, more efficient models to meet this need, enabling more people to benefit from advanced AI in their daily lives.</p>
+<p class="wp-block-paragraph">In this article, we explored Gemma, the open LLM developed by Google, which introduced four novel features to the traditional Transformer architecture: Multi-Query Attention in the 2B version, RoPE embeddings for positional encoding, GeGLU as the activation function, and input normalization.</p>
+<p class="wp-block-paragraph">We also compared Gemma’s performance against Llama 3 and Mistral on a reading comprehension dataset. We observed that Gemma produced more words per second and wrote longer answers than Mistral, but it did not surpass Llama 3 in these metrics. Using the RAQ framework, we assessed the accuracy of the three models. While the data showed better results from Mistral, followed by Gemma, the differences were not statistically significant. Therefore, we can say that the 3 models performed similarly when applied to our use case of reading comprehension.</p>
+<h2 class="wp-block-heading">About me</h2>
+<p class="wp-block-paragraph">Serial entrepreneur and leader in the AI space. I develop AI products for businesses and invest in AI-focused startups.</p>
+<p class="wp-block-paragraph"><a href="http://zaai.ai/">Founder @ ZAAI</a> | <a href="https://www.linkedin.com/in/luisbrasroque/">LinkedIn</a> | <a href="https://x.com/luisbrasroque">X/Twitter</a></p>
+<h2 class="wp-block-heading">References</h2>
+<p class="wp-block-paragraph">[1] Luís Roque, Rafael Guedes. Research to Production: Relative Answer Quality (RAQ) and NVIDIA NIM. <a href="https://medium.com/@luisroque/research-to-production-relative-answer-quality-raq-and-nvidia-nim-15ce0c45b3b6">https://medium.com/@luisroque/research-to-production-relative-answer-quality-raq-and-nvidia-nim-15ce0c45b3b6</a>, 2024.</p>
+<p class="wp-block-paragraph">[2] Gemma Team, Google DeepMind. Gemma: Open Models Based on Gemini Research and Technology, 2023.</p>
+<p class="wp-block-paragraph">[3] Gemini Team. Gemini: A family of highly capable multimodal models, 2023.</p>
+<p class="wp-block-paragraph">[4] Noam Shazeer. Fast Transformer Decoding: One Write-Head is All You Need. arXiv:1911.02150, 2019.</p>
+<p class="wp-block-paragraph">[5] Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Lukasz Kaiser, Illia Polosukhin. Attention Is All You Need. arXiv:1706.03762, 2017.</p>
+<p class="wp-block-paragraph">[6] Jianlin Su, Yu Lu, Shengfeng Pan, Ahmed Murtadha, Bo Wen, Yunfeng Liu. RoFormer: Enhanced Transformer with Rotary Position Embedding. arXiv:2104.09864, 2021.</p>
+<p class="wp-block-paragraph">[7] Noam Shazeer. GLU Variants Improve Transformer. arXiv:2002.05202, 2020.</p>
+<p class="wp-block-paragraph">[8] Dan Hendrycks, Kevin Gimpel. Gaussian Error Linear Units (GELUs). arXiv:1606.08415, 2016.</p>
+<p class="wp-block-paragraph">[9] Biao Zhang, Rico Sennrich. Root Mean Square Layer Normalization. arXiv:1910.07467, 2019.</p>    
+</body>
+</html>

@@ -1,0 +1,321 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Economics of Hosting Open Source LLMs</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Economics of Hosting Open Source LLMs</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/economics-of-hosting-open-source-llms-17b4ec4e7691">https://towardsdatascience.com/economics-of-hosting-open-source-llms-17b4ec4e7691</a></blockquote><h3 class="wp-block-heading">Large Language Models in Production</h3>
+<figure class="wp-block-image size-large"><img data-dominant-color="f0f4f1" data-has-transparency="true" style="--dominant-color: #f0f4f1;" decoding="async" width="1550" height="1110" src="../Images/86408542987f5b0326f9097c15f082c8.png" alt="Total Processing Time on GPU vs CPU - Not to scale* | Image by author" class="wp-image-181955 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1rM3YJWOWVwBzDGPV-pw0Aw.png 1550w, https://towardsdatascience.com/wp-content/uploads/2024/11/1rM3YJWOWVwBzDGPV-pw0Aw-300x215.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1rM3YJWOWVwBzDGPV-pw0Aw-1024x733.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1rM3YJWOWVwBzDGPV-pw0Aw-768x550.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1rM3YJWOWVwBzDGPV-pw0Aw-1536x1100.png 1536w" sizes="(max-width: 1550px) 100vw, 1550px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1rM3YJWOWVwBzDGPV-pw0Aw.png"/><figcaption class="wp-element-caption">Total Processing Time on GPU vs CPU – Not to scale* | Image by author</figcaption></figure>
+<p class="wp-block-paragraph">_If you’re not a member but want to read this article, see this friend link <a href="https://medium.com/@ilsilfverskiold/17b4ec4e7691?source=friends_link&amp;sk=2649166d7d7a839885bb3fff2a3922bd">here.</a>_</p>
+<p class="wp-block-paragraph">If you’ve been experimenting with open-source models of different sizes, you’re probably asking yourself: what’s the most efficient way to deploy them?</p>
+<p class="wp-block-paragraph">What’s the pricing difference between <strong>on-demand</strong> and <strong>serverless providers</strong>, and is it really worth dealing with a player like AWS when there are LLM serving platforms?</p>
+<p class="wp-block-paragraph">I’ve decided to dive into this subject, comparing cloud vendors like AWS with newer alternatives like Modal, BentoML, Replicate, Hugging Face Endpoints, and Beam.</p>
+<p class="wp-block-paragraph">We’ll look at metrics such as processing time, cold start delays, and CPU, memory, and GPU costs to understand what’s most efficient and economical. We’ll also cover softer metrics like ease of deployment, developer experience and community.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ebefec" data-has-transparency="true" style="--dominant-color: #ebefec;" decoding="async" width="2326" height="762" src="../Images/56d2fb69ae2acef23c3eebd6d4ca8a29.png" alt="Some of the metrics we'll look at | Image by author" class="wp-image-185138 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1YkkfyePfq2KuyPXBB7g5Dw.png 2326w, https://towardsdatascience.com/wp-content/uploads/2024/11/1YkkfyePfq2KuyPXBB7g5Dw-300x98.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1YkkfyePfq2KuyPXBB7g5Dw-1024x335.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1YkkfyePfq2KuyPXBB7g5Dw-768x252.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1YkkfyePfq2KuyPXBB7g5Dw-1536x503.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/1YkkfyePfq2KuyPXBB7g5Dw-2048x671.png 2048w" sizes="(max-width: 2326px) 100vw, 2326px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1YkkfyePfq2KuyPXBB7g5Dw.png"/><figcaption class="wp-element-caption">Some of the metrics we’ll look at | Image by author</figcaption></figure>
+<p class="wp-block-paragraph">We’ll explore a few use cases, such as deploying a <strong>smaller model on CPU</strong> versus running a <strong>7–8 billion parameter model on GPU</strong>.</p>
+<p class="wp-block-paragraph">I’ll also dig into the process of deploying a smaller model on AWS Lambda with EFS and compare it against a more modern platform like Modal.</p>
+<p class="wp-block-paragraph">I won’t dive into optimization strategies here – things like speeding up inference with different frameworks or quantization – that’s a separate topic altogether.</p>
+<p class="wp-block-paragraph">Instead, this article will focus on how to choose the right deployment option, give you a chance to compare performance across different scenarios, and help you understand the economic costs of deploying both small and large LLMs.</p>
+<h2 class="wp-block-heading">Introduction</h2>
+<p class="wp-block-paragraph">When you’re using off-the-shelf open-source models, there are plenty of API options that are easy to tap into. I recommend checking out the this <a href="https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List?tab=readme-ov-file#access-off-the-shelf-os-models-via-api">list</a> for a few choices. You can also choose to self-host – take a look at the <a href="https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List?tab=readme-ov-file#local-inference">‘Local Inference’</a> section in the same list.</p>
+<p class="wp-block-paragraph">However, you may need to use private, fine-tuned, or less common models.</p>
+<p class="wp-block-paragraph">You could of course host these locally as well, but you’ll need enough juice on your computer, plus you might want to integrate these models into an application running on another server.</p>
+<p class="wp-block-paragraph">This brings us to hosting open-source models on-demand or via serverless platforms. The idea is that you only pay for the resources you use, whether it’s on-demand or per run, as with serverless.</p>
+<p class="wp-block-paragraph">Serverless and on-demand work a bit the same, but with serverless, the scaling down happens faster, so you don’t pay for idle resources.</p>
+<p class="wp-block-paragraph">You can look at my scribbles below for more of a comparison.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f0f1f1" data-has-transparency="true" style="--dominant-color: #f0f1f1;" loading="lazy" decoding="async" width="2088" height="1034" src="../Images/8220d2e16610a70adc7a36f55f911670.png" alt="On-demand vs serverless scribbles | Image by author" class="wp-image-185139 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1QRZwg7HyfvAwb_F4TgdPaA.png 2088w, https://towardsdatascience.com/wp-content/uploads/2024/11/1QRZwg7HyfvAwb_F4TgdPaA-300x149.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1QRZwg7HyfvAwb_F4TgdPaA-1024x507.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1QRZwg7HyfvAwb_F4TgdPaA-768x380.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1QRZwg7HyfvAwb_F4TgdPaA-1536x761.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/1QRZwg7HyfvAwb_F4TgdPaA-2048x1014.png 2048w" sizes="auto, (max-width: 2088px) 100vw, 2088px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1QRZwg7HyfvAwb_F4TgdPaA.png"/><figcaption class="wp-element-caption">On-demand vs serverless scribbles | Image by author</figcaption></figure>
+<p class="wp-block-paragraph">In this article, we’ll compare pricing for AWS’s EC2 and Lambda with several emerging platforms that have recently gained popularity.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f1ef" data-has-transparency="true" style="--dominant-color: #f1f1ef;" loading="lazy" decoding="async" width="1684" height="978" src="../Images/92d11ee36588d526a73740a6497e1501.png" alt="Different deployment choices that we'll cover | Image by author" class="wp-image-185140 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/13rWYkTyq5i5A_Yf9A3wRCw.png 1684w, https://towardsdatascience.com/wp-content/uploads/2024/11/13rWYkTyq5i5A_Yf9A3wRCw-300x174.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/13rWYkTyq5i5A_Yf9A3wRCw-1024x595.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/13rWYkTyq5i5A_Yf9A3wRCw-768x446.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/13rWYkTyq5i5A_Yf9A3wRCw-1536x892.png 1536w" sizes="auto, (max-width: 1684px) 100vw, 1684px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/13rWYkTyq5i5A_Yf9A3wRCw.png"/><figcaption class="wp-element-caption">Different deployment choices that we’ll cover | Image by author</figcaption></figure>
+<p class="wp-block-paragraph">This way, you’ll get a better sense of what might work best.</p>
+<p class="wp-block-paragraph"><em>As a side note, I have not been paid by any of these vendors, so the information I share here is my own.</em></p>
+<p class="wp-block-paragraph">If you’re a stakeholder, this is a great way to understand the economics of the different options and what it might cost to run inference based on model size and vendor choice.</p>
+<p class="wp-block-paragraph">The first part of the article covers the research, which anyone can follow along with, while the second part goes into the technical aspects of deployment that you may or may not want to read.</p>
+<h3 class="wp-block-heading">LLM Serving Frameworks</h3>
+<p class="wp-block-paragraph">Now, before we get started, I want to comment a bit on LLM inference frameworks, which simplify the setup of API endpoints to serve models. There are several open-source LLM serving frameworks available, including vLLM, TensorRT, and TGI, which we can use here.</p>
+<p class="wp-block-paragraph">You can check out some of the more popular ones in the <strong>‘LLM Serving Frameworks’</strong> section of the list I shared earlier (seen below).</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e7e9ed" data-has-transparency="true" style="--dominant-color: #e7e9ed;" loading="lazy" decoding="async" width="1388" height="678" src="../Images/1f70d3a81d67409ac4b1edb052fe4a60.png" alt="From the LLM Resources list under 'LLM Serving Frameworks' | Image by author" class="wp-image-185141 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1SAJMm1MtGHoLD94ezniIEA.png 1388w, https://towardsdatascience.com/wp-content/uploads/2024/11/1SAJMm1MtGHoLD94ezniIEA-300x147.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1SAJMm1MtGHoLD94ezniIEA-1024x500.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1SAJMm1MtGHoLD94ezniIEA-768x375.png 768w" sizes="auto, (max-width: 1388px) 100vw, 1388px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1SAJMm1MtGHoLD94ezniIEA.png"/><figcaption class="wp-element-caption">From the LLM Resources list under <strong>‘LLM Serving Frameworks’</strong> | Image by author</figcaption></figure>
+<p class="wp-block-paragraph">Some have measured the <a href="https://www.bentoml.com/blog/benchmarking-llm-inference-backends">performance differences</a> between these frameworks, and you should definitely do your own research.</p>
+<p class="wp-block-paragraph">In this article, though, we’ll use vLLM, which is widely used – except when deploying a model via Hugging Face Endpoints, which will automatically use TGI for us.</p>
+<p class="wp-block-paragraph">To deploy a smaller transformer model running on CPU, I simply used the Hugging Face <code>[pipeline](https://huggingface.co/docs/transformers/en/main_classes/pipelines)</code> or the <code>transformers</code> library directly.</p>
+<h2 class="wp-block-heading">The Research</h2>
+<p class="wp-block-paragraph">In this first part, we’ll look at the efficiency, cost, and performance of our choices, both on-demand and serverless. We’ll start by going through the metrics before diving into any technical details.</p>
+<h3 class="wp-block-heading">Processing Time</h3>
+<p class="wp-block-paragraph">Let’s begin by measuring the total processing time across the platforms when the container is warm (i.e., it’s been used within the last few seconds) with no concurrency.</p>
+<p class="wp-block-paragraph">We define processing time as the total time taken to complete the response. <em>Note that some might measure time to first response, especially when streaming the output.</em></p>
+<p class="wp-block-paragraph"><em>For consistency, I used the same prompts for each test. For the 400M model, I batched the texts by 30.</em></p>
+<p class="wp-block-paragraph">You can see the metrics below.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f7f5" data-has-transparency="true" style="--dominant-color: #f5f7f5;" loading="lazy" decoding="async" width="2224" height="1128" src="../Images/40c3824935d1400da2f298756f6bb6f4.png" alt="*Not to scale, see full calculations here | Image by the author" class="wp-image-185142 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1fFzLQ0H-Xo_oNmUKmmmv1A.png 2224w, https://towardsdatascience.com/wp-content/uploads/2024/11/1fFzLQ0H-Xo_oNmUKmmmv1A-300x152.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1fFzLQ0H-Xo_oNmUKmmmv1A-1024x519.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1fFzLQ0H-Xo_oNmUKmmmv1A-768x390.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1fFzLQ0H-Xo_oNmUKmmmv1A-1536x779.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/1fFzLQ0H-Xo_oNmUKmmmv1A-2048x1039.png 2048w" sizes="auto, (max-width: 2224px) 100vw, 2224px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1fFzLQ0H-Xo_oNmUKmmmv1A.png"/><figcaption class="wp-element-caption">*Not to scale, see full calculations <a href="https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing">here</a> | Image by the author</figcaption></figure>
+<p class="wp-block-paragraph"><em>I only ran these tests a few times per platform on the same day. Ideally, I should have tested them over several days. I may have been unlucky for some of them.</em></p>
+<p class="wp-block-paragraph">But to discuss how they did, for the **** Serverless providers, Modal and Beam, perform really well on CPU (shown as the light green bars). It’s naturally easier to boot up a 400M model than it is for a 8B model.</p>
+<p class="wp-block-paragraph">I found that using even smaller models (under 130M) works great with AWS Lambda, especially if you cache your models using EFS.</p>
+<p class="wp-block-paragraph">While I really like Hugging Face Endpoints, I find their CPU instances to be a bit unpredictable. However, their AWS GPU instances are quite reliable and really fast.</p>
+<p class="wp-block-paragraph">I can get very fast responses on GPU with Hugging Face, even hosting a 7B model on an L4 instance can return a response within 10 seconds – something we can’t achieve with the serverless providers, which need more GPU power.</p>
+<p class="wp-block-paragraph">If we pick a A100 GPU, we see that all providers do very well for a 7B-8B parameter model, returning full responses within a few seconds.</p>
+<p class="wp-block-paragraph">Of course, speed is great, but we also need to consider other metrics.</p>
+<h3 class="wp-block-heading"><strong>Cold Boots</strong></h3>
+<p class="wp-block-paragraph">Next, let’s dive into cold boots, i.e. how long it takes for a model to respond if it hasn’t been used for a while. Even if you cache a model, it may still need to download shards, which can add a few seconds.</p>
+<p class="wp-block-paragraph">On-demand services may allow you to cache models for faster boot times, which I didn’t do here, but most serverless providers show you how to cache during build time, which can reduce cold boot latency.</p>
+<p class="wp-block-paragraph">Let’s look at the metrics across a few platforms below.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efeff2" data-has-transparency="true" style="--dominant-color: #efeff2;" loading="lazy" decoding="async" width="2390" height="1064" src="../Images/e7638f6560acb88937fda88f1b0b2a39.png" alt="*Not to scale, see calculations here | Image by the author" class="wp-image-185143 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1uZOX8sw1HZUfqSwWvcVszw.png 2390w, https://towardsdatascience.com/wp-content/uploads/2024/11/1uZOX8sw1HZUfqSwWvcVszw-300x134.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1uZOX8sw1HZUfqSwWvcVszw-1024x456.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1uZOX8sw1HZUfqSwWvcVszw-768x342.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1uZOX8sw1HZUfqSwWvcVszw-1536x684.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/1uZOX8sw1HZUfqSwWvcVszw-2048x912.png 2048w" sizes="auto, (max-width: 2390px) 100vw, 2390px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1uZOX8sw1HZUfqSwWvcVszw.png"/><figcaption class="wp-element-caption">*Not to scale, see calculations <a href="https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing">here</a> | Image by the author</figcaption></figure>
+<p class="wp-block-paragraph"><em>Note, I calculated the entire processing time when cold, be sure to check the calculations directly for only the cold boots.</em></p>
+<p class="wp-block-paragraph">As expected, on-demand services where I didn’t cache the models, perform worse, such as BentoML, Hugging Face Endpoints, and Baseten.</p>
+<p class="wp-block-paragraph">While Hugging Face Endpoints can perform well once they’re running, you can still encounter cold boots lasting from 30 seconds to up to 5 minutes, which can be problematic if you need to scale up and down often. They will also throw 500 errors until the container is fully running again.</p>
+<p class="wp-block-paragraph">Serverless providers are faster as they are designed to scale quickly by asking us to cache the model weights when we first deploy.</p>
+<p class="wp-block-paragraph">On CPU, Beam performed the best, followed by Baseten, Modal, and Lambda with EFS. Smaller models are generally faster to boot up. Using Lambda for a small model with only 125M parameters showed great results, with quick processing times and minimal cold boot delays.</p>
+<p class="wp-block-paragraph">Although I would argue that using Modal or Beam for a smaller model would do fine as well.</p>
+<h3 class="wp-block-heading"><strong>GPU &amp; CPU Pricing</strong></h3>
+<p class="wp-block-paragraph">Let’s turn to pricing. We need to look at the costs for CPU, memory, and GPU resources.</p>
+<p class="wp-block-paragraph">There are some noticeable differences between the platforms.</p>
+<p class="wp-block-paragraph">Serverless providers are generally more expensive since they also charge for CPU and memory on top of GPU usage. However, they don’t bill you for idle time, which can help offset the higher costs.</p>
+<p class="wp-block-paragraph">You can find the pricing for Nvidia GPUs in the image below.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ebebeb" data-has-transparency="true" style="--dominant-color: #ebebeb;" loading="lazy" decoding="async" width="2496" height="890" src="../Images/fe1ba16453719db9334da29bf1751e01.png" alt="*GPU pricing per platform, see calculations here | Image by the author" class="wp-image-185144 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1WhZjdRNRWel5EuM7DnoPtg.png 2496w, https://towardsdatascience.com/wp-content/uploads/2024/11/1WhZjdRNRWel5EuM7DnoPtg-300x107.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1WhZjdRNRWel5EuM7DnoPtg-1024x365.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1WhZjdRNRWel5EuM7DnoPtg-768x274.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1WhZjdRNRWel5EuM7DnoPtg-1536x548.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/1WhZjdRNRWel5EuM7DnoPtg-2048x730.png 2048w" sizes="auto, (max-width: 2496px) 100vw, 2496px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1WhZjdRNRWel5EuM7DnoPtg.png"/><figcaption class="wp-element-caption">*GPU pricing per platform, see calculations <a href="https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing">here</a> | Image by the author</figcaption></figure>
+<p class="wp-block-paragraph">You should though take a look at SageMaker, that has the highest GPU cost across all of these. If you need to use AWS it may be better to use EC2 directly.</p>
+<p class="wp-block-paragraph">Let’s also look at CPU pricing.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e8ebeb" data-has-transparency="true" style="--dominant-color: #e8ebeb;" loading="lazy" decoding="async" width="2116" height="790" src="../Images/c80cbd5e9ddc400f7e9bb953bebb71ff.png" alt="*CPU/Mem pricing per platform, see calculations here | Image by the author" class="wp-image-185145 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/13hGjQ37wo210lu1mAZAEQQ.png 2116w, https://towardsdatascience.com/wp-content/uploads/2024/11/13hGjQ37wo210lu1mAZAEQQ-300x112.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/13hGjQ37wo210lu1mAZAEQQ-1024x382.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/13hGjQ37wo210lu1mAZAEQQ-768x287.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/13hGjQ37wo210lu1mAZAEQQ-1536x573.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/13hGjQ37wo210lu1mAZAEQQ-2048x765.png 2048w" sizes="auto, (max-width: 2116px) 100vw, 2116px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/13hGjQ37wo210lu1mAZAEQQ.png"/><figcaption class="wp-element-caption">*CPU/Mem pricing per platform, see calculations <a href="https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing">here</a> | Image by the author</figcaption></figure>
+<p class="wp-block-paragraph">Hugging Face Endpoints leads with a cost of $0.07 for an instance with 2 vCPU and 4GB of memory, it’s too bad that their CPU instances just doesn’t perform that well.</p>
+<p class="wp-block-paragraph">Beam and Modal allow you to tweak the resources needed, which helps minimize costs. For a 400M model, I calculated that I only needed 3GB of memory and 1 core (2 vCPU) on both platforms.</p>
+<p class="wp-block-paragraph">On the other hand, Replicate forces us to use 4 vCPU regardless of the model size, making it the most expensive CPU option here.</p>
+<p class="wp-block-paragraph">We’ll go through a few use cases to compare pricing and efficiency across all these platforms.</p>
+<h3 class="wp-block-heading">Case 1: Fine-Tuned 400M Model running on CPU</h3>
+<p class="wp-block-paragraph">The first case will be running a 400M model sporadically throughout the day. This means the container needs to scale up and down each time it’s called.</p>
+<p class="wp-block-paragraph"><em>It may not always be the case that we need to scale up and down, but we’ll have to calculate it as if it is.</em></p>
+<p class="wp-block-paragraph">I ran this case study by batching 30 texts for each call with a smaller fine-tuned model, making 250 calls throughout the day. <em>For simplicity, we’ll assume that the container is cold each time it runs (except for Hugging Face Endpoints).</em></p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f6f6" data-has-transparency="true" style="--dominant-color: #f6f6f6;" loading="lazy" decoding="async" width="2474" height="1098" src="../Images/8a18212241114df71669d4d8a8b287e0.png" alt="*Not to scale, see calculations here | Image by the author" class="wp-image-185146 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1FwhFehoXuaBATC2FdXSW3g.png 2474w, https://towardsdatascience.com/wp-content/uploads/2024/11/1FwhFehoXuaBATC2FdXSW3g-300x133.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1FwhFehoXuaBATC2FdXSW3g-1024x454.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1FwhFehoXuaBATC2FdXSW3g-768x341.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1FwhFehoXuaBATC2FdXSW3g-1536x682.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/1FwhFehoXuaBATC2FdXSW3g-2048x909.png 2048w" sizes="auto, (max-width: 2474px) 100vw, 2474px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1FwhFehoXuaBATC2FdXSW3g.png"/><figcaption class="wp-element-caption">*Not to scale, see calculations <a href="https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing">here</a> | Image by the author</figcaption></figure>
+<p class="wp-block-paragraph">The serverless providers are a better option here as we don’t pay for idle time in the same way as we do for on-demand. For BentoML we need to keep it idle for at least 5 minutes before it autoscales down, and for HF endpoints need to wait 15 minutes.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph">A side note, if auto scaling down is new to you, this concept means that we tell the platform to scale our instance down automatically if they allow it.</p>
+<p class="wp-block-paragraph">They all have different requirements, Baseten and HF Endpoints has a 15 minute idle window and BentoML has 5 minutes.</p>
+</blockquote>
+<p class="wp-block-paragraph">As HF endpoints will take at least 15 minutes to scale down, if we call the function every 5–6 minutes it won’t have time to scale down thus we have very low start boots but a majority of idle time.</p>
+<p class="wp-block-paragraph">We can see that having 17 hours of idle time, as with the HF case, and 18 hours in the BentoML case, is inherently inefficient. We will pay a majority of money to idle resources throughout the day.</p>
+<p class="wp-block-paragraph">A cent or a dollar here and there might not seem like much for your first few days but after awhile it adds up.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f5f4" data-has-transparency="true" style="--dominant-color: #f8f5f4;" loading="lazy" decoding="async" width="2108" height="1006" src="../Images/b30034497bd33b2616231d14b1f70645.png" alt="Looking at monthly costs for running one smaller model on CPU | Image by the author" class="wp-image-185147 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1xVW-uYg9vijGkg9Yr8mPiQ.png 2108w, https://towardsdatascience.com/wp-content/uploads/2024/11/1xVW-uYg9vijGkg9Yr8mPiQ-300x143.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1xVW-uYg9vijGkg9Yr8mPiQ-1024x489.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1xVW-uYg9vijGkg9Yr8mPiQ-768x367.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1xVW-uYg9vijGkg9Yr8mPiQ-1536x733.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/1xVW-uYg9vijGkg9Yr8mPiQ-2048x977.png 2048w" sizes="auto, (max-width: 2108px) 100vw, 2108px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1xVW-uYg9vijGkg9Yr8mPiQ.png"/><figcaption class="wp-element-caption">Looking at monthly costs for running one smaller model on CPU | Image by the author</figcaption></figure>
+<p class="wp-block-paragraph">Just think of it like people saving a bit of money each day in their savings account – overpaying here would be the reverse of that.</p>
+<p class="wp-block-paragraph">But what if we ran all 250 calls while the container is warm? How much would the cost differ?</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f7f8" data-has-transparency="true" style="--dominant-color: #f8f7f8;" loading="lazy" decoding="async" width="2264" height="920" src="../Images/b8e8ceb79c6307c0fa5c099cbbf3d7e4.png" alt="*Not to scale, see calculations here | Image by the author" class="wp-image-185148 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1YVgWAUH9S7DBh7c9DRRrZA.png 2264w, https://towardsdatascience.com/wp-content/uploads/2024/11/1YVgWAUH9S7DBh7c9DRRrZA-300x122.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1YVgWAUH9S7DBh7c9DRRrZA-1024x416.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1YVgWAUH9S7DBh7c9DRRrZA-768x312.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1YVgWAUH9S7DBh7c9DRRrZA-1536x624.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/1YVgWAUH9S7DBh7c9DRRrZA-2048x832.png 2048w" sizes="auto, (max-width: 2264px) 100vw, 2264px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1YVgWAUH9S7DBh7c9DRRrZA.png"/><figcaption class="wp-element-caption">*Not to scale, see calculations <a href="https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing">here</a> | Image by the author</figcaption></figure>
+<p class="wp-block-paragraph"><em>Beam seems to be an outlier here but I think they are running over max CPU that the other platforms aren’t allowing you to do.</em></p>
+<p class="wp-block-paragraph">In this scenario, cold boots and idle time disappear. This shows that using a persistent container is the better choice if you’re processing everything in one go – it’s a lot cheaper.</p>
+<p class="wp-block-paragraph">It’s worth noting that a 400M model is best suited for a T4 GPU on both Hugging Face Endpoints and BentoML. This setup keeps costs low while significantly reducing processing time.</p>
+<p class="wp-block-paragraph">One thing to keep in mind: if you use AWS Lambda with EFS, you’ll incur an additional cost for a NAT Gateway, which can add $1 to $3 per day, increasing the overall cost more than is shown here.</p>
+<p class="wp-block-paragraph">Now, let’s move on to the second case – running a larger model with 7B to 8B parameters on GPU.</p>
+<h3 class="wp-block-heading">Case 2: General 8B Model running on GPU</h3>
+<p class="wp-block-paragraph">For this case, I’ve been testing models like Mistral, Gemma, or Llama with sizes around 7B – 8B.</p>
+<p class="wp-block-paragraph">The scenario involves sporadically invoking the model 250 times throughout the day. We assume the container scales up and down for each invocation, even though this might not always be the case.</p>
+<p class="wp-block-paragraph">Just like with the CPU tests, the on-demand services we assume to be running for 24 hours as it doesn’t have time to scale down.</p>
+<p class="wp-block-paragraph">I have made sure to write out the GPU instance we’ve used here for each vendor. Look at the bar chart below.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f5" data-has-transparency="true" style="--dominant-color: #f4f4f5;" loading="lazy" decoding="async" width="2438" height="1074" src="../Images/6e96b434222b1353a5affe1d09e3ff8b.png" alt="*Not to scale, see calculations here | Image by the author" class="wp-image-185149 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1u4VBFvjiutEs4b0tF5BxOQ.png 2438w, https://towardsdatascience.com/wp-content/uploads/2024/11/1u4VBFvjiutEs4b0tF5BxOQ-300x132.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1u4VBFvjiutEs4b0tF5BxOQ-1024x451.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1u4VBFvjiutEs4b0tF5BxOQ-768x338.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1u4VBFvjiutEs4b0tF5BxOQ-1536x677.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/1u4VBFvjiutEs4b0tF5BxOQ-2048x902.png 2048w" sizes="auto, (max-width: 2438px) 100vw, 2438px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1u4VBFvjiutEs4b0tF5BxOQ.png"/><figcaption class="wp-element-caption">*Not to scale, see calculations <a href="https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing">here</a> | Image by the author</figcaption></figure>
+<p class="wp-block-paragraph"><em>For the serverless providers, I’ve slightly inflated the processing time by multiplying it but excluded cold boots from the total price calculation.</em></p>
+<p class="wp-block-paragraph"><em>While the actual cost might be lower, this adjustment is to be cautious. There is a chance you’ll be billed more as you will pay for some of the start boots.</em></p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f6f7" data-has-transparency="true" style="--dominant-color: #f5f6f7;" loading="lazy" decoding="async" width="2138" height="966" src="../Images/e01048b466cb570727ceddd22575e1d4.png" alt="*Not to scale, see calculations here | Image by the author" class="wp-image-185150 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/125pn1Di768UxJ7bxkmmubQ.png 2138w, https://towardsdatascience.com/wp-content/uploads/2024/11/125pn1Di768UxJ7bxkmmubQ-300x136.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/125pn1Di768UxJ7bxkmmubQ-1024x463.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/125pn1Di768UxJ7bxkmmubQ-768x347.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/125pn1Di768UxJ7bxkmmubQ-1536x694.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/125pn1Di768UxJ7bxkmmubQ-2048x925.png 2048w" sizes="auto, (max-width: 2138px) 100vw, 2138px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/125pn1Di768UxJ7bxkmmubQ.png"/><figcaption class="wp-element-caption">*Not to scale, see calculations <a href="https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing">here</a> | Image by the author</figcaption></figure>
+<p class="wp-block-paragraph">Just as we saw on the CPU case, running the 250 calls in one go is more cost effective.</p>
+<p class="wp-block-paragraph">If you would setup calculations for let’s say Anthropic’s and OpenAI’s cheapest models and compared them to the cost of self-hosting, you will see that you are paying significantly less to call their models with the same prompt than if you would host it like this.</p>
+<p class="wp-block-paragraph">People call these vendors the McDonald’s of LLMs.</p>
+<p class="wp-block-paragraph">We think that open source will be cheaper but we don’t calculate the actual unit economics of hosting. These platforms are also subsidized by VC funding. However, like I mentioned before t<a href="https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List?tab=readme-ov-file#access-off-the-shelf-os-models-via-api">here</a> are cheaper ways to access open source models using vendors you’ll find here.</p>
+<p class="wp-block-paragraph">If you want to dig into the detailed calculations, you can check out this <a href="https://docs.google.com/spreadsheets/d/1iGpwMQ_q7jSa7WhJ5zxd-L1wcC52mX88f-hz0nux-iU/edit?usp=sharing">file</a>. Fair warning – it looks a bit messy.</p>
+<h3 class="wp-block-heading">User Experience</h3>
+<p class="wp-block-paragraph">By now, you may have reached your own conclusions, but one last thing I want to cover is user experience.</p>
+<p class="wp-block-paragraph">If you are a non-coder then HF Endpoints is very easy to work with, as you can simply click to deploy a model from the HuggingFace hub. If you are a bit technical you may prefer other options where you have more control.</p>
+<p class="wp-block-paragraph">For Replicate, they have a large follower base and a lot of public models shared by various people. There is community around it. They have a few one-click train and deploy processes that make it easier.</p>
+<p class="wp-block-paragraph">However, I found Modal, Beam and BentoML to be a great developer experience in general. You deploy directly via the terminal and let the code run on their servers.</p>
+<p class="wp-block-paragraph">With Replicate, if you are deploying your own models, you’ll need a GPU machine and with Baseten you need to download a library called Truss, which takes a bit of time.</p>
+<p class="wp-block-paragraph">I have collected some of my notes in this <a href="https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List/tree/main?tab=readme-ov-file#serverless-hosting-of-privateos-models">table</a> (also seen below).</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f2f4" data-has-transparency="true" style="--dominant-color: #f1f2f4;" loading="lazy" decoding="async" width="2270" height="876" src="../Images/e69f5d0a245a98b5a5503aee08e532d5.png" alt="From the LLM Resources list | Image by author" class="wp-image-185151 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1T7J4VDEVa8-R2K57GmjBVw.png 2270w, https://towardsdatascience.com/wp-content/uploads/2024/11/1T7J4VDEVa8-R2K57GmjBVw-300x116.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1T7J4VDEVa8-R2K57GmjBVw-1024x395.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1T7J4VDEVa8-R2K57GmjBVw-768x296.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1T7J4VDEVa8-R2K57GmjBVw-1536x593.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/1T7J4VDEVa8-R2K57GmjBVw-2048x790.png 2048w" sizes="auto, (max-width: 2270px) 100vw, 2270px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1T7J4VDEVa8-R2K57GmjBVw.png"/><figcaption class="wp-element-caption">From the LLM Resources <a href="https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List/tree/main?tab=readme-ov-file#serverless-hosting-of-privateos-models">list</a> | Image by author</figcaption></figure>
+<p class="wp-block-paragraph">The <a href="https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List?tab=readme-ov-file#serverless-hosting-of-privateos-models">table</a> will have links to get started scripts as well if you’re keen to work with any of these.</p>
+<p class="wp-block-paragraph">Now that we’ve covered most of the non-technical aspects, I’ll walk you through two deployment options for a model that performs well on CPU, AWS Lambda and Modal.</p>
+<h2 class="wp-block-heading">Technical Bits</h2>
+<p class="wp-block-paragraph">In this section, we’ll go through deploying a<a href="https://huggingface.co/ilsilfverskiold/tech-keywords-extractor"> 400M model</a> that I’ve fine-tuned for keyword extraction using AWS Lambda with EFS, and compare it to a deployment on a newer platform like Modal.</p>
+<p class="wp-block-paragraph">Both tools are serverless, which means we need to cache the model properly at build time so we can quickly access it on consecutive runs. AWS provides a ready-made <a href="https://aws.amazon.com/blogs/compute/hosting-hugging-face-models-on-aws-lambda/">script</a> that we can easily tweak, and I’ve also prepared a script for Modal <a href="https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List/blob/main/helpers/scripts/modal/public_hf_model.py">here</a>.</p>
+<p class="wp-block-paragraph">We’ll focus on two main things: how to deploy the model on each platform and reflecting on the key differences in the deployment process.</p>
+<h3 class="wp-block-heading">Deployment to Lambda w/ EFS</h3>
+<p class="wp-block-paragraph">For this part, you can read it through or follow along to deploy.</p>
+<p class="wp-block-paragraph">To follow along you will need <a href="https://git-scm.com/">git</a>, <a href="https://docs.aws.amazon.com/cdk/latest/guide/getting_started.html">AWS CDK</a>, Docker, NodeJS 18+, <a href="https://www.python.org/">Python</a> 3.9+ installed on your computer. Once you have all of these installed you can open up a new terminal.</p>
+<p class="wp-block-paragraph">Create a new directory if you want to and then clone the repository below.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">git clone https://github.com/aws-samples/zero-administration-inference-with-aws-lambda-for-hugging-face.git</code></pre>
+<p class="wp-block-paragraph">Go into the directory that has been created.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">cd zero-administration-inference-with-aws-lambda-for-hugging-face</code></pre>
+<p class="wp-block-paragraph">You can now open up the files in your code editor.</p>
+<p class="wp-block-paragraph">I use VSCode so I simply do like so.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">.code</code></pre>
+<p class="wp-block-paragraph">Now we can go into the files that have been created and tweak them a bit. Look into the Inference folder where you will see two files, sentiment.py and summarization.py.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="252525" data-has-transparency="true" style="--dominant-color: #252525;" loading="lazy" decoding="async" width="2469" height="1557" src="../Images/5297e159054140b307df13b46ff5f54a.png" alt="" class="wp-image-185152 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1rAMZx-22VGxuz4AIVIaWRw.png 2469w, https://towardsdatascience.com/wp-content/uploads/2024/11/1rAMZx-22VGxuz4AIVIaWRw-300x189.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1rAMZx-22VGxuz4AIVIaWRw-1024x646.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1rAMZx-22VGxuz4AIVIaWRw-768x484.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1rAMZx-22VGxuz4AIVIaWRw-1536x969.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/1rAMZx-22VGxuz4AIVIaWRw-2048x1292.png 2048w" sizes="auto, (max-width: 2469px) 100vw, 2469px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1rAMZx-22VGxuz4AIVIaWRw.png"/></figure>
+<p class="wp-block-paragraph">We can easy change the models in these files to the model’s we want.</p>
+<p class="wp-block-paragraph">If you go to the HuggingFace hub and locate a model you are interested in.</p>
+<p class="wp-block-paragraph">I will go with one of mine.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="222021" data-has-transparency="true" style="--dominant-color: #222021;" loading="lazy" decoding="async" width="3059" height="1645" src="../Images/740d8564ca219f2d4390674c7de707ec.png" alt="" class="wp-image-185153 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1drOcOA-9TNakyUvY3sz_bw.png 3059w, https://towardsdatascience.com/wp-content/uploads/2024/11/1drOcOA-9TNakyUvY3sz_bw-300x161.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1drOcOA-9TNakyUvY3sz_bw-1024x551.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1drOcOA-9TNakyUvY3sz_bw-768x413.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1drOcOA-9TNakyUvY3sz_bw-1536x826.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/1drOcOA-9TNakyUvY3sz_bw-2048x1101.png 2048w" sizes="auto, (max-width: 3059px) 100vw, 3059px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1drOcOA-9TNakyUvY3sz_bw.png"/></figure>
+<p class="wp-block-paragraph">If you’re interested in how to build a model like this you can see a tutorial <a href="https://medium.com/gitconnected/fine-tune-smaller-nlp-models-with-hugging-face-for-specific-use-cases-1745813471dc">[here](https://medium.com/towards-data-science/fine-tune-smaller-transformer-models-text-classification-77cbbd3bf02b)</a> for the keyword extractor and here for text classification.</p>
+<p class="wp-block-paragraph">Once you’ve located a model you are interested in, you can click on the button ‘Use this model’.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="0e1014" data-has-transparency="true" style="--dominant-color: #0e1014;" loading="lazy" decoding="async" width="3021" height="1601" src="../Images/44d8c5baa25f1690b327b1f85d50aa73.png" alt="" class="wp-image-185154 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/133dr9Wses7huW4bN4YJa7A.png 3021w, https://towardsdatascience.com/wp-content/uploads/2024/11/133dr9Wses7huW4bN4YJa7A-300x159.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/133dr9Wses7huW4bN4YJa7A-1024x543.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/133dr9Wses7huW4bN4YJa7A-768x407.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/133dr9Wses7huW4bN4YJa7A-1536x814.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/133dr9Wses7huW4bN4YJa7A-2048x1085.png 2048w" sizes="auto, (max-width: 3021px) 100vw, 3021px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/133dr9Wses7huW4bN4YJa7A.png"/></figure>
+<p class="wp-block-paragraph">As you see we have two choices here but seeing as this script is using the pipeline we can do so as well.</p>
+<p class="wp-block-paragraph">I have changed the code in the below file with a new model while also expecting ‘texts’ for batching rather than just ‘text.’</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># inference/summarization.py
+
+import json
+from transformers import pipeline
+
+extractor = pipeline("text2text-generation", model="ilsilfverskiold/tech-keywords-extractor")
+
+def handler(event, context):
+    # texts should be an array
+    texts = event['texts']
+    response = {
+        "statusCode": 200,
+        "body": extractor(texts)[0]
+    }
+    return response</code></pre>
+<p class="wp-block-paragraph">You can look into the image above to see the file structure.</p>
+<p class="wp-block-paragraph">I changed both scripts with different models that I usually use. Make sure you save the scripts once you are done.</p>
+<p class="wp-block-paragraph">Then you can set up a virtual env in a terminal.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">python3 -m venv venv
+source venv/bin/activate</code></pre>
+<p class="wp-block-paragraph">Make sure you have NodeJS 18 before you download the requirements.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">pip install -r requirements.txt</code></pre>
+<p class="wp-block-paragraph">Before you can do anything else you need to make sure that the user you have configured with the AWS CDK has the correct permissions.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-yaml">{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Action": [
+                "ecr:*",
+                "ssm:*",
+                "iam:*",
+                "lambda:*",
+                "s3:*",
+                "ec2:*",
+                "logs:*",
+                "cloudformation:*",
+                "elasticfilesystem:*"
+            ],
+            "Resource": "*"
+        }
+    ]
+}</code></pre>
+<p class="wp-block-paragraph">After this you can run bootstrap.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">cdk bootstrap</code></pre>
+<p class="wp-block-paragraph">If you have issues here check if the <strong>aws-cdk-lib</strong> is installed and if not re-install it.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">pip install aws-cdk-lib</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">cdk bootstrap</code></pre>
+<p class="wp-block-paragraph">Once you hit this, the command will create a Cloudformation stack.</p>
+<p class="wp-block-paragraph">If you run into issues here with ECR, create the repository manually.</p>
+<p class="wp-block-paragraph">If you have Docker running on your computer you can now deploy via your terminal.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">cdk deploy</code></pre>
+<p class="wp-block-paragraph">From here the CDK starts building a Docker image for the Lambda function using the <code>Dockerfile</code> in your <code>inference</code> folder. Each Lambda function has been provisioned with <strong>8 GB of memory</strong> and a <strong>600-second timeout</strong>.</p>
+<p class="wp-block-paragraph">It will create a VPC that has an Internet Gateway, EFS for caching the models, several Docker-based Lambda functions for hosting both of the models in the script and a few <strong>IAM roles</strong> for Lambda execution.</p>
+<p class="wp-block-paragraph">This will take some time.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f0f0f0" data-has-transparency="true" style="--dominant-color: #f0f0f0;" loading="lazy" decoding="async" width="1666" height="1198" src="../Images/8a636461422fd8bc401dab347acd78d2.png" alt="What it may look like if you have an unstable WiFi connection | Image by the author" class="wp-image-185155 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1X00aFt7ZElDvBufwA_o63w.png 1666w, https://towardsdatascience.com/wp-content/uploads/2024/11/1X00aFt7ZElDvBufwA_o63w-300x216.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1X00aFt7ZElDvBufwA_o63w-1024x736.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1X00aFt7ZElDvBufwA_o63w-768x552.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1X00aFt7ZElDvBufwA_o63w-1536x1105.png 1536w" sizes="auto, (max-width: 1666px) 100vw, 1666px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1X00aFt7ZElDvBufwA_o63w.png"/><figcaption class="wp-element-caption">What it may look like if you have an unstable WiFi connection | Image by the author</figcaption></figure>
+<p class="wp-block-paragraph">I was sitting in a small village in Italy doing this so my internet connection failed and I had to rent a GPU machine to deploy.</p>
+<p class="wp-block-paragraph">This may not happen to you but just make sure you have enough juice and a stable internet connection to deploy.</p>
+<p class="wp-block-paragraph">Once you have deployed you can go to Lambda in the AWS console and look for your new functions. You can test them directly there. The first run will be slower but once it is warm it is a bit faster.</p>
+<p class="wp-block-paragraph">Some notes here, since the Lambda function is in a private subnet (inside the VPC), it cannot access the internet, which is why AWS will create a NAT Gateway for you. Using a NAT Gateway is though price-y, and will incur costs of around $1-$3 per day regardless of how much it is used.</p>
+<p class="wp-block-paragraph">We could try to put the Lambda function inside a public subnet but alas I did not try it. There may be a way to go around this creating VPC Endpoints.</p>
+<p class="wp-block-paragraph">We do need a VPC for EFS, so we can cache the models, so they do not need to be downloaded each time you invoke the function. Yes, AWS Lambda has a very generous free-tier but it may incur other costs that you need to be aware of when we add other resources.</p>
+<p class="wp-block-paragraph">Once you’re done testing I would recommend you destroy the resources so you do not pay for a NAT Gateway round the clock.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">cdk destroy</code></pre>
+<p class="wp-block-paragraph">An additional note on using this method, you can not specify memory and CPU seperately. If you need more CPU you need to increase memory which can get expensive.</p>
+<p class="wp-block-paragraph">However, I wouldn’t fully disregard AWS Lambda when using smaller models of 125M parameters or less. You can provision a Lambda function with less memory.</p>
+<h3 class="wp-block-heading">Deployment to Modal</h3>
+<p class="wp-block-paragraph">Modal has been created for the use of deploying ML models which will make this process a lot cleaner. The script we’ll use <a href="https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List/blob/main/helpers/scripts/modal/public_hf_model.py">here</a> to deploy the same model as before you’ll find here.</p>
+<p class="wp-block-paragraph">We can specify memory, CPU and GPU within our function directly when we deploy. We can also ask for an endpoint to be created for us within the script which will make it easier to test our model with an endpoint.</p>
+<p class="wp-block-paragraph">However, just because we’re using another platform, this does not mean that it won’t cost us a bit as well.</p>
+<p class="wp-block-paragraph">Remember the calculations we did before.</p>
+<p class="wp-block-paragraph">To get started you’ll need a Modal account and python3 installed. After you have created one we can open up a terminal and create a new folder.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">mkdir testing_modal
+cd testing_modal</code></pre>
+<p class="wp-block-paragraph">We can then set up a virtual environment.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">python3 -m venv venv
+source venv/bin/activate</code></pre>
+<p class="wp-block-paragraph">Install the Modal package using pip.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">pip install modal</code></pre>
+<p class="wp-block-paragraph">With <strong>Modal</strong>, all the resources, environment setup, and execution happen on their platform, not locally, so we won’t have the same issues as we did with deploying to AWS.</p>
+<p class="wp-block-paragraph">To authenticate you run this.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">python3 -m modal setup</code></pre>
+<p class="wp-block-paragraph">Now if you do not have any files in the folder create one.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">touch text.py</code></pre>
+<p class="wp-block-paragraph">You can simply paste the code below into it but we’ll also go through it.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># text.py
+import modal
+from pydantic import BaseModel
+from typing import List
+
+app = modal.App("text-generation") # set an app name
+model_repo_id = "ilsilfverskiold/tech-keywords-extractor" # decide on your model repo
+cache_dir = "/cache"
+
+image = (
+    modal.Image.debian_slim()
+    .pip_install(
+        "huggingface-hub==0.16.4",
+        "transformers",
+        "torch"
+    )
+)
+
+# have these loaded in modal rather than locally
+with image.imports():
+    import torch
+    from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+
+# set up the function to run for extracting keywords from texts (as per the model we're using)
+# the snapshot download should download the model on build and cache it 
+@app.cls(cpu=1, memory=3000, image=image) # define cpu (cores), memory and/if gpu - default CPU request is 0.1 cores the soft CPU limit is 4.1 cores - default 128 MiB of memory
+class TextExtraction:
+    @modal.build()
+    def download_model(self):
+        from huggingface_hub import snapshot_download
+        snapshot_download(repo_id=model_repo_id, cache_dir=cache_dir)
+
+    @modal.enter()
+    def load_model(self):
+        self.tokenizer = AutoTokenizer.from_pretrained(model_repo_id, cache_dir=cache_dir)
+        self.model = AutoModelForSeq2SeqLM.from_pretrained(model_repo_id, cache_dir=cache_dir)
+
+    @modal.method()
+    def extract_text(self, texts):
+        inputs = self.tokenizer(texts, return_tensors="pt", padding=True, truncation=True)
+        outputs = self.model.generate(**inputs, max_new_tokens=100)
+        generated_texts = [self.tokenizer.decode(output, skip_special_tokens=True) for output in outputs]
+
+        return generated_texts
+
+class TextsRequest(BaseModel):
+    texts: List[str]
+
+# set up the web endpoint 
+@app.function(image=image)
+@modal.web_endpoint(method="POST", label=f"{model_repo_id.split('/')[-1]}-web", docs=True)
+def generate_web(request: TextsRequest):
+    texts = request.texts
+    extracted_texts = TextExtraction().extract_text.remote(texts)
+    return {"extracted_texts": extracted_texts}
+    # add potential error handling</code></pre>
+<p class="wp-block-paragraph">Remember that I am using the same model, you may use another one.</p>
+<p class="wp-block-paragraph">To deploy you simply run.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">modal deploy text.py</code></pre>
+<p class="wp-block-paragraph">This script sets up an app in <strong>Modal</strong> called <code>"text-generation"</code> and builds a Docker image with the needed dependencies (<code>huggingface-hub</code>, <code>transformers</code>, and <code>torch</code>).</p>
+<p class="wp-block-paragraph">It installs these directly in Modal’s environment, so you don’t have to deal with it locally. The app asks for <strong>1 CPU core</strong> and <strong>3 GB of memory</strong>, which is the setup I used during testing.</p>
+<p class="wp-block-paragraph">Model caching is handled by <strong><code>@modal.build()</code></strong>, where it uses <code>snapshot_download()</code> to pull the model from Hugging Face and saves it in <code>/cache</code>. We need to do this so it can be evoked faster on cold starts.</p>
+<p class="wp-block-paragraph">The <strong><code>@modal.enter()</code></strong> decorator runs when the <code>TextExtraction</code> class gets called for the first time, loading the tokenizer and model from the cached files into memory.</p>
+<p class="wp-block-paragraph">Once the model is loaded, you can call the <strong><code>extract_text()</code></strong> method to run inference. The <strong><code>@modal.web_endpoint</code></strong> sets up a serverless API endpoint that lets you hit <code>extract_text()</code> via a POST request and get your text extraction results back.</p>
+<p class="wp-block-paragraph">The whole thing runs in Modal’s environment so we don’t need to worry about your computer having enough juice. This is more important with larger models of course.</p>
+<p class="wp-block-paragraph">Once it has been deployed you’ll see something like this in the terminal with your endpoint.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f1f3" data-has-transparency="false" style="--dominant-color: #f3f1f3;" loading="lazy" decoding="async" width="1672" height="1200" src="../Images/e6d51562dd8b1863cef1c20636daa98c.png" alt="" class="wp-image-185156 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1qyFazDGiKuGMsyNxgik4eg.png 1672w, https://towardsdatascience.com/wp-content/uploads/2024/11/1qyFazDGiKuGMsyNxgik4eg-300x215.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1qyFazDGiKuGMsyNxgik4eg-1024x735.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1qyFazDGiKuGMsyNxgik4eg-768x551.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1qyFazDGiKuGMsyNxgik4eg-1536x1102.png 1536w" sizes="auto, (max-width: 1672px) 100vw, 1672px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1qyFazDGiKuGMsyNxgik4eg.png"/></figure>
+<p class="wp-block-paragraph">You’ll be able to see this application in your Modal dashboard.</p>
+<p class="wp-block-paragraph">To run this function you can call the url you got back in the terminal.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">curl -X POST "https://&lt;your-modal-endpoint-url&gt;" 
+-H "Content-Type: application/json" 
+-d '{"texts": ["Artificial intelligence in healthcare represents a collection of multiple technologies enabling machines to sense, comprehend, act, and learn"]}'</code></pre>
+<p class="wp-block-paragraph">This does not add in authentication, please see <a href="https://modal.com/docs/guide/webhooks">docs</a> here from Modal to add this in.</p>
+<h3 class="wp-block-heading">Some Notes</h3>
+<p class="wp-block-paragraph">As you’ve learned by now, using any deployment choice you need to first cache the model on build time to make sure the cold boot is faster once you scale down. If you want to try to deploy to any other platform you can see all get started scripts <a href="https://github.com/ilsilfverskiold/Awesome-LLM-Resources-List">here</a>.</p>
+<p class="wp-block-paragraph">Going with a new platform isn’t necessarily bad, and will be much faster. However, sometimes your organisation is strict with the platforms you are allowed to use.</p>
+<p class="wp-block-paragraph">The cost may also be slightly steeper with an easier choice, but the ones I have shown you aren’t that far from EC2 directly in terms of cost.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">If you’ve reached it this far I hope you get some intel into the research I’ve done here and that it will help you pick a vendor.</p>
+<p class="wp-block-paragraph">❤</p>    
+</body>
+</html>

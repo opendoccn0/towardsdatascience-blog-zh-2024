@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Building RAGs Without A Retrieval Model Is a Terrible Mistake</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Building RAGs Without A Retrieval Model Is a Terrible Mistake</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/multi-rep-colbert-retrieval-models-for-rags-fe05381b8819">https://towardsdatascience.com/multi-rep-colbert-retrieval-models-for-rags-fe05381b8819</a></blockquote>
+<p class="wp-block-paragraph">I build RAG apps; it’s fun!</p>
+<p class="wp-block-paragraph">But the apps I build don’t do well in production. They’re promising prototypes, but they never go live!</p>
+<p class="wp-block-paragraph">The culprit is almost always the retrieval. Come on, this is the heart of RAGs. What are we supposed to build without this?</p>
+<p class="wp-block-paragraph">This is until I <strong>index documents</strong> for faster or better retrieval.</p>
+<p class="wp-block-paragraph">Indexing helps us engineer solutions that retrieve data faster. It significantly reduces latency, improving the overall app experience. We use indexing in almost every app we build. It has nothing to do with LLMs or RAGs.</p>
+<p class="wp-block-paragraph">Almost all the databases ship with indexing support. For instance, <a href="https://www.freecodecamp.org/news/postgresql-indexing-strategies/">Postgres</a> can do <em>B-Tree, GiST, SP-GiST, BRIN, GIN, and Hash</em> types of indexing. That’s a list long enough to go to a separate future post.</p>
+<p class="wp-block-paragraph">In this post, I’ll discuss the popular indexing strategies I frequently use for better document retrieval. These techniques are, however, specific to RAG apps. You’ll see why in a moment.</p>
+<p class="wp-block-paragraph">My two go-to indexing techniques are <strong>multi-representation and ColBERT</strong>. These aren’t the only methods we have. And it’s an evolving sub-field in RAGs.</p>
+<p class="wp-block-paragraph">If there are many, why do I prefer these two over any other? There are two main reasons.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph">They are both easy to understand and implement</p>
+<p class="wp-block-paragraph">But they also do well in most instances</p>
+</blockquote>
+<p class="wp-block-paragraph">You’ll also see that indexing improves speed and helps retrieve more relevant documents, especially ColBERT, compared to a system without indexing.</p>
+<p class="wp-block-paragraph">Real quick—before moving on, you should know <strong>how to chunk large documents</strong> into smaller pieces for embedding and retrieval. Whenever I say document, I mean these chunks. As always, we have more than one method for chunking documents. Your job as an engineer is to pick the best for your case.</p>
+<p class="wp-block-paragraph">I’ve discussed these in my previous posts. Take a moment to check <a href="https://towardsdatascience.com/semantic-chunking-for-rag-35b7675ffafd">position-based churning vs. semantic chunking</a> and <a href="https://towardsdatascience.com/agentic-chunking-for-rags-091beccd94b1">agentic chunking</a>. I even tried <a href="https://towardsdatascience.com/improving-rag-chunking-with-clustering-03c1cf41f1cd">clustering as a cheap and fast alternative for agentic chunking</a>.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Multi-representation: Faster and reasonably accurate</h2>
+<p class="wp-block-paragraph">The name speaks for itself. ryte?</p>
+<p class="wp-block-paragraph">We store two versions of our documents – One for indexing. But the other is the actual document that we retrieve.</p>
+<p class="wp-block-paragraph">Simple!</p>
+<p class="wp-block-paragraph">Once we chunk our documents, we create a version optimized for retrieval. This would usually be a summary of the original chunk, which should contain all the vital information.</p>
+<p class="wp-block-paragraph">We store the <strong>optimized version in a vector store</strong> and the <strong>original chunk in a document store</strong>. We bind them both with the <strong>same key</strong> to trace which optimized version is for which document.</p>
+<p class="wp-block-paragraph">Now, we retrieve as usual. We ask the vector store to fetch the documents closer to our text input in the vector space. But as we retrieve, we use the key we set before to fetch the original document instead of the optimized version.</p>
+<p class="wp-block-paragraph">Here’s a code walkthrough.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Multi-Representation Indexing Tutorial
+
+## 1. Import required libraries and load environment variables
+import uuid
+from dotenv import load_dotenv
+from langchain_community.document_loaders import WebBaseLoader
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+from langchain_core.output_parsers import StrOutputParser
+from langchain.storage import InMemoryByteStore
+from langchain.vectorstores import Chroma
+from langchain.retrievers.multi_vector import MultiVectorRetriever
+from langchain_core.documents import Document
+# Load environment variables (e.g., API keys)
+load_dotenv()
+## 2. Load and preprocess the document
+# Load the document from a web page. We use Django's security page as an example
+loader = WebBaseLoader("https://docs.djangoproject.com/en/5.1/topics/security/")
+docs = loader.load()
+# Split the document into smaller chunks
+text_splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=100)
+chunks = text_splitter.split_documents(docs)
+## 3. Generate optimized summaries for each chunk
+# Set up the language model and prompt
+model = ChatOpenAI()
+template = """
+Generate a concise and coherent summary of the following document, ensuring that all key details, important concepts, and relevant information are preserved. 
+Highlight the main points and conclusions while maintaining clarity and context.
+{document}
+"""
+prompt = ChatPromptTemplate.from_template(template)
+output_parser = StrOutputParser()
+# Create a chain for summarization
+chain = prompt | model | output_parser
+# Generate optimized summaries for each chunk
+optimized_chunks = chain.batch(chunks)
+## 4. Set up the multi-vector retriever
+# Initialize vector store and document store
+vectorstore = Chroma(embedding_function=OpenAIEmbeddings())
+documentstore = InMemoryByteStore()
+# Generate unique keys for each chunk
+key = "unique_id"
+keys = [str(uuid.uuid4()) for _ in range(len(optimized_chunks))]
+# Create Document objects with metadata
+docs = [
+    Document(page_content=chunk, metadata={key: keys[ix]})
+    for ix, chunk in enumerate(optimized_chunks)
+]
+# Set up the multi-vector retriever
+retriever = MultiVectorRetriever(
+    vectorstore=vectorstore,
+    byte_store=documentstore,
+    id_key=key,
+)
+## 5. Add documents to the retriever
+# Add documents to the vector store
+retriever.vectorstore.add_documents(docs)
+# Add documents to the document store
+retriever.docstore.mset(
+    list(zip(keys, [Document(page_content=d) for d in optimized_chunks]))
+)
+## 6. Retrieve relevant documents
+# Example query
+query = "How to restrict access to certain hosts?"
+relevant_docs = retriever.get_relevant_documents(query)
+# Print the retrieved documents
+for doc in relevant_docs:
+    print(f"Content: {doc.page_content}n")
+    print(f"Metadata: {doc.metadata}n")
+    print("---n")</code></pre>
+<p class="wp-block-paragraph">If we ignore the library loading part, five key steps are involved. Let’s look at them in detail.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e9ecee" data-has-transparency="false" style="--dominant-color: #e9ecee;" decoding="async" width="2240" height="1260" src="../Images/b85c5dbbab54c9c783fa56ae83ebae8b.png" alt="Multi-representation - Image by the author" class="wp-image-188896 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1syORwpSl-Nq6C_jGdK0nVw.png 2240w, https://towardsdatascience.com/wp-content/uploads/2024/09/1syORwpSl-Nq6C_jGdK0nVw-300x169.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1syORwpSl-Nq6C_jGdK0nVw-1024x576.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1syORwpSl-Nq6C_jGdK0nVw-768x432.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/09/1syORwpSl-Nq6C_jGdK0nVw-1536x864.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/09/1syORwpSl-Nq6C_jGdK0nVw-2048x1152.png 2048w" sizes="(max-width: 2240px) 100vw, 2240px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1syORwpSl-Nq6C_jGdK0nVw.png"/><figcaption class="wp-element-caption">Multi-representation – Image by the author</figcaption></figure>
+<p class="wp-block-paragraph">Firstly, we load our sources. Then we chunk them.</p>
+<p class="wp-block-paragraph">I’ve used recursive character splitting here, but I do not like position-based chunking. I use it here for simplicity’s sake.</p>
+<p class="wp-block-paragraph">Then, we create an LLM chain to summarize our original chunks. The summaries we create should have all the essential details. This is the crucial part of multi-representation indexing. Although I’ve given a short prompt, you should spend most of your time here.</p>
+<p class="wp-block-paragraph">Better prompts make better summaries. But they also get you the best documents retrieved.</p>
+<p class="wp-block-paragraph">Note that we use the batch function to convert all the chunks into summaries in one go. This comes in handy for large datasets.</p>
+<p class="wp-block-paragraph">In steps 4 and 5, we create a MultiVectorRetriever. Essentially, this is the multi-representation indexing process. You create a retriever aware of your vector store and the document store and how the optimized vector versions relate to the documents in the document store. That’s the document key.</p>
+<p class="wp-block-paragraph">Now, we’re ready to run queries and retrieve documents. Here’s the output we get.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-">Content: Django now requires setting ALLOWED_HOSTS explicitly to enhance security, even when using a virtual host with ServerName configured. This change prevents potential security vulnerabilities from fake Host headers in HTTP requests. It is recommended to update Django configurations accordingly to mitigate risks effectively. Source: https://docs.djangoproject.com/en/5.1/topics/security/
+
+Metadata: {}
+
+---</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">Metadata: {}</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">---</code></pre>
+<p class="wp-block-paragraph">This is the original chunk from the website. However, we only have the optimized version in the vector store for retrieval.</p>
+<h3 class="wp-block-heading">How does it get more relevant documents?</h3>
+<p class="wp-block-paragraph">You might ask, "Okay, this may improve performance, but how does it help retrieve more relevant documents?"</p>
+<p class="wp-block-paragraph">Here’s how.</p>
+<p class="wp-block-paragraph">A large chunk of text mainly contains noise. That’s less relevant information to the main point. The cosine similarity, or any other distance-based similarity search, goes wrong with this noise.</p>
+<p class="wp-block-paragraph">By only including the necessary details in the chunk, we reduce the noise to a greater extent. Now, similarity searches only have to worry about ‘similarity,’ not the noise.</p>
+<h2 class="wp-block-heading">ColBERT: When accuracy matters more than speed</h2>
+<p class="wp-block-paragraph">The idea behind ColBERT is complex—at least to my immature mind—but not too complicated to grasp.</p>
+<p class="wp-block-paragraph">But here’s the need for a different approach.</p>
+<p class="wp-block-paragraph">The chunk and the query are embedded into vector forms in regular retrieval. Then, a similarity search is performed to find the nearest neighbors.</p>
+<p class="wp-block-paragraph">This approach is straightforward – but has an issue.</p>
+<p class="wp-block-paragraph">Documents are often comparatively larger. Queries are not. The comparison is not apple-to-apple.</p>
+<p class="wp-block-paragraph">ColBERT handles it in a slightly different way. Here’s a diagram that illustrates it.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e4e7ea" data-has-transparency="false" style="--dominant-color: #e4e7ea;" decoding="async" width="2240" height="1260" src="../Images/d5de53aa734cb78378c6205bd608a392.png" alt="ColBERT indexing for RAG - Image by the Author" class="wp-image-188897 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1SCa4padRDYHGreB1F3ejoA.png 2240w, https://towardsdatascience.com/wp-content/uploads/2024/09/1SCa4padRDYHGreB1F3ejoA-300x169.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1SCa4padRDYHGreB1F3ejoA-1024x576.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1SCa4padRDYHGreB1F3ejoA-768x432.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/09/1SCa4padRDYHGreB1F3ejoA-1536x864.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/09/1SCa4padRDYHGreB1F3ejoA-2048x1152.png 2048w" sizes="(max-width: 2240px) 100vw, 2240px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1SCa4padRDYHGreB1F3ejoA.png"/><figcaption class="wp-element-caption">ColBERT indexing for RAG – Image by the Author</figcaption></figure>
+<p class="wp-block-paragraph">We take chunks one by one and tokenize them. We do the same for our search query.</p>
+<p class="wp-block-paragraph">Then, we compute the similarities between every token in the search query and the tokens in the chunk. We then take the maximum and keep a note of it.</p>
+<p class="wp-block-paragraph">We do this process for every token in our search query. Now, you’ve got an array of maximum similarity scores. Each number in this represents a token in the chunk. You take the sum of this array. Now you’ve got a single score for a chunk.</p>
+<p class="wp-block-paragraph">Okay, we need to do this for all the chunks in the vector store. Now, we’ve got an array of similarity values. This time, each number in the array represents a document.</p>
+<p class="wp-block-paragraph">Lastly, you can compare the values you’ve computed for all the chunks to find the most similar chunks.</p>
+<p class="wp-block-paragraph">That’s a lot of work.</p>
+<p class="wp-block-paragraph">I know what you’re thinking.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>If it’s complex, why would you still pick it as your first choice?</p></blockquote>
+<p class="wp-block-paragraph">The credit goes to a library called "<a href="https://python.langchain.com/v0.2/docs/integrations/retrievers/ragatouille/">RAGatouille</a>" (Not <a href="https://python.langchain.com/v0.2/docs/integrations/retrievers/ragatouille/">Ratatouille</a> 🐀  .), making ColBERT implementation effortless.</p>
+<p class="wp-block-paragraph">Here’s how.</p>
+<p class="wp-block-paragraph">Let’s first install RAGatouille using Pypi.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-diff">!pip install ragatouille</code></pre>
+<p class="wp-block-paragraph">If you do it on your local computer, you’ll need to download many files and wait a long time. You’re lucky if you do it on a Colab notebook or a cloud resource.</p>
+<p class="wp-block-paragraph">We have to import the pre-trained model for ColBERT. The following lines would do.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-java">from ragatouille import RAGPretrainedModel
+RAG = RAGPretrainedModel.from_pretrained("colbert-ir/colbertv2.0")</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="404f41" data-has-transparency="true" style="--dominant-color: #404f41;" loading="lazy" decoding="async" width="1071" height="292" src="../Images/07cf15a8a6c9b186476295381b9a6385.png" alt="Image by the Author" class="wp-image-188898 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/17etb3NuPdd7yW7pJN5rYIQ.png 1071w, https://towardsdatascience.com/wp-content/uploads/2024/09/17etb3NuPdd7yW7pJN5rYIQ-300x82.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/17etb3NuPdd7yW7pJN5rYIQ-1024x279.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/17etb3NuPdd7yW7pJN5rYIQ-768x209.png 768w" sizes="auto, (max-width: 1071px) 100vw, 1071px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/17etb3NuPdd7yW7pJN5rYIQ.png"/><figcaption class="wp-element-caption">Image by the Author</figcaption></figure>
+<p class="wp-block-paragraph">We’re now ready to index and retrieve using the ColBERT model. But let’s fetch and prepare our text for this. We’ll use the same <a href="https://docs.djangoproject.com/en/5.1/topics/security/">Django security documentation</a> for this purpose.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import requests
+from bs4 import BeautifulSoup, SoupStrainer
+
+url = "https://docs.djangoproject.com/en/5.1/topics/security/"
+only_content = SoupStrainer(id="docs-content")
+soup = BeautifulSoup(requests.get(url).content, "html.parser", parse_only=only_content)
+full_document = soup.get_text(separator='n', strip=True)
+
+full_document</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="494949" data-has-transparency="true" style="--dominant-color: #494949;" loading="lazy" decoding="async" width="1262" height="140" src="../Images/0843bba92e5b75dbe3016faed7e2a391.png" alt="Image by the Author" class="wp-image-188899 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1NGqn-FFH4SFhRXaYiBRlMw.png 1262w, https://towardsdatascience.com/wp-content/uploads/2024/09/1NGqn-FFH4SFhRXaYiBRlMw-300x33.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1NGqn-FFH4SFhRXaYiBRlMw-1024x114.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1NGqn-FFH4SFhRXaYiBRlMw-768x85.png 768w" sizes="auto, (max-width: 1262px) 100vw, 1262px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1NGqn-FFH4SFhRXaYiBRlMw.png"/><figcaption class="wp-element-caption">Image by the Author</figcaption></figure>
+<p class="wp-block-paragraph">Here’s the magical part. Indexing with RAGatouille is just a single line. Retrieval is another.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-graphql">RAG.index(
+    collection=[full_document],
+    index_name="Djagno-security",
+    max_document_length=180,
+    split_documents=True,
+)</code></pre>
+<p class="wp-block-paragraph">This step is going to take a lot of time. ColBERT isn’t good at speed. We will come to that later.</p>
+<p class="wp-block-paragraph">The point here is that it’s now simple to implement. It is simpler than the other methods.</p>
+<p class="wp-block-paragraph">And here’s how the retrieval step goes.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-graphql">results = RAG.search(query="How to restrict access based on host names?", k=3)
+results</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="434343" data-has-transparency="true" style="--dominant-color: #434343;" loading="lazy" decoding="async" width="1275" height="385" src="../Images/635720219378cae2d1a93bdae574042a.png" alt="Image by the Author" class="wp-image-188900 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1GIO9G9_XCNxOmS-Gczk0MQ.png 1275w, https://towardsdatascience.com/wp-content/uploads/2024/09/1GIO9G9_XCNxOmS-Gczk0MQ-300x91.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1GIO9G9_XCNxOmS-Gczk0MQ-1024x309.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1GIO9G9_XCNxOmS-Gczk0MQ-768x232.png 768w" sizes="auto, (max-width: 1275px) 100vw, 1275px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1GIO9G9_XCNxOmS-Gczk0MQ.png"/><figcaption class="wp-element-caption">Image by the Author</figcaption></figure>
+<p class="wp-block-paragraph">The first time you run a query against your documents, it will take a lot of time. This is because RAGatouille fetches and indexes the document simultaneously.</p>
+<p class="wp-block-paragraph">Don’t be alarmed!</p>
+<p class="wp-block-paragraph">Your subsequent queries will take little time, and you will get more accurate document chunks with reasonably low latency.</p>
+<h3 class="wp-block-heading">The big caveat of ColBERT</h3>
+<p class="wp-block-paragraph">I love ColBERT just as much as I hate it.</p>
+<p class="wp-block-paragraph">Even though ColBERT is excellent at retrieving relevant information, it has a high computing cost and indexing time.</p>
+<p class="wp-block-paragraph">If you’ve followed this post, you’d have already noticed it takes a lot of time to index even a tiny web page. Imagine if you’re indexing all the documents an organization that has lived for a couple of decades has produced.</p>
+<p class="wp-block-paragraph">You’ll need a giant computer, or your vacations will be canceled.</p>
+<p class="wp-block-paragraph">I haven’t used ColBERT for any of the projects because of this, but it’s still in all my prototypes.</p>
+<h2 class="wp-block-heading">Final thoughts</h2>
+<p class="wp-block-paragraph">You can build an RAG app overnight, and the following day, you can put it live.</p>
+<p class="wp-block-paragraph">Yet, without making critical decisions, the app won’t survive in production for various reasons. Often, the complaints are latency and inaccuracy.</p>
+<p class="wp-block-paragraph">This is almost always the retrieval or communication with the LLMs phases for RAG apps.</p>
+<p class="wp-block-paragraph">In this post, I’ve shared some fantastic techniques I learned that helped me reduce retrieval-related issues.</p>
+<p class="wp-block-paragraph">I hope it helps you too.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph"><em>Thanks for reading, friend! Besides <strong><a href="https://thuwarakesh.medium.com/">Medium</a></strong></em>, <em>I’m on <strong><a href="https://www.linkedin.com/in/thuwarakesh/">LinkedIn</a></strong> and <strong><a href="https://twitter.com/Thuwarakesh">X,</a></strong> too!</em></p>    
+</body>
+</html>

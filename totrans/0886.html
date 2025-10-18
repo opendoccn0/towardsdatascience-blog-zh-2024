@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Polars + NVIDIA GPU Tutorial</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Polars + NVIDIA GPU Tutorial</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/polars-nvidia-gpu-tutorial-483b83d7f899">https://towardsdatascience.com/polars-nvidia-gpu-tutorial-483b83d7f899</a></blockquote>
+<p class="wp-block-paragraph">Dealing with massive datasets inside Python has always been a challenge. The language is not tailored for handling huge amounts of data as native SQL systems or spark.</p>
+<p class="wp-block-paragraph">The most famous library for handling 2-D datasets within Python is, without any question, <em>pandas</em>. Although easy to use and used by every data scientist, Pandas is written in Python and C, making it a bit combersume and slow to perform operations on large data. If you are a data scientist, you’ve dealt with the pain of waiting 200 years for a <em>group by</em> to finish.</p>
+<p class="wp-block-paragraph">One of the libraries that aims to solve this is <em>polars</em> -an extremely efficient Python package that is able to handle large datasets, mostly for the following reasons:</p>
+<ul class="wp-block-list">
+<li>It’s written in Rust</li>
+<li>It leverages multi-threading automatically</li>
+<li>It defers most calculations by using lazy evaluation</li>
+</ul>
+<p class="wp-block-paragraph">And.. after today, you can now leverage NVIDIA’s hardware to maximize <em>polars</em>‘ GPU engine capabilities.</p>
+<p class="wp-block-paragraph">In this blog post, we’ll see how you can leverage <em>polars+GPU</em> and speed up your data pipelines enormously.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Setting Up the Environment</h2>
+<p class="wp-block-paragraph">To follow along this blog post, you can check the accompanying notebook <a href="https://colab.research.google.com/drive/1Ety47AG_s8JWJCsOUDYoiAwmeILsSG0x?usp=sharing">here</a>.</p>
+<p class="wp-block-paragraph">First, let’s install <code>polars</code> with GPU capabilities by using:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-perl">!pip install polars[gpu] --extra-index-url=https://pypi.nvidia.com</code></pre>
+<p class="wp-block-paragraph">We need to bring out the big guns to test our data pipelines. We’ll be using a large dataset of <a href="https://www.kaggle.com/datasets/conorsully1/simulated-transactions">Simulated Transactions</a> – a large dataset representing different monetary transactions of customers.</p>
+<p class="wp-block-paragraph">As I’m assuming you are using Google Colab and we want to keep ourselves on the free tier, I’ll use a sample of this dataset that only uses 20% of the size:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ruby">!wget https://storage.googleapis.com/rapidsai/polars-demo/transactions-t4-20.parquet -O transactions.parquet</code></pre>
+<p class="wp-block-paragraph">But, if you have your own system and resources that can handle the size of the total data, feel free to download the original file:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ruby">!wget https://storage.googleapis.com/rapidsai/polars-demo/transactions.parquet -O transactions.parquet</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="fafafa" data-has-transparency="true" style="--dominant-color: #fafafa;" decoding="async" width="1642" height="802" src="../Images/a3636c6b7653dcfb36a6b53f95f64dd2.png" alt="Preview of Transactions Table - Image by Author" class="wp-image-188907 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1aDGUbeAn_lkGFIdgYDSPpw.png 1642w, https://towardsdatascience.com/wp-content/uploads/2024/09/1aDGUbeAn_lkGFIdgYDSPpw-300x147.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1aDGUbeAn_lkGFIdgYDSPpw-1024x500.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1aDGUbeAn_lkGFIdgYDSPpw-768x375.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/09/1aDGUbeAn_lkGFIdgYDSPpw-1536x750.png 1536w" sizes="(max-width: 1642px) 100vw, 1642px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1aDGUbeAn_lkGFIdgYDSPpw.png"/><figcaption class="wp-element-caption">Preview of Transactions Table – Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">Finally, let’s load <code>polars</code> :</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-javascript">import polars as pl
+from polars.testing import assert_frame_equal</code></pre>
+<p class="wp-block-paragraph">Setup is done, time to play around with our dataset!</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Simple Calculations</h2>
+<p class="wp-block-paragraph">We need to load our dataset into our <code>polars</code>engine by leveraging the <code>scan_parquet</code> method:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ini">transactions = pl.scan_parquet("transactions.parquet")</code></pre>
+<p class="wp-block-paragraph">We can take a peak at our first 5 transactions using <code>head</code> and <code>collect</code> :</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-scss">transactions.head(5).collect()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f0f0f0" data-has-transparency="true" style="--dominant-color: #f0f0f0;" decoding="async" width="1388" height="378" src="../Images/294f9a1c645ddfef27f5d89a6504ed70.png" alt="Transactions Table in Pandas - Image by Author" class="wp-image-188908 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1Ey7DF2gkMdwgiBlTRj0Ibw.png 1388w, https://towardsdatascience.com/wp-content/uploads/2024/09/1Ey7DF2gkMdwgiBlTRj0Ibw-300x82.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1Ey7DF2gkMdwgiBlTRj0Ibw-1024x279.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1Ey7DF2gkMdwgiBlTRj0Ibw-768x209.png 768w" sizes="(max-width: 1388px) 100vw, 1388px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1Ey7DF2gkMdwgiBlTRj0Ibw.png"/><figcaption class="wp-element-caption">Transactions Table in Pandas – Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">The simples use case we can think of is to perform a simple aggregation of a numerical column. Let’s sum the total amount of the transactions on our table using <code>polars</code>syntax:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-less">%%time
+transactions.select(pl.col("AMOUNT").sum()).collect()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="fafafa" data-has-transparency="true" style="--dominant-color: #fafafa;" loading="lazy" decoding="async" width="674" height="242" src="../Images/7da5ec54324b475c1b550235d9e492cb.png" alt="Aggregate Execution - Image by Author" class="wp-image-188909 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1GXbd6vHAA5AkIti2UHXpBw.png 674w, https://towardsdatascience.com/wp-content/uploads/2024/09/1GXbd6vHAA5AkIti2UHXpBw-300x108.png 300w" sizes="auto, (max-width: 674px) 100vw, 674px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1GXbd6vHAA5AkIti2UHXpBw.png"/><figcaption class="wp-element-caption">Aggregate Execution – Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">CPU time for this operation was <em>1.36s</em> on the 52 million rows. We’ll keep track of the execution time of our code throughout our experiments for benchmarking purposes.</p>
+<p class="wp-block-paragraph">Let’s see how this operation works on the <code>gpu_engine</code> :</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-graphql">gpu_engine = pl.GPUEngine(
+    device=0,
+    raise_on_fail=True,
+)</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-less">%%time
+transactions.select(pl.col("AMOUNT").sum()).collect(engine=gpu_engine)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="fafafa" data-has-transparency="true" style="--dominant-color: #fafafa;" loading="lazy" decoding="async" width="662" height="256" src="../Images/af11bc67d195ea35a6092f420159aaf2.png" alt="Aggregate Execution with gpu_engine - Image by Author" class="wp-image-188910 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1zxizLTfO7upyyb1IeAQ23A.png 662w, https://towardsdatascience.com/wp-content/uploads/2024/09/1zxizLTfO7upyyb1IeAQ23A-300x116.png 300w" sizes="auto, (max-width: 662px) 100vw, 662px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1zxizLTfO7upyyb1IeAQ23A.png"/><figcaption class="wp-element-caption">Aggregate Execution with gpu_engine – Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">Nice improvement! CPU time was ~4 times faster. Will this stand for complex calculations?</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Using Group By + Aggregations</h2>
+<p class="wp-block-paragraph">One common operation we do with 2 dimensional structures is performing <em>group by</em> + any type of aggregation. These types of aggregations typically show up when quick answers are needed for specific business questions or during particular steps in the data wrangling process.</p>
+<p class="wp-block-paragraph">For example, which customers are the highest spenders in our dataset? Let’s calculate that using the CPU:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">%%time
+
+high_spenders_cpu = (
+    transactions
+    .group_by("CUST_ID")
+    .agg(pl.col("AMOUNT").sum())
+    .sort(by="AMOUNT", descending=True)
+    .head()
+    .collect()
+)
+high_spenders_cpu</code></pre>
+<p class="wp-block-paragraph">The <code>cpu_time</code> for this operation was (drumroll):</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="true" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="666" height="456" src="../Images/c1e975f0183b1e4b25c27bc611ea7e83.png" alt="Group By Aggregation Operation - Image by Author" class="wp-image-188911 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1ovU51hw3vMi0iC_fmqT7SQ.png 666w, https://towardsdatascience.com/wp-content/uploads/2024/09/1ovU51hw3vMi0iC_fmqT7SQ-300x205.png 300w" sizes="auto, (max-width: 666px) 100vw, 666px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1ovU51hw3vMi0iC_fmqT7SQ.png"/><figcaption class="wp-element-caption">Group By Aggregation Operation – Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">4.27 seconds, not bad. But what if we do this operation on our <em>GPU</em>?</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">%%time
+
+high_spenders_gpu = (
+    transactions
+    .group_by("CUST_ID")
+    .agg(pl.col("AMOUNT").sum())
+    .sort(by="AMOUNT", descending=True)
+    .head()
+    .collect(engine=gpu_engine)
+)
+high_spenders_gpu</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f9f9" data-has-transparency="true" style="--dominant-color: #f9f9f9;" loading="lazy" decoding="async" width="842" height="472" src="../Images/e9f8d70ba6bf6c54fd07125a0cca3e0c.png" alt="Group By Aggregation Operation on GPU Engine— Image by Author" class="wp-image-188912 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1iNfYaMWY53AgrAzT6Wn0og.png 842w, https://towardsdatascience.com/wp-content/uploads/2024/09/1iNfYaMWY53AgrAzT6Wn0og-300x168.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1iNfYaMWY53AgrAzT6Wn0og-768x431.png 768w" sizes="auto, (max-width: 842px) 100vw, 842px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1iNfYaMWY53AgrAzT6Wn0og.png"/><figcaption class="wp-element-caption">Group By Aggregation Operation on GPU Engine— Image by Author</figcaption></figure>
+<p class="wp-block-paragraph"><em>345 ms</em> for an aggregation on a 52 million row dataframe. That’s actually a great result!</p>
+<p class="wp-block-paragraph">And what’s nice is that we can also rely on polars <code>SQL</code> interface to achieve similar results:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">sql_query = """
+SELECT CUST_ID, SUM(AMOUNT) as sum_amt
+FROM transactions
+GROUP BY CUST_ID
+ORDER BY sum_amt desc
+LIMIT 5
+"""
+
+%time pl.sql(sql_query).collect()
+%time pl.sql(sql_query).collect(engine=gpu_engine)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f6f6" data-has-transparency="true" style="--dominant-color: #f6f6f6;" loading="lazy" decoding="async" width="678" height="504" src="../Images/7e4d3b3f033de3e877bc1d2179aedbbd.png" alt="Group By Aggregation Operation with Polars SQL interface— Image by Author" class="wp-image-188913 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/15OUbniGzw1FflcPRhYEfkg.png 678w, https://towardsdatascience.com/wp-content/uploads/2024/09/15OUbniGzw1FflcPRhYEfkg-300x223.png 300w" sizes="auto, (max-width: 678px) 100vw, 678px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/15OUbniGzw1FflcPRhYEfkg.png"/><figcaption class="wp-element-caption">Group By Aggregation Operation with Polars SQL interface— Image by Author</figcaption></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">In conclusion, we were able to speed up our execution time in 5x (up to 10x) in aggregation operations by using the GPU capabilities of polars and it was awesome.</p>
+<p class="wp-block-paragraph">Standard <code>polars</code> already shows <a href="https://medium.com/cuenex/pandas-2-0-vs-polars-the-ultimate-battle-a378eb75d6d1">extremely good results in other benchmarks</a>, but prepping it up with GPU capabilities is totally a new game. In a nutshell:</p>
+<ul class="wp-block-list">
+<li>The fastest performance for Polars is on NVIDIA GPUs, up to 10x speed up over CPUs</li>
+<li>The Polars GPU engine enables users to process 100s of millions of rows of data in seconds</li>
+<li>Access to the Polars GPU engine requires almost zero code changes to existing Polars code</li>
+</ul>
+<p class="wp-block-paragraph">You can also check more examples and experiments by visiting the official <a href="https://github.com/rapidsai-community/showcase/blob/main/accelerated_data_processing_examples/polars_gpu_engine_demo.ipynb">repo</a>.</p>
+<p class="wp-block-paragraph">Last, but not least, thank you to NVIDIA for giving me early access to the package and being able to experiment with this new accelerated version of polars. Looking forward to new developments!</p>
+<p class="wp-block-paragraph">If you want to read / see more content related to AI and DS, subscribe my youtube Channel "<em>The Data Journey</em>":</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dadbe0" data-has-transparency="true" style="--dominant-color: #dadbe0;" loading="lazy" decoding="async" width="1400" height="323" src="../Images/62e0607190ae52e37396b76dc56fd722.png" alt="" class="wp-image-188914 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/0zBWFEtepUfMpdOYj.png 1400w, https://towardsdatascience.com/wp-content/uploads/2024/09/0zBWFEtepUfMpdOYj-300x69.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/0zBWFEtepUfMpdOYj-1024x236.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/0zBWFEtepUfMpdOYj-768x177.png 768w" sizes="auto, (max-width: 1400px) 100vw, 1400px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/0zBWFEtepUfMpdOYj.png"/></figure>
+<p class="wp-block-paragraph"><a href="https://www.youtube.com/@TheDataJourney42">https://www.youtube.com/@TheDataJourney42</a></p>
+<p class="wp-block-paragraph"><em><a href="https://www.kaggle.com/datasets/conorsully1/simulated-transactions">[The dataset used in this blog post is under licence CC0: Public Domain]</a></em></p>    
+</body>
+</html>

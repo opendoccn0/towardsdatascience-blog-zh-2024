@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Improving Retrieval Performance in RAG Pipelines with Hybrid Search</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Improving Retrieval Performance in RAG Pipelines with Hybrid Search</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/how-to-use-hybrid-search-for-better-llm-rag-retrieval-032f66810ebe">https://towardsdatascience.com/how-to-use-hybrid-search-for-better-llm-rag-retrieval-032f66810ebe</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="f3f2ed" data-has-transparency="true" style="--dominant-color: #f3f2ed;" decoding="async" width="3318" height="1866" src="../Images/262b84698b3c04fcf4f33ce66607bdbd.png" alt="Search bar with hybrid search capabilities" class="wp-image-116158 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2023/11/12n2GDf7QgHw-iH1NHXpDrQ.png 3318w, https://towardsdatascience.com/wp-content/uploads/2023/11/12n2GDf7QgHw-iH1NHXpDrQ-300x169.png 300w, https://towardsdatascience.com/wp-content/uploads/2023/11/12n2GDf7QgHw-iH1NHXpDrQ-1024x576.png 1024w, https://towardsdatascience.com/wp-content/uploads/2023/11/12n2GDf7QgHw-iH1NHXpDrQ-768x432.png 768w, https://towardsdatascience.com/wp-content/uploads/2023/11/12n2GDf7QgHw-iH1NHXpDrQ-1536x864.png 1536w, https://towardsdatascience.com/wp-content/uploads/2023/11/12n2GDf7QgHw-iH1NHXpDrQ-2048x1152.png 2048w" sizes="(max-width: 3318px) 100vw, 3318px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2023/11/12n2GDf7QgHw-iH1NHXpDrQ.png"/><figcaption class="wp-element-caption">Search bar with hybrid search capabilities</figcaption></figure>
+<p class="wp-block-paragraph">With the recent interest in <a href="https://medium.com/p/4e9bd5f6a4f2">Retrieval-Augmented Generation</a> (RAG) pipelines, developers have started discussing challenges in building RAG pipelines with production-ready performance. Just like in many aspects of life, the Pareto Principle also comes into play with RAG pipelines, where achieving the initial 80% is relatively straightforward, but attaining the remaining 20% for production readiness proves challenging.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>One commonly repeated theme is to improve the retrieval component of a RAG pipeline with hybrid search.</p></blockquote>
+<p class="wp-block-paragraph">Developers who have already gained experience building RAG pipelines have <a href="https://medium.com/towards-data-science/the-untold-side-of-rag-addressing-its-challenges-in-domain-specific-searches-808956e3ecc8">started sharing their insights</a>. One commonly repeated theme is to improve the retrieval component of a RAG pipeline with hybrid search.</p>
+<p class="wp-block-paragraph">This article introduces you to the concept of hybrid search, how it can help you improve your RAG pipeline performance by retrieving more relevant results, and when to use it.</p>
+<ul class="wp-block-list">
+<li><a href="#f7da">What is Hybrid Search</a></li>
+<li><a href="#fd67">How Does Hybrid Search Work?</a></li>
+<li><a href="#6b8c">How Can Hybrid Search Improve the Performance of Your RAG Pipeline?</a></li>
+<li><a href="#6244">When Would You Use Hybrid Search?</a></li>
+<li><a href="#dec5">Summary</a></li>
+</ul>
+<h2 class="wp-block-heading">What is Hybrid Search</h2>
+<p class="wp-block-paragraph">Hybrid search is a search technique that combines two or more search algorithms to improve the relevance of search results. Although it is not defined which algorithms are combined, hybrid search most commonly refers to the combination of traditional keyword-based search and modern vector search.</p>
+<p class="wp-block-paragraph">Traditionally, keyword-based search was the obvious choice for search engines. But with the advent of Machine Learning (ML) algorithms, vector embeddings enabled a new search technique – called vector or semantic search – that allowed us to search across data semantically. However, both search techniques have essential tradeoffs to consider:</p>
+<ul class="wp-block-list">
+<li><strong>Keyword-based search:</strong> While its exact keyword-matching capabilities are beneficial for specific terms, such as product names or industry jargon, it is sensitive to typos and synonyms, which lead it to miss important context.</li>
+<li><strong>Vector or semantic search:</strong> While its semantic search capabilities allow multi-lingual and multi-modal search based on the data’s semantic meaning and make it robust to typos, it can miss essential keywords. Additionally, it depends on the quality of the generated vector embeddings and is sensitive to out-of-domain terms.</li>
+</ul>
+<p class="wp-block-paragraph">Combining keyword-based and vector searches into a hybrid search allows you to leverage the advantages of both search techniques to improve search results’ relevance, especially for text-search use cases.</p>
+<p class="wp-block-paragraph">For example, consider the search query "How to merge two Pandas DataFrames with <code>.concat()</code>?". The keyword search would help find relevant results for the method <code>.concat()</code>. However, since the word "merge" has synonyms such as "combine", "join", and "concatenate", it would be helpful if we could leverage the context awareness of semantic search (see more details in <a href="#6244">When Would You Use Hybrid Search</a>).</p>
+<p class="wp-block-paragraph">If you are interested, you can play around with the different keyword-based, semantic, and hybrid search queries to search for movies in this live <a href="https://awesome-moviate.weaviate.io/">demo</a> (its implementation is detailed in <a href="https://towardsdatascience.com/recreating-andrej-karpathys-weekend-project-a-movie-search-engine-9b270d7a92e4">this article</a>).</p>
+<h2 class="wp-block-heading">How Does Hybrid Search Work?</h2>
+<p class="wp-block-paragraph">Hybrid search combines keyword-based and vector search techniques by fusing their search results and reranking them.</p>
+<h3 class="wp-block-heading">Keyword-based search</h3>
+<p class="wp-block-paragraph">Keyword-based search in the context of hybrid search often uses a representation called sparse embeddings, which is why it is also referred to as sparse vector search. Sparse embeddings are vectors with mostly zero values with only a few non-zero values, as shown below.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-">[0, 0, 0, 0, 0, 1, 0, 0, 0, 24, 3, 0, 0, 0, 0, ...]</code></pre>
+<p class="wp-block-paragraph">Sparse embeddings can be generated with different algorithms. The most commonly used algorithm for sparse embeddings is <a href="https://en.wikipedia.org/wiki/Okapi_BM25">BM25</a> (Best match 25), which builds upon the TF-IDF (Term Frequency-Inverse Document Frequency) approach and refines it. In simple terms, BM25 emphasizes the importance of terms based on their frequency in a document relative to their frequency across all documents.</p>
+<h3 class="wp-block-heading">Vector search</h3>
+<p class="wp-block-paragraph">Vector search is a modern search technique that has emerged with the advances in ML. Modern ML algorithms, such as <a href="https://huggingface.co/docs/transformers/index">Transformers</a>, can generate a numerical representation of data objects in various modalities (text, images, etc.) called vector embeddings.</p>
+<p class="wp-block-paragraph">These vector embeddings are usually densely packed with information and mostly comprised of non-zero values (dense vectors), as shown below. This is why vector search is also known as dense vector search.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">[0.634, 0.234, 0.867, 0.042, 0.249, 0.093, 0.029, 0.123, 0.234, ...]</code></pre>
+<p class="wp-block-paragraph">A search query is embedded into the same vector space as the data objects. Then, its vector embedding is used to calculate the closest data objects based on a specified similarity metric, such as cosine distance. The returned search results list the closest data objects ranked by their similarity to the search query.</p>
+<h3 class="wp-block-heading">Fusion of keyword-based and vector search results</h3>
+<p class="wp-block-paragraph">Both the keyword-based search and the vector search return a separate set of results, usually a list of search results sorted by their calculated relevance. These separate sets of search results must be combined.</p>
+<p class="wp-block-paragraph">There are many different strategies to combine the ranked results of two lists into one single ranking, as outlined in a paper by <a href="https://rodgerbenham.github.io/bc17-adcs.pdf">Benham and Culpepper</a> [1].</p>
+<p class="wp-block-paragraph">Generally speaking, the search results are usually first <strong>scored</strong>. These scores can be calculated based on a specified metric, such as cosine distance, or simply just the rank in the search results list.</p>
+<p class="wp-block-paragraph">Then, the calculated scores are weighted with a parameter <code>alpha</code>, which dictates each algorithm’s weighting and impacts the results’ re-ranking.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-">hybrid_score = (1 - alpha) * sparse_score + alpha * dense_score</code></pre>
+<p class="wp-block-paragraph">Usually, <code>alpha</code> takes a value between 0 and 1, with</p>
+<ul class="wp-block-list">
+<li><code>alpha = 1</code>: Pure vector search</li>
+<li><code>alpha = 0</code>: Pure keyword search</li>
+</ul>
+<p class="wp-block-paragraph">Below, you can see a minimal example of the fusion between keyword and vector search with scoring based on the rank and an <code>alpha = 0.5</code>.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f0efea" data-has-transparency="true" style="--dominant-color: #f0efea;" decoding="async" width="3318" height="1866" class="wp-image-516758 has-transparency" src="../Images/fc9a3b60fb0520bf19a3943b92c7ccd4.png" alt="Minimal example of how keyword and vector search results can be fused in hybrid search with scoring based on ranking and an alpha of 0.5 (Image by the author, inspired by Hybrid search explained)" srcset="https://towardsdatascience.com/wp-content/uploads/2023/11/1N6AXCu1Qi25AHmJI4hV7-A.png 3318w, https://towardsdatascience.com/wp-content/uploads/2023/11/1N6AXCu1Qi25AHmJI4hV7-A-300x169.png 300w, https://towardsdatascience.com/wp-content/uploads/2023/11/1N6AXCu1Qi25AHmJI4hV7-A-1024x576.png 1024w, https://towardsdatascience.com/wp-content/uploads/2023/11/1N6AXCu1Qi25AHmJI4hV7-A-768x432.png 768w, https://towardsdatascience.com/wp-content/uploads/2023/11/1N6AXCu1Qi25AHmJI4hV7-A-1536x864.png 1536w, https://towardsdatascience.com/wp-content/uploads/2023/11/1N6AXCu1Qi25AHmJI4hV7-A-2048x1152.png 2048w" sizes="(max-width: 3318px) 100vw, 3318px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2023/11/1N6AXCu1Qi25AHmJI4hV7-A.png"/><figcaption class="wp-element-caption">Minimal example of how keyword and vector search results can be fused in hybrid search with scoring based on ranking and an alpha of 0.5 (Image by the author, inspired by <a href="https://weaviate.io/blog/hybrid-search-explained">Hybrid search explained</a>)</figcaption></figure>
+<h2 class="wp-block-heading">How Can Hybrid Search Improve the Performance of Your RAG Pipeline?</h2>
+<p class="wp-block-paragraph">A <a href="https://medium.com/p/4e9bd5f6a4f2">RAG pipeline</a> has many knobs you can tune to improve its performance. One of these knobs is to improve the relevance of the retrieved context that is then fed into the LLM because if the retrieved context is not relevant for answering a given question, the LLM won’t be able to generate a relevant answer either.</p>
+<p class="wp-block-paragraph">Depending on your context type and query, you have to determine which of the three search techniques is most beneficial for your RAG application. Thus, <strong>the parameter <code>alpha</code>, which controls the weighting between keyword-based and semantic search, can be viewed as a hyperparameter that needs to be tuned.</strong></p>
+<p class="wp-block-paragraph">In a common <a href="https://medium.com/p/4e9bd5f6a4f2">RAG pipeline using LangChain</a>, you would define the retriever component by setting the used <code>vectorstore</code> component as the retriever with the <code>.as_retriever()</code> method as follows:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Define and populate vector store
+# See details here https://towardsdatascience.com/retrieval-augmented-generation-rag-from-theory-to-langchain-implementation-4e9bd5f6a4f2
+vectorstore = ...
+
+# Set vectorstore as retriever
+retriever = vectorstore.as_retriever()</code></pre>
+<p class="wp-block-paragraph">However, this method only enables semantic search. If you want to enable hybrid search in LangChain, you will need to define a specific <code>retriever</code> component with hybrid search capabilities, such as the <code>[WeaviateHybridSearchRetriever](https://python.langchain.com/docs/integrations/retrievers)</code>:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from langchain.retrievers.weaviate_hybrid_search import WeaviateHybridSearchRetriever
+
+retriever = WeaviateHybridSearchRetriever(
+    alpha = 0.5,               # defaults to 0.5, which is equal weighting between keyword and semantic search
+    client = client,           # keyword arguments to pass to the Weaviate client
+    index_name = "LangChain",  # The name of the index to use
+    text_key = "text",         # The name of the text key to use
+    attributes = [],           # The attributes to return in the results
+)</code></pre>
+<p class="wp-block-paragraph">The rest of the vanilla <a href="https://medium.com/p/4e9bd5f6a4f2">RAG pipeline</a> will stay the same.</p>
+<p class="wp-block-paragraph">This small code change allows you to experiment with different weighting between keyword-based and vector searches. Note that setting <code>alpha = 1</code> equals a fully semantic search as is the equivalent of defining the retriever from the <code>vectorstore</code> component directly (<code>retriever = vectorstore.as_retriever()</code>).</p>
+<h2 class="wp-block-heading">When Would You Use Hybrid Search (Hybrid Search Use Cases)</h2>
+<p class="wp-block-paragraph">Hybrid search is ideal for use cases where you want to enable semantic search capabilities for a more human-like search experience but also require exact phrase matching for specific terms, such as product names or serial numbers.</p>
+<p class="wp-block-paragraph">An excellent example is the platform Stack Overflow, which has recently extended its search capabilities with semantic search by using hybrid search.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://stackoverflow.blog/2023/07/31/ask-like-a-human-implementing-semantic-search-on-stack-overflow/"><strong>Ask like a human: Implementing semantic search on Stack Overflow</strong></a></p></blockquote>
+<p class="wp-block-paragraph">Initially, Stack Overflow used TF-IDF to match keywords to documents [2]. However, describing the coding problem you are trying to solve can be difficult. It may lead to different results based on the words you use to describe your problem (e.g., combining two Pandas DataFrames can be done in different methods such as merging, joining, and concatenating). Thus, a more context-aware search method, such as semantic search, would be more beneficial for these cases.</p>
+<p class="wp-block-paragraph">However, on the other hand, a common use case of Stack Overflow is to copy-paste error messages. For this case, exact keyword matching is the preferred search method. Also, you will want exact keyword-matching capabilities for method and argument names (e.g., <code>.read_csv()</code> in Pandas).</p>
+<p class="wp-block-paragraph">As you can guess, many similar real-world use cases benefit from context-aware semantic searches but still rely on exact keyword matching. These use cases can strongly benefit from implementing a hybrid search retriever component.</p>
+<h2 class="wp-block-heading">Summary</h2>
+<p class="wp-block-paragraph">This article introduced the context of hybrid search as a combination of keyword-based and vector searches. Hybrid search merges the search results of the separate search algorithms and re-ranks the search results accordingly.</p>
+<p class="wp-block-paragraph">In hybrid search, the parameter <code>alpha</code> controls the weighting between keyword-based and semantic searches. This parameter <code>alpha</code> can be viewed as a hyperparameter to tune in RAG pipelines to improve the accuracy of search results.</p>
+<p class="wp-block-paragraph">Using the Stack Overflow [2] case study, we showcased how hybrid search can be useful for use cases where semantic search can improve the search experience. However, exact keyword matching is still important when specific terms are frequent.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Enjoyed This Story?</h2>
+<p class="wp-block-paragraph"><em><a href="https://medium.com/subscribe/@iamleonie">Subscribe for free</a> to get notified when I publish a new story.</em></p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://medium.com/@iamleonie/subscribe"><strong>Get an email whenever Leonie Monigatti publishes.</strong></a></p></blockquote>
+<p class="wp-block-paragraph"><em>Find me on <a href="https://www.linkedin.com/in/804250ab/">LinkedIn</a></em>, <em><a href="https://twitter.com/helloiamleonie">Twitter</a>, and <a href="https://www.kaggle.com/iamleonie">Kaggle</a>!</em></p>
+<h2 class="wp-block-heading">Disclaimer</h2>
+<p class="wp-block-paragraph">I am a Developer Advocate at Weaviate, an open source vector database, at the time of this writing.</p>
+<h2 class="wp-block-heading">References</h2>
+<h3 class="wp-block-heading">Literature</h3>
+<p class="wp-block-paragraph">[1] Benham, R., &amp; Culpepper, J. S. (2017). <a href="https://rodgerbenham.github.io/bc17-adcs.pdf">Risk-reward trade-offs in rank fusion</a>. In <em>Proceedings of the 22nd Australasian Document Computing Symposium</em> (pp. 1–8).</p>
+<p class="wp-block-paragraph">[2] Haney, D. &amp; Gibson, D. in Stack Overflow Blog. <a href="https://stackoverflow.blog/2023/07/31/ask-like-a-human-implementing-semantic-search-on-stack-overflow/">Ask like a human: Implementing semantic search on Stack Overflow</a> (accessed Nov 24, 2023).</p>
+<h3 class="wp-block-heading">Images</h3>
+<p class="wp-block-paragraph">If not otherwise stated, all images are created by the author.</p>    
+</body>
+</html>

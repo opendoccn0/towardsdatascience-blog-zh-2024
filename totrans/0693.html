@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Introduction to Linear Programming – Part II</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Introduction to Linear Programming – Part II</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/introduction-to-linear-programming-part-ii-4fa9521ac3a7">https://towardsdatascience.com/introduction-to-linear-programming-part-ii-4fa9521ac3a7</a></blockquote><p class="wp-block-paragraph">Last year, I was approached by a friend who works in a small, family-owned steel and metal business. He wanted to know if it was possible to create something that would help him solve the problem of minimising waste when cutting steel beams. Sounds like a problem for linear programming!</p>
+<p class="wp-block-paragraph">When I started out, there was not a huge amount of beginners articles on how to use linear programming in R that made sense for somebody not that versed in math. Linear programming with R was also an area where ChatGPT did not shine in early 2023, so I found myself wishing for a guide.</p>
+<p class="wp-block-paragraph">This series is my attempt at making such a guide. Hopefully it will be of use to someone.</p>
+<p class="wp-block-paragraph">This is <strong><a href="https://medium.com/towards-data-science/optimize-production-with-r-part-i-25497d29e06e">part I</a>I</strong> of the series, if you are looking for a introduction to linear programming in R, have a look at <strong>part I.</strong></p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">But I don’t get the math..!?</h2>
+<p class="wp-block-paragraph">If you read the theory behind linear programming, or linear optimisation, you end up with a lot of math. This can be off-putting if you don’t have a math background (I don’t). For me, it’s mostly because I never took enough math classes to understand a lot of the symbols. Initially, this made understanding the tutorials surrounding linear programming harder than it should have been. However, you don’t need to understand the math behind the theory to apply the principles of code in this article.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="262b30" data-has-transparency="true" style="--dominant-color: #262b30;" decoding="async" width="1293" height="902" src="../Images/4522f956fb467425e24a03bf26c353de.png" alt="Part of the code (Author's own image)" class="wp-image-133372 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1SeXnH92o14PLVZE1DotDNg.png 1293w, https://towardsdatascience.com/wp-content/uploads/2024/07/1SeXnH92o14PLVZE1DotDNg-300x209.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1SeXnH92o14PLVZE1DotDNg-1024x714.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1SeXnH92o14PLVZE1DotDNg-768x536.png 768w" sizes="(max-width: 1293px) 100vw, 1293px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1SeXnH92o14PLVZE1DotDNg.png"/><figcaption class="wp-element-caption">Part of the code (Author’s own image)</figcaption></figure>
+<h2 class="wp-block-heading">Defining the problem</h2>
+<p class="wp-block-paragraph">For the rest of the article, I will have two subsections for each part; one where I try to explain the mathematical expressions, and how it relates to the code. The other will focus only on the code.</p>
+<p class="wp-block-paragraph">Hopefully, this will help – and if you only want the code, skip the math sections.</p>
+<p class="wp-block-paragraph">In this case, my friend was responsible for production planning, and had noticed that there was often a lot of waste after cuts. Planning production manually was time consuming, and together we came up with some problem definitions:</p>
+<ul class="wp-block-list">
+<li>Each work item in the production plan must be cut exactly once (to avoid having to weld together smaller cuts)</li>
+<li>The sum of lengths to be cut must not exceed the length available in the inventory</li>
+<li>Selected beams must match the dimension in the work order</li>
+<li>Selected beams must match the surface treatment in the work order</li>
+</ul>
+<p class="wp-block-paragraph">For the purpose of the article, I will simply some of the data structures, and provide mock code at the end so that you can create the model. The work items were kept in a data frame called <code>workTable</code>, and similarly the inventory was kept in a data frame called <code>inventoryTable</code>.</p>
+<p class="wp-block-paragraph">Some additional helper variables were defined to make the code a bit clearer, such as <code>numberOfWorkItems</code> and <code>numberOfInventoryItems</code>. Another useful variable is called the Big M number. This is a technique enabling logical conditions into MILP models. Choosing the Big M was done by the following code:</p>
+<p class="wp-block-paragraph"><code>bigMNumber &lt;- sum(workTable$Length)</code></p>
+<p class="wp-block-paragraph">The role of the Big M will be more clear once we get to the code, but we use it in this model to "activate" a steel beam, so that the model knows when to take a new inventory item.</p>
+<h2 class="wp-block-heading">The parameters (math)</h2>
+<p class="wp-block-paragraph">The parameters of the model are as follows (again, an image as Medium isn’t very good at formatting mathematical expressions):</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f4" data-has-transparency="true" style="--dominant-color: #f4f4f4;" decoding="async" width="490" height="325" class="wp-image-531146 has-transparency" src="../Images/f68215272b01242c736d9162fc6fc46b.png" alt="Model parameters (Author's own image)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1KHseNwJ9_cUldpdVU_VAOg-1.png 490w, https://towardsdatascience.com/wp-content/uploads/2024/07/1KHseNwJ9_cUldpdVU_VAOg-1-300x199.png 300w" sizes="(max-width: 490px) 100vw, 490px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1KHseNwJ9_cUldpdVU_VAOg-1.png"/><figcaption class="wp-element-caption">Model parameters (Author’s own image)</figcaption></figure>
+<h2 class="wp-block-heading">The decision variables (math)</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="f0f0f1" data-has-transparency="true" style="--dominant-color: #f0f0f1;" loading="lazy" decoding="async" width="657" height="194" class="wp-image-531147 has-transparency" src="../Images/72725ce9ea9c731c44bcba180a304c62.png" alt="Model decision variables (Author's own image)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1jBXiw46Rl_oZ3-Z1iJGeFQ-1.png 657w, https://towardsdatascience.com/wp-content/uploads/2024/07/1jBXiw46Rl_oZ3-Z1iJGeFQ-1-300x89.png 300w" sizes="auto, (max-width: 657px) 100vw, 657px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1jBXiw46Rl_oZ3-Z1iJGeFQ-1.png"/><figcaption class="wp-element-caption">Model decision variables (Author’s own image)</figcaption></figure>
+<h2 class="wp-block-heading">The constraints (math)</h2>
+<p class="wp-block-paragraph">And the constraints can be expressed as follows:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="false" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="399" height="144" class="wp-image-531148 not-transparent" src="../Images/5f3a3ee6bd0f0540cb10272394f23f3d.png" alt="Model constraints (Author's own image)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1qlZxIV0kxPOoQ1X98joZsQ-1.png 399w, https://towardsdatascience.com/wp-content/uploads/2024/07/1qlZxIV0kxPOoQ1X98joZsQ-1-300x108.png 300w" sizes="auto, (max-width: 399px) 100vw, 399px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1qlZxIV0kxPOoQ1X98joZsQ-1.png"/><figcaption class="wp-element-caption">Model constraints (Author’s own image)</figcaption></figure>
+<h2 class="wp-block-heading">The parameters (code)</h2>
+<p class="wp-block-paragraph">Above, we defined the problem formulation with math. Now, let’s do it with code. Below is a simplified version of the data I used, including mock work and inventory.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r"># Create mock data
+inventoryTable &lt;- data.frame(
+    ID =  sapply(1:10, function(x) paste(sample(0:9, 5, replace = TRUE), collapse = "")),
+    Dimension = c(rep("HUP 120x120x5", 5), rep("HUP 150x150x5", 5)),
+    Length = c(1000, 2000, 3000, 4000, 5000, 1000, 2000, 3000, 4000, 5000),
+    Surface = c(rep("Black", 5), rep("Primed", 5))
+)
+
+workTable &lt;- data.frame(
+    JobName = c("Job 1", "Job 2", "Job 3", "Job 4", "Job 5"),
+    Dimension = c("HUP 120x120x5", "HUP 120x120x5", "HUP 150x150x5", "HUP 150x150x5", "HUP 150x150x5"),
+    Surface = c("Black", "Black", "Primed", "Primed", "Primed"),
+    Length = c(500, 1000, 1500, 750, 2000)
+)</code></pre>
+<p class="wp-block-paragraph">The code above creates an inventory table with 10 beams of varying length, while the work table contains five jobs that we need to plan.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r"># Define model parameters
+numberOfWorkItems &lt;- nrow(workTable)
+numberOfInventoryItems &lt;- nrow(inventoryTable)
+bigMNumber &lt;- sum(as.numeric(workTable$Length)) * 1.1</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">Decision variables (code)</code></pre>
+<p class="wp-block-paragraph">Next, we start defining the model with our decision variables and the constraints, as well as the objective function. The entire code for the model will be available at the end of the article, below is the code step by step:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r">library(ompr)
+# Define the model 
+
+MIPModel() |&gt;
+    # Add binary decision variable modeling which work item 
+    # is cut from which inventory item
+    add_variable(cutSteel[work, inventory],
+        work = 1:numberOfWorkItems,
+        inventory = 1:numberOfInventoryItems,
+        type = "binary"
+    ) |&gt;
+    # Add binary decision variable: Take new item from inventory?
+    add_variable(takeItem[inventory],
+        inventory = 1:numberOfInventoryItems,
+        type = "binary"
+    ) |&gt;
+    # Add binary variable: 
+    # Does the type of work item and inventory item match?
+    add_variable(typeMatch[work, inventory],
+        work = 1:numberOfWorkItems,
+        inventory = 1:numberOfInventoryItems,
+        type = "binary"
+    ) |&gt;
+    # Add binary variable: 
+    # Does the surface of work item and inventory item match?
+    add_variable(surfaceMatch[work, inventory],
+        work = 1:numberOfWorkItems,
+        inventory = 1:numberOfInventoryItems,
+        type = "binary"
+    )</code></pre>
+<p class="wp-block-paragraph">Our first decision variable models which work item is cut from which inventory item. The indices <em>work</em> represent the work items to be cut, and <em>inventory</em> the available beams to cut from. The decision variable is binary, which means that <em>cutSteel[1,1] = 1</em> if work item 1 is cut from inventory item 1. This variable allows us to track which work item is assigned to which inventory item, and will be cruicial later on.</p>
+<p class="wp-block-paragraph">The second variable keeps track of whether or not we need to take another beam from the inventory. It is a one-dimensional, and the index is only <em>inventory.</em></p>
+<p class="wp-block-paragraph">The third and fourth decision variables are there to check if the dimension and surface treatment of the selected work item matches that of the selected inventory item.</p>
+<h2 class="wp-block-heading">Constraints (code)</h2>
+<p class="wp-block-paragraph">In total, we have six constraints:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r"># Constraint 1: Each item in workTable must be cut exactly once
+    add_constraint(
+        sum_over(cutSteel[work, inventory],
+            inventory = 1:numberOfInventoryItems
+        ) == 1,
+        work = 1:numberOfWorkItems
+    ) |&gt;
+    # Constraint 2: The sum of each item used to cut from needs to be equal to or smaller than the work item #nolint
+    add_constraint(
+        sum_over(cutSteel[work, inventory] * workTable$Length[work],
+            work = 1:numberOfWorkItems
+        ) &lt;= inventoryTable$Length[inventory],
+        inventory = 1:numberOfInventoryItems
+    ) |&gt;
+    # Constraint 3: bigMNumber constraint to activate takeItem whenever a length is cut #nolint
+    add_constraint(
+        sum_over(cutSteel[work, inventory],
+            work = 1:numberOfWorkItems
+        ) &lt;= bigMNumber * takeItem[inventory],
+        inventory = 1:numberOfInventoryItems
+    ) |&gt;
+    # Constraint 4: typeMatch can only be 1 if types match
+    add_constraint(
+        typeMatch[work, inventory] == (workTable$Dimension[work] == inventoryTable$Dimension[inventory]), # nolint
+        work = 1:numberOfWorkItems, inventory = 1:numberOfInventoryItems
+    ) |&gt;
+    # Constraint 5: surfaceMatch can only be 1 if surfaces match
+    add_constraint(
+        surfaceMatch[work, inventory] == (workTable$Surface[work] == inventoryTable$Surface[inventory]), # nolint
+        work = 1:numberOfWorkItems, inventory = 1:numberOfInventoryItems
+    ) |&gt;
+    # Constraint 6: cutSteel can only be 1 if typeMatch and surfaceMatch are 1 #nolint
+    add_constraint(
+        cutSteel[work, inventory] &lt;= typeMatch[work, inventory],
+        work = 1:numberOfWorkItems, inventory = 1:numberOfInventoryItems
+    ) |&gt;
+    add_constraint(
+        cutSteel[work, inventory] &lt;= surfaceMatch[work, inventory],
+        work = 1:numberOfWorkItems, inventory = 1:numberOfInventoryItems
+    )</code></pre>
+<p class="wp-block-paragraph">The first constraint expresses that each item must be cut from a single piece. I.e., if we have an order for a 4000mm beam, this needs to come from a single beam in the inventory (this was a customer requirement, since they did not want to cut it and then weld it together).</p>
+<p class="wp-block-paragraph"><strong>Important:</strong> Note the difference in the placement of the definition of the indices <em>inventory</em> and <em>work.</em> In the decision variables, we defined both inside the same parenthesis, but where we define <em>inventory</em> inside the <code>sum_over()</code> function, while <em>work</em> is defined outside. Why? It matters because <em>inventory</em> is used as a summation index, that is to say sum over all items in <em>inventory. Work</em> however, is used to specify the applicability of the constraint, meaning that the constraint must hold true for all items in <em>work.</em> If you mess up the placement of the definitions, you will spend time debugging and tearing out your hair (or so I’ve heard…).</p>
+<p class="wp-block-paragraph">The second constraint is fairly obvious, and is used to ensure that the selected item in <em>inventory</em> is long enough (hence the <code>&lt;= inventoryTable$Length[inventory]</code>). Note that since this constraint applies to all items in <em>inventory</em>, that is the index that is defined outside the <code>sum_over()</code> function.</p>
+<p class="wp-block-paragraph">Our third constraint involves the "Big M" mentioned early in the article. This constraint ensures that if a particular item in <em>inventory</em> is used, that item is ‘taken’ or ‘activated’. The role of the "Big M" number is to have a constant that effectively turns on or off a condition. This is a technique enabling logical conditions into MILP models. The way it works is that as long as <code>takeItem[inventory]</code> is 0, the right-hand side is 0, and therefore the sum of <code>cutSteel</code> for that item must be 0 (i.e., it is not activated). When <code>takeItem[inventory]</code> is 1, the right-hand side becomes <code>bigNumber</code> which is sufficiently big so that sum of <code>cutSteel</code> for that item is practically unbounded. This allows for the constraint to act as a logical on/off switch.</p>
+<p class="wp-block-paragraph">The fourth, fifth and sixth constraints serve the same purpose – making sure that there is a match between the dimension and surface treatment for the item in the work queue, and the selected beam from the inventory. On the surface of it, the sixth constraint might seem unnecessary, but in reality it acts as a logical AND condition.</p>
+<h2 class="wp-block-heading">The objective function (math)</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f4" data-has-transparency="false" style="--dominant-color: #f4f4f4;" loading="lazy" decoding="async" width="485" height="66" class="wp-image-531149 not-transparent" src="../Images/ca6002b52b71dbd7698f588c0c6941ef.png" alt="The problem formulation by way of a mathematical expression (Author's own image)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1zX9pv7Qwv3_nEKckk1edsQ-1.png 485w, https://towardsdatascience.com/wp-content/uploads/2024/07/1zX9pv7Qwv3_nEKckk1edsQ-1-300x41.png 300w" sizes="auto, (max-width: 485px) 100vw, 485px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1zX9pv7Qwv3_nEKckk1edsQ-1.png"/><figcaption class="wp-element-caption">The problem formulation by way of a mathematical expression (Author’s own image)</figcaption></figure>
+<p class="wp-block-paragraph">The problem formulation has two parts, so let’s go through them one by one:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f2" data-has-transparency="true" style="--dominant-color: #f2f2f2;" loading="lazy" decoding="async" width="130" height="64" class="wp-image-531150 has-transparency" src="../Images/f697a6cd5a8f255259eac3ec3ea27583.png" alt="Part I of the problem formulation (Author's own image)" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1GMX1bfWeCTqI6ueeOQJG4Q-1.png"/><figcaption class="wp-element-caption">Part I of the problem formulation (Author’s own image)</figcaption></figure>
+<p class="wp-block-paragraph">In short, this means calculate the total length of all the inventory items that are used. We’ll go through it step by step, but let’s start with an example.</p>
+<p class="wp-block-paragraph">Say that we have three beams that need to be cut, of lengths 1000mm, 1500mm and 2000mm (this is our production plan, or <em>W).</em> We have beams that are of length 3000mm, 4000mm and 2000mm (this is our inventory, or <em>I).</em> This rather simple example (not taking into account dimensions, surface treatment or the size of the actual cut) is easy to solve, and we can see that the optimal solution would be to use the 3000mm beam to cut the beams that are 1000mm and 2000mm, and the 1500mm order can be fulfilled by the beam that is 2000mm.</p>
+<p class="wp-block-paragraph">We start by translating some of the symbols that might be unfamiliar:</p>
+<ul class="wp-block-list">
+<li>The large strange looking E, means "Sum"</li>
+<li>Below the sum symbol, there are three symbols, <em>i,</em> ∈ and <em>I.</em> ∈ indicates a set membership, and can be interpreted as "is an element of". The small <em>i</em> means an item (a beam) and the <em>I</em> represents the set of inventory items.</li>
+<li><em>takeItem</em> is a binary decision variable, and if an item (<em>i)</em> is taken out of the inventory to be used to cut a work item, it is equal to 1, otherwise it is 0.</li>
+<li>The lowercase <em>l</em> means lenght, and the subscript lowercase <em>i</em> means the lenght of item <em>i.</em> In the example above, this would for instance be 2000mm for one of the beams that was taken out of the inventory.</li>
+</ul>
+<p class="wp-block-paragraph">All in all, this part of the formula can be interpreted as:</p>
+<p class="wp-block-paragraph">Calculate the total length of all the inventory items that are used. In our example above, if the inventory beams are denoted A (3000mm), B (4000mm) and C (2000mm), we would use A and C, which means that the result of the summation would be 6000mm (4000 x 1 + 2000 x1).</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="true" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="191" height="66" class="wp-image-531152 has-transparency" src="../Images/5d620e48ed5af2fcdb4c3193e65fed86.png" alt="Part II of the problem formulation (Author's own image)" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1S1U79jtoInMgzaQoL-74PQ-1.png"/><figcaption class="wp-element-caption">Part II of the problem formulation (Author’s own image)</figcaption></figure>
+<p class="wp-block-paragraph">The second part of the problem formulation is similar to the first. It calculates the total length of all the beams that are actually cut. The binary decision variable <em>cutSteel</em> dictates if the length of of the item is included or not.</p>
+<p class="wp-block-paragraph">Bringing it together, the two parts first calculate the total length of the beams used from the inventory, and then subtract the length of steel cut. We are then left with some material, and we want to minimise this amount.</p>
+<h2 class="wp-block-heading">The objective function (code)</h2>
+<pre class="wp-block-prismatic-blocks"><code class="language-r"># Set objective function to minimize scrap / waste
+    set_objective(
+        sum_over(
+            takeItem[inventory] * inventoryTable$Length[inventory],
+            inventory = 1:numberOfInventoryItems
+        )
+        - sum_over(cutSteel[work, inventory] * workTable$Length[work],
+                work = 1:numberOfWorkItems,
+                inventory = 1:numberOfInventoryItems
+            ),
+        sense = "min"
+    )</code></pre>
+<p class="wp-block-paragraph">If you read the math-part of the objective function, the code will be familiar. If not, the code above has two summations:</p>
+<p class="wp-block-paragraph">First, it summarises the total length of the beams used from the inventory. For each item in the inventory where <code>takeInventory</code> equals 1 (i.e. the item is used), we multiply it with it’s length. So if a beam that is 3000mm long is taken, we get <code>1 * 3000 = 3000</code>. The index <code>1:numberOfInventoryItems</code> indicates that this should be done for all items in the <code>inventoryTable</code>. For items that are not taken, again using a 3000mm beam, the formula would be <code>0 * 3000 = 0</code>.</p>
+<p class="wp-block-paragraph">The second part does the same, but this time for the decision variable <code>cutSteel</code>. This variable indicates which beam in the production plan is cut from which inventory item. Since it too is binary, if beam 1 from the production plan is cut from beam 4 in the inventory <code>cutSteel[1,4]</code>, the formula would (if beam 1in the production is 4000mm) <code>1 * 4000 = 4000</code>. Note that while we define both the <code>work</code> and <code>inventory</code> indices, it is the item in the production plan whos length we are interested in.</p>
+<p class="wp-block-paragraph">We then subtract the second from the first, and we are left with the excess material from the selected beams. The parameter <code>sense = "min"</code> indicates the direction of the optimalisation. In other words, we want to minimize the amount of leftover material.</p>
+<p class="wp-block-paragraph">Given two configurations that both meet the constraints:</p>
+<p class="wp-block-paragraph"><strong>Option 1</strong>: Cut beams of 1000mm (A), 2000mm (B) and 4000mm (C) from an inventory of beams that are 1000mm (1), 20000mm (2), 3000mm (3), 5000mm (4) and 6000mm (5). We cut A from 1, B from 2 and C from 5. This gives us the total sum of length of items selected (the first part of the objective function): <code>1000 + 2000 + 6000 = 9000</code>. The total sum of cut material (the second part of the objective function) is <code>1000+2000+4000 = 7000</code>. The sum of both will then be <code>9000 - 7000 = 2000</code>.</p>
+<p class="wp-block-paragraph"><strong>Option 2</strong>: Cut beams of 1000mm (A), 2000mm (B) and 4000mm © from an inventory of beams that are 1000mm (1), 20000mm (2), 3000mm (3), 5000mm (4) and 6000mm (5). We cut A from 1, B from 2 and C from 4. This gives us the total sum of length of items selected (the first part of the objective function): <code>1000 + 2000 + 5000 = 8000</code>. The total sum of cut material (the second part of the objective function) is <code>1000+2000+4000 = 7000</code>. The sum of both will then be <code>9000 - 7000 = 1000</code>.</p>
+<p class="wp-block-paragraph">Given that we want to minimise the leftover material, our optimalisation engine would select option 2 as the best.</p>
+<h2 class="wp-block-heading">Solving the model (code only)</h2>
+<p class="wp-block-paragraph">Once we have our model, we can pass it on to a solver. As mentioned in the first part, there are various commercial solvers available, but for this we will still use the freely available "glpk" solver. Given a model called <code>model</code>, the following gets us the result and the solution:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r"># Solve the model 
+result &lt;- solve_model(model, with_ROI(solver = "glpk"))
+
+# Get the solution 
+solution &lt;- get_solution(result, cutSteel[work, inventory])
+</code></pre>
+<p class="wp-block-paragraph">The resulting data.frame from <code>get_solution()</code> can be a bit confusing to read, since it can become quite large. We define the <code>cutSteel</code> variable as a matrix, so the resulting data.frame from a matrix of <code>workTable</code> (5 rows) and <code>inventoryTable</code> (10 rows) will be 50 rows. For each item in <code>workTable</code>, the engine checks if it should be cut from any of the 10 items in the inventory. Since we are interested in which items got cut from which inventory items, we can filter the ones that were not used by adding the following code:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r"># Solve the model
+result &lt;- solve_model(model, with_ROI(solver = "glpk"))
+
+# Get the solution
+solution &lt;- get_solution(result, cutSteel[work, inventory])  |&gt; 
+    filter(value &gt; 0)
+</code></pre>
+<p class="wp-block-paragraph">This gets us the following 5 row data.frame:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r">variable work inventory value
+1 cutSteel    1         2     1
+2 cutSteel    2         2     1
+3 cutSteel    3        10     1
+4 cutSteel    4        10     1
+5 cutSteel    5        10     1</code></pre>
+<p class="wp-block-paragraph">This is still somewhat clunky to read for a human, and we’ll clean it up momentarily. However, it can be read as follows:</p>
+<ul class="wp-block-list">
+<li>Work items 1 and 2 were cut from inventory item 2</li>
+<li>Work items 3, 4 and 5 were cut from inventory item 10</li>
+</ul>
+<p class="wp-block-paragraph">To create a somewhat nicer looking production plan that adds some useful information, we can do the following:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r"># Get the solution
+solution &lt;- get_solution(result, cutSteel[work, inventory])  |&gt; 
+    filter(value &gt; 0)  |&gt; 
+    mutate(cutLength = workTable$Length[work])</code></pre>
+<p class="wp-block-paragraph">First we add a variable called <code>cutLength</code> to the solution, so that we know how much was cut.</p>
+<p class="wp-block-paragraph">Next, we add back in some of the information from <code>workTable</code> and <code>inventoryTable</code> using <code>dplyr</code> functions <code>mutate()</code> and <code>select()</code> :</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r">productionPlan &lt;- solution |&gt;
+    select(-c(variable, value)) |&gt;
+    arrange(work) |&gt;
+    mutate(
+        JobName = workTable$JobName[work],
+        Dimension = workTable$Dimension[work],
+        Surface = workTable$Surface[work],
+        Length = workTable$Length[work],
+        InventoryID = inventoryTable$ID[inventory],
+        `Start length` = inventoryTable$Length[inventory],
+        `Cut length` = cutLength,
+        `Leftover` = inventoryTable$Length[inventory] - cutLength,
+    ) |&gt;
+    select(-c(work, inventory, cutLength))</code></pre>
+<p class="wp-block-paragraph">This gives us the following:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-r">JobName     Dimension Surface Length InventoryID Start length Cut length Leftover
+1   Job 1 HUP 120x120x5   Black    500       84508         2000        500     1500
+2   Job 2 HUP 120x120x5   Black   1000       84508         2000       1000     1000
+3   Job 3 HUP 150x150x5  Primed   1500       48222         5000       1500     3500
+4   Job 4 HUP 150x150x5  Primed    750       48222         5000        750     4250
+5   Job 5 HUP 150x150x5  Primed   2000       48222         5000       2000     3000</code></pre>
+<p class="wp-block-paragraph">We can now check which job needs to be cut from which item (note that the inventoryID is randomly generated, so if you use the code supplied to genererate, the IDs will differ but the selected material is the same). What other information you want to supply is up to you, in this case I have given some examples. For instance, the production plan supplies information about how much length was available at the start, how much is cut, and how much was left after the cut. Notice that for beams that are cut multiple times, the "leftover" changes with each cut.</p>
+<p class="wp-block-paragraph">When adding back information like this, you use the same matrices that you have supplied in the model. This allows us to get the name of each job using the <code>[work]</code> and <code>[inventory]</code> indices respectively.</p>
+<h2 class="wp-block-heading">Summary</h2>
+<p class="wp-block-paragraph">Part II of the series was intended to give a more detailed introduction to linear programming, using a real life example. I’ve touched upon the math used, but as I said initially, you don’t really need to understand or be able to read the math to code the solution.</p>
+<p class="wp-block-paragraph">That being said, if you plan on spending some time doing linear programming, I would recommend brushing up on it, at least enough to learn to read the formulas, as a lot of the theory and documentation will reference it.</p>
+<p class="wp-block-paragraph">The code used in this article was written as part of the project (with some adaptations to the article), but was used in a Shiny app. The app is a lot more complicated though, since it also deals with real life problems such as planning jobs, reservering material, releasing planned material back into the inventory, placement etc. Should there be enough interest, I might write up an article about the experience, but we will see.</p>
+<p class="wp-block-paragraph">Hopefully, this has been an interesting second installment. If you have any questions or comments, feel free to reach out.</p>
+<p class="wp-block-paragraph">As promised, the entire code can be found on my <a href="https://github.com/rlohne/linear_programming_medium/tree/main">GitHub</a>.</p>    
+</body>
+</html>

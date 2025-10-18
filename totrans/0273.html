@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Creating Dynamic Pivots on Snowflake Tables with dbt</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Creating Dynamic Pivots on Snowflake Tables with dbt</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/creating-dynamic-pivots-on-snowflake-tables-with-dbt-9f61457b0adf">https://towardsdatascience.com/creating-dynamic-pivots-on-snowflake-tables-with-dbt-9f61457b0adf</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="676767" data-has-transparency="false" style="--dominant-color: #676767;" decoding="async" width="2560" height="1920" src="../Images/af864ac6da877a60b76ae47cfa6a4fc7.png" alt="Photo by Possessed Photography on Unsplash" class="wp-image-181904 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/0ja-v9pKPLp9A80Wl-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/11/0ja-v9pKPLp9A80Wl-300x225.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/0ja-v9pKPLp9A80Wl-1024x768.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/0ja-v9pKPLp9A80Wl-768x576.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/0ja-v9pKPLp9A80Wl-1536x1152.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/0ja-v9pKPLp9A80Wl-2048x1536.jpg 2048w" sizes="(max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/0ja-v9pKPLp9A80Wl-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@possessedphotography?utm_source=medium&amp;utm_medium=referral">Possessed Photography</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<h2 class="wp-block-heading">What are Pivoted Tables?</h2>
+<p class="wp-block-paragraph">When dealing with tabular data, you often will have that data laid out in a format that best suits day-to-day operations. For example, rows that represent purchase transactions for different customers.</p>
+<p class="wp-block-paragraph">A pivot table allows you to rotate rows into columns, creating a more organized and digestible format for large datasets. You can also aggregate data, such as calculating sums, averages, or counts, and display these results as unique columns for each summarized category.</p>
+<p class="wp-block-paragraph">Let’s take a look at a visual that will help describe it. Here, we’re grouping by the user value, then taking the sum of the count of each transaction and creating a unique column for each product.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="true" style="--dominant-color: #f7f7f7;" decoding="async" width="496" height="419" src="../Images/857d2b95239dd27b7807c432949c475e.png" alt="Image by Author" class="wp-image-185295 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/0djx-5X-8MVfPJCBu.png 496w, https://towardsdatascience.com/wp-content/uploads/2024/11/0djx-5X-8MVfPJCBu-300x253.png 300w" sizes="(max-width: 496px) 100vw, 496px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/0djx-5X-8MVfPJCBu.png"/><figcaption class="wp-element-caption">Image by Author</figcaption></figure>
+<h2 class="wp-block-heading">The Manual Approach</h2>
+<p class="wp-block-paragraph">Most of us will approach this by writing SQL with case statements for each category. While this works for simple cases, if you have a more dynamic set of values that you need to include in the case statement, maintaining this can be a nightmare, leading to troubles with data analysis where you have incomplete data.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT
+ User,
+ SUM(CASE WHEN Product = 'Apple' THEN Count ELSE 0 END) AS Apple,
+ SUM(CASE WHEN Product = 'Orange' THEN Count ELSE 0 END) AS Orange,
+ SUM(CASE WHEN Product = 'Cherry' THEN Count ELSE 0 END) AS Cherry
+FROM
+ your_table_name
+GROUP BY
+ User;</code></pre>
+<p class="wp-block-paragraph">I’ve tried solving this problem using raw SQL and creating a stored procedure that handles this. However, I could never solve this until I ran across dbt and leveraged some of its more advanced capabilities.</p>
+<h2 class="wp-block-heading">What is dbt?</h2>
+<p class="wp-block-paragraph">dbt is an incredibly popular tool in the data community today. If you search the internet for terms like <a href="https://www.fivetran.com/blog/what-is-the-modern-data-stack">Modern Data Stack</a> in almost every image or article, you’ll see a reference to dbt. It’s everywhere; you must learn it if you’re a data practitioner.</p>
+<p class="wp-block-paragraph">dbt stands for Data Build Tool, and according to their <a href="https://www.getdbt.com/product/what-is-dbt">website</a>, they describe it as:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><em>dbt™ is a SQL-first transformation workflow that lets teams quickly and collaboratively deploy analytics code following software engineering best practices like modularity, portability, CI/CD, and documentation. Anyone on the data team can safely contribute to production-grade data pipelines.</em></p></blockquote>
+<p class="wp-block-paragraph">By leveraging dbt, you can create dynamic pivots! Let’s take a look.</p>
+<h2 class="wp-block-heading">Dynamic Pivot Tables with dbt</h2>
+<p class="wp-block-paragraph">As you become more proficient in DBT, you will probably run across the concepts of <a href="https://docs.getdbt.com/docs/build/jinja-macros">Jina and Macros</a>. Utilizing Jinja is a templating language used throughout the Python ecosystem. dbt supports using Jinja to create scripts that, when compiled, output standard SQL code for your database’s or warehouse’s interpretation. You might recognize it from its syntax utilizing curly braces { }. Jinja allows us to provide logic-based interaction with our code creation to build these dynamic queries.</p>
+<p class="wp-block-paragraph">If we listed off the steps to build that query above dynamically, it might look like this:</p>
+<ol class="wp-block-list">
+<li>Get a list of all unique products</li>
+<li>Clean up any product names that violate column naming conventions (spaces, special characters, numbers, etc.)</li>
+<li>Create a loop that goes through the list and builds a CASE statement for each</li>
+</ol>
+<p class="wp-block-paragraph">Let’s see how we do that in dbt.</p>
+<p class="wp-block-paragraph">First, let’s get the list of all products – we will wrap this as a Jinja function, which won’t end up being in the final SQL code but will be executed when dbt compiles the SQL file.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f0f2" data-has-transparency="false" style="--dominant-color: #f2f0f2;" loading="lazy" decoding="async" width="400" height="121" src="../Images/6461c5b5b063dcb929034c28ebb24824.png" alt="Image by Author" class="wp-image-185296 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/05BmvBuYI56Stg_N1.png 400w, https://towardsdatascience.com/wp-content/uploads/2024/11/05BmvBuYI56Stg_N1-300x91.png 300w" sizes="auto, (max-width: 400px) 100vw, 400px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/05BmvBuYI56Stg_N1.png"/><figcaption class="wp-element-caption">Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">That’s a very simple select statement to get all distinct product names. However, you can put any SQL select logic in that query you need. Note that the function’s name is in the first line after the keyword set.</p>
+<p class="wp-block-paragraph">Next, we need to run that query and convert the results into a list we can loop or iterate over later. The first line will execute the query we just defined, and the following code will convert it into a list of values. The else statement is needed for this to run successfully, where you need to generate an empty list if, for some reason, the query returns no results.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f5f6" data-has-transparency="false" style="--dominant-color: #f6f5f6;" loading="lazy" decoding="async" width="500" height="185" src="../Images/a168e7c1c79ff182d35704b2a9bed2f2.png" alt="Image by Author" class="wp-image-185297 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/00OwqGmKR3NGcujqx.png 500w, https://towardsdatascience.com/wp-content/uploads/2024/11/00OwqGmKR3NGcujqx-300x111.png 300w" sizes="auto, (max-width: 500px) 100vw, 500px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/00OwqGmKR3NGcujqx.png"/><figcaption class="wp-element-caption">Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">We must build our logic to loop over the list and dynamically create our CASE statement. Notice that we have a normal query that starts with the first two lines, and then we see additional Jinja syntax inserted that will create our dynamic SQL. There are two additional tricks in here:</p>
+<ul class="wp-block-list">
+<li>Replacing invalid characters with underscores – such as spaces and hyphens. You can add as many as you’d like to the replacement list by simply piping them together.</li>
+<li>Lowering the text for consistency as well.</li>
+<li>And the "loop.last" conditional will insert a comma after all of the CASE lines except the last one.</li>
+</ul>
+<figure class="wp-block-image size-large"><img data-dominant-color="faf9fb" data-has-transparency="false" style="--dominant-color: #faf9fb;" loading="lazy" decoding="async" width="700" height="410" src="../Images/4d20dce371179611a431379faf94a249.png" alt="Image by Author" class="wp-image-185298 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/0dTb0-FAGsEgJYMQo.png 700w, https://towardsdatascience.com/wp-content/uploads/2024/11/0dTb0-FAGsEgJYMQo-300x176.png 300w" sizes="auto, (max-width: 700px) 100vw, 700px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/0dTb0-FAGsEgJYMQo.png"/><figcaption class="wp-element-caption">Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">When you compile all of the above code, you get the following perfect SQL syntax</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">select
+user,
+ count(case when product = 'Apple' then 1 end) as apple, 
+ count(case when product = 'Orange' then 1 end) as orange
+from pivot_example
+group by user</code></pre>
+<p class="wp-block-paragraph">The output is a perfectly formed pivot of the original data.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f6f8" data-has-transparency="true" style="--dominant-color: #f5f6f8;" loading="lazy" decoding="async" width="1484" height="430" src="../Images/d510ec153751a2e1ddec79fe31c4a099.png" alt="Image by Author" class="wp-image-185299 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/0-zXwgQJO4UL-bmMD.png 1484w, https://towardsdatascience.com/wp-content/uploads/2024/11/0-zXwgQJO4UL-bmMD-300x87.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/0-zXwgQJO4UL-bmMD-1024x297.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/0-zXwgQJO4UL-bmMD-768x223.png 768w" sizes="auto, (max-width: 1484px) 100vw, 1484px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/0-zXwgQJO4UL-bmMD.png"/><figcaption class="wp-element-caption">Image by Author</figcaption></figure>
+<h2 class="wp-block-heading">Updates to the Categorical Values</h2>
+<p class="wp-block-paragraph">As the article suggests, we want to make these dynamic. Let’s try this by inserting two new rows with two new products. Notice that the second product has invalid spaces in its name, which cannot be used as a column name. The replace commands will take care of that for us.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">INSERT INTO pivot_example (user, product, count) VALUES
+('C', 'Cherry', 1),
+('C', 'Lemon and Lime', 1);</code></pre>
+<p class="wp-block-paragraph">Next, we need to build the view again in dbt, and the pivot code will be updated in the data warehouse. Notice we have our two new products automatically added!</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f4f6" data-has-transparency="true" style="--dominant-color: #f3f4f6;" loading="lazy" decoding="async" width="1468" height="394" src="../Images/34e44edf6a39cda6c65c72c8d097dc1a.png" alt="Image by Author" class="wp-image-185300 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/0lQqGzJPhHjAWJkVS.png 1468w, https://towardsdatascience.com/wp-content/uploads/2024/11/0lQqGzJPhHjAWJkVS-300x81.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/0lQqGzJPhHjAWJkVS-1024x275.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/0lQqGzJPhHjAWJkVS-768x206.png 768w" sizes="auto, (max-width: 1468px) 100vw, 1468px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/0lQqGzJPhHjAWJkVS.png"/><figcaption class="wp-element-caption">Image by Author</figcaption></figure>
+<h2 class="wp-block-heading">Keeping the View Up-to-Date</h2>
+<p class="wp-block-paragraph">As mentioned above, we needed to rebuild the pivot view in dbt for the new values to be recognized. This can be achieved with simple automation in dbt, known as a Job. You can create one that runs nightly or whatever interval makes sense for you, and it will run just the new pivoted view build command. It will be a fast and efficient job ensuring your views always reflect the latest values.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f9f9" data-has-transparency="false" style="--dominant-color: #f8f9f9;" loading="lazy" decoding="async" width="500" height="515" src="../Images/961ce913bf3dbaff42f9c295daf5a861.png" alt="Image by Author" class="wp-image-185301 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/0tpNUqt2RCdc9jXLE.png 500w, https://towardsdatascience.com/wp-content/uploads/2024/11/0tpNUqt2RCdc9jXLE-291x300.png 291w" sizes="auto, (max-width: 500px) 100vw, 500px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/0tpNUqt2RCdc9jXLE.png"/><figcaption class="wp-element-caption">Image by Author</figcaption></figure>
+<h2 class="wp-block-heading">Source Code for Reference</h2>
+<p class="wp-block-paragraph">If you want to see more complex example code, please look at this <a href="https://gist.github.com/broepke/01c0f3c8fb23bfa1b6a9c63c9f5244ea">[Gist](https://gist.github.com/broepke/5187c602f2d34d929de8badc998932bb)</a> on <a href="https://github.com/broepke/dbt-dka/blob/main/models/staging/pivots/stg_pivots.sql">GitHub</a>. You can also see the fully compiled version of the query in this Gist. Finally, the simple example used in this blog can also be found on GitHub.</p>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">In conclusion, mastering pivot tables with dbt simplifies transforming and organizing large datasets and enhances the flexibility and maintainability of your data workflows. By utilizing Jinja and macros in dbt, you can create dynamic, error-free SQL queries that adapt to changes in your data, ensuring your analytics remain accurate and up-to-date. This approach saves time and effort and empowers data practitioners to focus more on deriving insights rather than wrestling with complex SQL scripts.</p>
+<p class="wp-block-paragraph"><em>If you enjoy reading stories like these and want to support me as a writer, consider signing up to become a Medium member. It’s $5 a month, with unlimited access to thousands of articles. If you sign up using <a href="https://medium.com/@broepke/membership">my link</a>, I’ll earn a small commission at no extra cost.</em></p>    
+</body>
+</html>

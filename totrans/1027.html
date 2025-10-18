@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>SQL Explained: Common Table Expressions</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>SQL Explained: Common Table Expressions</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/sql-explained-common-table-expressions-fc23e4675890">https://towardsdatascience.com/sql-explained-common-table-expressions-fc23e4675890</a></blockquote>
+<p class="wp-block-paragraph">Common Table Expressions (or CTEs as they are known) in SQL are temporary, named result sets containing intermediate data that are derived from another SQL query. Once you have data in a CTE, you can reference that data one or more times within the same query.</p>
+<p class="wp-block-paragraph">Given the above description, you might think that CTEs sound a lot like regular temporary tables in SQL and in some respects they are. So, why would you use a CTE rather than a temporary table? To answer this we need to take a look at two of the main disadvantages of temporary tables.</p>
+<p class="wp-block-paragraph">One is that temporary tables can contribute to more complex code, especially if they’re used across different parts of a large SQL script. They need explicit creation, deletion and possibly indexes built on them, adding overhead to your SQL and session management.</p>
+<p class="wp-block-paragraph">Secondly, temporary tables consume physical storage which might be a consideration if space is tight and you have lots of them. Additionally, when looking at queries that use temporary tables it might not be clear what data is contained in the temporary table and where the data came from.</p>
+<p class="wp-block-paragraph">CTEs don’t have the above issues. First off, they are ephemeral so that once the SQL session has ended the CTE goes out of scope and any memory it uses is freed up.</p>
+<p class="wp-block-paragraph">Secondly, you can see exactly what data is <strong>"in"</strong> a CTE. Its creation and population are right there in your SQL script.</p>
+<p class="wp-block-paragraph">Now, as well as their advantages, CTEs do have certain disadvantages and probably shouldn’t be used in the following cases.</p>
+<ul class="wp-block-list">
+<li>You have to refer to the data that would be contained in a CTE more than once or twice in your query. This is because the CTE has to be re-populated each time it’s referenced. However, if your CTE data volume is small, even this needn’t be a bar from using one.</li>
+<li>Related to the above, CTEs cannot be indexed so will not be as performant as an indexed temporary table if the data volume is large.</li>
+</ul>
+<p class="wp-block-paragraph">So, to summarize, use CTEs in the following scenarios.</p>
+<ul class="wp-block-list">
+<li>You want to avoid using temporary tables</li>
+<li>The CTE data volume is <em>relatively</em> low</li>
+<li>You are referring to the CTE data in your query just once (maybe twice depending on the data volume)</li>
+</ul>
+<p class="wp-block-paragraph">One last advantage of CTEs I haven’t mentioned yet is that many modern SQL dialects implement the ability to have recursive CTEs, i.e. CTEs that refer to themselves. Naturally, this means it’s much easier to code recursive and hierarchical-based SQL queries. We’ll see some examples of that later on.</p>
+<p class="wp-block-paragraph">Now that we have a fuller understanding of what CTEs are and do, it’s time to take a look at some examples of their use.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>NB: certain SQL operations shown below that include date and date arithmetic operations may not apply to all database SQL dialects. Check your SQL documentation if you’re using a database other than Oracle</p></blockquote>
+<h3 class="wp-block-heading">Setting up a test environment.</h3>
+<p class="wp-block-paragraph">I use Oracle’s live SQL website to run my tests. I explained how to get access to and use this service in a previous article I wrote on using Grouping Sets, Rollup and Cube in SQL. It’s completely free to set up and use. The link to that article is below.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/sql-explained-grouping-sets-rollup-and-cube-a097456fb9a2"><strong>SQL Explained: Grouping Sets, Rollup, and Cube</strong></a></p></blockquote>
+<h3 class="wp-block-heading">Sample table creation &amp; population</h3>
+<p class="wp-block-paragraph">For the non-recursive CTE examples, we’ll use a table of customer transactions. Here are the table creation and data insert statements needed to re-create the input table and data.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">CREATE TABLE transactions (
+    TransactionID INT PRIMARY KEY,
+    CustomerID INT,
+    Amount DECIMAL(10, 2),
+    TransactionDate DATE
+);
+
+INSERT INTO Transactions (TransactionID, CustomerID, Amount, TransactionDate)
+VALUES (1, 1001, 150, TO_DATE('2021-01-01', 'YYYY-MM-DD'));
+
+INSERT INTO Transactions (TransactionID, CustomerID, Amount, TransactionDate)
+VALUES (2, 1002, 200, TO_DATE('2021-01-04', 'YYYY-MM-DD'));
+
+INSERT INTO Transactions (TransactionID, CustomerID, Amount, TransactionDate)
+VALUES (3, 1001, 100, TO_DATE('2021-01-04', 'YYYY-MM-DD'));
+
+INSERT INTO Transactions (TransactionID, CustomerID, Amount, TransactionDate)
+VALUES (4, 1003, 250, TO_DATE('2021-01-05', 'YYYY-MM-DD'));
+
+INSERT INTO Transactions (TransactionID, CustomerID, Amount, TransactionDate)
+VALUES (5, 1002, 300, TO_DATE('2021-01-05', 'YYYY-MM-DD'));
+
+INSERT INTO Transactions (TransactionID, CustomerID, Amount, TransactionDate)
+VALUES (6, 1003, 180, TO_DATE('2021-01-08', 'YYYY-MM-DD'));
+
+INSERT INTO Transactions (TransactionID, CustomerID, Amount, TransactionDate)
+VALUES (7, 1001, 190, TO_DATE('2021-01-08', 'YYYY-MM-DD'));</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-plaintext">SELECT * FROM Transactions
+
+TRANSACTIONID CUSTOMERID AMOUNT TRANSACTIONDATE
+============= ================= ===============
+1             1001       150    01-JAN-21
+2             1002       200    04-JAN-21
+3             1001       100    04-JAN-21
+4             1003       250    05-JAN-21
+5             1002       300    05-JAN-21
+6             1003       180    08-JAN-21
+7             1001       190    08-JAN-21</code></pre>
+<p class="wp-block-paragraph">The syntax for a standard CTE is surprisingly simple, just,</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-scss">WITH cte_name [(column_list)] AS (cte_query_definition) statement</code></pre>
+<p class="wp-block-paragraph">Where:</p>
+<ul class="wp-block-list">
+<li><code>cte_name</code> is the name given to the CTE</li>
+<li><code>column_list</code> is an <em>optional</em> list of column names for the CTE</li>
+<li><code>cte_query_definition</code> is a query that defines the CTE’s result set</li>
+<li><code>statement</code> is a single <code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>, or <code>MERGE</code> statement that references the CTE</li>
+</ul>
+<h3 class="wp-block-heading">Test 1 – A simple CTE</h3>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Retrieve all customers who have a total spend of greater than $250</p></blockquote>
+<pre class="wp-block-prismatic-blocks"><code class="language-vbnet">WITH CustomerTotals AS (
+    SELECT CustomerID, SUM(Amount) AS TotalSpent
+    FROM Transactions
+    GROUP BY CustomerID
+)
+SELECT CustomerID, TotalSpent
+FROM CustomerTotals
+WHERE TotalSpent &gt; 250;</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-plaintext">
+CUSTOMERID TOTALSPENT
+========== ==========
+1001       440
+1002       500
+1003       430</code></pre>
+<p class="wp-block-paragraph">In this case, the non-CTE version of this query is also straightforward. Just this,</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT CustomerID, SUM(Amount) AS TotalSpent
+FROM Transactions
+GROUP BY CustomerID
+HAVING SUM(Amount) &gt; 250;</code></pre>
+<h3 class="wp-block-heading">Test 2 – A more complex CTE</h3>
+<p class="wp-block-paragraph">Where CTEs come into their own is if you have a query similar to this.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Retrieve customers whose average spend is greater than the average spend for all customers</p></blockquote>
+<p class="wp-block-paragraph">Using CTEs, a query like this becomes relatively easy. The two aggregate values we require can naturally be split out into two individual CTEs and we then simply compare the results of both to determine what to retrieve.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-vbnet">WITH CustomerAverages AS (
+    SELECT CustomerID, AVG(Amount) AS AvgAmount
+    FROM Transactions
+    GROUP BY CustomerID
+),
+OverallAverage AS (
+    SELECT AVG(Amount) AS OverallAvg
+    FROM Transactions
+)
+SELECT a.CustomerID, a.AvgAmount
+FROM CustomerAverages a, OverallAverage o
+WHERE a.AvgAmount &gt; o.OverallAvg;</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-plaintext">
+CUSTOMERID AVGAMOUNT
+========== =========
+1002       250
+1003       215</code></pre>
+<p class="wp-block-paragraph">Compare this with the non-CTE version,</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-vbnet">SELECT CustomerID, AVG(Amount) AS AvgAmount
+FROM transactions
+GROUP BY CustomerID
+HAVING AVG(Amount) &gt; (
+    SELECT AVG(sub.AvgAmount)
+    FROM (
+        SELECT AVG(Amount) AS AvgAmount
+        FROM transactions
+        GROUP BY CustomerID
+    ) sub
+);</code></pre>
+<p class="wp-block-paragraph">To my mind, using a CTE makes it a lot more obvious what’s going on and what the author of the SQL’s intent is.</p>
+<h3 class="wp-block-heading">Test 3 – Recursive CTEs</h3>
+<p class="wp-block-paragraph">Recursive CTEs are queries where one of the CTEs in a query refers to itself. Sharp-eyed readers may have noticed that it was possible to write our CTE example from above using a recursive CTE.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-vbnet">
+WITH CustomerAverages AS (
+    SELECT CustomerID, AVG(Amount) AS AvgAmount
+    FROM Transactions
+    GROUP BY CustomerID
+),
+OverallAverage AS (
+    SELECT AVG(AvgAmount) AS OverallAvg
+    FROM CustomerAverages
+)
+SELECT a.CustomerID, a.AvgAmount
+FROM CustomerAverages a, OverallAverage o
+WHERE a.AvgAmount &gt; o.OverallAvg;</code></pre>
+<p class="wp-block-paragraph">Since all the information we needed for the second CTE: <strong>OverallAverage</strong> was <strong>** already containe</strong>d<strong> in the first CTE: </strong>CustomerAverage**s, we could use the data in the first CTE in our calculations for the second CTE.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>NB: In most SQL dialects, you specify that you’re using a recursive CTE by putting the reserved keyword <em><code>recursive</code></em> in between the <em><code>with</code></em> clause and the CTE name, like this,</p></blockquote>
+<pre class="wp-block-prismatic-blocks"><code class="language-python-repl">with recursive cte(col1, col2 etc...) as my_cte
+...
+...</code></pre>
+<p class="wp-block-paragraph">Oracle assumes a CTE is recursive if it refers to itself in its query so we don’t need the special <code>recursive</code> keyword.</p>
+<p class="wp-block-paragraph">For our final example, we’ll use a recursive CTE to fill in gaps in our original time-series data.</p>
+<p class="wp-block-paragraph">Referring back to our original table data, you’ll notice that we are missing customer data entries for the 2nd &amp; 3rd of January and the 6th &amp; 7th of January.</p>
+<p class="wp-block-paragraph">Our task is to produce a report that shows the sum of the customer spend per day. Where there are no entries for a date, we return zero for the sum of the customer spend value for that date.</p>
+<p class="wp-block-paragraph">This is a good use case for recursive CTEs.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">WITH DateRange (dt) AS (
+    SELECT MIN(TRANSACTIONDATE) 
+    FROM Transactions
+    UNION ALL
+    SELECT dt + INTERVAL '1' DAY 
+    FROM DateRange WHERE dt &lt; (SELECT MAX(TRANSACTIONDATE) FROM Transactions)
+),
+AggregatedData AS (
+    SELECT TRANSACTIONDATE, SUM(AMOUNT) AS TOTAL_SPEND
+    FROM Transactions
+    GROUP BY TRANSACTIONDATE
+)
+SELECT dr.dt AS TRANSACTIONDATE,
+       NVL(ad.TOTAL_AMOUNT, 0) AS TOTAL_SPEND
+FROM DateRange dr
+LEFT JOIN AggregatedData ad ON dr.dt = ad.TRANSACTIONDATE
+ORDER BY dr.dt;
+
+TRANSACTIONDATE  TOTAL_SPEND
+===============  ===========
+01-JAN-21        150
+02-JAN-21        0
+03-JAN-21        0
+04-JAN-21        300
+05-JAN-21        550
+06-JAN-21        0
+07-JAN-21        0
+08-JAN-21        370</code></pre>
+<ul class="wp-block-list">
+<li><strong>The DateRange CTE:</strong> This part creates a continuous date range from the earliest to the latest transaction date ensuring there are no date gaps.</li>
+<li><strong>The AggregatedData CTE</strong>: Sums up the transactions for each date.</li>
+<li><strong>The Final SELECT</strong>: Joins the date range with the aggregated transaction data, using an <code>NVL</code> function to replace <code>NULL</code> values with 0, ensuring days without transactions show a total of 0.</li>
+</ul>
+<h3 class="wp-block-heading">Summary</h3>
+<p class="wp-block-paragraph">In conclusion, Common Table Expressions (CTEs) are a versatile and powerful feature in SQL that can enhance the readability, maintainability, and execution of complex queries. Through this article, I’ve explored the basic structure and functionality of CTEs, looking into both non-recursive and recursive types to demonstrate their utility in a variety of scenarios.</p>
+<p class="wp-block-paragraph">The three test cases I included showed not only how CTEs simplify the management of complex SQL operations by breaking them down into more manageable parts but also showcased their strength in handling recursive data.</p>
+<p class="wp-block-paragraph">I would also argue that the use of CTEs allows for cleaner and more organized SQL scripts, making it easier for developers and analysts to write, debug, and optimize their database queries.</p>
+<p class="wp-block-paragraph">If you’re still unsure about CTEs, think about how you would solve the problem shown in my Test 3 example without using them. I think you’ll find that traditional SQL approaches to a problem like this are more cumbersome and less efficient.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph">_OK, that’s all for me just now. I hope you found this article useful. If you did, please check out my profile page at <a href="https://medium.com/@thomas_reid">this link</a>. From there, you can see my other published stories and subscribe to get notified when I post new content._</p>
+<p class="wp-block-paragraph">I know times are tough and wallets constrained, but if you got real value from this article, please consider <em><a href="https://ko-fi.com/taupirho">buying me a wee dram</a>.</em></p>
+</blockquote>
+<p class="wp-block-paragraph">If you liked this content, I think you’ll find these articles interesting too.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><a href="https://towardsdatascience.com/sql-explained-grouping-sets-rollup-and-cube-a097456fb9a2"><strong>SQL Explained: Grouping Sets, Rollup, and Cube</strong></a></p>
+<p class="wp-block-paragraph"><a href="https://towardsdatascience.com/gradio-beyond-the-interface-f37a4dae307d"><strong>Gradio: Beyond the Interface</strong></a></p>
+</blockquote>    
+</body>
+</html>

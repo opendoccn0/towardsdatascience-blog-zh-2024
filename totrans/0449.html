@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>From Zero to App: Building a Database-Driven Streamlit App with Python</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>From Zero to App: Building a Database-Driven Streamlit App with Python</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/from-zero-to-app-building-a-database-driven-streamlit-app-with-python-4c3f64fa4770">https://towardsdatascience.com/from-zero-to-app-building-a-database-driven-streamlit-app-with-python-4c3f64fa4770</a></blockquote><p class="wp-block-paragraph">From no-code platforms to complex coding solutions, we have numerous options to build an app. Creating a functional app from scratch can be very overwhelming. If you are an analyst and you know Python and SQL, then you are in luck. Python provides powerful libraries which makes it perfect for anyone who wants to create interactive apps quickly – without needing deep knowledge of HTML, CSS, or JavaScript.</p>
+<p class="wp-block-paragraph"><strong><a href="https://docs.streamlit.io/">Streamlit</a></strong> is one such open-source Python library that allows you to build custom web applications with minimal efforts. It takes care of the front-end components allowing you to focus purely on writing your Python code. With Streamlit sharing, one can also deploy their Streamlit apps for free easily. <strong><a href="https://www.sqlite.org/docs.html">SQLite</a></strong>, on the other hand, is a lightweight, server-less database engine included with Python. It requires no additional setup and allows you to save your app’s data in a local file, making it incredibly portable and simple to use.</p>
+<p class="wp-block-paragraph">Combine <strong>Streamlit</strong> with <strong>SQLite</strong>, and you get an interactive, user-friendly application backed by a powerful back-end database system. Follow along with me in this article where I explore how to create a simple expense management app to record personal expenses and export all the data for further analysis.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f1f1" data-has-transparency="true" style="--dominant-color: #f2f1f1;" decoding="async" width="3390" height="1892" src="../Images/79181cafac2ddf3ad558f17371f7d879.png" alt="Personal Expenses App created by author with Python using Streamlit+SQLite" class="wp-image-180357 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1wg_uj-h9TSfVuFL9NMlI_Q.png 3390w, https://towardsdatascience.com/wp-content/uploads/2024/09/1wg_uj-h9TSfVuFL9NMlI_Q-300x167.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1wg_uj-h9TSfVuFL9NMlI_Q-1024x572.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1wg_uj-h9TSfVuFL9NMlI_Q-768x429.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/09/1wg_uj-h9TSfVuFL9NMlI_Q-1536x857.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/09/1wg_uj-h9TSfVuFL9NMlI_Q-2048x1143.png 2048w" sizes="(max-width: 3390px) 100vw, 3390px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1wg_uj-h9TSfVuFL9NMlI_Q.png"/><figcaption class="wp-element-caption">Personal Expenses App created by author with Python using Streamlit+SQLite</figcaption></figure>
+<h3 class="wp-block-heading">Designing the Database</h3>
+<p class="wp-block-paragraph">For the very first version, I wanted the application to do three things –</p>
+<ol class="wp-block-list">
+<li>Record an expense with date and an expense category</li>
+<li>Add custom expense categories</li>
+<li>Export all the data</li>
+</ol>
+<p class="wp-block-paragraph">As a basic rule, I used the normalization principle to design the tables. I created separate tables for categories and expenses, and with SQL joins, I reunited the two to create a complete expense record. Below is the code I used to create the two tables:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import streamlit as st
+import sqlite3
+import pandas as pd
+import datetime as dt </code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">DATABASE_NAME = "expenses.db"</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">DEFAULT_CATEGORIES = ["Rent", "Utilities", "Groceries"]</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">cat_list = ""
+for i in DEFAULT_CATEGORIES:
+    cat_list = cat_list + "("" + i + ""),"</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">def create_tables():
+    connection = sqlite3.connect(DATABASE_NAME)
+    cursor = connection.cursor()</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">    # Add the categories table
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS category (
+            id INTEGER PRIMARY KEY,
+            category TEXT
+        )
+    ''')
+    # Insert some default category values
+    cat_query = 'SELECT category FROM category'
+    category_list = pd.read_sql_query(cat_query, connection).category.to_list()
+    if len(category_list) == 0:
+        cursor.execute('INSERT INTO category (category) VALUES ' + cat_list[:-1])</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">    # Add the expenses table 
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS expenses (
+            id INTEGER PRIMARY KEY,
+            date INTEGER,
+            category_id INTEGER,
+            amount REAL,
+            FOREIGN KEY (category_id) REFERENCES category(id)
+        )
+    ''')</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">    connection.commit()
+    connection.close()</code></pre>
+<p class="wp-block-paragraph">I added some default categories so that the user will have some options to start with. I ensured the default values are inserted only for the first time when the category table is created. If we skip this step, then there is chance of inserting the same values multiple times when page is reloaded.</p>
+<h3 class="wp-block-heading">Designing the App</h3>
+<p class="wp-block-paragraph">Next we need to create fields for user to input their expense. For this, I used the <em>form</em> widget from Streamlit to get all the user inputs. Then I created a function to save the record once the submit button is clicked.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def save_expense(date, category, amount):
+    connection = sqlite3.connect(DATABASE_NAME)
+    cursor = connection.cursor()</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">    cursor.execute('SELECT id FROM category WHERE category = ?', (category,))
+    row = cursor.fetchone()
+    cat_id = row[0]</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">    try:
+        cursor.execute('INSERT INTO expenses (date, category_id, amount) VALUES (?, ?, ?)', (date, cat_id, amount))
+        result='Expense record saved successfully!'
+    except:
+        result='Oops something is not right. Please check your inputs and try again!'</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">    connection.commit()
+    connection.close()    
+    return result</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">st.header("Record Expense")</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">with st.form("record_form", clear_on_submit=True):
+    st.write("Fill in your expense details here")
+    f_date = st.date_input("Enter the date", value=None)
+    f_category = st.selectbox('Pick a category', u.get_category_list())
+    f_amount = st.number_input("Enter amount in $")
+    f_submitted = st.form_submit_button('Submit Expense')</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">if f_submitted:
+    expense_result = save_expense(f_date,f_category,f_amount)
+    st.success(expense_result)</code></pre>
+<p class="wp-block-paragraph">To add a custom category, I added the logic to check if a particular category already exists in the database in order to avoid duplicates. I also stored the categories in "title" case to keep the list of categories clean (Ex: "flight tickets", "Flight tickets", "FLIGHT TICKETS", etc are all saved as "Flight Tickets). I displayed the list of available categories for the user so that they could visually check before creating a new category. Once a new category is added, I have to also update the list shown to the user. To achieve this without having to rerun the whole script, I stored the category list in a _session<em>state</em> which is also updated when the "Add new category" button is clicked.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def save_category(new_choice):
+    new_choice = new_choice.title()
+    connection = sqlite3.connect(DATABASE_NAME)
+    cursor = connection.cursor()</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">    cat_query = 'SELECT category FROM category'
+    category_list = pd.read_sql_query(cat_query, connection).category.to_list()</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">    if new_choice in category_list:
+        result = new_choice + " already exists in the list of categories"
+    else:
+        cursor.execute('INSERT INTO category (category) VALUES (?)', (new_choice,))
+        result = new_choice + " added successfully to the list of categories"</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">    connection.commit()
+    connection.close()</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">    return result</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">def update_value():
+    connection = sqlite3.connect(DATABASE_NAME) 
+    query = '''
+        SELECT c.id, c.category
+        FROM category c
+    '''
+    df = pd.read_sql_query(query, connection)   
+    connection.close()
+    cat_list = df.category.tolist()
+    st.session_state.category = ', '.join(cat_list)</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">st.header("Categories")
+new_choice = st.text_input('Add your own new category:')
+submitted = st.button("Add new category")  </code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">if submitted:
+    category_result = save_category(new_choice)
+    st.success(category_result)
+    update_value()</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-"># ---------- Show Categories --------------------
+st.write("Here are the categories.")
+st.write(st.session_state.category)</code></pre>
+<p class="wp-block-paragraph">Exporting the data is also easy. You need a function which will gather the data from the required tables and export to an excel file. In this case I join the expense and category tables to create a table with all the data user previously keyed in. This function can be called on click of a button.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def get_expenses():
+    connection = sqlite3.connect(DATABASE_NAME) 
+    query = '''
+        SELECT e.date, c.category, e.amount
+        FROM expenses e
+        LEFT JOIN category c ON c.id = e.category_id
+    '''
+    df = pd.read_sql_query(query, connection)   
+    connection.close()
+    return df</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-"># -------------- Download Button------------------ 
+df = get_expenses()
+st.download_button(
+    label="Download data as CSV",
+    data=df.to_csv().encode("utf-8"),
+    file_name="expenses.csv",
+    mime="text/csv",
+)</code></pre>
+<p class="wp-block-paragraph">To run the file (say the file name is main.py), simply execute the following command line:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">streamlit run main.py</code></pre>
+<p class="wp-block-paragraph">Once I had all the blocks of code ready, I separated all the database functions into a different file. I also arranged the page layout using "columns" and added a sidebar to write in additional info. Check out the final version of code in my Github repository <a href="https://github.com/sravz3/expenses">here</a>.</p>
+<h3 class="wp-block-heading">Final Thoughts</h3>
+<p class="wp-block-paragraph">Congratulations on building an interactive, database-powered apps with Python, Streamlit, and SQLite! I hope this project served as an enjoyable learning experience to explore the world of some of the Streamlit’s UI capabilities. There’s lot of possibilities to improve the app, such as adding data visualizations, user authentication, enhanced data management options and deploying the app to cloud, but all this is for another day. I hoped you enjoyed working on this! Keep experimenting, and who knows?</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph"><strong>Before you go…</strong></p>
+<p class="wp-block-paragraph">_Follow me on Medium so you don’t miss any new posts I write in future; you will find more of my articles on my <a href="https://medium.com/@alsr.sravani">profile page</a>. You can also connect with me on <a href="https://www.linkedin.com/in/alle-sravani/">LinkedIn</a> or <a href="https://twitter.com/sravani_alle">Twitter</a>!_</p>    
+</body>
+</html>

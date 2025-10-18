@@ -1,0 +1,244 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>From Ephemeral to Persistence with LangChain: Building Long-Term Memory in Chatbots</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>From Ephemeral to Persistence with LangChain: Building Long-Term Memory in Chatbots</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/from-ephemeral-to-persistence-with-langchain-building-long-term-memory-in-chatbots-57637afedbe6">https://towardsdatascience.com/from-ephemeral-to-persistence-with-langchain-building-long-term-memory-in-chatbots-57637afedbe6</a></blockquote>
+<p class="wp-block-paragraph">In a previous <a href="https://medium.com/data-science-at-microsoft/how-to-build-a-fine-tuned-customer-service-chatbot-with-python-and-openai-88e221e5bf36">article</a> I wrote about how I created a conversational chatbot with OpenAI. However, if you have used any of the chatbot interfaces like ChatGPT or Claude et al., you would notice that when a session is closed and reopened, the memory is retained, and you can continue the conversation from where you left off. That is exactly the experience I want to create in this article.</p>
+<p class="wp-block-paragraph">I will use LangChain as my foundation which provides amazing tools for managing conversation history, and is also great if you want to move to more complex applications by building chains.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Code availability</h2>
+<p class="wp-block-paragraph">Code for recreating everything in this article can be found at <a href="https://github.com/deepshamenghani/langchain_openai_persistence">https://github.com/deepshamenghani/langchain_openai_persistence</a>.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Single Q&amp;A bot with LangChain and OpenAI</h2>
+<p class="wp-block-paragraph">I will start by creating a loop for the user to input questions for the chatbot. I will assign this to the variable <code>humaninput</code>. For now, instead of an LLM output, I will assign the user inputted content into the <code>result</code> variable and print out the <code>result</code>. After this, I will connect with the OpenAI API to get results and then update this while loop to print out results from the client.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">while True:
+    humaninput = input("&gt;&gt; ")
+    result = humaninput    
+    print(result)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f9f9" data-has-transparency="true" style="--dominant-color: #f9f9f9;" decoding="async" width="528" height="45" src="../Images/58df31fb053398da4976a8438f4b3941.png" alt="" class="wp-image-192554 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1tM3llvlWE5rJjYtswAvn_g.png 528w, https://towardsdatascience.com/wp-content/uploads/2024/07/1tM3llvlWE5rJjYtswAvn_g-300x26.png 300w" sizes="(max-width: 528px) 100vw, 528px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1tM3llvlWE5rJjYtswAvn_g.png"/></figure>
+<h3 class="wp-block-heading">Set up the environment</h3>
+<p class="wp-block-paragraph">I will import the following packages after installing them using <code>pip install package_name</code>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from langchain_openai import ChatOpenAI
+import os
+import dotenv</code></pre>
+<h3 class="wp-block-heading">Connect with OpenAI</h3>
+<p class="wp-block-paragraph">I will set up an account on <a href="https://platform.openai.com/account/api-keys">OpenAI Platform</a> and generate a unique API key. I will store this API key in my .env file as <code>OPENAI_API</code> to access it.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f9f9" data-has-transparency="true" style="--dominant-color: #f9f9f9;" decoding="async" width="875" height="155" src="../Images/cf5b27e59995147b77141761e8f46364.png" alt="" class="wp-image-192555 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/0-nSB3REh_x0ZWEOC.png 875w, https://towardsdatascience.com/wp-content/uploads/2024/07/0-nSB3REh_x0ZWEOC-300x53.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/0-nSB3REh_x0ZWEOC-768x136.png 768w" sizes="(max-width: 875px) 100vw, 875px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/0-nSB3REh_x0ZWEOC.png"/></figure>
+<p class="wp-block-paragraph">I will now connect with the OpenAI client to start creating the skeleton of the chatbot.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">dotenv.load_dotenv()
+llmclient = ChatOpenAI(openai_api_key=os.getenv("OPENAI_API"))</code></pre>
+<h3 class="wp-block-heading">Create chat prompts</h3>
+<p class="wp-block-paragraph">I will now create a chat prompt template that takes a human message and turns it into a template to pass on to the llm client for the answer. A chat prompt will provide context, instructions, and structure to the input I send to the model. Prompt templates are reusable structures so they make it easy to maintain consistency across conversations as well as add dynamic content into the prompt.</p>
+<p class="wp-block-paragraph">Here I will create a simple <code>ChatPromptTemplate</code> which expects a variable called <code>humaninput</code>. In the <code>messages</code> list, I will include a <code>HumanMessagePromptTemplate</code> which represents a message from the user in the conversation.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from langchain_core.prompts import HumanMessagePromptTemplate, ChatPromptTemplate
+
+prompt = ChatPromptTemplate(
+    input_variables=["humaninput"],  
+    messages=[
+        HumanMessagePromptTemplate.from_template("{humaninput}") 
+    ]
+)</code></pre>
+<h3 class="wp-block-heading">Create a chain</h3>
+<p class="wp-block-paragraph">Consider a chain as the basic building block of LangChain. It allows combining multiple components into a single, cohesive workflow. While for this scenario I am creating a simple chain, they can really help create complex, multi-step processes while maintaining a modular structure that is easy to reuse.</p>
+<p class="wp-block-paragraph">In my scenario specific case, my chain consists of three components:</p>
+<ol class="wp-block-list">
+<li>The prompt template I created earlier</li>
+<li>The LLM that will receive the prompt to generate a response.</li>
+<li>String output parser to expect a consistent output format to work with.</li>
+</ol>
+<p class="wp-block-paragraph">This is what the chain should look like now:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>apply prompt -&gt; chat model -&gt; string output</p></blockquote>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from langchain_core.output_parsers import StrOutputParser
+
+chain = prompt | llmclient | StrOutputParser()</code></pre>
+<h3 class="wp-block-heading">Update the result</h3>
+<p class="wp-block-paragraph">Now that I have the chain, I can invoke it to get the output. The <code>chain.invoke()</code> runs the <code>humaninput</code> through the entire sequence of components I defined in my chain. So instead of printing the human input, I will now print the answer I receive from the LLM client.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">while True:
+    humaninput = input("&gt;&gt; ")
+    result = chain.invoke({"humaninput": humaninput})   
+    print(result)</code></pre>
+<h3 class="wp-block-heading">Bring it all together</h3>
+<p class="wp-block-paragraph">This is what the code looks like all together now. When I run it, I can interact and get answers directly from the client. The code to create a single conversation chatbot is in the file called <code>main_base.py</code>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from langchain_openai import ChatOpenAI
+from langchain_core.prompts import HumanMessagePromptTemplate, ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+import os
+import dotenv
+
+dotenv.load_dotenv()
+llmclient = ChatOpenAI(openai_api_key=os.getenv("OPENAI_API"))
+
+prompt = ChatPromptTemplate(
+    input_variables=["humaninput"],  
+    messages=[
+        HumanMessagePromptTemplate.from_template("{humaninput}")  
+    ]
+)
+
+chain = prompt | llmclient | StrOutputParser()
+
+while True:
+    humaninput = input("&gt;&gt; ")
+    result = chain.invoke({"humaninput": humaninput})   
+    print(result)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f9f9" data-has-transparency="true" style="--dominant-color: #f9f9f9;" loading="lazy" decoding="async" width="477" height="99" src="../Images/b4fdd4a9b66591b8ec977ba9348b29cf.png" alt="" class="wp-image-192556 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1wzhzRI1MU-I3CaufwPJYWg.png 477w, https://towardsdatascience.com/wp-content/uploads/2024/07/1wzhzRI1MU-I3CaufwPJYWg-300x62.png 300w" sizes="auto, (max-width: 477px) 100vw, 477px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1wzhzRI1MU-I3CaufwPJYWg.png"/></figure>
+<p class="wp-block-paragraph">It answered the first question correctly, which is a great start. When I ask the second question which is a follow up of the first one, it made up a random answer, because it doesn’t have any history. Let’s move to creating a conversational bot next which will resolve this issue.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Conversational bot</h2>
+<h3 class="wp-block-heading">Initialize memory</h3>
+<p class="wp-block-paragraph">LangChain provides several memory classes. I will use <code>ConversationBufferMemory</code> to retain all previous interactions without any summarization. The term <code>memory_key="messagememory"</code> sets the key under which the memory will be accessed and <code>return_messages=True</code> parameter tells the memory to return the history as a list of messages.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from langchain.memory import ConversationBufferMemory
+
+memory = ConversationBufferMemory(memory_key="messagememory", return_messages=True)</code></pre>
+<p class="wp-block-paragraph">Note that <code>ConversationBufferMemory</code> stores the entire conversation history, which might not always be ideal for very long conversations and can lead to performance issues. There are other classes available that store the conversation summary instead, which might work well for specific scenarios.</p>
+<h3 class="wp-block-heading">Update Prompt Template with Message Placeholder</h3>
+<p class="wp-block-paragraph">I will now introduce a message placeholder for conversation history in my prompt template. I will use <code>MessagesPlaceholder</code> which allows the prompt to adapt dynamically as the conversation progresses.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from langchain_core.prompts import MessagesPlaceholder
+
+prompt = ChatPromptTemplate(
+    input_variables=["humaninput"],
+    messages=[
+        MessagesPlaceholder(variable_name="messagememory"),  
+        HumanMessagePromptTemplate.from_template("{humaninput}")  
+    ]
+)</code></pre>
+<h3 class="wp-block-heading">Update Chain to Load Memory</h3>
+<p class="wp-block-paragraph">The memory now needs to be injected into the prompt chain. I will use <code>RunnablePassthrough</code> to retrieve the conversation history, incorporate it into the prompt, send it to the language model, and then format the output. This is what the chain should look like now:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>load memory -&gt; apply prompt -&gt; chat model -&gt; string output</p></blockquote>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from langchain_core.runnables import RunnablePassthrough
+
+chain = (
+    RunnablePassthrough.assign(
+        messagememory=lambda x: memory.load_memory_variables({})["messagememory"]
+    )
+    | prompt  
+    | llmclient  
+    | StrOutputParser()  
+)</code></pre>
+<h3 class="wp-block-heading">Save interaction to memory</h3>
+<p class="wp-block-paragraph">Now within the while loop, every time there is an interaction, I will save it to memory. I will use <code>memory.save_context()</code> to save the interaction to <code>ConversationBufferMemory</code>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">while True:
+    humaninput = input("&gt;&gt; ")
+    result = chain.invoke({"humaninput": humaninput})   
+    print(result)
+    memory.save_context({"humaninput": humaninput}, {"output": result})</code></pre>
+<h3 class="wp-block-heading">Bring it all together</h3>
+<p class="wp-block-paragraph">This is what the code looks like all together now. When I run it, I can interact and have an ongoing conversation. The code to create an ongoing conversation chatbot is in the file called <code>main_conversation.py</code></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from langchain_openai import ChatOpenAI
+from langchain_core.prompts import HumanMessagePromptTemplate, ChatPromptTemplate, MessagesPlaceholder
+from langchain_core.output_parsers import StrOutputParser
+from langchain.memory import ConversationBufferMemory
+from langchain_core.runnables import RunnablePassthrough
+import os
+import dotenv
+
+dotenv.load_dotenv()
+llmclient = ChatOpenAI(openai_api_key=os.getenv("OPENAI_API"))
+
+memory = ConversationBufferMemory(memory_key="messagememory", return_messages=True)
+
+prompt = ChatPromptTemplate(
+    input_variables=["humaninput"],
+    messages=[
+        MessagesPlaceholder(variable_name="messagememory"),  
+        HumanMessagePromptTemplate.from_template("{humaninput}")  
+    ]
+)
+
+chain = (
+    RunnablePassthrough.assign(
+        messagememory=lambda x: memory.load_memory_variables({})["messagememory"]
+    ) 
+    | prompt  
+    | llmclient 
+    | StrOutputParser()  
+)
+
+while True:
+    humaninput = input("&gt;&gt; ")
+    result = chain.invoke({"humaninput": humaninput})   
+    print(result)
+    memory.save_context({"humaninput": humaninput}, {"output": result})    </code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f9f9" data-has-transparency="true" style="--dominant-color: #f9f9f9;" loading="lazy" decoding="async" width="436" height="128" src="../Images/85acf2f44017da318dd44046e4c46598.png" alt="" class="wp-image-192557 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1cIhgUSm8WfBO8MWJ2N7k2A.png 436w, https://towardsdatascience.com/wp-content/uploads/2024/07/1cIhgUSm8WfBO8MWJ2N7k2A-300x88.png 300w" sizes="auto, (max-width: 436px) 100vw, 436px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1cIhgUSm8WfBO8MWJ2N7k2A.png"/></figure>
+<p class="wp-block-paragraph">It answered each question correctly. Now let me close this session and restart the session by rerunning the code.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f2" data-has-transparency="true" style="--dominant-color: #f2f2f2;" loading="lazy" decoding="async" width="793" height="84" src="../Images/84265526ccd41f15a22ef84cbedb9e81.png" alt="" class="wp-image-192558 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1hHqmNv4glXKVJp77giElgQ.png 793w, https://towardsdatascience.com/wp-content/uploads/2024/07/1hHqmNv4glXKVJp77giElgQ-300x32.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1hHqmNv4glXKVJp77giElgQ-768x81.png 768w" sizes="auto, (max-width: 793px) 100vw, 793px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1hHqmNv4glXKVJp77giElgQ.png"/></figure>
+<p class="wp-block-paragraph">Clearly, it has no recollection of the past session. But if you think about any AI chatbots available, the expectation is to be able to continue the conversation whenever you return to the session. So, let’s try to accomplish that next.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Persistent Memory Across Sessions</h2>
+<p class="wp-block-paragraph">I am going to now import <code>FileChatMessageHistory</code> to store all my chat into an external JSON file called <code>messagememory.json</code> saved locally in the same folder. When I reopen the session I will reload the chat using this file and start off from there.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from langchain_community.chat_message_histories import FileChatMessageHistory
+
+memory = ConversationBufferMemory(
+    chat_memory=FileChatMessageHistory("messagememory.json"),
+    memory_key="messagememory",
+    return_messages=True
+)</code></pre>
+<p class="wp-block-paragraph">This simple feature turns the past interaction into a persistent interaction that can be carried on across sessions providing long-term context.</p>
+<p class="wp-block-paragraph">However, it is important to note the considerations if you’re dealing with multiple users or very long conversations, as it may require managing these JSON files. It might be a good idea to consider database storage for better performance and scalability. Storing conversations in files might also require an extra layer of security.</p>
+<h3 class="wp-block-heading">Bring it all together</h3>
+<p class="wp-block-paragraph">This is what the code looks like all together now. When I run it, I can interact and have an ongoing conversation across multiple sessions. The code to create a persistent conversation chatbot is in the file called <code>main_persistence.py</code></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from langchain_openai import ChatOpenAI
+from langchain_core.prompts import HumanMessagePromptTemplate, ChatPromptTemplate, MessagesPlaceholder
+from langchain_core.output_parsers import StrOutputParser
+from langchain.memory import ConversationBufferMemory
+from langchain_core.runnables import RunnablePassthrough
+from langchain_community.chat_message_histories import FileChatMessageHistory
+import os
+import dotenv
+
+dotenv.load_dotenv()
+llmclient = ChatOpenAI(openai_api_key=os.getenv("OPENAI_API"))
+
+memory = ConversationBufferMemory(
+    chat_memory=FileChatMessageHistory("messagememory.json"),
+    memory_key="messagememory",
+    return_messages=True
+)
+
+prompt = ChatPromptTemplate(
+    input_variables=["humaninput"],
+    messages=[
+        MessagesPlaceholder(variable_name="messagememory"),  
+        HumanMessagePromptTemplate.from_template("{humaninput}")  
+    ]
+)
+
+chain = (
+    RunnablePassthrough.assign(
+        messagememory=lambda x: memory.load_memory_variables({})["messagememory"]
+    ) 
+    | prompt  
+    | llmclient 
+    | StrOutputParser()  
+)
+
+while True:
+    humaninput = input("&gt;&gt; ")
+    result = chain.invoke({"humaninput": humaninput})   
+    print(result)
+    memory.save_context({"humaninput": humaninput}, {"output": result})    </code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f9f9" data-has-transparency="true" style="--dominant-color: #f9f9f9;" loading="lazy" decoding="async" width="443" height="128" src="../Images/babd86c0855a070ba7652feacd2b9645.png" alt="" class="wp-image-192559 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1JX1dQb1zgZm7CA3mVQwqrw.png 443w, https://towardsdatascience.com/wp-content/uploads/2024/07/1JX1dQb1zgZm7CA3mVQwqrw-300x87.png 300w" sizes="auto, (max-width: 443px) 100vw, 443px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1JX1dQb1zgZm7CA3mVQwqrw.png"/></figure>
+<p class="wp-block-paragraph">It answered each question correctly. Now let me close this session and restart the session by rerunning the code.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="faf9fa" data-has-transparency="true" style="--dominant-color: #faf9fa;" loading="lazy" decoding="async" width="498" height="86" src="../Images/9d673ebc4111fd09818677197a8bd548.png" alt="" class="wp-image-192560 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1OGFT7dVCgutEXxRsHd6KEw.png 498w, https://towardsdatascience.com/wp-content/uploads/2024/07/1OGFT7dVCgutEXxRsHd6KEw-300x52.png 300w" sizes="auto, (max-width: 498px) 100vw, 498px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1OGFT7dVCgutEXxRsHd6KEw.png"/></figure>
+<p class="wp-block-paragraph">It is able to continue the conversation now even after restarting the session.</p>
+<h2 class="wp-block-heading">What’s next!</h2>
+<p class="wp-block-paragraph">In this article, I walked through the process of building a simple Q&amp;A bot with LangChain and OpenAI, evolved it into a conversational bot with memory, and finally transformed it into a persistent bot that retains conversations across sessions. From here, you could expand its capabilities by:</p>
+<ul class="wp-block-list">
+<li>Integrating it with a web interface for broader accessibility. You can check out – <a href="https://medium.com/towards-data-science/incorporate-an-llm-chatbot-into-your-web-application-with-openai-python-and-shiny-fe78673a5d26">Incorporate an LLM Chatbot into Your Web Application with OpenAI, Python, and Shiny</a></li>
+<li>Adding specific knowledge bases to make the bot an expert in certain domains. You can check out – <a href="https://medium.com/data-science-at-microsoft/how-to-build-a-fine-tuned-customer-service-chatbot-with-python-and-openai-88e221e5bf36">How to build a fine-tuned customer support chatbot with Python and OpenAI</a></li>
+</ul>
+<p class="wp-block-paragraph">I hope this tutorial enabled you to perceive the power of LangChain in drastically simplifying the process of building a conversational bot with long-term memory. Happy coding!</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">Code for recreating everything in this article can be found at <a href="https://github.com/deepshamenghani/langchain_openai_persistence">https://github.com/deepshamenghani/langchain_openai_persistence</a>.</p>
+<p class="wp-block-paragraph">If you’d like, find me on <a href="https://www.linkedin.com/in/deepshamenghani/">Linkedin</a>.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">All images in this article are by the author unless mentioned otherwise.</p>    
+</body>
+</html>

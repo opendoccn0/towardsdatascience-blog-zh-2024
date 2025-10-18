@@ -1,0 +1,364 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Mastering Data Streaming in Python</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Mastering Data Streaming in Python</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/mastering-data-streaming-in-python-a88d4b3abf8b">https://towardsdatascience.com/mastering-data-streaming-in-python-a88d4b3abf8b</a></blockquote>
+<p class="wp-block-paragraph">In this article, I will address the key challenges data engineers may encounter when designing streaming data pipelines. We’ll explore use case scenarios, provide Python code examples, discuss windowed calculations using streaming frameworks, and share best practices related to these topics.</p>
+<p class="wp-block-paragraph">In many applications, having access to real-time and continuously updated data is crucial. Fraud detection, churn prevention and recommendations are the best candidates for streaming. These data pipelines process data from various sources to multiple target destinations in real time, capturing events as they occur and enabling their transformation, enrichment, and analysis.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Streaming data pipeline</h3>
+<p class="wp-block-paragraph">In one of my previous articles, I described the most common data pipeline design patterns and when to use them [1].</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/data-pipeline-design-patterns-100afa4b93e3"><strong>Data pipeline design patterns</strong></a></p></blockquote>
+<p class="wp-block-paragraph">A data pipeline is a sequence of data processing steps, where each stage’s output becomes the input for the next, creating a logical flow of data.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>A data pipeline exists whenever data is processed between two points, such as from source to destination</p></blockquote>
+<p class="wp-block-paragraph">The three key components of a data pipeline are the source, the processing step(s), and the destination. For example, data extracted from an external API (source) can be loaded into a data warehouse (destination), illustrating a common scenario where the source and destination are distinct.</p>
+<p class="wp-block-paragraph">In <strong>streaming</strong>, the source is typically a <strong>publisher</strong> service, while the destination is a <strong>consumer</strong> – such as an application or another endpoint – of the processed data. This data often undergoes transformations using windowed calculations. A great example would be a <strong>session window</strong> defined by an inactivity period following the last event (Google Analytics 4, etc).</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="cbe2f2" data-has-transparency="true" style="--dominant-color: #cbe2f2;" decoding="async" width="3017" height="1330" src="../Images/05ebed7b97a127a78e91f09e48399498.png" alt="Conceptual data pipeline design. Image by author" class="wp-image-191140 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1FKG-Xe1Wj3zhtZ2P12BUAg.png 3017w, https://towardsdatascience.com/wp-content/uploads/2024/08/1FKG-Xe1Wj3zhtZ2P12BUAg-300x132.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1FKG-Xe1Wj3zhtZ2P12BUAg-1024x451.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1FKG-Xe1Wj3zhtZ2P12BUAg-768x339.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/08/1FKG-Xe1Wj3zhtZ2P12BUAg-1536x677.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/08/1FKG-Xe1Wj3zhtZ2P12BUAg-2048x903.png 2048w" sizes="(max-width: 3017px) 100vw, 3017px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1FKG-Xe1Wj3zhtZ2P12BUAg.png"/><figcaption class="wp-element-caption">Conceptual data pipeline design. Image by author</figcaption></figure>
+<h3 class="wp-block-heading">Actual application example</h3>
+<p class="wp-block-paragraph">Consider a simple stream data processing application example built with Python, Kafka and Faust below. High-level application logic would be the following:</p>
+<ol class="wp-block-list">
+<li>API service <code>app/app_main.py</code> allows to POST valid user engagement events to Kafka <code>producer</code> topic. These events can be collected either from the website, a mobile application or sent by another service such as a data publisher of some sort.</li>
+</ol>
+<pre class="wp-block-prismatic-blocks"><code class="language-json">{
+    "event_type": "page_view",
+    "user_id": "e659e3e7-22e1-4a6b",
+    "action": "alternative_handset",
+    "timestamp": "2024-06-27T15:43:43.315342",
+    "metadata": {
+        "session_id": "4b481fd1-9973-4498-89fb",
+        "page": "/search",
+        "item_id": "05efee91",
+        "user_agent": "Opera/8.81.(X11; Linux x86_64; hi-IN) Presto/2.9.181 Version/12.00"
+    }
+}</code></pre>
+<p class="wp-block-paragraph">Event validation can be performed by <code>pydantic</code> and accepts events with valid types and actions, etc. [2]</p>
+<p class="wp-block-paragraph">Our application constantly consumes processed events from <code>consumer</code> topics and sends them to <strong>WebSocket</strong> so real-time processing can be visualized.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/python-for-data-engineers-f3d5db59b6dd"><strong>Python for Data Engineers</strong></a></p></blockquote>
+<ol class="wp-block-list" start="2">
+<li>Data processing service consumes raw events from <code>producer</code> topic, then applies a <em>window calculation</em> (tumbling table) and sends aggregated results by <code>user</code> to <code>consumer</code> topic every 10 seconds. This can be some sort of a streaming framework like <code>kafka-streams</code> or <code>faust</code> .</li>
+<li>This stream of constantly processed data can be instantly consumed by API service and visualized at <code>localhost:8000/monitor</code>.</li>
+</ol>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>For example, we can process raw user engagement events every 10 seconds to generate a user leaderboard based on a simple count of events per user</p></blockquote>
+<figure class="wp-block-image size-large"><img data-dominant-color="999b9e" data-has-transparency="false" style="--dominant-color: #999b9e;" decoding="async" width="600" height="315" src="../Images/8b110767140eead76ebd39d44d7fd75e.png" alt="Streaming leaderboard app example. Image by author." class="wp-image-191141 not-transparent" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1QFdg8rxX-X_B0ITA8Ku16Q.gif"/><figcaption class="wp-element-caption">Streaming leaderboard app example. Image by author.</figcaption></figure>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import os
+import json
+import logging
+import asyncio
+import uvicorn
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, WebSocket, HTTPException
+from fastapi.staticfiles import StaticFiles
+from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
+from app.models import Event
+
+from .http import events, users
+from dotenv import load_dotenv
+load_dotenv()
+
+logging.basicConfig(level=logging.INFO)
+
+# kafka_brokers = os.getenv("REDPANDA_BROKERS")
+kafka_brokers = (
+    "redpanda-0:9092"
+    if os.getenv("RUNTIME_ENVIRONMENT") == "DOCKER"
+    else "localhost:19092"
+)
+consumer_topic = os.getenv("CONSUMER_TOPIC")
+producer_topic = os.getenv("PRODUCER_TOPIC")
+error_topic = os.getenv("ERROR_TOPIC")
+
+def kafka_json_deserializer(serialized):
+    return json.loads(serialized)
+
+@asynccontextmanager
+async def startup(app):
+    app.producer = AIOKafkaProducer(
+        bootstrap_servers=[kafka_brokers],)
+    await app.producer.start()
+
+    app.consumer = AIOKafkaConsumer(
+        consumer_topic,
+        # "agg-events",
+        # group_id="demo-group",
+        # loop=loop,
+        bootstrap_servers=[kafka_brokers],
+        enable_auto_commit=True,
+        auto_commit_interval_ms=1000,  # commit every second
+        auto_offset_reset="earliest",  # If committed offset not found, start from beginning
+        value_deserializer=kafka_json_deserializer,
+    )
+    await app.consumer.start()
+
+    yield
+
+app = FastAPI(lifespan=startup)
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
+app.include_router(events.router)
+app.include_router(users.router)
+
+# WebSocket endpoint
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    await websocket.accept()
+
+    async def send_message_to_websocket(msg):
+        text = str(msg.value)
+        await websocket.send_text(text)
+
+    async def consume_from_topic(topic, callback):
+        print(f"Consuming from {topic}")
+        async for msg in app.consumer:
+            print(f"Received message: {msg.value}")
+            await callback(msg)
+
+    # Start consuming
+    asyncio.create_task(consume_from_topic(consumer_topic, send_message_to_websocket))
+
+    # Keep the connection open
+    while True:
+        await asyncio.sleep(3)
+
+@app.post("/track")
+async def send_event_to_topic(event: Event):
+
+    try:
+        data = event.model_dump_json()
+        data = data.encode()
+
+        # # Validate the presence of required fields
+        # We could do something like this but Pydantic will do
+        # everything for us.
+        # if "user_id" not in data or "action" not in data:
+        #     raise HTTPException(
+        #         status_code=422, detail="Incomplete data provided")
+        user_id = event.user_id
+
+        # Send filename to Redpanda
+        await app.producer.send(producer_topic, data)
+        # Returning a confirmation message
+        return {"message": "User data submitted successfully!",
+                "user_data": {"user_id": user_id}}
+
+    except HTTPException as e:
+        # Re-raise HTTPException to return the specified
+        # status code and detail
+        print(e)
+        raise e
+    except Exception as e:
+        # Handle other unexpected exceptions and return a
+        # 500 Internal Server Error
+        print(e)
+        raise HTTPException(
+            status_code=500, detail=f"An error occurred: {str(e)}")
+
+if __name__ == "__main__":
+    uvicorn.run("app.app_main:app", host="0.0.0.0", port=8000)
+
+# Run:
+# uvicorn app.app_main:app --reload --host 0.0.0.0 --port 8000
+# python -m app.app_main api -l info</code></pre>
+<p class="wp-block-paragraph">The code for the stream-processing service can be found further down below.</p>
+<h3 class="wp-block-heading">Kafka, Kinesis, RabbitMQ and other stream-processing tools</h3>
+<p class="wp-block-paragraph">Let’s take a look into popular data streaming platforms and frameworks that proved themselves most useful over the last couple of years.</p>
+<ul class="wp-block-list">
+<li><strong>Apache Spark</strong> – a framework for distributed data computing for large-scale analytics and complex data transformations.</li>
+<li><strong>Apache Kafka</strong> – a real-time data pipeline tool with a distributed messaging system for applications. It uses a publish-subscribe model where producers send data to topics, and consumers pull data from those topics. Each topic is split into partitions that are replicated across different servers for better availability and to balance the load. Plus, Kafka has built-in fault tolerance, so you can set the replication factor and how many in-sync replicas (ISRs) you want for each topic. This means your data stays accessible, even if some servers go down.</li>
+<li><strong>AWS Kinesis</strong> is a real-time streaming platform for analytics and applications. I previously wrote about it here [3].</li>
+</ul>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/building-a-streaming-data-pipeline-with-redshift-serverless-and-kinesis-04e09d7e85b2"><strong>Building a Streaming Data Pipeline with Redshift Serverless and Kinesis</strong></a></p></blockquote>
+<ul class="wp-block-list">
+<li><strong>Google Cloud Dataflow</strong> – Google’s streaming platform for real-time event processing and analytics pipelines.</li>
+<li><strong>Apache Flink</strong> – a distributed streaming data platform designed for low-latency data processing.</li>
+<li><strong>RabbitMQ</strong> is an open-source message broker that facilitates communication between applications. It uses a queuing system based on the Advanced Message Queuing Protocol (AMQP), allowing you to send, receive, and route messages efficiently. RabbitMQ helps decouple application components, enabling them to work independently and scale easily.</li>
+</ul>
+<p class="wp-block-paragraph">Kafka is one of my favourite distributed streaming platforms that lets you publish and subscribe to data streams, process them in real time, and store them reliably. It was built for Java but is now also available for Python developers (<code>kafka-python)</code>).</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>One thing I like about it is a built-in window methods that simplify session calculations.</p></blockquote>
+<p class="wp-block-paragraph">For example, using a <code>faust-streaming</code>framework this can be achieved with ease. Consider this code below. It demonstrates how our application would calculate a windowed aggregation for each user:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">
+import os
+import random
+from datetime import datetime, timedelta
+import faust
+SINK = os.getenv("CONSUMER_TOPIC")
+TOPIC = os.getenv("PRODUCER_TOPIC")
+
+BROKER = (
+    "redpanda-0:9092"
+    if os.getenv("RUNTIME_ENVIRONMENT") == "DOCKER"
+    else "localhost:19092"
+)
+
+TABLE = "tumbling-events"
+CLEANUP_INTERVAL = 1.0
+WINDOW = 10  # 10 seconds window
+WINDOW_EXPIRES = 10
+PARTITIONS = 1
+
+app = faust.App("event-stream", broker=f"kafka://{BROKER}")
+
+app.conf.table_cleanup_interval = CLEANUP_INTERVAL
+source = app.topic(TOPIC, value_type=Event)
+sink = app.topic(SINK, value_type=UserStats)
+
+@app.timer(interval=3.0, on_leader=True)
+async def generate_event_data():
+    events_topic = app.topic(TOPIC, key_type=str, value_type=Event)
+    allowed_events = [e.value for e in AllowedEvents]
+    allowed_actions = [e.value for e in AllowedActions]
+
+    # Create a loop to send data to the Redpanda topic
+    # Send 20 messages every time the timer is triggered (every 5 seconds)
+    for i in range(20):
+        # Send the data to the Redpanda topic
+
+        await events_topic.send(
+            key=random.choice(["User1", "User2", "User3", "User4", "User5"]),
+            value=Event(
+                event_type=random.choice(["page_view", "scroll"]),
+                user_id=random.choice(["User1", "User2", "User3", "User4", "User5"]),  # noqa: E501
+                action=random.choice(["action_1", "action_2"]),
+                timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f"),
+
+            ),
+        )
+
+    print("Producer is sleeping for 3 seconds 😴 ")
+
+def window_processor(key, events):
+    try:
+        timestamp = key[1][0]  # key[1] is the tuple (ts, ts + window)
+        print(f'key:: {key}')
+
+        users = [event.user_id for event in events]
+        count = len(users)
+
+        user_counter = Counter(event.user_id for event in events)
+        for i, (user, count) in enumerate(user_counter.items()):
+            print(f"{i}. {user}: {count}")
+            aggregated_event = UserStats(
+                timestamp=timestamp, user_id=user, count=count
+            )
+            print(
+                f"Processing window: {len(users)} events, Aggreged results: {aggregated_event}"  # noqa: E501
+            )
+            sink.send_soon(value=aggregated_event)
+
+    except Exception as e:
+        print(e)
+
+tumbling_table = (
+    app.Table(
+        TABLE,
+        default=list,
+        key_type=str,
+        value_type=Event,
+        partitions=PARTITIONS,
+        on_window_close=window_processor,
+    )
+    .tumbling(WINDOW, expires=timedelta(seconds=WINDOW_EXPIRES))
+    .relative_to_field(Event.timestamp)
+)
+
+@app.agent(app.topic(TOPIC, key_type=str, value_type=Event))
+async def calculate_tumbling_events(events):
+    async for event in events:
+        value_list = tumbling_table["events"].value()
+        value_list.append(event)
+        tumbling_table["events"] = value_list
+
+if __name__ == "__main__":
+    app.main()</code></pre>
+<p class="wp-block-paragraph">Now type this in the command line to launch our steaming module:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-css">faust -A streamer.event_stream worker -l info</code></pre>
+<p class="wp-block-paragraph">As a result, we should see event aggregation happening in real time:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="2d3138" data-has-transparency="true" style="--dominant-color: #2d3138;" loading="lazy" decoding="async" width="1607" height="979" src="../Images/8290d2b708ebbd08872a83c59ea85480.png" alt="Image by author" class="wp-image-191142 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1980UXLo-1kvKK2LIxvl9ig.png 1607w, https://towardsdatascience.com/wp-content/uploads/2024/08/1980UXLo-1kvKK2LIxvl9ig-300x183.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1980UXLo-1kvKK2LIxvl9ig-1024x624.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1980UXLo-1kvKK2LIxvl9ig-768x468.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/08/1980UXLo-1kvKK2LIxvl9ig-1536x936.png 1536w" sizes="auto, (max-width: 1607px) 100vw, 1607px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1980UXLo-1kvKK2LIxvl9ig.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<h3 class="wp-block-heading">Choosing the right Python client</h3>
+<p class="wp-block-paragraph">Some of the popular Python clients for Kafka are <code>confluent-kafka</code>, <code>pykafka</code> and <code>kafka-python</code>.</p>
+<p class="wp-block-paragraph"><code>confluent-kafka</code> is a Python wrapper for the high-performance <code>librdkafka</code> C library, offering full Kafka feature support along with extras like AVRO serialization and schema registry integration. It includes both high-level and low-level APIs for greater flexibility and control over your Kafka applications.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/big-data-file-formats-explained-275876dc1fc9"><strong>Big Data File Formats, Explained</strong></a></p></blockquote>
+<p class="wp-block-paragraph"><code>pykafka</code> and <code>kafka-python</code> clients are the most widely used and were designed with performance and simplicity in mind. They support all Kafka features and include extras like balanced consumers, Zookeeper integration, and partition management.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Each Python library has its own pros and cons.</p></blockquote>
+<p class="wp-block-paragraph"><strong>Simplicity</strong> of use can be important for beginner-level practitioners. This would be all about documentation, code readability, API design, and error handling. <code>Pykafka</code> is often considered the simplest, with a clear API, good documentation, and user-friendly error messages. Conversely, <code>kafka-python</code> and <code>confluent-kafka-python</code> tend to be less simple, featuring more complex APIs, less comprehensive documentation, and less clear error messages.</p>
+<p class="wp-block-paragraph">On the other hand, <code>confluent-kafka-python</code> and <code>kafka-python</code> provide the most comprehensive <strong>Kafka feature support</strong>, covering all Kafka capabilities and offering both high-level and low-level APIs. In contrast, <code>pykafka</code> has limited feature support and only provides a high-level API. Generally, <code>confluent-kafka-python</code> offers the best <strong>performance</strong> due to its foundation on the optimized <code>librdkafka</code> C library, while <code>kafka-python</code> and <code>pykafka</code> have lower performance because they are pure Python implementations with more overhead.</p>
+<p class="wp-block-paragraph">You can install <code>kafka-python</code> using pip: <code>pip install kafka-python</code> and our application file would look like this:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># app.py
+
+from kafka import KafkaProducer, KafkaConsumer
+
+import json
+producer = KafkaProducer(bootstrap_servers=['brokerA:9092', 'brokerB:9092'],
+                         key_serializer=lambda k: json.dumps(k).encode(),
+                         value_serializer=lambda v: json.dumps(v).encode())
+
+# Send data to Kafka topic 'my_topic'
+future = producer.send('my_topic', key='hello', value='world')
+try:
+    result = future.get(timeout=10)
+    print(result)
+except Exception as e:
+    print(e)</code></pre>
+<p class="wp-block-paragraph">To consume data from a topic we would want to use <code>poll</code> method. It will return a list of topic partitions with our JSON records:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import json
+consumer = KafkaConsumer(bootstrap_servers=['brokerA:9092', 'brokerB:9092'],
+                         group_id='my-group',
+                         topics=['my_topic'],
+                         key_deserializer=lambda k: json.loads(k.decode()),
+                         value_deserializer=lambda v: json.loads(v.decode()),
+                         auto_offset_reset='earliest',
+                         enable_auto_commit=True,
+                         max_poll_records=10)
+
+for record in consumer:
+    print(record.key, record.value)</code></pre>
+<h3 class="wp-block-heading">Kafka Best Practices</h3>
+<p class="wp-block-paragraph">So how do we improve our Kafka application reliability and performance?</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>There is no universal solution for optimizing Kafka applications</p></blockquote>
+<p class="wp-block-paragraph">The performance and reliability of our Kafka applications can be affected by various factors, including the following:</p>
+<ul class="wp-block-list">
+<li>configuration and number of producers and consumers,</li>
+<li>message size and frequency,</li>
+<li>network bandwidth and latency,</li>
+<li>hardware and software resources,</li>
+<li>potential failure scenarios.</li>
+</ul>
+<p class="wp-block-paragraph">Typically, these are the general recommendations for fault-tolerant and performant design:</p>
+<p class="wp-block-paragraph"><strong>Use Replication:</strong> Replication creates multiple data copies across brokers, ensuring accessibility during failures and improving performance through load balancing. However, it can lead to increased disk usage and network traffic. Set your replication factor and the number of in-sync replicas (ISRs) based on your availability and consistency requirements.</p>
+<p class="wp-block-paragraph"><strong>Enable Batching:</strong> Batching groups multiple messages into a single request, reducing network overhead and increasing throughput. It also improves compression efficiency. Enable batching on both producers and consumers, adjusting the batch size and linger time to meet your latency and throughput goals.</p>
+<p class="wp-block-paragraph"><strong>Partition it wisely:</strong> The number of partitions for each topic affects scalability, parallelism, and performance. More partitions allow for greater producer and consumer capacity, distributing load effectively across brokers. However, excessive partitions can increase network traffic. Thus, select partition counts based on your expected throughput and latency.</p>
+<p class="wp-block-paragraph"><strong>Enable Compression:</strong> Compression reduces message size. It’s as simple as that. It can reduce disk space usage and send data transfer. While it incurs some CPU overhead for processing, selecting your compression algorithm and level is considered the best practice as well.</p>
+<h3 class="wp-block-heading">Error handling</h3>
+<p class="wp-block-paragraph">Python Kafka clients offer a range of methods and options for managing errors and exceptions, including:</p>
+<ul class="wp-block-list">
+<li><strong>Error Handling Strategies:</strong> Strategies relate to retrying, ignoring, or failing fast on errors. Data engineers can determine how to address different error types while ensuring reliability and data consistency. For example, parameters such as <code>max_in_flight_requests_per_connectio</code> ,<code>retries</code>and <code>retry_backoff_ms</code> can be used for the <code>kafka-python</code> producer. In the <code>confluent-kafka-python</code> consumer, we could use parameters like <code>enable.auto.commit</code>, <code>auto.commit.interval.ms</code>, and <code>enable.auto.offset.store</code>.</li>
+<li><strong>Exception Handling:</strong> The <code>try</code>, <code>except</code>, and <code>finally</code> blocks can be employed to handle various exception types and execute cleanup or recovery procedures. Standard Python exception handling. For example, there is a <code>KafkaError</code> class in the <code>kafka-python</code> and <code>confluent-kafka-python</code> clients. In the <code>pykafka</code> client we have <code>PyKafkaException</code> class.</li>
+<li><strong>Error Callbacks:</strong> Callbacks can be useful when we need to log errors, raise exceptions, or implement recovery actions. Callback functions can be assigned to the constructors of producers and consumers, triggering whenever an error or exception occurs at the client level. For instance, the <code>error_cb</code> parameter is available for both the <code>kafka-python</code> and <code>confluent-kafka-python</code> clients, while the <code>on_error</code> parameter is used in the <code>pykafka</code> client.</li>
+</ul>
+<p class="wp-block-paragraph">For example, one of the most common error-handling patterns is a <strong>dead-letter</strong> queue. Events from the <strong>source</strong> topic can diverge into two separate paths:</p>
+<ol class="wp-block-list">
+<li>The application successfully processes each event in the source topic and publishes them to the target topic (a sink) if everything is okay.</li>
+<li>Events that cannot be processed – such as those lacking the expected format or missing required attributes – are directed to the error topic.</li>
+</ol>
+<p class="wp-block-paragraph">Another useful <strong>error-handling pattern</strong> is to implement a <strong>retry queue.</strong> For instance, events could be routed to <strong>the retry topic</strong> if the item’s <strong>parameter</strong> is unavailable at that moment. For example, it can happen if this feature is being processed by another service and it wasn’t available at the time of request.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>This recoverable condition should not be classified as an error</p></blockquote>
+<p class="wp-block-paragraph">Instead, it should be periodically retried until the required conditions are satisfied. Introducing a retry topic allows for immediate processing of most events while deferring the handling of certain events until the necessary conditions are fulfilled.</p>
+<h3 class="wp-block-heading">Conclusion</h3>
+<p class="wp-block-paragraph">Streaming techniques (tumbling and hopping windows, sessions, etc.) combined with Python is a versatile solution. Tools like Kafka help data engineers create streaming applications that can power real-time analytics, messaging, and event-driven systems. For example, Kafka’s key benefits include <strong>high throughput and scalability</strong> making it extremely powerful for its purpose<strong>.</strong> Kafka processes millions of messages per second with low latency by using batch writing and reading, reducing disk I/O and network overhead, and leveraging data compression. It can scale both horizontally by adding brokers and vertically by increasing partitions and replicas. It supports consumer groups to distribute workloads efficiently. Kafka ensures data availability even during failures through a leader-follower model, where followers replicate data. If a leader fails, a follower takes over, and Kafka’s commit log allows for durable and replayable data storage.</p>
+<p class="wp-block-paragraph"><strong>Choosing the right Python library</strong> would be the first thing to start. If performance metrics like throughput, latency, CPU usage, and memory consumption matter most to you then go for <code>confluent-kafka-python</code>. If you are looking for simplicity then <code>pykafka</code> or <code>kafka-python</code> would be a better solution.</p>
+<p class="wp-block-paragraph"><strong>Adequate error handling</strong> and designing our streaming application in a way that <strong>maximizes the latency, throughput and availability</strong> is another thing to consider. I hope that following the tips from this story will help you to configure your Kafka cluster the right way and enable the optimal settings for <strong>replication, partitioning</strong>, <strong>batching and compression.</strong></p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/streaming-in-data-engineering-2bb2b9b3b603"><strong>Streaming in Data Engineering</strong></a></p></blockquote>
+<h3 class="wp-block-heading">Recommended read</h3>
+<p class="wp-block-paragraph">[1] <a href="https://towardsdatascience.com/data-pipeline-design-patterns-100afa4b93e3">https://towardsdatascience.com/data-pipeline-design-patterns-100afa4b93e3</a></p>
+<p class="wp-block-paragraph">[2] <a href="https://towardsdatascience.com/python-for-data-engineers-f3d5db59b6dd">https://towardsdatascience.com/python-for-data-engineers-f3d5db59b6dd</a></p>
+<p class="wp-block-paragraph">[3] <a href="https://towardsdatascience.com/streaming-in-data-engineering-2bb2b9b3b603">https://towardsdatascience.com/streaming-in-data-engineering-2bb2b9b3b603</a></p>
+<p class="wp-block-paragraph">[4] <a href="https://towardsdatascience.com/streaming-in-data-engineering-2bb2b9b3b603">https://towardsdatascience.com/streaming-in-data-engineering-2bb2b9b3b603</a></p>
+<p class="wp-block-paragraph">[5] <a href="https://medium.com/towards-data-science/big-data-file-formats-explained-275876dc1fc9">https://medium.com/towards-data-science/big-data-file-formats-explained-275876dc1fc9</a></p>    
+</body>
+</html>

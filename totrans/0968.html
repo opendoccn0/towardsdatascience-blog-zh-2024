@@ -1,0 +1,336 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Robust Statistics for Data Scientists Part 2: Resilient Measures of Relationships Between Variables</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Robust Statistics for Data Scientists Part 2: Resilient Measures of Relationships Between Variables</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/robust-statistics-for-data-scientists-part-2-resilient-measures-of-relationships-between-variables-a59b37a6907f">https://towardsdatascience.com/robust-statistics-for-data-scientists-part-2-resilient-measures-of-relationships-between-variables-a59b37a6907f</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="d6cdc2" data-has-transparency="false" style="--dominant-color: #d6cdc2;" decoding="async" width="1024" height="1024" src="../Images/f0bd9ba01a95364d34388ca65533fb83.png" alt="Image generated with DALL-E" class="wp-image-21463 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/15DKY_TCB7TMGGQ6zDYf_1A.jpeg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/15DKY_TCB7TMGGQ6zDYf_1A-300x300.jpeg 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/15DKY_TCB7TMGGQ6zDYf_1A-150x150.jpeg 150w, https://towardsdatascience.com/wp-content/uploads/2024/03/15DKY_TCB7TMGGQ6zDYf_1A-768x768.jpeg 768w" sizes="(max-width: 1024px) 100vw, 1024px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/15DKY_TCB7TMGGQ6zDYf_1A.jpeg"/><figcaption class="wp-element-caption">Image generated with DALL-E</figcaption></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">Grasping the interconnections among variables is essential for making data-driven decisions. When we accurately evaluate these links, we bolster the trustworthiness and legitimacy of our findings, crucial in both scholarly and practical contexts.</p>
+<p class="wp-block-paragraph">Data scientists frequently turn to Pearson’s correlation and linear regression to probe and measure variable relationships. These methods presume data normality, independence, and consistent spread (or homoscedasticity) and perform well when these conditions are met. However, real-world data scenarios are seldom ideal. They’re typically marred by noise and outliers, which can skew the results of traditional statistical techniques, leading to incorrect conclusions. This piece, the second in our series on robust statistics, seeks to navigate these obstacles by delving into robust alternatives that promote more dependable insights, even amidst data irregularities.</p>
+<p class="wp-block-paragraph">In case you have missed the first part:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/robust-statistics-for-data-scientists-part-1-resilient-measures-of-central-tendency-and-67e5a60b8bf1"><strong>Robust Statistics for Data Scientists Part 1: Resilient Measures of Central Tendency and…</strong></a></p></blockquote>
+<h2 class="wp-block-heading">Pitfalls of Traditional Methods</h2>
+<p class="wp-block-paragraph"><strong>Pearson’s Correlation</strong> is a statistical method designed to capture the extent of association between two continuous variables, employing a scale that ranges from -1, indicating perfect inverse proportionality, to +1, representing perfect direct proportionality, with the neutral point 0 reflecting a lack of any discernible relationship. This method assumes that the variables in question adhere to a normal distribution and maintain a linear relationship. However, it is noteworthy that Pearson’s correlation is very sensitive to outliers, which can significantly skew the estimated correlation coefficient, resulting in a potentially misleading representation of the relationship’s intensity or lack thereof.</p>
+<p class="wp-block-paragraph">On the other hand, <strong>Linear regression</strong> seeks to delineate the relationship between a dependent variable and one or more independent variables by constructing a linear equation that closely aligns with the data observed. The process of estimating the coefficients through the least squares method is particularly vulnerable to outliers. Such oultiers have the potential to unduly influence the regression line, affecting the accuracy of the slope and intercept estimations, and consequently, leading to a misrepresented portrayal of the variables’ relationship.</p>
+<p class="wp-block-paragraph">To offer a more tangible example of these concepts in action, let us revisit a simple dataset, similar to that used in the first part of our discussion on roubust methods, which delineates the relationship between study hours and exam scores within a student cohort. Generally, a consistent trend is observed, where increased study duration correlates with enhanced exam performance. Yet, there might exist instances of deviation from this norm, such as a student who, despite studying for unusually long hours, scored disproportionately low due to illness during the exam.</p>
+<p class="wp-block-paragraph">In the simulation that follows, we will explore this scenario in greater detail, initially by examining the distortion an outlier introduces in linear regression analysis, and subsequently, by assessing its repercussion on Pearson’s correlation, thereby providing a comprehensive understanding of how such outliers can impact the interpretation of statistical data.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from scipy.stats import pearsonr,spearmanr, kendalltau
+from sklearn.linear_model import (LinearRegression, HuberRegressor, RANSACRegressor,
+                                  TheilSenRegressor)
+import statsmodels.api as sm
+
+# Seed for reproducibility
+np.random.seed(0)
+
+# Simulating study hours and exam scores
+study_hours = np.random.normal(5, 2, 100)
+exam_scores = 10 + study_hours * 3 + np.random.normal(0, 5, 100)
+
+# Introducing an outlier
+study_hours[98] = 15  # Unusually high study hours
+exam_scores[98] = 20  # Disproportionately low score
+
+# Plotting the data
+plt.figure(figsize=(10, 6))
+plt.scatter(study_hours[:-1], exam_scores[:-1], color='skyblue', alpha=0.7, label='Data Points', s = 50)  # Normal data points
+plt.scatter(study_hours[98], exam_scores[98], color='red', label='Outlier', edgecolor='black', s=50)  # Outlier
+plt.xlabel('Study Hours')
+plt.ylabel('Exam Scores')
+plt.title('Study Hours vs. Exam Scores with Outlier')
+plt.legend()
+plt.show()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="fafbfc" data-has-transparency="true" style="--dominant-color: #fafbfc;" decoding="async" width="841" height="547" class="wp-image-394526 has-transparency" src="../Images/59934c16a8b3779ee94218d2c1148bc5.png" alt="Image from the author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1rcrBQ9vAyIxbYL7EcSWCgA.png 841w, https://towardsdatascience.com/wp-content/uploads/2024/03/1rcrBQ9vAyIxbYL7EcSWCgA-300x195.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1rcrBQ9vAyIxbYL7EcSWCgA-768x500.png 768w" sizes="(max-width: 841px) 100vw, 841px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1rcrBQ9vAyIxbYL7EcSWCgA.png"/><figcaption class="wp-element-caption">Image from the author</figcaption></figure>
+<p class="wp-block-paragraph">The plot above highlights an outlier that diverges from the predominantly linear relationship observed between the number of hours dedicated to study and the resulting exam scores. To elucidate the influence exerted by this outlier, we will apply Pearson’s correlation to the dataset both inclusive and exclusive of this anomalous data point. This comparative analysis aims to shed light on how a single outlier can skew the perceived strength of the relationship between study hours and exam scores, potentially leading to misleading conclusions about the true nature of this association.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-makefile"># Remove the outlier for the comparison
+study_hours_wo_outlier = np.delete(study_hours, 98)
+exam_scores_wo_outlier = np.delete(exam_scores, 98)
+
+# Calculate Pearson's correlation with and without the outlier
+corr_coef_with_outlier, _ = pearsonr(study_hours, exam_scores)
+corr_coef_wo_outlier, _ = pearsonr(study_hours_wo_outlier, exam_scores_wo_outlier)
+
+# Create a table for comparison
+comparison_table = pd.DataFrame({
+    "Metric": ["Pearson's Correlation"],
+    "With Outlier": [corr_coef_with_outlier],
+    "Without Outlier": [corr_coef_wo_outlier]
+})
+
+comparison_table</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="dbdee1" data-has-transparency="false" style="--dominant-color: #dbdee1;" loading="lazy" decoding="async" width="680" height="92" class="wp-image-394528 not-transparent" src="../Images/e5bb15f63ef7e27acf62cb463ddfbbf8.png" alt="Image from the author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/10c9aqFRMO5A0rjrMODas2Q.png 680w, https://towardsdatascience.com/wp-content/uploads/2024/03/10c9aqFRMO5A0rjrMODas2Q-300x41.png 300w" sizes="auto, (max-width: 680px) 100vw, 680px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/10c9aqFRMO5A0rjrMODas2Q.png"/><figcaption class="wp-element-caption">Image from the author</figcaption></figure>
+<p class="wp-block-paragraph">When the outlier is included in the analysis, Pearson’s coefficient shows a diminished correlation between study hours and exam scores, not accurately reflecting the stronger relationship evident among the bulk of the data points. This discrepancy highlights the sensitivity of Pearson’s correlation to anomalies within the dataset.</p>
+<p class="wp-block-paragraph">Next, we will explore the impact of this outlier on a simple linear regression model. By incorporating the outlier into the dataset and applying linear regression, we aim to observe how this single anomalous data point can influence the regression line, potentially altering the estimated slope and intercept, and thus affecting the interpretation of the relationship between study hours and exam scores. This examination will provide insight into the robustness of linear regression in the presence of outliers and its implications for data analysis.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Reshape data for sklearn
+X = study_hours.reshape(-1, 1)
+y = exam_scores
+
+# Linear regression with all data points
+model_with_outlier = LinearRegression()
+model_with_outlier.fit(X, y)
+predictions_with_outlier = model_with_outlier.predict(X)
+
+# Remove the outlier for the second model
+mask = np.arange(len(X)) != 98  # Create a mask to filter out the outlier
+X_without_outlier = X[mask]
+y_without_outlier = y[mask]
+
+# Linear regression without the outlier
+model_without_outlier = LinearRegression()
+model_without_outlier.fit(X_without_outlier, y_without_outlier)
+predictions_without_outlier = model_without_outlier.predict(X)
+
+# Plotting the data points
+plt.figure(figsize=(10, 6))
+plt.scatter(study_hours[:-1], exam_scores[:-1], color='skyblue', alpha=0.6, label='Data Points', s=50)
+plt.scatter(study_hours[98], exam_scores[98], color='red', label='Outlier', edgecolors='black', s=50)
+
+# Plotting regression lines
+plt.plot(study_hours, predictions_with_outlier, color='red', label='Regression with Outlier')
+plt.plot(study_hours, predictions_without_outlier, color='blue', label='Regression without Outlier', linestyle='-')
+
+plt.xlabel('Study Hours')
+plt.ylabel('Exam Scores')
+plt.title('Linear Regression with and without Outlier')
+plt.legend()
+plt.show()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f8" data-has-transparency="true" style="--dominant-color: #f7f7f8;" loading="lazy" decoding="async" width="841" height="547" class="wp-image-394530 has-transparency" src="../Images/9a4bef2aba8d131748e1d46555f39206.png" alt="Image from the author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1BLEY9Ts0erSVLNRnGKYPnQ.png 841w, https://towardsdatascience.com/wp-content/uploads/2024/03/1BLEY9Ts0erSVLNRnGKYPnQ-300x195.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1BLEY9Ts0erSVLNRnGKYPnQ-768x500.png 768w" sizes="auto, (max-width: 841px) 100vw, 841px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1BLEY9Ts0erSVLNRnGKYPnQ.png"/><figcaption class="wp-element-caption">Image from the author</figcaption></figure>
+<p class="wp-block-paragraph">The plot highlights how outliers can drastically influence linear regression models, causing a single aberrant data point to shift the (red) regression line and potentially distort the interpretation of the core relationship within the dataset.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Robust Correlation Coefficients</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="545659" data-has-transparency="false" style="--dominant-color: #545659;" loading="lazy" decoding="async" width="1707" height="2560" class="wp-image-394532 not-transparent" src="../Images/3a6cdee608349f5e8103af577800b875.png" alt="Photo by Luis Santoyo on Unsplash" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/0hAJO-lzY1Z3DbMtR-scaled.jpg 1707w, https://towardsdatascience.com/wp-content/uploads/2024/03/0hAJO-lzY1Z3DbMtR-200x300.jpg 200w, https://towardsdatascience.com/wp-content/uploads/2024/03/0hAJO-lzY1Z3DbMtR-683x1024.jpg 683w, https://towardsdatascience.com/wp-content/uploads/2024/03/0hAJO-lzY1Z3DbMtR-768x1152.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/03/0hAJO-lzY1Z3DbMtR-1024x1536.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/0hAJO-lzY1Z3DbMtR-1365x2048.jpg 1365w" sizes="auto, (max-width: 1707px) 100vw, 1707px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/0hAJO-lzY1Z3DbMtR-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@shootwithlou?utm_source=medium&amp;utm_medium=referral">Luis Santoyo</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">To mitigate the impact of outliers in correlation analysis, one can adopt more resilient statistical methods such as Spearman’s Rank Correlation and Kendall’s Tau.</p>
+<p class="wp-block-paragraph"><strong>Spearman’s Rank Correlation</strong> assesses the degree to which the association between two variables can be modelled by a monotonic function, prioritising the ranking of data points rather than their actual numeric values. Such an approach reduces the undue impact of outliers by focusing on the relative positions of data points, thereby offering a more robust alternative to conventional correlation assessments in datasets where outliers are present.</p>
+<p class="wp-block-paragraph"><strong>Kendall’s Tau</strong>, another non-parametric approach, also measures the strength and direction of the association between two variables. It accomplishes this by assessing the discrepancy between the likelihood of two randomly chosen data pairs being in concordant order versus in discordant order, offering a nuanced perspective on the consistency of the relationship between variables, unaffected by the extreme values that might compromise other statistical analyses.</p>
+<p class="wp-block-paragraph">To validate the robustness of these methods in the face of outliers, we will apply both Spearman’s Rank Correlation and Kendall’s Tau to correlate study hours and exam scores. By comparing the results obtained from these analyses with those derived from Pearson’s correlation, we can better appreciate the resilience of these alternative approaches in maintaining their reliability even when outliers are present in the data.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">spearman_corr_with_outlier, _ = spearmanr(study_hours, exam_scores)
+spearman_corr_wo_outlier, _ = spearmanr(study_hours_wo_outlier, exam_scores_wo_outlier)
+kendall_corr_with_outlier, _ = kendalltau(study_hours, exam_scores)
+kendall_corr_wo_outlier, _ = kendalltau(study_hours_wo_outlier, exam_scores_wo_outlier)
+
+# Create a table for comparison
+comparison_table = pd.DataFrame({
+    "Metric": ["Pearson's Correlation", "Spearman's Correlation", "Kendall's Tau"],
+    "With Outlier": [corr_coef_with_outlier, spearman_corr_with_outlier, kendall_corr_with_outlier],
+    "Without Outlier": [corr_coef_wo_outlier, spearman_corr_wo_outlier, kendall_corr_wo_outlier]
+})
+
+comparison_table</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="e8e8e8" data-has-transparency="false" style="--dominant-color: #e8e8e8;" loading="lazy" decoding="async" width="706" height="184" class="wp-image-394538 not-transparent" src="../Images/8a5ad40dc2fcfc2d5eaa50d4a47a3d08.png" alt="Image from the author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1ycVdJNRbkzCT1197iBn3ng.png 706w, https://towardsdatascience.com/wp-content/uploads/2024/03/1ycVdJNRbkzCT1197iBn3ng-300x78.png 300w" sizes="auto, (max-width: 706px) 100vw, 706px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1ycVdJNRbkzCT1197iBn3ng.png"/><figcaption class="wp-element-caption">Image from the author</figcaption></figure>
+<p class="wp-block-paragraph">The data presented in the table illustrates that the introduction of the outlier leads to a decrease in all three correlation coefficients, with Spearman’s and Kendall’s Tau exhibiting a relatively smaller change compared to Pearson’s correlation. This demonstrates their stronger resilience to outliers, underscoring the importance of using these robust methods in analyses, particularly when dealing with datasets that include outliers that cannot be readily excluded. The lesser change in Kendall’s Tau, despite its generally lower statistical power compared to the other two metrics, further emphasises the robustness of these non-parametric measures against the influence of aberrant data points.</p>
+<h2 class="wp-block-heading">Robust Regression Techniques</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="736253" data-has-transparency="false" style="--dominant-color: #736253;" loading="lazy" decoding="async" width="2560" height="1707" class="wp-image-394539 not-transparent" src="../Images/1f57b9151fe12b43fbc4a4575a12eb74.png" alt="Photo by Salah Ait Mokhtar on Unsplash" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/0FMUTtJeNfHhhN86a-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/03/0FMUTtJeNfHhhN86a-300x200.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/0FMUTtJeNfHhhN86a-1024x683.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/0FMUTtJeNfHhhN86a-768x512.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/03/0FMUTtJeNfHhhN86a-1536x1024.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/03/0FMUTtJeNfHhhN86a-2048x1365.jpg 2048w" sizes="auto, (max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/0FMUTtJeNfHhhN86a-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@motosha?utm_source=medium&amp;utm_medium=referral">Salah Ait Mokhtar</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">When linear regression estimates are skewed by outliers, employing robust alternatives like Huber regression and Quantile regression can offer more reliable results.</p>
+<p class="wp-block-paragraph"><strong>Huber Regression</strong> effectively diminishes the impact of outliers by modifying the loss function, integrating squared losses for data points that are in proximity to the model’s predictions, while adopting absolute losses for those significantly distant.</p>
+<p class="wp-block-paragraph"><strong>Quantile Regression</strong>, in contrast, shifts the focus towards estimating the median (or other quantiles) of the response variable, rather than the mean. This method provides a broader perspective on the possible outcomes and their associated probabilities, offering insights into the distribution’s tails where outliers typically reside.</p>
+<p class="wp-block-paragraph">To assess the efficacy of these methods, we will apply both Huber and Quantile regression to model the relationship between exam scores and study hours, subsequently comparing their results with those derived from traditional Linear Regression.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Function for Quantile Regression
+def quantile_regression(X, y, quantile):
+    model = sm.QuantReg(y, sm.add_constant(X))
+    fitted_model = model.fit(q=quantile)
+    predictions = fitted_model.predict(sm.add_constant(X))
+    return predictions
+
+# Reshape data for sklearn
+X = study_hours.reshape(-1, 1)
+y = exam_scores
+
+# Huber Regression with all data points
+huber_model_with_outlier = HuberRegressor()
+huber_model_with_outlier.fit(X, y)
+huber_predictions_with_outlier = huber_model_with_outlier.predict(X)
+
+# Huber Regression without the outlier
+X_without_outlier = X[mask]
+y_without_outlier = y[mask]
+
+huber_model_without_outlier = HuberRegressor()
+huber_model_without_outlier.fit(X_without_outlier, y_without_outlier)
+huber_predictions_without_outlier = huber_model_without_outlier.predict(X_without_outlier)
+
+# Quantile Regression with all data points
+quantile_predictions_with_outlier = quantile_regression(X.ravel(), y, 0.5)
+
+# Quantile Regression without the outlier
+quantile_predictions_without_outlier = quantile_regression(X_without_outlier.ravel(), y_without_outlier, 0.5)
+
+# Plotting
+plt.figure(figsize=(10, 6))
+plt.scatter(study_hours[:-1], exam_scores[:-1], color='skyblue', alpha=0.6, label='Data Points', s=50)
+plt.scatter(study_hours[98], exam_scores[98], color='red', label='Outlier', edgecolors='black', s=50)
+
+# Plotting ground truth
+plt.plot(study_hours, predictions_without_outlier, color='black', label='Ground truth', linestyle='--')
+
+# Plotting regression with outlier
+plt.plot(study_hours, predictions_with_outlier, color='red', label='Regression with Outlier')
+
+# Plotting Huber regression lines
+plt.plot(study_hours, huber_predictions_with_outlier, color='blue', label='Huber with Outlier')
+
+# Plotting Quantile regression lines
+plt.plot(study_hours, quantile_predictions_with_outlier, color='orange', label='Quantile with Outlier')
+
+plt.xlabel('Study Hours')
+plt.ylabel('Exam Scores')
+plt.title('Huber and Quantile Regression vs Linear Regression')
+plt.legend()
+plt.show()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f5f6" data-has-transparency="true" style="--dominant-color: #f7f5f6;" loading="lazy" decoding="async" width="841" height="547" class="wp-image-394541 has-transparency" src="../Images/bad0ee9989ade3013344bbaea2352976.png" alt="Image from the author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1RMixSn_v0iM6oDzDRMD_Qg.png 841w, https://towardsdatascience.com/wp-content/uploads/2024/03/1RMixSn_v0iM6oDzDRMD_Qg-300x195.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1RMixSn_v0iM6oDzDRMD_Qg-768x500.png 768w" sizes="auto, (max-width: 841px) 100vw, 841px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1RMixSn_v0iM6oDzDRMD_Qg.png"/><figcaption class="wp-element-caption">Image from the author</figcaption></figure>
+<p class="wp-block-paragraph">In the plot above, the linear regression model fitted to data without the outlier (dashed black line), can be considered as a proxy for the ‘ground truth’ and serves as a benchmark against which other models can be compared. Notably, the regression lines for both Huber and Quantile regressions appear unaffected by the outlier, demonstrating close alignment with the ‘ground truth’ line. This indicates their robustness and ability to resist the skewing effects of outliers. For comparative purposes, the linear regression model that includes the outlier is also shown, depicted in red. This contrast between the slopes highlights the significant deviation caused by the outlier in the standard linear regression model and underscores the effectiveness of Huber and Quantile regressions dealing with anomalies.</p>
+<h2 class="wp-block-heading">Advanced Robust Regression Techniques</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="775030" data-has-transparency="false" style="--dominant-color: #775030;" loading="lazy" decoding="async" width="2560" height="1582" class="wp-image-394542 not-transparent" src="../Images/4405017722606b433ce1843e3a68343c.png" alt="Photo by Alan Bowman on Unsplash" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/0z5eKiuD6qtYO3qcK-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/03/0z5eKiuD6qtYO3qcK-300x185.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/0z5eKiuD6qtYO3qcK-1024x633.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/0z5eKiuD6qtYO3qcK-768x475.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/03/0z5eKiuD6qtYO3qcK-1536x949.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/03/0z5eKiuD6qtYO3qcK-2048x1265.jpg 2048w" sizes="auto, (max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/0z5eKiuD6qtYO3qcK-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@prophet2018?utm_source=medium&amp;utm_medium=referral">Alan Bowman</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">While Huber regression is effective for mild outliers, it its performance can degrade when faced with a dataset characterised by a significant number of outliers or particularly extreme outliers. This limitation stems from its loss function, which is piecewise robust, meaning it offers robustness up to a certain threshold beyond which its effectiveness may diminish. On the other hand, Quantile regression stands out for its resilience to outliers in the response variable, yet it falls short in adequately addressing outliers present among the predictors or independent variables.</p>
+<p class="wp-block-paragraph">To tackle more challenging outlier scenarios effectively, advanced robust techniques like RANSAC (Random Sample Consensus) and Theil-Sen estimators come into play. These methods are designed to offer an enhanced capacity for dealing with a wide range of outlier conditions, making them suitable for datasets where traditional robust methods falter.</p>
+<p class="wp-block-paragraph">To explore the capabilities of these advanced techniques, we will begin by simulating data that includes extreme outliers in both the dependent and independent variables. This simulated dataset will provide a testing ground to demonstrate how RANSAC, Theil-Sen can effectively navigate complex outlier scenarios.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Simulating study hours and exam scores
+study_hours = np.linspace(0, 20, 100)
+exam_scores = 3 * study_hours + np.random.normal(10, 5, size=study_hours.shape)
+
+# Add outliers in both dependent and independent variables
+study_hours_outliers = np.linspace(45, 50, 20)
+exam_scores_outliers = 2 * (study_hours_outliers - 45) + np.random.normal(0, 5, size=study_hours_outliers.shape)
+
+study_hours_with_outlier = np.concatenate([study_hours, study_hours_outliers])
+score_with_outlier = np.concatenate([exam_scores, exam_scores_outliers])
+
+# Plot the dataset
+plt.figure(figsize=(10, 6))
+plt.scatter(study_hours, exam_scores, color='skyblue', alpha=0.6, label='Data Points',edgecolor='black', s=50)
+plt.scatter(study_hours_outliers, exam_scores_outliers, color='red', label='Outliers', edgecolor='black', s=50)
+plt.xlabel("Study Hours")
+plt.ylabel("Exam Scores")
+plt.title("Simulated Dataset with Extreme Outliers in the Dependent and Indepented Variable")
+plt.legend()
+plt.show()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f9f9" data-has-transparency="true" style="--dominant-color: #f9f9f9;" loading="lazy" decoding="async" width="853" height="547" class="wp-image-394545 has-transparency" src="../Images/e2c22dab5c2912c571fe6ea5daf650a3.png" alt="Image from the author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1yZ_q6Ey_wHoY01lTKFJ-6A.png 853w, https://towardsdatascience.com/wp-content/uploads/2024/03/1yZ_q6Ey_wHoY01lTKFJ-6A-300x192.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1yZ_q6Ey_wHoY01lTKFJ-6A-768x492.png 768w" sizes="auto, (max-width: 853px) 100vw, 853px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1yZ_q6Ey_wHoY01lTKFJ-6A.png"/><figcaption class="wp-element-caption">Image from the author</figcaption></figure>
+<p class="wp-block-paragraph">The <strong>RANSAC</strong> regression is a pivotal technique widely used across data science and computer vision for its efficacy at distinguishing between inliers (data points that align with a hypothesised model) and outliers. RANSAC operates on a simple yet effective principle: it iteratively selects a random subset of the original dataset, under the assumption that this subset comprises solely inliers, to estimate the model parameters. Each iteration involves fitting a model to this random subset and then evaluating this model against the entire dataset to ascertain the count of data points that conform to the model within a specified tolerance level – these are identified as inliers. The model that garners the broadest consensus, evidenced by the highest tally of inliers, is then adopted as the optimal model.</p>
+<p class="wp-block-paragraph">Conversely, the <strong>Theil-Sen estimator</strong> represents a robust non-parametric method for deducing the slope among a collection of two-dimensional data points. The crux of the Theil-Sen estimator’s methodology involves calculating the slopes between every possible pair of points within the dataset, subsequently deriving the median of these slopes to serve as the slope estimate. The reliance on the median as a measure of central tendency provides the estimator with a formidable resistance to outliers, given the median’s inherent robustness against extreme values.</p>
+<p class="wp-block-paragraph">Moving from theory to application, we shall now delve into the practical handling of data contaminated with numerous and pronounced outliers. Our exploration commences with a comparative analysis between the RANSAC regression and Huber regression, aiming to illustrate the distinct approaches and their respective efficacies in dealing with severe outlier anomalies.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># RANSAC Regression
+ransac = RANSACRegressor()
+ransac.fit(study_hours_with_outlier.reshape(-1, 1), score_with_outlier)
+
+# Huber Regression 
+huber_model_with_outlier = HuberRegressor()
+huber_model_with_outlier.fit(study_hours_with_outlier.reshape(-1, 1), score_with_outlier)
+huber_predictions_with_outlier = huber_model_with_outlier.predict(study_hours_with_outlier.reshape(-1, 1))
+
+# Predict and plot
+plt.figure(figsize=(10, 6))
+plt.scatter(study_hours, exam_scores, color='skyblue', alpha=0.6, label='Data Points',edgecolor='black', s=50)
+plt.scatter(study_hours_outliers, exam_scores_outliers, color='red', label='Outliers', edgecolor='black', s=50)
+plt.plot(study_hours_with_outlier, ransac.predict(study_hours_with_outlier.reshape(-1, 1)), 'g', label="RANSAC Fit")
+plt.plot(study_hours_with_outlier.reshape(-1, 1), huber_predictions_with_outlier, color='blue', label='Huber Fit')
+plt.xlabel("Study Hours")
+plt.ylabel("Exam Scores")
+plt.title("RANSAC Regression vs Huber Regression")
+plt.legend()
+plt.show()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f8f9" data-has-transparency="true" style="--dominant-color: #f8f8f9;" loading="lazy" decoding="async" width="850" height="547" class="wp-image-394546 has-transparency" src="../Images/8a2ba47d7c352cb17d1535530d575585.png" alt="Image from the author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1yiSw43xUlEzazvgeGCxJxg.png 850w, https://towardsdatascience.com/wp-content/uploads/2024/03/1yiSw43xUlEzazvgeGCxJxg-300x193.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1yiSw43xUlEzazvgeGCxJxg-768x494.png 768w" sizes="auto, (max-width: 850px) 100vw, 850px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1yiSw43xUlEzazvgeGCxJxg.png"/><figcaption class="wp-element-caption">Image from the author</figcaption></figure>
+<p class="wp-block-paragraph">The above plot showcases the capability of RANSAC regression (green line) in accurately fitting the data despite the presence of numerous and extreme outliers. This contrasts with traditional robust methods like Huber regression, depicted by the blue line, which struggles to accurately delineate the underlying data trend amidst such pronounced anomalies.</p>
+<p class="wp-block-paragraph">Next, we turn our attention to the Theil-Sen estimator to evaluate its performance in outlier-rich scenarios and to compare its effectiveness against Quantile regression. We will explore how this non-parametric method stands up to the challenges posed by outliers and how its outcomes juxtapose with those derived from Quantile regression.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Theil-Sen Estimator
+theil_sen = TheilSenRegressor(random_state=42)
+theil_sen.fit(study_hours_with_outlier.reshape(-1, 1), score_with_outlier)
+
+# Quantile Regression 
+quantile_predictions_with_outlier = quantile_regression(study_hours_with_outlier.ravel(), score_with_outlier, 0.5)
+
+# Plotting
+plt.figure(figsize=(10, 6))
+plt.scatter(study_hours, exam_scores, color='skyblue', alpha=0.6, label='Data Points',edgecolor='black', s=50)
+plt.scatter(study_hours_outliers, exam_scores_outliers, color='red', label='Outliers', edgecolor='black', s=50)
+plt.plot(study_hours_with_outlier, theil_sen.predict(study_hours_with_outlier.reshape(-1, 1)), 'b', label="Theil-Sen Fit")
+# Plotting Quantile regression lines
+plt.plot(study_hours_with_outlier.ravel(), quantile_predictions_with_outlier, color='orange', label='Quantile Regression Fit')
+plt.xlabel("Study Hours")
+plt.ylabel("Exam Scores")
+plt.title("Theil-Sen Estimator vs Quantile Regression")
+plt.legend()
+plt.show()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f8f9" data-has-transparency="true" style="--dominant-color: #f8f8f9;" loading="lazy" decoding="async" width="850" height="547" class="wp-image-394547 has-transparency" src="../Images/4622be98154e1f6fb7c28bc109d7e655.png" alt="Image from the author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/1PAD1RcUFE6ogceNBVrqK_A.png 850w, https://towardsdatascience.com/wp-content/uploads/2024/03/1PAD1RcUFE6ogceNBVrqK_A-300x193.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/1PAD1RcUFE6ogceNBVrqK_A-768x494.png 768w" sizes="auto, (max-width: 850px) 100vw, 850px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/1PAD1RcUFE6ogceNBVrqK_A.png"/><figcaption class="wp-element-caption">Image from the author</figcaption></figure>
+<p class="wp-block-paragraph">The performance of the Theil-Sen estimator aligns with expectations, showing only minimal impact from the aberrant data points, a resilience similar to the previously discussed RANSAC regression. In contrast, Quantile regression appears less capable of accurately modeling the fundamental relationship between study hours and exam scores when faced with significant outliers.</p>
+<p class="wp-block-paragraph">In conclusion, both RANSAC and Theil-Sen estimation techniques emerge as robust and effective methodologies for model fitting in datasets that are heavily tainted with outliers. Their ability to discern and mitigate the influence of such anomalies makes them invaluable assets for data scientists and analysts, ensuring that the integrity of the underlying data trends can be preserved and accurately represented, even in challenging analytical scenarios.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Challenges and Considerations in Choosing the Right Tool</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="353d40" data-has-transparency="false" style="--dominant-color: #353d40;" loading="lazy" decoding="async" width="2560" height="1707" class="wp-image-394548 not-transparent" src="../Images/6d1b3923995de9166f2cf8d6adcc30f1.png" alt="Photo by Adam Sherez on Unsplash" srcset="https://towardsdatascience.com/wp-content/uploads/2024/03/0MO7-_Wcivb839pGe-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/03/0MO7-_Wcivb839pGe-300x200.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/03/0MO7-_Wcivb839pGe-1024x683.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/03/0MO7-_Wcivb839pGe-768x512.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/03/0MO7-_Wcivb839pGe-1536x1024.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/03/0MO7-_Wcivb839pGe-2048x1365.jpg 2048w" sizes="auto, (max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/03/0MO7-_Wcivb839pGe-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@mr_sherez?utm_source=medium&amp;utm_medium=referral">Adam Sherez</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">Selecting the appropriate statistical method to analyse variable relationships, especially amidst outliers, necessitates a careful evaluation of each technique’s strengths and limitations. This guidance aims to delineate key considerations for choosing among robust methods, shedding light on their ideal applications and potential constraints.</p>
+<h3 class="wp-block-heading"><strong>Spearman’s Rank Correlation</strong></h3>
+<p class="wp-block-paragraph"><strong>When to use:</strong></p>
+<ul class="wp-block-list">
+<li>Best suited for non-parametric data that deviates from normal distribution or characterised by a monotonic yet not strictly linear relationship between variables. It’s particularly beneficial for data with ordinal properties or rankings.</li>
+<li>Useful when data has ordinal characteristics or is ranked.</li>
+</ul>
+<p class="wp-block-paragraph"><strong>Limits:</strong></p>
+<ul class="wp-block-list">
+<li>Although more robust to outliers than Pearson’s correlation, Spearman’s effectiveness can wane in the face of numerous tied ranks, potentially skewing the correlation coefficient.</li>
+</ul>
+<h3 class="wp-block-heading">Kendall’s Tau</h3>
+<p class="wp-block-paragraph"><strong>When to use</strong>:</p>
+<ul class="wp-block-list">
+<li>Optimal for smaller datasets or when detailed examination of rank agreements is necessary.</li>
+<li>It excels with ordinal data and in evaluating variable associations without presuming their distribution.</li>
+</ul>
+<p class="wp-block-paragraph"><strong>Limits</strong>:</p>
+<ul class="wp-block-list">
+<li>The pairwise comparison nature makes it computationally hefty for larger datasets, and its interpretability might not be as straightforward as Pearson’s or Spearman’s correlations.</li>
+</ul>
+<h3 class="wp-block-heading">Huber Regression</h3>
+<p class="wp-block-paragraph"><strong>When to use</strong>:</p>
+<ul class="wp-block-list">
+<li>Ideal for linear models with predominantly well-behaved data but containing some outliers, especially when these outliers are not excessively extreme and the underlying relationship is linear.</li>
+</ul>
+<p class="wp-block-paragraph"><strong>Limits</strong>:</p>
+<ul class="wp-block-list">
+<li>Its efficacy wanes as the proportion or extremity of outliers increases.</li>
+<li>Precisely setting the tuning parameter, delta, is critical but can be challenging.</li>
+</ul>
+<h3 class="wp-block-heading">Quantile Regression</h3>
+<p class="wp-block-paragraph"><strong>When to use</strong>:</p>
+<ul class="wp-block-list">
+<li>Useful in understanding the conditional distribution of the dependent variable across different quantiles, rather than merely its average.</li>
+<li>Useful for capturing the impact of outliers on different quantiles and offers a more complete view of the potential outcomes.</li>
+</ul>
+<p class="wp-block-paragraph"><strong>Limits</strong>:</p>
+<ul class="wp-block-list">
+<li>Interpretation and communication can be more complex compared to linear regression.</li>
+<li>Selecting the appropriate quantiles for analysis often requires domain-specific knowledge.</li>
+</ul>
+<h3 class="wp-block-heading">RANSAC</h3>
+<p class="wp-block-paragraph"><strong>When to use</strong>:</p>
+<ul class="wp-block-list">
+<li>Highly suitable for datasets heavily laden with outliers, aiming to model the subset of data adhering to a certain structure.</li>
+<li>Its adaptability extends to both linear and non-linear models.</li>
+</ul>
+<p class="wp-block-paragraph"><strong>Limits</strong>:</p>
+<ul class="wp-block-list">
+<li>Its effectiveness hinges on parameter selection, such as iteration count and inlier identification threshold.</li>
+<li>The stochastic nature may lead to variability in outcomes, necessitating multiple iterations for consistent results.</li>
+</ul>
+<h3 class="wp-block-heading">Theil-Sen Estimators</h3>
+<p class="wp-block-paragraph"><strong>When to use</strong>:</p>
+<ul class="wp-block-list">
+<li>Particularly effective for linear models in datasets with a significant presence of outliers.</li>
+<li>As a non-parametric method, it doesn’t assume a specific data distribution, broadening its applicability.</li>
+</ul>
+<p class="wp-block-paragraph"><strong>Limits</strong>:</p>
+<ul class="wp-block-list">
+<li>The method can be computationally intensive for large datasets due to its all-pairs slope calculations.</li>
+<li>While robust, it may not perform on par of parametric methods in outlier-free scenarios.</li>
+</ul>
+<h3 class="wp-block-heading">Conclusions</h3>
+<p class="wp-block-paragraph">The selection of a statistical technique must be guided by an intricate understanding of each method’s unique capabilities and constraints, tailored to the characteristics of the dataset at hand and the particular research inquiry. It’s crucial to consider the dataset’s attributes, the precise questions being posed, and the foundational assumptions about the data when deciding on the most suitable analytical approach. Often, employing a multifaceted strategy that involves testing various methods and comparing their outcomes can reveal deep insights, aiding in the identification of the most fitting technique for the specific analytical context. This iterative process of exploration and comparison not only enhances the robustness of the analysis but also enriches the researcher’s toolkit, equipping them to tackle a wide array of data challenges with greater precision and confidence.</p>
+<h2 class="wp-block-heading"><strong>Forward look:</strong> Advanced Robust Statistical Methods</h2>
+<p class="wp-block-paragraph">In the upcoming tutorial we are set to explore the cutting-edge realm of robust statistical techniques, tailored to address intricate data-related challenges. This final part of our series will focus on high-breakdown point strategies, robust approaches to multivariate analysis, and resilient techniques in time series analysis, providing an in-depth look at their usage and execution. By incorporating Python-based case studies, this segment aims to illustrate the tangible application of these sophisticated methodologies, empowering you with the necessary skills to bolster the robustness and precision of your statistical analyses amidst the complexities posed by data outliers and anomalies.</p>    
+</body>
+</html>

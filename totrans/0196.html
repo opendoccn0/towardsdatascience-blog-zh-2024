@@ -1,0 +1,407 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Building a Random Forest by Hand in Python</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Building a Random Forest by Hand in Python</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/building-a-random-forest-by-hand-in-python-187ac0620875">https://towardsdatascience.com/building-a-random-forest-by-hand-in-python-187ac0620875</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="616c7b" data-has-transparency="false" style="--dominant-color: #616c7b;" decoding="async" width="1707" height="2560" src="../Images/b901d6ea5c62b0cafaa801adbf4259c2.png" alt="Photo by FlyD on Unsplash" class="wp-image-141707 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/0adP8B1D_8_W3FUPR-scaled.jpg 1707w, https://towardsdatascience.com/wp-content/uploads/2024/01/0adP8B1D_8_W3FUPR-200x300.jpg 200w, https://towardsdatascience.com/wp-content/uploads/2024/01/0adP8B1D_8_W3FUPR-683x1024.jpg 683w, https://towardsdatascience.com/wp-content/uploads/2024/01/0adP8B1D_8_W3FUPR-768x1152.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/0adP8B1D_8_W3FUPR-1024x1536.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/0adP8B1D_8_W3FUPR-1365x2048.jpg 1365w" sizes="(max-width: 1707px) 100vw, 1707px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/0adP8B1D_8_W3FUPR-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@flyd2069?utm_source=medium&amp;utm_medium=referral">FlyD</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">From <a href="https://www.sciencedirect.com/science/article/abs/pii/S0957417416306819">drug discovery</a> to <a href="https://www.mdpi.com/2072-4292/4/9/2661">species classification</a>, <a href="https://journals.sagepub.com/doi/abs/10.1177/2278533718765531">credit scoring</a> to <a href="https://www.sciencedirect.com/science/article/pii/S1877050916311127">cybersecurity</a> and more, the random forest is a popular and powerful algorithm for modeling our complex world. Its versatility and predictive prowess would seem to require cutting-edge complexity, but if we dig into what a random forest actually is, we see <strong>a shockingly simple set of repeating steps.</strong></p>
+<p class="wp-block-paragraph">I find that the best way to learn something is to play with it. So to gain an intuition on how random forests work, let’s build one by hand in Python, starting with a decision tree and expanding to the full forest. We’ll see first-hand how flexible and interpretable this algorithm is for both classification and regression. And while this project may sound complicated, there are really only a few core concepts we’ll need to learn: 1) how to iteratively partition data, and 2) how to quantify how well data is partitioned.</p>
+<h2 class="wp-block-heading">Background</h2>
+<h3 class="wp-block-heading">Decision tree inference</h3>
+<p class="wp-block-paragraph">A decision tree is a supervised learning algorithm that identifies <strong>a branching set of binary rules that map features to labels</strong> in a dataset. Unlike algorithms like logistic regression where the output is an equation, the decision tree algorithm is <a href="https://machinelearningmastery.com/parametric-and-nonparametric-machine-learning-algorithms/">nonparametric</a>, meaning it doesn’t make strong assumptions on the relationship between features and labels. This means that decision trees are free to grow in whatever way best partitions their training data, so the resulting structure will vary between datasets.</p>
+<p class="wp-block-paragraph">One major benefit of decision trees is their explainability: each step the tree takes in deciding how to predict a category (for classification) or continuous value (for regression) can be seen in the tree nodes. A model that predicts whether a shopper will buy a product they viewed online, for example, might look like this.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e0e1e2" data-has-transparency="true" style="--dominant-color: #e0e1e2;" decoding="async" width="1600" height="958" class="wp-image-515081 has-transparency" src="../Images/bb7f53e787c9a83d2f204b5a1f2c459b.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1rTEsUDPdRwXLFHXqt3v3-Q.png 1600w, https://towardsdatascience.com/wp-content/uploads/2024/01/1rTEsUDPdRwXLFHXqt3v3-Q-300x180.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1rTEsUDPdRwXLFHXqt3v3-Q-1024x613.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1rTEsUDPdRwXLFHXqt3v3-Q-768x460.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1rTEsUDPdRwXLFHXqt3v3-Q-1536x920.png 1536w" sizes="(max-width: 1600px) 100vw, 1600px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1rTEsUDPdRwXLFHXqt3v3-Q.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<p class="wp-block-paragraph">Starting with the <strong>root</strong>, each node in the tree asks a binary question (e.g., <em>"Was the session length longer than 5 minutes?"</em>) and passes the feature vector to one of two child nodes depending on the answer. If there are no children – i.e., we’re at a <strong>leaf node</strong> – then the tree returns a response.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eaebec" data-has-transparency="true" style="--dominant-color: #eaebec;" loading="lazy" decoding="async" width="1606" height="962" class="wp-image-515084 has-transparency" src="../Images/a7887a044cce7eb931ac812481a6a157.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1GlzDKUuQDJrwjw-23QxxNw.png 1606w, https://towardsdatascience.com/wp-content/uploads/2024/01/1GlzDKUuQDJrwjw-23QxxNw-300x180.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1GlzDKUuQDJrwjw-23QxxNw-1024x613.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1GlzDKUuQDJrwjw-23QxxNw-768x460.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1GlzDKUuQDJrwjw-23QxxNw-1536x920.png 1536w" sizes="auto, (max-width: 1606px) 100vw, 1606px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1GlzDKUuQDJrwjw-23QxxNw.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<p class="wp-block-paragraph">(We’ll focus on classification in this blog post, but a decision tree regressor would look identical but with continuous values returned rather than class labels.)</p>
+<h3 class="wp-block-heading">Decision tree training</h3>
+<p class="wp-block-paragraph"><em>Inference</em>, or this prediction process, is pretty straightforward. But <em>building</em> this tree is much less obvious. How is the binary rule in each node determined? Which features are used in the tree, and in what order? Where does a threshold like 0.5 or 1 come from?</p>
+<p class="wp-block-paragraph">To understand how decision trees are built, let’s imagine we’re trying to partition a large dataset of shapes (squares and triangles) into smaller datasets of <em>only squares</em> or <em>only triangles</em> based on their features. In the ideal case, there’s some categorical feature that perfectly separates the shapes.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f3ee" data-has-transparency="true" style="--dominant-color: #f2f3ee;" loading="lazy" decoding="async" width="1612" height="874" class="wp-image-515086 has-transparency" src="../Images/cdb3178ca1014aa1588fb959d94561f5.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1elXTQ8BimZrS8pQnO_YT1A.png 1612w, https://towardsdatascience.com/wp-content/uploads/2024/01/1elXTQ8BimZrS8pQnO_YT1A-300x163.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1elXTQ8BimZrS8pQnO_YT1A-1024x555.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1elXTQ8BimZrS8pQnO_YT1A-768x416.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1elXTQ8BimZrS8pQnO_YT1A-1536x833.png 1536w" sizes="auto, (max-width: 1612px) 100vw, 1612px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1elXTQ8BimZrS8pQnO_YT1A.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<p class="wp-block-paragraph">But it’s never <em>that</em> easy. If you’re lucky, maybe there’s a continuous feature that has some threshold that perfectly separates the shapes instead. It takes a couple tries to find the exact threshold, but then you have your perfect split. (Phew!)</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dfe2d7" data-has-transparency="true" style="--dominant-color: #dfe2d7;" loading="lazy" decoding="async" width="1563" height="845" class="wp-image-515089 has-transparency" src="../Images/003cbd397852f4e97322653639f3778a.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/0bjoRU0ooAHqM5d0h.png 1563w, https://towardsdatascience.com/wp-content/uploads/2024/01/0bjoRU0ooAHqM5d0h-300x162.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/0bjoRU0ooAHqM5d0h-1024x554.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/0bjoRU0ooAHqM5d0h-768x415.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/0bjoRU0ooAHqM5d0h-1536x830.png 1536w" sizes="auto, (max-width: 1563px) 100vw, 1563px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/0bjoRU0ooAHqM5d0h.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<p class="wp-block-paragraph">Well… it’s never really that easy, either. In this toy example, all triangles and squares are identical, meaning it’s trivial to separate their feature vectors. (Find one rule that works for one triangle and it works for all triangles!)</p>
+<p class="wp-block-paragraph"><strong>But in the real world, features don’t map so neatly to labels.</strong> Going back to our e-commerce example, a feature like <em>time spent on the site</em> in a session might not be able to perfectly partition the classes at any threshold.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e1e1e2" data-has-transparency="true" style="--dominant-color: #e1e1e2;" loading="lazy" decoding="async" width="1559" height="846" class="wp-image-515092 has-transparency" src="../Images/decb0a7d59a41d587cfb268a2254449f.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/04n6dL1buRT4R8Ty6.png 1559w, https://towardsdatascience.com/wp-content/uploads/2024/01/04n6dL1buRT4R8Ty6-300x163.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/04n6dL1buRT4R8Ty6-1024x556.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/04n6dL1buRT4R8Ty6-768x417.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/04n6dL1buRT4R8Ty6-1536x834.png 1536w" sizes="auto, (max-width: 1559px) 100vw, 1559px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/04n6dL1buRT4R8Ty6.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<p class="wp-block-paragraph">So what do we do if no feature at any threshold can perfectly split our data? In this case, <strong>we need a way to quantify how <em>"mixed"</em> a set of labels is.</strong> One common metric is <strong><a href="https://en.wikipedia.org/wiki/Decision_tree_learning#Gini_impurity">Gini impurity</a></strong>, which is calculated with the following equation:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fafafa" data-has-transparency="false" style="--dominant-color: #fafafa;" loading="lazy" decoding="async" width="842" height="178" class="wp-image-515094 not-transparent" src="../Images/8ec85ce3e26a1fd26557589f18708bc5.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/17uRZvn1Fdmhiyhud_ZGZcQ.png 842w, https://towardsdatascience.com/wp-content/uploads/2024/01/17uRZvn1Fdmhiyhud_ZGZcQ-300x63.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/17uRZvn1Fdmhiyhud_ZGZcQ-768x162.png 768w" sizes="auto, (max-width: 842px) 100vw, 842px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/17uRZvn1Fdmhiyhud_ZGZcQ.png"/></figure>
+<p class="wp-block-paragraph">Here, <em>pk</em> is the probability of a randomly-drawn sample belonging to class <em>k</em> among our <em>m</em> classes. For our squares and triangles, since we only have two classes and the probabilities must sum to 1, we can just define the whole equation in terms of <em>pk</em>.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f5f5" data-has-transparency="false" style="--dominant-color: #f5f5f5;" loading="lazy" decoding="async" width="664" height="82" class="wp-image-515095 not-transparent" src="../Images/4e93dc03e3db37f804ac37d5dabf8d7c.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1Bknk1PySuSC5TESmE2Hbuw.png 664w, https://towardsdatascience.com/wp-content/uploads/2024/01/1Bknk1PySuSC5TESmE2Hbuw-300x37.png 300w" sizes="auto, (max-width: 664px) 100vw, 664px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1Bknk1PySuSC5TESmE2Hbuw.png"/></figure>
+<p class="wp-block-paragraph">Below is a visual representation of the Gini impurity as a function of <em>p</em>✓, the probability of randomly selecting a positive label from the set. [1] (We’ve just replaced <em>pk</em> with <em>p</em>✓ to indicate that the checkmarks are the positive class.) The lowest impurity is when the elements in the set are either all <em>not</em> checkmarks (i.e., x’s) or all checkmarks. The impurity peaks when we have equal numbers of x’s and checkmarks.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f1f2" data-has-transparency="true" style="--dominant-color: #f3f1f2;" loading="lazy" decoding="async" width="1866" height="1822" class="wp-image-515096 has-transparency" src="../Images/dc91c3328483f902926c04e9898600b1.png" alt="Image adapted from Data Science for Business: What You Need to Know about Data Mining and Data-Analytic Thinking" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/0UkBpSVPcK3jQ8Tzv.png 1866w, https://towardsdatascience.com/wp-content/uploads/2024/01/0UkBpSVPcK3jQ8Tzv-300x293.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/0UkBpSVPcK3jQ8Tzv-1024x1000.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/0UkBpSVPcK3jQ8Tzv-768x750.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/0UkBpSVPcK3jQ8Tzv-1536x1500.png 1536w" sizes="auto, (max-width: 1866px) 100vw, 1866px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/0UkBpSVPcK3jQ8Tzv.png"/><figcaption class="wp-element-caption">Image adapted from <em><a href="https://www.oreilly.com/library/view/data-science-for/9781449374273/">Data Science for Business: What You Need to Know about Data Mining and Data-Analytic Thinking</a></em></figcaption></figure>
+<p class="wp-block-paragraph">When identifying rules to partition our classes, then, we can simply <strong>select a split such that we <em>minimize the weighted Gini impurity</em> of the subsets.</strong> (Each subset has its own impurity, so we take the average weighted by the number of samples in each subset.) For a given feature, we can split the data on all possible values of that feature, record the weighted Gini impurity of the subsets, and then select the feature value that resulted in the lowest impurity.</p>
+<p class="wp-block-paragraph">Below, splitting the feature <em>Age of account</em> on 35 days best separates users who buy a product from those who don’t (in an imaginary dataset).</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f9f8" data-has-transparency="true" style="--dominant-color: #f8f9f8;" loading="lazy" decoding="async" width="1540" height="848" class="wp-image-515097 has-transparency" src="../Images/1bf6611986e033c0c9834dd251dd583e.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1qSuj2YVw_H8hZMcIOF-FVQ.png 1540w, https://towardsdatascience.com/wp-content/uploads/2024/01/1qSuj2YVw_H8hZMcIOF-FVQ-300x165.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1qSuj2YVw_H8hZMcIOF-FVQ-1024x564.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1qSuj2YVw_H8hZMcIOF-FVQ-768x423.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1qSuj2YVw_H8hZMcIOF-FVQ-1536x846.png 1536w" sizes="auto, (max-width: 1540px) 100vw, 1540px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1qSuj2YVw_H8hZMcIOF-FVQ.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<p class="wp-block-paragraph">We can repeat this process for all features and <strong>select the feature whose optimal split resulted in the lowest impurity.</strong> Below, we see that the optimal split for <em>Session length</em> results in a lower Gini impurity than the best splits for <em>Age of account</em> and <em>Is frequent shopper</em>. <em>Is frequent shopper</em> is a binary feature, so there’s only one value to split with.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f7f6" data-has-transparency="true" style="--dominant-color: #f6f7f6;" loading="lazy" decoding="async" width="2604" height="1137" class="wp-image-515098 has-transparency" src="../Images/2aa05f5bdfce75dd90e82b40b4c1c660.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/0LFNwPxCKjAAr2uo1.png 2604w, https://towardsdatascience.com/wp-content/uploads/2024/01/0LFNwPxCKjAAr2uo1-300x131.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/0LFNwPxCKjAAr2uo1-1024x447.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/0LFNwPxCKjAAr2uo1-768x335.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/0LFNwPxCKjAAr2uo1-1536x671.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/01/0LFNwPxCKjAAr2uo1-2048x894.png 2048w" sizes="auto, (max-width: 2604px) 100vw, 2604px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/0LFNwPxCKjAAr2uo1.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<p class="wp-block-paragraph"><strong>Splitting on <em>Session length &gt; 5 min</em> therefore becomes the first fork in our decision tree.</strong> We then repeat our process of iterating through features and values and choosing the feature that best partitions the data for each subset, then <em>their</em> subsets, and so on until we either have perfectly partitioned data or our tree reaches a maximum allowed depth. (More on that in the next section.)</p>
+<p class="wp-block-paragraph">Below is the tree we saw earlier but with the training data displayed in each node. Notice how the positive and negative classes become progressively separated as we move down the tree. Once we reach the bottom of the tree, the leaf nodes output the majority class – the <em>only</em> class, in our case – in their data subset.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ededee" data-has-transparency="true" style="--dominant-color: #ededee;" loading="lazy" decoding="async" width="1436" height="1834" class="wp-image-515099 has-transparency" src="../Images/189518d0cc5bca7c38fcba02c6c89d3d.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1QXWsWOnimVjRXqcRqDeKdA.png 1436w, https://towardsdatascience.com/wp-content/uploads/2024/01/1QXWsWOnimVjRXqcRqDeKdA-235x300.png 235w, https://towardsdatascience.com/wp-content/uploads/2024/01/1QXWsWOnimVjRXqcRqDeKdA-802x1024.png 802w, https://towardsdatascience.com/wp-content/uploads/2024/01/1QXWsWOnimVjRXqcRqDeKdA-768x981.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1QXWsWOnimVjRXqcRqDeKdA-1203x1536.png 1203w" sizes="auto, (max-width: 1436px) 100vw, 1436px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1QXWsWOnimVjRXqcRqDeKdA.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<h3 class="wp-block-heading">Random forests</h3>
+<p class="wp-block-paragraph">The decision tree above partitions the data until the subsets contain only labels of one class (i.e., Gini impurity = 0). While this maximizes our model’s ability to explain its training data, we risk <strong>overfitting</strong> our model to our data. <strong>Think of it like the model <em>memorizing</em> every feature-label combination rather than learning the <em>underlying patterns</em>.</strong> An overfit model struggles to generalize to new data, which is usually our goal with modeling in the first place.</p>
+<p class="wp-block-paragraph">There are a few ways to combat overfitting. One option is to <strong>limit the depth of the tree</strong>. If we limited the above tree to only two levels, for example, we would end the left branch at the <em>Is frequent shopper</em> split.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f0f0f0" data-has-transparency="true" style="--dominant-color: #f0f0f0;" loading="lazy" decoding="async" width="1534" height="1412" class="wp-image-515102 has-transparency" src="../Images/62856e66ac4bb1a57c7ad5d1a5fa2c6d.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1fzGYowhTl8gRY6CPat9S3A.png 1534w, https://towardsdatascience.com/wp-content/uploads/2024/01/1fzGYowhTl8gRY6CPat9S3A-300x276.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1fzGYowhTl8gRY6CPat9S3A-1024x943.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1fzGYowhTl8gRY6CPat9S3A-768x707.png 768w" sizes="auto, (max-width: 1534px) 100vw, 1534px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1fzGYowhTl8gRY6CPat9S3A.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<p class="wp-block-paragraph">The leaf nodes on the left branch now have mixed labels in their subsets. Allowing for this "impurity" might seem suboptimal, but it’s a strong defense against noisy features: <strong>if <em>Time idle</em> and <em>Age of account</em> had predictive power in our training data just due to chance, a model that excluded those features would be better at generalizing to new data.</strong></p>
+<p class="wp-block-paragraph">Limiting tree depth works well, but we can pair it with an even stronger strategy: <strong><a href="http://www.scholarpedia.org/article/Ensemble_learning">ensemble learning</a></strong>. In machine learning – <a href="https://medium.com/towards-data-science/fish-schools-as-ensemble-learning-algorithms-4ab5da240e62">and in animal collectives</a> – <strong>aggregating a <em>set</em> of predictions often achieves higher accuracy than any individual prediction.</strong> Errors in individual models cancel out, allowing a clearer look at the underlying patterns in the data being modeled.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f1f1" data-has-transparency="true" style="--dominant-color: #f1f1f1;" loading="lazy" decoding="async" width="1989" height="1338" class="wp-image-515105 has-transparency" src="../Images/8e216e69e2d69fdb14f38e796e0424fd.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/0wwM13_jHWI2RhH5k.png 1989w, https://towardsdatascience.com/wp-content/uploads/2024/01/0wwM13_jHWI2RhH5k-300x202.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/0wwM13_jHWI2RhH5k-1024x689.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/0wwM13_jHWI2RhH5k-768x517.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/0wwM13_jHWI2RhH5k-1536x1033.png 1536w" sizes="auto, (max-width: 1989px) 100vw, 1989px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/0wwM13_jHWI2RhH5k.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<p class="wp-block-paragraph">This sounds great, but there needs to be <em>variation</em> in model predictions for an ensemble to be useful. The algorithm we described in the last section – splitting on all values of all features to get the lowest Gini impurity – is deterministic. For a given dataset, our algorithm always outputs the same decision tree [2], so training 10 or 100 trees as an ensemble wouldn’t actually accomplish anything. So how is a forest any better than an individual tree?</p>
+<p class="wp-block-paragraph">This is where <em>randomness</em> comes in. <strong>Both <em>the way our data is split</em> and <em>the data itself</em> varies between trees in a random forest</strong>, allowing for variation in model predictions and greater protection against overfitting.</p>
+<p class="wp-block-paragraph">Let’s start with the data. We can protect against outliers hijacking our model with meaningless correlations by <strong><a href="https://en.wikipedia.org/wiki/Bootstrapping_(statistics)">bootstrapping</a></strong> our data, or <em>sampling with replacement</em>. The idea is that outliers are rare, so they’re less likely to be randomly selected than samples reflecting genuine relationships between features and labels. Bootstrapping lets us give each decision tree in our forest a slightly different dataset that should <strong>still contain the same general trends.</strong></p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f3f3" data-has-transparency="true" style="--dominant-color: #f6f3f3;" loading="lazy" decoding="async" width="1428" height="476" class="wp-image-515107 has-transparency" src="../Images/569ed7f3ec49b2cf8c4261e0fb86ce21.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1-ECXSWjPqOjIdIUWmgK5Xg.png 1428w, https://towardsdatascience.com/wp-content/uploads/2024/01/1-ECXSWjPqOjIdIUWmgK5Xg-300x100.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1-ECXSWjPqOjIdIUWmgK5Xg-1024x341.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1-ECXSWjPqOjIdIUWmgK5Xg-768x256.png 768w" sizes="auto, (max-width: 1428px) 100vw, 1428px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1-ECXSWjPqOjIdIUWmgK5Xg.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<p class="wp-block-paragraph">The second way is that random forests randomly select only a subset of the features when evaluating how to split the data. scikit-learn’s <code>RandomForestClassifier</code>, <a href="https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestClassifier.html">for example</a>, only considers the square root of the number of features when searching for the thresholds that minimize Gini impurity.</p>
+<p class="wp-block-paragraph">These methods might seem strange – why wouldn’t we use all our features, and why would we purposely duplicate and drop rows in our data? And indeed, each individual tree we produce this way often has significantly <em>worse</em> predictive power than a normal decision tree. But when we aggregate dozens of these Swiss-cheese trees, a surprising result emerges: a forest that is collectively <em>more accurate</em> than our original decision trees.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="111916" data-has-transparency="false" style="--dominant-color: #111916;" loading="lazy" decoding="async" width="2560" height="1709" class="wp-image-515110 not-transparent" src="../Images/e0c298997bd29f8f878026f0b0281f39.png" alt="Photo by Saad Salim on Unsplash" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/02jJPRbA1WqtiQFlw-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/01/02jJPRbA1WqtiQFlw-300x200.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/02jJPRbA1WqtiQFlw-1024x683.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/02jJPRbA1WqtiQFlw-768x513.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/02jJPRbA1WqtiQFlw-1536x1025.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/01/02jJPRbA1WqtiQFlw-2048x1367.jpg 2048w" sizes="auto, (max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/02jJPRbA1WqtiQFlw-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@saadx?utm_source=medium&amp;utm_medium=referral">Saad Salim</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<h2 class="wp-block-heading">Implementation</h2>
+<p class="wp-block-paragraph">Let’s now implement a random forest in Python to see for ourselves. We’ll start with the nodes of a tree, followed by a decision tree and finally a random forest.</p>
+<h3 class="wp-block-heading">Node</h3>
+<p class="wp-block-paragraph">Let’s start with a class that will serve as a node in our decision tree. The class will have the following attributes used for <strong>training</strong>:</p>
+<ul class="wp-block-list">
+<li>A subset of data (or entire dataset for the root node)</li>
+<li>The proportion of positive labels and Gini impurity of this subset</li>
+<li>Pointers to left and right child nodes, set to <code>None</code> if the node is a leaf</li>
+</ul>
+<p class="wp-block-paragraph">The class will also have the following attributes for <strong>classifying new data</strong>:</p>
+<ul class="wp-block-list">
+<li>A feature name and threshold, used to point the input towards the left or right child node (if the node is not a leaf)</li>
+<li>Which label to return (if the node is a leaf)</li>
+</ul>
+<p class="wp-block-paragraph">We can construct a <code>Node</code> class that meets these criteria with the below code. While the <a href="https://github.com/mgsosna/ML_projects/tree/master/random_forest">source code in GitHub</a> has more thorough docstrings and input validation, I’ll share a slimmed down version here for readability. Note that we’ll call this file <code>node.py</code> and reference it in later files.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import numpy as np
+import pandas as pd
+from typing_extensions import Self
+
+class Node:
+    """
+    Node in a decision tree.
+    """
+    def __init__(
+        self,
+        df: pd.DataFrame,
+        target_col: str
+    ) -&gt; None:
+        # For training
+        self.df = df
+        self.target_col = target_col
+        self.pk = self._set_pk()
+        self.gini = self._set_gini()
+
+        # For training/inference
+        self.left = None
+        self.right = None
+
+        # For inference
+        self.feature = None
+        self.threshold = None
+
+    def _set_pk(self) -&gt; float:
+        """
+        Sets pk, the prop samples that are the positive class.
+        Assumes samples are an array of ints, where 1 is the positive
+        class and 0 is the negative class.
+        """
+        return np.mean(self.df[self.target_col].values)
+
+    def _set_gini(self) -&gt; float:
+        """
+        Sets the Gini impurity.
+        """
+        return 1 - self.pk**2 - (1 - self.pk)**2</code></pre>
+<p class="wp-block-paragraph">So far the code is fairly lightweight. We instantiate the node by specifying a dataframe (<code>df</code>) and the column containing labels (<code>target_col</code>). We create empty attributes for the left and right child nodes (<code>self.left</code>, <code>self.right</code>) and the feature and threshold values used for inference. Finally, we calculate <em>pk</em> (the proportion of 1’s in target column) and the Gini impurity with the <code>_set_pk</code> and <code>_set_gini</code> methods, respectively.</p>
+<p class="wp-block-paragraph">Now let’s add the logic for iterating through the values of a feature and identifying the threshold that minimizes the Gini impurity in the child nodes. The function <code>split_on_feature</code> runs the helper function <code>_process_split</code> on each unique value in a feature. If any values are left after removing nulls (for leaf nodes, the list will be empty), we return the Gini impurity, feature threshold, and left and right child nodes for the split that resulted in the lowest impurity.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class Node:
+    ...
+    def split_on_feature(
+        self,
+        feature: str
+    ) -&gt; tuple[float, int|float, Self, Self]:
+        """
+        Iterate through values of a feature and identify split that
+        minimizes weighted Gini impurity in child nodes. Returns tuple
+        of weighted Gini impurity, feature threshold, and left and
+        right child nodes.
+        """
+        values = []
+
+        for thresh in self.df[feature].unique():
+            values.append(self._process_split(feature, thresh))
+
+        values = [v for v in values if v[1] is not None]
+        if values:
+            return min(values, key=lambda x: x[0])
+        return None, None, None, None</code></pre>
+<p class="wp-block-paragraph">Here’s <code>_process_split</code>, which does the actual work. We split <code>self.df</code> on the feature threshold, end early if either child dataset is empty, create child nodes with the subsets, and finally calculate the weighted Gini impurity.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class Node:
+    ...
+    def _process_split(
+        self,
+        feature: str,
+        threshold: int|float
+    ) -&gt; tuple[float, int|float, Self|None, Self|None]:
+        """
+        Splits df on the feature threshold. Returns weighted Gini
+        impurity, inputted threshold, and child nodes. If split
+        results in empty subset, returns Gini impurity and None's.
+        """
+        df_lower = self.df[self.df[feature] &lt;= threshold]
+        df_upper = self.df[self.df[feature] &gt; threshold]
+
+        # If threshold doesn't split the data at all, end early
+        if len(df_lower) == 0 or len(df_upper) == 0:
+            return self.gini, None, None, None
+
+        node_lower = Node(df_lower, self.target_col)
+        node_upper = Node(df_upper, self.target_col)
+
+        prop_lower = len(df_lower) / len(self.df)
+        prop_upper = len(df_upper) / len(self.df)
+
+        weighted_gini = node_lower.gini * prop_lower 
+          + node_upper.gini * prop_upper
+
+        return weighted_gini, threshold, node_lower, node_upper</code></pre>
+<p class="wp-block-paragraph">Let’s quickly test it out. Below, we instantiate a node and have it find the optimal split for the data. <code>split_on_feature</code> returns the weighted Gini impurity of 0.0 in the child nodes because we can perfectly partition the labels at a value of 2 (the second returned value). The third and fourth values are the left and right child nodes from the partitioning.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import pandas as pd
+
+df = pd.DataFrame({'feature': [1, 2, 3], 'label': [0, 0, 1]})
+node = Node(df, 'label')
+
+print(f"pk: {round(node.pk, 2)}, gini: {round(node.gini, 2)}")
+# pk: 0.33, gini: 0.44
+
+print(node.split_on_feature('feature'))
+# (0.0, 2,
+# &lt;__main__.Node object at 0x137c279d0&gt;,
+# &lt;__main__.Node object at 0x137c24160&gt;)</code></pre>
+<h3 class="wp-block-heading">Decision tree</h3>
+<p class="wp-block-paragraph">The next step is to arrange nodes in a tree to best partition training data and most accurately classify new data. Let’s start with the basic structure, then the ability to train the classifier (i.e., build the tree) and generate predictions. We store our <code>decision_tree.py</code> file in the same directory as <code>node.py</code> and import <code>Node</code> from the file.</p>
+<p class="wp-block-paragraph">Our <code>DecisionTree</code> class begins with the root node, which is a <code>Node</code> we instantiate with <code>df</code> and <code>target_col</code>. <code>feature_select</code> controls the proportion of features we use when training the trees of a random forest; we’ll default to 100% of features for the base decision tree class. <code>max_depth</code> specifies the maximum depth our tree can grow, which helps prevent overfitting.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import numpy as np
+import pandas as pd
+
+from .node import Node
+
+class DecisionTree:
+    """
+    Decision tree classifier, constructed with Nodes
+    """
+    def __init__(
+        self,
+        df: pd.DataFrame,
+        target_col: str,
+        feature_select: float = 1.0,
+        max_depth: int = 4
+    ) -&gt; None:
+        self.root = Node(df, target_col)
+        self.features = list(df)
+        self.features.remove(target_col)
+        self.feature_select = feature_select
+        self.max_depth = max_depth</code></pre>
+<p class="wp-block-paragraph">Now let’s write the logic to build the tree. Proving that all that Leetcode I studied is useful outside of just coding interviews, we use a stack to perform a depth-first traversal, iteratively calling <code>_process_node</code> on each node and appending its children to the stack. We also keep an eye on our current depth to ensure we don’t exceed <code>self.max_depth</code>. Once we’ve processed all nodes, we return our <code>DecisionTree</code> instance.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class DecisionTree:
+    ...
+    def build_tree(self) -&gt; None:
+        """
+        Builds tree using depth-first traversal
+        """
+        stack = [(self.root, 0)]
+
+        while stack:
+            current_node, depth = stack.pop()
+
+            if depth &lt;= self.max_depth:
+                left, right = self._process_node(current_node)
+
+                if left and right:
+                    current_node.left = left
+                    current_node.right = right
+                    stack.append((right, depth+1))
+                    stack.append((left, depth+1))
+
+        return self</code></pre>
+<p class="wp-block-paragraph">What actually happens in <code>_process_node</code>? We start by randomly selecting a subset of features (or just all of them if <code>self.feature_select</code> is 1.0), followed by iterating through those features and calling the node’s <code>split_on_feature</code> method to find that feature’s optimal split. We then find the feature whose split resulted in the lowest Gini impurity in the child nodes and compare it to our current node’s impurity. If the best split resulted in a lower impurity, we return the child nodes; if not, we return <code>None</code> to indicate we should stop traversing.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class DecisionTree:
+    ...
+    def _process_node(
+        self,
+        node: Node
+    ) -&gt; tuple[Node|None, Node|None]:
+        """
+        Iterates through features, identifies split that minimizes
+        Gini impurity in child nodes, and identifies feature whose
+        split minimizes Gini impurity the most. Then returns child
+        nodes split on that feature.
+        """
+        # Randomly select features. No randomness if
+        # self.feature_select = 1.0 (default).
+        features = list(
+            np.random.choice(
+                self.features,
+                int(self.feature_select*len(self.features)),
+                replace=False
+            )
+        )
+
+        # Get Gini impurity for best split for each column
+        d = {}
+        for col in features:
+            feature_info = node.split_on_feature(col)
+            if feature_info[0] is not None:
+                d[col] = feature_info
+
+        # Select best column to split on
+        min_gini = np.inf
+        best_feature = None
+        for col, tup in d.items():
+            if tup[0] &lt; min_gini:
+                min_gini = tup[0]
+                best_feature = col
+
+        # Only update if the best split reduces Gini impurity
+        if min_gini &lt; node.gini:
+            # Update node
+            node.feature = best_feature
+            node.threshold = d[col][1]
+            return d[col][2:]
+
+        return None, None</code></pre>
+<p class="wp-block-paragraph">The above code allows us to build a tree. Now let’s write the code for generating predictions. Our <code>classify</code> function is just a wrapper around the helper <code>_classify</code> and lets us generate predictions on a dataframe of feature vectors (rather than just one at a time). The real work is done in <code>_classify</code>, which recursively moves to the left or right child node depending on how the feature vector compares to the node’s threshold. A leaf node has <code>None</code> for its <code>feature</code> and <code>threshold</code> attributes, so we then return a label of <code>1</code> if the node’s <em>pk</em> is greater than 0.5, else <code>0</code>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class DecisionTree:
+    ...
+    def classify(self, feature_df: pd.DataFrame) -&gt; list[int]:
+        """
+        Given a dataframe where each row is a feature vector, traverses
+        the tree to generate a predicted label.
+        """
+        return [
+          self._classify(self.root, f) for i, f in feature_df.iterrows()
+        ]
+
+    def _classify(self, node: Node, features: pd.Series) -&gt; int:
+        """
+        Given a vector of features, traverse the node's children until
+        a leaf is reached, then return the most frequent class in the
+        node. If there are an equal number of positive and negative
+        labels, predicts the negative class.
+        """
+        # Child node
+        if node.feature is None or node.threshold is None:
+            return int(node.pk &gt; 0.5)
+
+        if features[node.feature] &lt; node.threshold:
+            return self._classify(node.left, features)
+        return self._classify(node.right, features)</code></pre>
+<h3 class="wp-block-heading">Random Forest</h3>
+<p class="wp-block-paragraph">We have everything we need for a decision tree classifier! The hardest work – by far – is behind us. Extending our classifier to a random forest just requires generating multiple trees on bootstrapped data, since we’ve already implemented randomized feature selection in <code>_process_node</code>.</p>
+<p class="wp-block-paragraph">So let’s create a <code>random_forest.py</code> file that contains a <code>RandomForest</code> class. As always, we instantiate the class with a dataframe (<code>df</code>) and target column, and like the <code>DecisionTree</code> class we have a <code>feature_select</code> and <code>max_depth</code> parameter. Instantiation now also takes an <code>n_trees</code> parameter.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import pandas as pd
+
+from .decision_tree import DecisionTree
+
+class RandomForest:
+    """
+    Forest of decision trees.
+    """
+    def __init__(
+        self,
+        df: pd.DataFrame,
+        target_col: str,
+        n_trees: int = 100,
+        feature_select: float = 0.5,
+        max_depth: int = 4
+    ) -&gt; None:
+        self.df = df
+        self.target_col = target_col
+        self.n_trees = n_trees
+        self.feature_select = feature_select
+        self.max_depth = max_depth
+        self.forest = []</code></pre>
+<p class="wp-block-paragraph">Training is straightforward: we create <code>n_trees</code> bootstrapped dataframes, instantiate a <code>DecisionTree</code> for each one, then call <code>.build_tree</code> to train each decision tree.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class RandomForest:
+    ...
+    def train(self) -&gt; None:
+        """
+        Fit the forest to self.df
+        """
+        bootstrap_dfs = [self._bootstrap() for _ in range(self.n_trees)]
+        self.forest = [
+            DecisionTree(
+              bdf,
+              self.target_col,
+              self.feature_select,
+              self.max_depth
+            )
+            for bdf in bootstrap_dfs
+        ]
+        self.forest = [tree.build_tree() for tree in self.forest]
+        return None
+
+    def _bootstrap(self) -&gt; pd.DataFrame:
+        """
+        Sample rows from self.df with replacement
+        """
+        return self.df.sample(len(self.df), replace=True)</code></pre>
+<p class="wp-block-paragraph">Classification is also simple: we have each tree in the forest classify the inputted <code>feature_df</code>, then return the most common predicted label for each row. I found that the easiest way to do this was to cast the <code>preds</code> list to a dataframe and then take the mode.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class RandomForest
+    ...
+    def classify(self, feature_df: pd.DataFrame) -&gt; int:
+        """
+        Classify inputted feature vectors. Each tree in the forest
+        generates a predicted label and the most common label for
+        each feature vector is returned.
+        """
+        preds = pd.DataFrame(
+          [tree.classify(feature_df) for tree in self.forest]
+        )
+        # Return most common predicted label
+        return list(preds.mode().iloc[0])</code></pre>
+<p class="wp-block-paragraph">And… that’s it! If we run the script <a href="https://github.com/mgsosna/ML_projects/blob/master/random_forest/run.py">run.py</a>, we can compare the accuracies of our <code>DecisionTree</code> classifier, the average tree in a <code>RandomForest</code>, the full <code>RandomForest</code>, and scikit-learn’s <code>RandomForestClassifier</code> for good measure. The results will vary by dataset, number of trees per forest, etc., but we can see that our lone decision tree has higher accuracy than the average tree in the forest, and that the full random forest is substantially stronger than individual trees. Unsurprisingly, scikit-learn has the highest accuracy… but we didn’t do too badly!</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">Accuracy
+ * Single decision tree:   0.61
+ * Avg random forest tree: 0.595
+ * Full random forest:     0.81
+ * Scikit-learn forest:    0.89</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="8dadba" data-has-transparency="false" style="--dominant-color: #8dadba;" loading="lazy" decoding="async" width="2560" height="1707" class="wp-image-515115 not-transparent" src="../Images/c29a9bac7c46ee8cd7cf24e085507605.png" alt="Photo by Todd Quackenbush on Unsplash" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/0HbfPcA0OvB6Lz5Rt-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/01/0HbfPcA0OvB6Lz5Rt-300x200.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/0HbfPcA0OvB6Lz5Rt-1024x683.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/0HbfPcA0OvB6Lz5Rt-768x512.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/0HbfPcA0OvB6Lz5Rt-1536x1024.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/01/0HbfPcA0OvB6Lz5Rt-2048x1365.jpg 2048w" sizes="auto, (max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/0HbfPcA0OvB6Lz5Rt-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@toddquackenbush?utm_source=medium&amp;utm_medium=referral">Todd Quackenbush</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<h2 class="wp-block-heading">Conclusions</h2>
+<p class="wp-block-paragraph">In this post, we covered one of the most popular and powerful algorithms in machine learning: the random forest. We started with the theory, explaining how decision trees use metrics such as Gini impurity to identify the value of a feature that best splits a dataset. We then showed how we can build a tree by iteratively identifying the feature whose optimal split most reduces Gini impurity until the classes are either perfectly separated or we reach a maximum accepted depth. We explained how a random forest is constructed with dozens of decision trees, random feature selection, and bootstrapped datasets. Finally, we wrote some code to test the theory.</p>
+<p class="wp-block-paragraph">If you’re hungry for more, there are plenty of mini projects to try. You could visualize how the same feature can be used multiple times in a tree if it has a highly non-linear relationship with the target variable. We didn’t cover regression in this post, but it wouldn’t take much effort to modify our code to handle a continuous target. It’d be interesting to see how the predictive power of the vanilla <code>DecisionTree</code>, the average random forest tree, and the full forest diverge as a function of the amount of data and number of columns. Finally, if anyone wants to parallelize how <code>RandomForest</code> trains trees, feel free to submit a PR. 😜</p>
+<p class="wp-block-paragraph">Thanks for reading!
+Matt</p>
+<h3 class="wp-block-heading">1. Decision tree training</h3>
+<p class="wp-block-paragraph">This figure was a serious labor of love. Figuring out how to get the curve (and circles) to transition from one color to another was tricky, but surprisingly the hardest part was dealing with the spacing of the x’s and checkmarks to keep them cleanly within the circles but not too bunched up. I changed the icons and colors of this figure so many times that I ended up <a href="https://github.com/mgsosna/python-art/tree/main/color-transition">writing a script</a> to generate it.</p>
+<p class="wp-block-paragraph">Here’s a version of the figure I had for a while before I thought I needed a clearer visual distinction from the toy example (partitioning shapes) and the main example in the post (e-commerce).</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f6f0" data-has-transparency="true" style="--dominant-color: #f5f6f0;" loading="lazy" decoding="async" width="1488" height="1128" class="wp-image-515123 has-transparency" src="../Images/d088527933e577b9448d860645e2aa26.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1_nG2wmU_z29PT3YVj_EeJg.png 1488w, https://towardsdatascience.com/wp-content/uploads/2024/01/1_nG2wmU_z29PT3YVj_EeJg-300x227.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1_nG2wmU_z29PT3YVj_EeJg-1024x776.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1_nG2wmU_z29PT3YVj_EeJg-768x582.png 768w" sizes="auto, (max-width: 1488px) 100vw, 1488px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1_nG2wmU_z29PT3YVj_EeJg.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<h3 class="wp-block-heading">2. Random forests</h3>
+<p class="wp-block-paragraph">You can see for yourself how <code>sklearn</code> outputs identical decision trees for a given dataset with the below code. Note that we need to specify the same <code>random_state</code>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import numpy as np
+import pandas as pd
+from sklearn.tree import DecisionTreeClassifier
+
+# Params
+random_state = 42
+
+# Generate data
+df = pd.DataFrame(
+    {
+        'feature_1': np.random.normal(0, 1, 100),
+        'feature_2': np.random.normal(1, 1, 100),
+        'label': np.random.choice([0, 1], 100)
+    }
+)
+
+mod1 = DecisionTreeClassifier(random_state=random_state)
+mod1.fit(df[['feature_1', 'feature_2']], df['label'])
+
+mod2 = DecisionTreeClassifier(random_state=42)
+mod2.fit(df[['feature_1', 'feature_2']], df['label'])
+
+comparison = (mod1.tree_.value == mod2.tree_.value)
+print(comparison.all())
+# True</code></pre>    
+</body>
+</html>

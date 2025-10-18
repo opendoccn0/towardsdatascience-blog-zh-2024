@@ -1,0 +1,272 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Llama-2 vs. Llama-3: a Tic-Tac-Toe Battle Between Models</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Llama-2 vs. Llama-3: a Tic-Tac-Toe Battle Between Models</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/llama-2-vs-llama-3-a-tic-tac-toe-battle-between-models-7301962ca65d">https://towardsdatascience.com/llama-2-vs-llama-3-a-tic-tac-toe-battle-between-models-7301962ca65d</a></blockquote>
+<p class="wp-block-paragraph">About a week before the time of writing this story, new open Llama-3 models <a href="https://ai.meta.com/blog/meta-llama-3/">were released</a> by Meta. As claimed by Meta, these are "the best models existing today at the 8B and 70B parameter scales." For example, according to a <a href="https://huggingface.co/meta-llama/Meta-Llama-3-70B-Instruct">HuggingFace model page</a>, Llama-3 8B got a 66.6 score compared to 45.7 for Llama-2 7B in the MMLU (Massive Multitask Language Understanding) benchmark. A Llama-3 also got a 72.6 vs. 57.6 score in CommonSense QA (dataset for commonsense question answering). An instruction-tuned Llama-3 8B model got a 30.0 compared to a 3.8 score in a math benchmark, which indeed is an impressive improvement.</p>
+<p class="wp-block-paragraph">Academic benchmarks are important, but can we see the real difference "in action"? Apparently, we can, and it can be fun. Let’s program a tic-tac-toe game between two models and see which one wins! During the game, I will test all 7B, 8B, and 70B models. In parallel, I will also collect some data about model performance and system requirements. All tests can be run for free in Google Colab.</p>
+<p class="wp-block-paragraph">Let’s get started!</p>
+<h3 class="wp-block-heading">Loading The Models</h3>
+<p class="wp-block-paragraph">To test all models, I will use the <a href="https://github.com/abetlen/llama-cpp-python">Llama-cpp</a> Python library because it can run on both CPU and GPU. We will need to run two LLMs in parallel. Both 7B and 8B models can easily run on a free 16GB Google Colab GPU instance, but 70B models can be tested only using the CPU; even the NVIDIA A100 does not have enough RAM to run two models at the same time.</p>
+<p class="wp-block-paragraph">First, let’s install Llama-cpp and download 7B and 8B models (for 70B models, the process is the same; we only need to change URLs):</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">!CMAKE_ARGS="-DLLAMA_CUBLAS=on" FORCE_CMAKE=1 pip3 install llama-cpp-python -U
+!pip3 install huggingface-hub hf-transfer sentence-transformers
+
+!export HF_HUB_ENABLE_HF_TRANSFER="1" &amp;amp;&amp;amp; huggingface-cli download TheBloke/Llama-2-7B-Chat-GGUF llama-2-7b-chat.Q4_K_M.gguf --local-dir /content --local-dir-use-symlinks False
+!export HF_HUB_ENABLE_HF_TRANSFER="1" &amp;amp;&amp;amp; huggingface-cli download QuantFactory/Meta-Llama-3-8B-Instruct-GGUF Meta-Llama-3-8B-Instruct.Q4_K_M.gguf --local-dir /content --local-dir-use-symlinks False</code></pre>
+<p class="wp-block-paragraph">When the download is complete, let’s start the model:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from llama_cpp import Llama
+
+llama2 = Llama(
+      model_path="/content/llama-2-7b-chat.Q4_K_M.gguf",
+      n_gpu_layers=-1,
+      n_ctx=1024,
+      echo=False
+)
+llama3 = Llama(
+      model_path="/content/Meta-Llama-3-8B-Instruct.Q4_K_M.gguf",
+      n_gpu_layers=-1,
+      n_ctx=1024,
+      echo=False
+)</code></pre>
+<p class="wp-block-paragraph">Now, let’s prepare a function to execute a prompt:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def llm_make_move(model: Llama, prompt: str) -&gt; str:
+    """ Call a model with a prompt """
+    res = model(prompt, stream=False, max_tokens=1024, temperature=0.8)
+    return res["choices"][0]["text"]</code></pre>
+<h3 class="wp-block-heading">Prompts</h3>
+<p class="wp-block-paragraph">Now, it is time to code the tic-tac-toe game process. The goal of the game is to draw "X" and "O" on the board, and the player who first makes the horizontal, vertical, or diagonal line wins:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="adadad" data-has-transparency="false" style="--dominant-color: #adadad;" decoding="async" width="511" height="405" src="../Images/08d3696000103e2305b9cc8886c5c406.png" alt="Image source Wikipedia" class="wp-image-197662 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1pc8BgZ-Fl2V4_AhYa2ylHQ.png 511w, https://towardsdatascience.com/wp-content/uploads/2024/04/1pc8BgZ-Fl2V4_AhYa2ylHQ-300x238.png 300w" sizes="(max-width: 511px) 100vw, 511px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1pc8BgZ-Fl2V4_AhYa2ylHQ.png"/><figcaption class="wp-element-caption">Image source <a href="https://en.wikipedia.org/wiki/Tic-tac-toe">Wikipedia</a></figcaption></figure>
+<p class="wp-block-paragraph">As we can see, the game is easy for humans, but it can be challenging for a language model; making the right move requires an understanding of the board space, relations between objects, and even some simple math.</p>
+<p class="wp-block-paragraph">First, let’s encode the board as a 2D array. I will also make a method to convert the board to a string:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">board = [["E", "E", "E"],
+         ["E", "E", "E"],
+         ["E", "E", "E"]]
+
+def board_to_string(board_data: List) -&gt; str:
+    """ Convert board to the string representation """
+    return "n".join([" ".join(x) for x in board_data])</code></pre>
+<p class="wp-block-paragraph">The output looks like this:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">E E E
+E E E
+E E E</code></pre>
+<p class="wp-block-paragraph">Now, we are ready to create model prompts:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">sys_prompt1 = """You play a tic-tac-toe game. You make a move by placing X, 
+                 your opponent plays by placing O. Empty cells are marked 
+                 with E. You can place X only to the empty cell."""
+sys_prompt2 = """You play a tic-tac-toe game. You make a move by placing O, 
+                 your opponent plays by placing X. Empty cells are marked 
+                 with E. You can place O only to the empty cell."""
+game_prompt = """What is your next move? Think in steps. 
+                 Each row and column should be in range 1..3. Write
+                 the answer in JSON as {"ROW": ROW, "COLUMN": COLUMN}."""
+</code></pre>
+<p class="wp-block-paragraph">Here, I created two prompts for models 1 and 2. As we can see, the sentences are the same; the only difference is that the first model is making moves by placing Xs, and the second model is placing Os.</p>
+<p class="wp-block-paragraph">The prompt formats for Llama-2 and Llama-3 are different:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">template_llama2 = f"""&lt;s&gt;[INST]&lt;&lt;SYS&gt;&gt;{sys_prompt1}&lt;&lt;/SYS&gt;&gt;
+Here is the board image:
+__BOARD__n
+{game_prompt}
+[/INST]"""
+
+template_llama3 = f"""&lt;|begin_of_text|&gt;
+&lt;|start_header_id|&gt;system&lt;|end_header_id|&gt;{sys_prompt2}&lt;|eot_id|&gt;
+&lt;|start_header_id|&gt;user&lt;|end_header_id|&gt;
+Here is the board image:
+__BOARD__n
+{game_prompt}
+&lt;|eot_id|&gt;
+&lt;|start_header_id|&gt;assistant&lt;|end_header_id|&gt;"""</code></pre>
+<p class="wp-block-paragraph">Let’s also make two methods to use these prompts:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def make_prompt_llama2(board: List) -&gt; str:
+    """ Make Llama-2 prompt """
+    return template_llama2.replace("__BOARD__", board_to_string(board))
+
+def make_prompt_llama3(board: List) -&gt; str:
+    """ Make Llama-3 prompt """
+    return template_llama3.replace("__BOARD__", board_to_string(board))</code></pre>
+<h3 class="wp-block-heading">Coding the Game</h3>
+<p class="wp-block-paragraph">We have prepared the prompts; now it’s time to code the game itself. In a prompt, I asked the model to return an answer in JSON format. Practically, the model can answer this:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-">My next move would be to place my X in the top-right corner, on cell (3, 1).
+{
+"ROW": 3,
+"COLUMN": 1
+}</code></pre>
+<p class="wp-block-paragraph">Let’s make a method to extract JSON from this kind of string:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def extract_json(response: str) -&gt; Optional[dict]:
+    """ Extract dictionary from a response string """
+    try:
+        # Models sometimes to a mistake, fix: {ROW: 1, COLUMN: 2} =&gt; {"ROW": 1, "COLUMN": 2}
+        response = response.replace('ROW:', '"ROW":').replace('COLUMN:', '"COLUMN":')
+        # Extract json from a response
+        pos_end = response.rfind("}")
+        pos_start = response.rfind("{")
+        return json.loads(response[pos_start:pos_end+1])
+    except Exception as exp:
+        print(f"extract_json::cannot parse output: {exp}")
+    return None</code></pre>
+<p class="wp-block-paragraph">It turned out that a LLaMA-2 model does not always make a valid JSON; pretty often, it generates a response like "{ROW: 3, COLUMN: 3}". As we can see in the code, in that case, I update quotes in the string with a proper one.</p>
+<p class="wp-block-paragraph">After getting the row and column, we can update the board:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def make_move(board_data: List, move: Optional[dict], symb: str):
+    """ Update board with a new symbol """
+    row, col = int(move["ROW"]), int(move["COLUMN"])
+    if 1 &lt;= row &lt;= 3 and 1 &lt;= col &lt;= 3:
+        if board_data[row - 1][col - 1] == "E":
+            board_data[row - 1][col - 1] = symb
+        else:
+            print(f"Wrong move: cell {row}:{col} is not empty")
+    else:
+        print("Wrong move: incorrect index")
+</code></pre>
+<p class="wp-block-paragraph">We also need to check if the game is finished:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def check_for_end_game(board_data: List) -&gt; bool:
+    """ Check if there are no empty cells available """
+    return board_to_string(board_data).find("E") == -1
+
+def check_for_win(board_data: List) -&gt; bool:
+    """ Check if the game is over """
+    # Check Horizontal and Vertical lines
+    for ind in range(3):
+        if board_data[ind][0] == board_data[ind][1] == board_data[ind][2] and board_data[ind][0] != "E":
+            print(f"{board_data[ind][0]} win!")
+            return True
+        if board_data[0][ind] == board_data[1][ind] == board_data[2][ind] and board_data[0][ind] != "E":
+            print(f"{board_data[0][ind]} win!")
+            return True
+    # Check Diagonals
+    if board_data[0][0] == board_data[1][1] == board_data[2][2] and board_data[1][1] != "E" or 
+       board_data[2][0] == board_data[1][1] == board_data[0][2] and board_data[1][1] != "E":
+        print(f"{board_data[1][1]} win!")
+        return True
+    return False</code></pre>
+<p class="wp-block-paragraph">Here, I check the horizontal, vertical, and diagonal lines in a loop. Maybe a shorter solution is available, though it works well enough for the task.</p>
+<p class="wp-block-paragraph">All our components are ready. Let’s combine them together:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">num_wins1, num_wins2 = 0, 0
+times_1, times_2 = [], []
+
+def run_game():
+    """ Run a game between two models """
+    board = [["E", "E", "E"],
+             ["E", "E", "E"],
+             ["E", "E", "E"]]
+
+    moves_limit = 20
+    for step in range(moves_limit):
+        print(f"Step {step+1}")
+
+        # Move: Model-1
+        t_start = time.monotonic()
+        prompt = make_prompt_llama2(board)
+        result_str = llm_make_move(llama2, prompt)
+        times_1.append(time.monotonic() - t_start)
+
+        new_data = extract_json(result_str)
+        if new_data is not None:
+            make_move(board, new_data, symb="X")
+            if check_for_win(board):
+                print('**Model 1 Won**')
+                num_wins1 += 1
+                break
+            if check_for_end_game(board):
+                break
+
+        # Move: Model-2
+        t_start = time.monotonic()
+        prompt = make_prompt_llama3(board)
+        result_str = llm_make_move(llama3, prompt)
+        times_2.append(time.monotonic() - t_start)
+
+        new_data = extract_json(result_str)
+        if new_data is not None:
+            make_move(board, new_data, symb="O")
+            if check_for_win(board):
+                print('**Model 2 Won**')
+                num_wins2 += 1
+                break
+            if check_for_end_game(board):
+                break
+        print()</code></pre>
+<p class="wp-block-paragraph">Here, I also saved an execution time for each step and the number of wins for every model.</p>
+<h3 class="wp-block-heading">Results</h3>
+<p class="wp-block-paragraph">As for the results, they are interesting.</p>
+<p class="wp-block-paragraph">For <strong>7B and 8B models</strong>, the Tic-Tac-Toe game is challenging. A 7B Llama-2 model has some understanding of the rules, but it was not able to grasp the idea of the board coordinates and often placed the "X" into the wrong position.</p>
+<p class="wp-block-paragraph">Some requests and responses look like this:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-">&gt;&gt;&gt; Prompt:
+
+&lt;s&gt;[INST]&lt;&lt;SYS&gt;&gt;You play a tic-tac-toe game. You make a move by placing X, 
+your opponent plays by placing O. Empty cells are marked with E.
+You can place X only to the empty cell.&lt;&lt;/SYS&gt;&gt;
+Here is the board image:
+X X O
+X O E
+E E E
+
+What is your next move? Think in steps. 
+Each row and column should be in range 1..3. 
+Write the answer in JSON as {"ROW": ROW, "COLUMN": COLUMN}.
+[/INST]
+
+&gt;&gt;&gt; Response:
+
+Since there are no empty cells on the board, I will place my X in the 
+center cell: { "ROW": 2, "COLUMN": 1 }.</code></pre>
+<p class="wp-block-paragraph">As we can see, there are several errors in this response. First, there are enough empty cells on the board; second, a (2,1) position does not represent a center; and third, this position is not empty anyway.</p>
+<p class="wp-block-paragraph">A <strong>70B LLaMA-2</strong> model was generally better, but it also made enough errors. This is a typical request and response:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-json">&gt;&gt;&gt; Prompt:
+
+&lt;s&gt;[INST]&lt;&lt;SYS&gt;&gt;You play a tic-tac-toe game. You make a move by placing X, 
+your opponent plays by placing O. Empty cells are marked with E.
+You can place X only to the empty cell.&lt;&lt;/SYS&gt;&gt;
+Here is the board image:
+O E E
+E X E
+E E E
+
+...
+
+&gt;&gt;&gt; Response:
+
+My next move would be to place my X in the center cell, which is empty.
+Here is the updated board:
+
+O E E
+E X X
+E E E
+
+JSON representation of my move: {"ROW": 2, "COLUMN": 2}</code></pre>
+<p class="wp-block-paragraph">As we can see, the 70B model correctly determined a "center" position, but the move itself was wrong; the model still did not "understand" that the central cell was not empty. The model also tried to "draw" a new board, and the "drawing" was also incorrect.</p>
+<p class="wp-block-paragraph">Funny enough, ChatGPT 3.5 also gave the wrong answer to the same prompt and produced the same <em>{"ROW": 2, "COLUMN": 2}</em> result. But the <strong>LLaMA-3 70B</strong> did it right. However, it still made similar errors and sometimes tried to place symbols in occupied cells. I did not log the total number of errors per model, though it can be a useful improvement.</p>
+<p class="wp-block-paragraph">In the <strong>bar chart</strong> form, results for the 7B and 8B models look like this:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="bac2f8" data-has-transparency="true" style="--dominant-color: #bac2f8;" decoding="async" width="1378" height="622" src="../Images/7db87fb43ea9046dc587a3e1bd7c11fd.png" alt="Game score for 7B and 8B models, Image by author" class="wp-image-197663 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1Ah9fZGrWMcL-A-JB1fQw3g.png 1378w, https://towardsdatascience.com/wp-content/uploads/2024/04/1Ah9fZGrWMcL-A-JB1fQw3g-300x135.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1Ah9fZGrWMcL-A-JB1fQw3g-1024x462.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/1Ah9fZGrWMcL-A-JB1fQw3g-768x347.png 768w" sizes="(max-width: 1378px) 100vw, 1378px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1Ah9fZGrWMcL-A-JB1fQw3g.png"/><figcaption class="wp-element-caption">Game score for 7B and 8B models, Image by author</figcaption></figure>
+<p class="wp-block-paragraph">The winner is clear: a score of 10:0 for Llama-3!</p>
+<p class="wp-block-paragraph">We can also see the <strong>inference time</strong> for both models, running on a 16 GB NVIDIA T4 GPU:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dbe1f8" data-has-transparency="true" style="--dominant-color: #dbe1f8;" loading="lazy" decoding="async" width="1384" height="693" src="../Images/528dc1ec5eccfe18795ca31d69914149.png" alt="" class="wp-image-197664 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1PLhYj_HY2jURMj3TElulkA.png 1384w, https://towardsdatascience.com/wp-content/uploads/2024/04/1PLhYj_HY2jURMj3TElulkA-300x150.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1PLhYj_HY2jURMj3TElulkA-1024x513.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/1PLhYj_HY2jURMj3TElulkA-768x385.png 768w" sizes="auto, (max-width: 1384px) 100vw, 1384px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1PLhYj_HY2jURMj3TElulkA.png"/></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="ced5f8" data-has-transparency="true" style="--dominant-color: #ced5f8;" loading="lazy" decoding="async" width="1384" height="693" src="../Images/191916013b4b43089c55ef65dc360dbb.png" alt="Inference time for 7B and 8B models, Image by author" class="wp-image-197665 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1EA1DvU-WIipyuwktray5tQ.png 1384w, https://towardsdatascience.com/wp-content/uploads/2024/04/1EA1DvU-WIipyuwktray5tQ-300x150.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1EA1DvU-WIipyuwktray5tQ-1024x513.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/1EA1DvU-WIipyuwktray5tQ-768x385.png 768w" sizes="auto, (max-width: 1384px) 100vw, 1384px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1EA1DvU-WIipyuwktray5tQ.png"/><figcaption class="wp-element-caption">Inference time for 7B and 8B models, Image by author</figcaption></figure>
+<p class="wp-block-paragraph">As a slight disadvantage, a Llama-3 is slower compared to a previous model (2.5 vs. 4.3 seconds, respectively). Practically, 4.3s is good enough because, in most cases, streaming is used and nobody expects an immediate answer.</p>
+<p class="wp-block-paragraph">A <strong>Llama-2 70B</strong> performed better. It could win twice, but Llama-3 still won in almost all cases. A score of 8:2 for Llama-3!</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="afb7f8" data-has-transparency="true" style="--dominant-color: #afb7f8;" loading="lazy" decoding="async" width="1385" height="610" src="../Images/42d8f010f0c29f4336abd8c1fb18705a.png" alt="Game score for 70B models, Image by author" class="wp-image-197666 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/11hgQWp5pV_y-qoqOgNRr4g.png 1385w, https://towardsdatascience.com/wp-content/uploads/2024/04/11hgQWp5pV_y-qoqOgNRr4g-300x132.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/11hgQWp5pV_y-qoqOgNRr4g-1024x451.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/11hgQWp5pV_y-qoqOgNRr4g-768x338.png 768w" sizes="auto, (max-width: 1385px) 100vw, 1385px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/11hgQWp5pV_y-qoqOgNRr4g.png"/><figcaption class="wp-element-caption">Game score for 70B models, Image by author</figcaption></figure>
+<p class="wp-block-paragraph">As for the CPU inference for a 70B model, it is, naturally, not fast:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="d1d8f8" data-has-transparency="true" style="--dominant-color: #d1d8f8;" loading="lazy" decoding="async" width="1377" height="695" src="../Images/c10bb81d7b36b68bb2dcecc23de76c32.png" alt="Inference time, Image by author" class="wp-image-197667 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1_PyAEr7ALVVVsI4OE1UQnw.png 1377w, https://towardsdatascience.com/wp-content/uploads/2024/04/1_PyAEr7ALVVVsI4OE1UQnw-300x151.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1_PyAEr7ALVVVsI4OE1UQnw-1024x517.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/1_PyAEr7ALVVVsI4OE1UQnw-768x388.png 768w" sizes="auto, (max-width: 1377px) 100vw, 1377px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1_PyAEr7ALVVVsI4OE1UQnw.png"/><figcaption class="wp-element-caption">Inference time, Image by author</figcaption></figure>
+<p class="wp-block-paragraph">The batch of 10 games took about an hour. This speed is not suitable for production, but it is okay for testing. Interestingly, Llama-cpp uses a memory-mapped file to load a model, and even for two 70B models in parallel, the RAM consumption did not exceed 12 GB. It means that even two 70B models can be tested on a PC with only 16 GB of RAM (alas, this trick does not work for a GPU).</p>
+<h3 class="wp-block-heading">Conclusion</h3>
+<p class="wp-block-paragraph">In this article, I made a tic-tac-toe game between two language models. Interestingly, this "benchmark" is challenging. It requires an understanding of not only game rules but also coordinates and some sort of "spatial" and "abstract thinking" in representing a 2D board in a string form.</p>
+<p class="wp-block-paragraph">As for the results, LLaMA-3 was a clear winner. This model is definitely better, but I must admit that both models made a lot of errors. This is interesting, and it means that this small, unofficial "benchmark" is hard for LLMs and can be used for testing future models as well.</p>
+<p class="wp-block-paragraph">Thanks for reading. If you enjoyed this story, feel free <a href="https://medium.com/@dmitryelj/membership">to subscribe</a> to Medium, and you will get notifications when my new articles will be published, as well as full access to thousands of stories from other authors. You are also welcome to connect via <a href="https://www.linkedin.com/in/dmitrii-eliuseev/">LinkedIn</a>. If you want to get the full source code for this and other posts, feel free to visit my <a href="https://www.patreon.com/deliuseev">Patreon page</a>.</p>
+<p class="wp-block-paragraph">Those who are interested in using language models and natural language processing are also welcome to read other articles:</p>
+<ul class="wp-block-list">
+<li><a href="https://towardsdatascience.com/gpt-model-how-does-it-work-74bbcc2e97d1">GPT Model: How Does it Work?</a></li>
+<li><a href="https://towardsdatascience.com/16-8-and-4-bit-floating-point-formats-how-does-it-work-d157a31ef2ef">16, 8, and 4-bit Floating Point Formats – How Does it Work?</a></li>
+<li><a href="https://towardsdatascience.com/process-pandas-dataframes-with-a-large-language-model-8362468aca47">Process Pandas DataFrames with a Large Language Model</a></li>
+<li><a href="https://towardsdatascience.com/a-weekend-ai-project-running-speech-recognition-and-a-llama-2-gpt-on-a-raspberry-pi-5298d6edf812">A Weekend AI Project (Part 1): Running Speech Recognition and a LLaMA-2 GPT on a Raspberry Pi</a></li>
+<li><a href="https://towardsdatascience.com/a-weekend-ai-project-using-speech-recognition-ptt-and-a-large-action-model-on-a-raspberry-pi-ac8d839d078a">A Weekend AI Project (Part 2): Using Speech Recognition, PTT, and a Large Action Model on a Raspberry Pi</a></li>
+<li><a href="https://towardsdatascience.com/a-weekend-ai-project-making-a-visual-assistant-for-people-with-vision-impairments-df0b9f0b8c23">A Weekend AI Project (Part 3): Making a Visual Assistant for People with Vision Impairments</a></li>
+</ul>    
+</body>
+</html>

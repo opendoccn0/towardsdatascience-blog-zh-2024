@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Techniques for Chat Data Analytics with Python</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Techniques for Chat Data Analytics with Python</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/techniques-for-chat-data-analytics-with-python-cfdbea358123">https://towardsdatascience.com/techniques-for-chat-data-analytics-with-python-cfdbea358123</a></blockquote><p class="wp-block-paragraph"><figure class="wp-block-image size-large"><img data-dominant-color="545149" data-has-transparency="false" style="--dominant-color: #545149;" decoding="async" width="700" height="525" src="../Images/174ad7146ac02e7b158a1fba3330b569.png" alt="Photo by Mikechie Esparagoza&#10;and obtained from Pexels.com" class="wp-image-182030 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/0iDcbd21EWSGMrutW.jpg 700w, https://towardsdatascience.com/wp-content/uploads/2024/11/0iDcbd21EWSGMrutW-300x225.jpg 300w" sizes="(max-width: 700px) 100vw, 700px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/0iDcbd21EWSGMrutW.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://www.pexels.com/de-de/foto/foto-des-zitierten-brief-brett-zitats-das-an-der-wand-gehangt-wird-1742370/">Mikechie Esparagoza</a>
+and obtained from Pexels.com</figcaption></figure></p>
+<p class="wp-block-paragraph">In the first part of this series, I introduced you to my artificially created friend John, who was nice enough to provide us with his chats with five of the closest people in his life. We used just the metadata, such as who sent messages at what time, to visualize when John met his girlfriend, when he had fights with one of his best friends and which family members he should write to more often. If you didn’t read the first part of the series, you can find it <a href="https://medium.com/towards-data-science/techniques-for-chat-data-analytics-with-python-4c15d3f5498c">here</a>.</p>
+<p class="wp-block-paragraph">What we didn’t cover yet but we will dive deeper into now is an analysis of actual messages. Therefore, we will use the chat between John and Maria to identify the topics they discuss. And of course, we will not go through the messages one by one and classify them – no, we will use the Python library BERTopic to extract the topics that the chats revolve around.</p>
+<p class="wp-block-paragraph"><strong>What is BERTopic?</strong></p>
+<p class="wp-block-paragraph">BERTopic is a topic modeling technique introduced by Maarten Grootendorst that uses transformer-based embeddings, specifically BERT embeddings, to generate coherent and interpretable topics from large collections of documents. It was designed to overcome the limitations of traditional topic modeling approaches like LDA (Latent Dirichlet Allocation), which often struggle to handle short texts or produce consistent topics across different document collections.</p>
+<p class="wp-block-paragraph">In this blog, I will not dive into the theoretical background of BERTopic – if you are interested in this, I highly recommend the following articles by the BERTopic legend himself:</p>
+<ul class="wp-block-list">
+<li><a href="https://towardsdatascience.com/topic-modeling-with-bert-779f7db187e6">Topic Modeling with BERT</a></li>
+<li><a href="https://towardsdatascience.com/interactive-topic-modeling-with-bertopic-1ea55e7d73d8">Interactive Topic Modeling with BERTopic</a></li>
+<li><a href="https://towardsdatascience.com/using-whisper-and-bertopic-to-model-kurzgesagts-videos-7d8a63139bdf">Using Whisper and BERTopic to model Kurzgesagt’s videos</a></li>
+</ul>
+<p class="wp-block-paragraph">If you want to follow along, you should install BERTopic using pip, along with the sentence-transformers package, which we will use for the model.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-lua">pip install sentence-transformers
+pip install bertopic</code></pre>
+<p class="wp-block-paragraph"><strong>The Data</strong></p>
+<p class="wp-block-paragraph">We will use chat data artificially created by ChatGPT. If you’d like to extract your own chats from WhatsApp and follow the topic extraction process, you can read <a href="https://medium.com/towards-data-science/techniques-for-chat-data-analytics-with-python-4c15d3f5498c">this blog</a> for how I did it. I won’t go into detail about the transformation steps, but you can find the Python code <a href="https://github.com/Robinvm96/Chat-Analytics/blob/main/01_Transformation_Communication_Density_Analysis.ipynb">[here](https://github.com/Robinvm96/Chat-Analytics/blob/main/02_Chatdata.xlsx)</a> and my structured example data here. After applying the transformations, we will arrive at the following data structure:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efefef" data-has-transparency="true" style="--dominant-color: #efefef;" decoding="async" width="700" height="216" src="../Images/d884ef675077cb53d79f3cb65b3f871c.png" alt="Image by Author" class="wp-image-184905 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/18LzK5e8DoC3agZrT3rHJsA.png 700w, https://towardsdatascience.com/wp-content/uploads/2024/11/18LzK5e8DoC3agZrT3rHJsA-300x93.png 300w" sizes="(max-width: 700px) 100vw, 700px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/18LzK5e8DoC3agZrT3rHJsA.png"/><figcaption class="wp-element-caption">Image by Author</figcaption></figure>
+<ul class="wp-block-list">
+<li><strong>Date</strong>: When the message has been sent</li>
+<li><strong>Chat</strong>: Which chat – In our case always <em>maria</em></li>
+<li><strong>Author</strong>: The individual who delivered the respective message.</li>
+<li><strong>Message</strong>: The content of what was said.</li>
+</ul>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph"><strong>Topic Extraction</strong></p>
+<p class="wp-block-paragraph">The amazing thing about BERTopic is that not much data preprocessing is necessary. The idea is to keep it as easy as possible, allowing users to focus on extracting meaningful insights without getting bogged down.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import pandas as pd
+from bertopic import BERTopic
+
+data = pd.read_excel(r"") #load your data</code></pre>
+<p class="wp-block-paragraph">In the next step we load our model and apply it to our data.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">topic_model = BERTopic(embedding_model="all-MiniLM-L6-v2")
+topics, probs = topic_model.fit_transform(data['Message'])</code></pre>
+<p class="wp-block-paragraph">To get a first impression, I will start with an overview of the topics generated. This includes how many topics have been created, which words represent these topics and which sentences are included in each. Here, we also touch on the important core idea behind topic creation: it is not the case that each topic returns exactly one word. Instead, topics usually consist of a collection of words because a single word cannot capture all the nuances of a topic. This approach allows users more opportunities to interpret each cluster.</p>
+<p class="wp-block-paragraph"><strong>Input:</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">topic_model.get_topic_info().head(5)</code></pre>
+<p class="wp-block-paragraph"><strong>Output:</strong></p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efefef" data-has-transparency="true" style="--dominant-color: #efefef;" loading="lazy" decoding="async" width="1142" height="220" src="../Images/14fe2107f81a1a07506e02d224ba8e80.png" alt="Image by Author" class="wp-image-184906 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1clDvTyb40Y7pwjpPluVfBA.png 1142w, https://towardsdatascience.com/wp-content/uploads/2024/11/1clDvTyb40Y7pwjpPluVfBA-300x58.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1clDvTyb40Y7pwjpPluVfBA-1024x197.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1clDvTyb40Y7pwjpPluVfBA-768x148.png 768w" sizes="auto, (max-width: 1142px) 100vw, 1142px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1clDvTyb40Y7pwjpPluVfBA.png"/><figcaption class="wp-element-caption">Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">Each topic is labeled with a number, with the label "-1" indicating outliers that can’t be assigned to any specific topic. Currently, I am displaying only the first five topics. My analysis identified a total of 23 topics based on 1090 messages, with around 30% of all messages classified as outliers. We could dive deeper into these outliers to determine whether they truly don’t fit any topic or if they contain content irrelevant to the identified topics. However, since 70% of the messages are clearly assigned to topics , I will focus on those.</p>
+<p class="wp-block-paragraph">From topics 0 through 4, we can already glean some initial insights into the clusters. For instance, Topic 1 appears to focus on cocktails, while Topic 3 seems to involve discussions about teachers and students. This provides a preliminary impression of what the messages in each topic might entail, though it’s too early to draw any firm conclusions. On the other hand, Topic 0 and Topic 2 appear to contain more generic terms that might be considered stopwords rather than topic-specific words. While Topic 0 could perhaps be categorized as "Plans," Topic 2 lacks any clear keywords that suggest a specific topic. So simply looking at the first 5 rows Topics gives us already some relevant insights:</p>
+<ul class="wp-block-list">
+<li>70% of the Messages are assigned to a topic.</li>
+<li>Topic 1 and 3 gives already a good impression of their focus. (Cocktails &amp; Teachers)</li>
+<li>Topic 0 might relate to planning, but no clear topic stands out otherwise.</li>
+<li>Topic 2 requires further inspection, as no clear topic can be assigned to it.</li>
+</ul>
+<p class="wp-block-paragraph">We can keep these initial insights in mind as we continue with our analysis. While I won’t be doing it right now, it could be interesting to create a sorted bar chart based on the count of messages assigned to each topic, along with the topics themselves. This would give you an impression of whether the topics are equally important in the conversation, or if the distribution is skewed, with just a few topics dominating the discussion with your friend. I’ll skip this analysis for now and move directly to examining the topics themselves.</p>
+<p class="wp-block-paragraph">As you may have noticed, the "name" column contains the topic number followed by underscores and several words. The order of these words generally reflects their significance to the topic. While the first word may carry substantial weight, in some cases, the significance is more evenly distributed across the first few words. To analyze this, we’ll use some visualization functions integrated into BERTopic.</p>
+<p class="wp-block-paragraph">Let’s start with simple bar charts:</p>
+<p class="wp-block-paragraph"><strong>Input:</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">topic_model.visualize_barchart(topics=list(range(23)))</code></pre>
+<p class="wp-block-paragraph"><strong>Output:</strong></p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e7e9e3" data-has-transparency="true" style="--dominant-color: #e7e9e3;" loading="lazy" decoding="async" width="1000" height="1500" src="../Images/799c6c76cc4daa84eb29b3774ec8c5f7.png" alt="Image by Author" class="wp-image-184907 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1yNev1T0sMLgK63VoOem1kg.png 1000w, https://towardsdatascience.com/wp-content/uploads/2024/11/1yNev1T0sMLgK63VoOem1kg-200x300.png 200w, https://towardsdatascience.com/wp-content/uploads/2024/11/1yNev1T0sMLgK63VoOem1kg-683x1024.png 683w, https://towardsdatascience.com/wp-content/uploads/2024/11/1yNev1T0sMLgK63VoOem1kg-768x1152.png 768w" sizes="auto, (max-width: 1000px) 100vw, 1000px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1yNev1T0sMLgK63VoOem1kg.png"/><figcaption class="wp-element-caption">Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">This visualization helps to identify how the importance of various words differs within each topic cluster. In some topics, we can clearly see that certain words have a higher importance than others. This indicates that these words should be central to labeling the topics. The following topics appear to have one or two significant keywords:</p>
+<ul class="wp-block-list">
+<li>Topic 3: Teachers</li>
+<li>Topic 8: family</li>
+<li>Topic 10: Church</li>
+<li>Topic 12: Our Baby</li>
+<li>Topic 13: Travel &amp; Trips</li>
+<li>Topic 15: Exactly</li>
+<li>Topic 16: Proposal</li>
+<li>Topic 17: Parents</li>
+<li>Topic 19: Marriage</li>
+<li>Topic 20: We</li>
+</ul>
+<p class="wp-block-paragraph">These are already quite strong topics that you could connect to specific groups of sentences, although Topics 15 (exactly) and 20 (We) are still unclear.</p>
+<p class="wp-block-paragraph">Another observation from the bar chart is that some topics help form a clearer picture of what John and Maria are writing about. What’s particularly interesting is not only whether a single word dominates a cluster, but also when multiple words belong to the same logical family. For example, the following topics could likely be grouped together:</p>
+<ul class="wp-block-list">
+<li>Topic 1: Cocktails</li>
+<li>Topic 5: Car Accident</li>
+<li>Topic 7: Extreme Sport</li>
+<li>Topic 11: Communication</li>
+<li>Topic 22: Outgoing with friends</li>
+</ul>
+<p class="wp-block-paragraph">As you review the clusters, you may notice a common challenge with topic extraction: it will never be perfect or entirely automated. While many topics make sense – such as Church, Marriage, Family, and Travel – there are also topics that require further investigation, like Topics 15 and 20. These may represent stopwords that were frequently used.</p>
+<p class="wp-block-paragraph">Now, let’s recap the insights we generated from the bar charts and the Topic Word Scores analysis:</p>
+<ul class="wp-block-list">
+<li>A group of topics is dominated by one or two words within their clusters, and most of them make logical sense.</li>
+<li>A group of topics provides a clear indication of what the conversation is about because many of the words in these clusters belong to a logical context.</li>
+<li>Some topics still don’t make sense because they do not form a clear cluster.</li>
+</ul>
+<p class="wp-block-paragraph">With this in mind, let’s proceed by visualizing the entire landscape of messages assigned to their respective categories.</p>
+<p class="wp-block-paragraph"><strong>Input:</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">topic_model.visualize_documents(data['Message'], topics=list(range(23)), custom_labels=True, height=600)</code></pre>
+<p class="wp-block-paragraph"><strong>Output:</strong></p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="true" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="1200" height="600" src="../Images/1dc92f742a9b75a499cba22963f5200b.png" alt="Image by Author" class="wp-image-184908 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1NRjl4geNnO0LyajMXxNvZg.png 1200w, https://towardsdatascience.com/wp-content/uploads/2024/11/1NRjl4geNnO0LyajMXxNvZg-300x150.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1NRjl4geNnO0LyajMXxNvZg-1024x512.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1NRjl4geNnO0LyajMXxNvZg-768x384.png 768w" sizes="auto, (max-width: 1200px) 100vw, 1200px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1NRjl4geNnO0LyajMXxNvZg.png"/><figcaption class="wp-element-caption">Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">Each bubble in this visualization represents a message spoken by either John or Maria. The colors correspond to their respective topics. The axes are labeled with values obtained from dimensionality reduction, so they don’t have direct interpretations. When topics are positioned close to each other, it indicates semantic similarity between them. This proximity suggests that the topics share related themes, vocabulary, or contextual meanings within the messages.</p>
+<p class="wp-block-paragraph">As you can see, this static view doesn’t provide much insight on its own. However, when created in Python, the visualization allows for interactive exploration of the message universe, enabling you to view the individual messages. From there, you can decide what to do with certain clusters – such as merging them with others or removing them entirely.</p>
+<p class="wp-block-paragraph">For simplicity, I will select a few clusters to make the visualization clearer and further group the topics.</p>
+<p class="wp-block-paragraph"><strong>Input:</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Specify the topics you want to visualize
+selected_topics = [1,3,5,7,8,10,12,13,16,17,19]
+
+# Visualize only the selected topics
+topic_model.visualize_documents(data['Message'], topics=selected_topics, custom_labels=True, height=600)</code></pre>
+<p class="wp-block-paragraph"><strong>Output:</strong></p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fbfbfa" data-has-transparency="true" style="--dominant-color: #fbfbfa;" loading="lazy" decoding="async" width="1200" height="600" src="../Images/6643ce5c19d396973c30bf0fefeaefaf.png" alt="Image by Author" class="wp-image-184909 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1HbUxHX0PVXKD_Ho2CEo14w.png 1200w, https://towardsdatascience.com/wp-content/uploads/2024/11/1HbUxHX0PVXKD_Ho2CEo14w-300x150.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1HbUxHX0PVXKD_Ho2CEo14w-1024x512.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1HbUxHX0PVXKD_Ho2CEo14w-768x384.png 768w" sizes="auto, (max-width: 1200px) 100vw, 1200px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1HbUxHX0PVXKD_Ho2CEo14w.png"/><figcaption class="wp-element-caption">Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">To make the topics even more accessible, I will now label them.</p>
+<p class="wp-block-paragraph"><strong>Input:</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">#Label Topics
+topic_model.set_topic_labels({1:"Cocktails", 3: "Teacher", 5: "Car Accident",7: "Extreme Sport",8: "Family",10: "Church",12: "Our Baby",13: "Travel",16: "Proposal",17: "Parents",19: "Marriage"})
+
+# Specify the topics you want to visualize
+selected_topics = [1,3,5,7,8,10,12,13,16,17,19]
+
+# Visualize only the selected topics
+topic_model.visualize_documents(data['Message'], topics=selected_topics, custom_labels=True, height=600)</code></pre>
+<p class="wp-block-paragraph"><strong>Output:</strong></p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fcfcfc" data-has-transparency="true" style="--dominant-color: #fcfcfc;" loading="lazy" decoding="async" width="1200" height="600" src="../Images/12924018bc965965b7bcd0628d045607.png" alt="Image by Author" class="wp-image-184910 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/15EcbOdEbNPI1ZG8To2lYEA.png 1200w, https://towardsdatascience.com/wp-content/uploads/2024/11/15EcbOdEbNPI1ZG8To2lYEA-300x150.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/15EcbOdEbNPI1ZG8To2lYEA-1024x512.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/15EcbOdEbNPI1ZG8To2lYEA-768x384.png 768w" sizes="auto, (max-width: 1200px) 100vw, 1200px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/15EcbOdEbNPI1ZG8To2lYEA.png"/><figcaption class="wp-element-caption">Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">Now, we’ve clearly identified a portion of what John and Maria are discussing. Remember, the closer the topics are to each other, the higher their semantic similarity.</p>
+<p class="wp-block-paragraph">Let’s try clustering the topics. One group of topics seems to revolve around Family, Marriage, Proposal, and Their Baby. This strongly suggests that John and Maria are a married couple with children or they are planning to get children. This appears to be a significant theme in their lives.</p>
+<p class="wp-block-paragraph">The second major theme seems to center around their leisure activities. They’re discussing topics such as Church, Traveling, Extreme Sports and Car Accident. If we want to dive deeper into this, we could perform further analyses, such as sentiment analysis on the messages within these topics. For example, the Extreme Sports topic might have a more negative tone for Maria compared to John and she could be trying to convince him to stop. Understanding how each person feels about certain topics could offer valuable insights into the nature of their discussions. However for now this would be just speculation.</p>
+<p class="wp-block-paragraph">Finally, I would categorize the Teacher and Cocktails topics as separate clusters, as they don’t seem to fit well with the others. It’s interesting that the Teacher cluster stands out so clearly , cause after reading the messages, we can see that John and Maria were actually discussing the shortage of teachers in schools.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph"><strong>Conclusion</strong></p>
+<p class="wp-block-paragraph">In this blog post, we used the Python library BERTopic to analyze John’s chat with Maria. By applying the model to their conversation, we identified clear and personal topics they discussed. While we cannot draw definitive conclusions without deeper exploration of their communication, we can already infer several things. For example, it seems that one of them is religious or at least has a connection to the church. We also observed that their relationship appears to be intense, likely indicating they are married or have children, or perhaps planning to start a family. Additionally, we uncovered that their hobbies include extreme sports, and even a car accident was part of their conversation.</p>
+<p class="wp-block-paragraph">Through this analysis, we’ve shown that by applying topic modeling to their chat, it’s not necessary to read through all 1,000 messages to get a clear sense of the key topics they are discussing. This approach provides a quick and effective way to understand the central themes in a conversation.</p>
+<p class="wp-block-paragraph">However, we have only scratched the surface of topic extraction by identifying just a portion of what John and Maria were talking about. There are many more avenues to explore:</p>
+<ul class="wp-block-list">
+<li><strong>Correlation Heatmap</strong>: Which topics are worth merging?</li>
+<li><strong>Topics Over Time</strong>: Did the topics evolve as the series progressed?</li>
+<li><strong>Topic Hierarchy</strong>: Is there a hierarchy among the topics?</li>
+</ul>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">Thanks for joining me on this journey through chat analysis! If you enjoyed exploring the intricacies of John and Maria’s conversations, I’d appreciate a clap or a follow – your support fuels my creativity!</p>
+<p class="wp-block-paragraph">If you didn’t read it, check out the first part of the series to see what happens when you apply the model to your own WhatsApp chats about your relationships with family and friends! The codes an analysis of this Blog you can find on my <a href="https://github.com/Robinvm96/Chat-Analytics">Github profile</a>.</p>
+<p class="wp-block-paragraph"><a href="https://medium.com/towards-data-science/techniques-for-chat-data-analytics-with-python-4c15d3f5498c">https://medium.com/towards-data-science/techniques-for-chat-data-analytics-with-python-4c15d3f5498c</a></p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">Python Tutorials for Digital Humanities. (2024). <em>How to use BERTopic – Machine Learning Assisted Topic Modeling in Python</em>. YouTube. Available at: <a href="https://www.youtube.com/watch?v=v3SePt3fr9g">https://www.youtube.com/watch?v=v3SePt3fr9g</a> (Accessed: 29 October 2024).</p>
+<p class="wp-block-paragraph">Egger, R. and Yu, J., 2022. A topic modeling comparison between LDA, NMF, Top2Vec, and BERTopic to demystify Twitter posts. <em>Frontiers in Sociology</em>, 7, p.886498. doi: 10.3389/fsoc.2022.886498. Available at: <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC9120935/">https://pmc.ncbi.nlm.nih.gov/articles/PMC9120935/</a> [Accessed 29 Oct. 2024].</p>
+<p class="wp-block-paragraph">Grootendorst, M., 2020. <em>Topic Modeling with BERT</em>. Towards Data Science. Available at: <a href="https://towardsdatascience.com/topic-modeling-with-bert-779f7db187e6">https://towardsdatascience.com/topic-modeling-with-bert-779f7db187e6</a> [Accessed 31 October 2024].</p>
+<p class="wp-block-paragraph">Grootendorst, M., 2021. <em>Interactive Topic Modeling with BERTopic</em>. Towards Data Science. Available at: <a href="https://towardsdatascience.com/interactive-topic-modeling-with-bertopic-1ea55e7d73d8">https://towardsdatascience.com/interactive-topic-modeling-with-bertopic-1ea55e7d73d8</a> [Accessed 31 October 2024].</p>
+<p class="wp-block-paragraph">Grootendorst, M., 2022. <em>Topic Modeling with BERT</em>. Towards Data Science. Available at: <a href="https://towardsdatascience.com/topic-modeling-with-bert-779f7db187e6">https://towardsdatascience.com/topic-modeling-with-bert-779f7db187e6</a> [Accessed 31 October 2024].</p>
+<p class="wp-block-paragraph">Mitra Mirshafiee. (2020). <em>The Big Bang Theory Series Transcript</em>. [Online] Available at: <a href="https://www.kaggle.com/datasets/mitramir5/the-big-bang-theory-series-transcript">https://www.kaggle.com/datasets/mitramir5/the-big-bang-theory-series-transcript</a> [Accessed: 2 November 2024].</p>    
+</body>
+</html>

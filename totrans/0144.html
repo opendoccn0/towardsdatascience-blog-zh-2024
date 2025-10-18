@@ -1,0 +1,521 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Automating ETL to SFTP Server Using Python and SQL</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Automating ETL to SFTP Server Using Python and SQL</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/automating-etl-to-sftp-server-using-python-and-sql-4e5c96e77937">https://towardsdatascience.com/automating-etl-to-sftp-server-using-python-and-sql-4e5c96e77937</a></blockquote>
+<p class="wp-block-paragraph">The process of transfering files from one location to another is obviously a perfect candidate for automation. It can be daunting to do repetitively, especially when you have to perform the entire ETL (Extract, Transform, Load) process for several groups of data.</p>
+<p class="wp-block-paragraph">Imagine your company has their data in their data warehouse, and then they decide to contract out part of their analytics to an external data analytics supplier. This supplier is offering a bespoke analytics software that will display dashboards and reports for the core poduction team of your company.</p>
+<p class="wp-block-paragraph">The implication of this is that, you, as the data engineer, will have have to transfer data to this supplier daily, hourly, every 30 minutes or any other frequency decided upon by the out-sourcing contract.</p>
+<p class="wp-block-paragraph">This article explains in detail this ETL process that includes an SFTP upload. We will incorporate Secure File Transfer Protocol (SFTP) which is a secure means of transfering files between two remote servers, by encrypting the files using what is known as the Secure Shell (SSH) protocol.</p>
+<p class="wp-block-paragraph">We will learn the process of obtaining and transferring such data files using the following detailed steps:</p>
+<ol class="wp-block-list">
+<li>Data Extraction: Write SQL scripts to extract specific data, in this case, sales, donations and labor data, from a PostgreSQL database in a data warehouse. We will then embed these SQL scripts into our Python code using the psycopg2 library.</li>
+<li>Data Transformation: Transform the data, based on the expectations of the external supplier, using Python.</li>
+<li>Data Loading: Upload the data into the remote server of the external supplier, still using Python.</li>
+<li>Schedule the daily run using Windows Task Scheduler.</li>
+</ol>
+<p class="wp-block-paragraph">First of all, let us look at the nature of the files that the external supplier’s system is expecting to receive.</p>
+<h2 class="wp-block-heading">Data specifications as requested by the external analytics supplier</h2>
+<p class="wp-block-paragraph">In my current example, here are the file requirements:</p>
+<ul class="wp-block-list">
+<li>Separate CSV files for each of sales, number of store donations, number of ‘ADC’ donations and labor hours data, to be transferred to them once daily at 6:00am. The files transferred should cover the complete data generated for the previous day.</li>
+<li>Templates for these CSV files were provided to ensure the right columns are extracted and encoded with UTf-8.</li>
+<li>The name of each file should include a certain string plus the previous day’s date in the following format:</li>
+</ul>
+<figure class="wp-block-image size-large"><img data-dominant-color="eeefef" data-has-transparency="true" style="--dominant-color: #eeefef;" decoding="async" width="352" height="89" src="../Images/4c0492413ed312def9d6b3e971ce7fed.png" alt="Image by author" class="wp-image-190641 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1j9IxlDnkFL-bJ0rLd34u1w.png 352w, https://towardsdatascience.com/wp-content/uploads/2024/08/1j9IxlDnkFL-bJ0rLd34u1w-300x76.png 300w" sizes="(max-width: 352px) 100vw, 352px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1j9IxlDnkFL-bJ0rLd34u1w.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<h2 class="wp-block-heading">1. Data Extraction</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="574c3e" data-has-transparency="false" style="--dominant-color: #574c3e;" decoding="async" width="2048" height="2560" src="../Images/159f48cc5549bab77b2967fc29f1eb2d.png" alt="Photo by Luke Porter on Unsplash" class="wp-image-190642 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/0mL90I7SwMvc3Ypcl-scaled.jpg 2048w, https://towardsdatascience.com/wp-content/uploads/2024/08/0mL90I7SwMvc3Ypcl-240x300.jpg 240w, https://towardsdatascience.com/wp-content/uploads/2024/08/0mL90I7SwMvc3Ypcl-819x1024.jpg 819w, https://towardsdatascience.com/wp-content/uploads/2024/08/0mL90I7SwMvc3Ypcl-768x960.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/08/0mL90I7SwMvc3Ypcl-1229x1536.jpg 1229w, https://towardsdatascience.com/wp-content/uploads/2024/08/0mL90I7SwMvc3Ypcl-1638x2048.jpg 1638w" sizes="(max-width: 2048px) 100vw, 2048px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/0mL90I7SwMvc3Ypcl-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@lukeporter?utm_source=medium&amp;utm_medium=referral">Luke Porter</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">The first step is to go into your PostgresSQL database and write SQL scripts that will be saved in the project folder. In the current case, let’s name the scripts: wesa_sales.sql, wesa_donors_stores.sql, wesa_donors_adc.sql and wesa_labor.sql. These scripts will extract the required sales, store donations, ‘ADC’ donations and labor data respectively. ‘Store’ and ‘ADC’ are the two location types for the business in this example.</p>
+<p class="wp-block-paragraph">The complexity of your SQL scripts will depend on the kind of data being extracted, how they were stored in the database, and the requirements of the expected CSV files. In my current example, here are my SQL scripts:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">-- Extract sales data for previous day
+DROP TABLE IF EXISTS public.sales1;
+DROP TABLE IF EXISTS public.sales2;
+
+SELECT 
+   a.balance_start_dt AS "Date",
+ CAST(a.location_id AS TEXT) AS "StoreNo",
+ 'All' as "Cashier",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Accessories' THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "AccessoriesUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Accessories'::text THEN a.value ELSE 0::numeric END) AS "AccessoriesSales",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Jewellery'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "JewelryUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Jewellery'::text THEN a.value ELSE 0::numeric END) AS "JewelrySales",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Books'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "BookUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Books'::text THEN a.value ELSE 0::numeric END) AS "BookSales",
+ sum(CASE WHEN a.pos_sub_dept_desc = 'AV'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "AVUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'AV'::text THEN a.value ELSE 0::numeric END) AS "AVSales",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Electrical'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "ElectricalUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Electrical'::text THEN a.value ELSE 0::numeric END) AS "ElectricalSales",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Furniture'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "FurnitureUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Furniture'::text THEN a.value ELSE 0::numeric END) AS "FurnitureSales",
+ sum(CASE WHEN a.pos_sub_dept_desc = 'Outlet Furniture'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "OutletFurnitureUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Outlet Furniture'::text THEN a.value ELSE 0::numeric END) AS "OutletFurnitureSales",
+ sum(CASE WHEN a.pos_dept_desc = 'Outlet'::text AND a.pos_sub_dept_desc != 'Outlet Furniture'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "OutletUnits",
+    sum(CASE WHEN a.pos_dept_desc = 'Outlet'::text AND a.pos_sub_dept_desc != 'Outlet Furniture'::text THEN a.value ELSE 0::numeric END) AS "OutletSales",
+ sum(CASE WHEN a.pos_sub_dept_desc = 'Footwear'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "ShoeUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Footwear'::text THEN a.value ELSE 0::numeric END) AS "ShoeSales",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Women'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "WomenUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Women'::text THEN a.value ELSE 0::numeric END) AS "WomenSales",
+ sum(CASE WHEN a.pos_sub_dept_desc = 'Men'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "MenUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Men'::text THEN a.value ELSE 0::numeric END) AS "MenSales",
+ sum(CASE WHEN a.pos_sub_dept_desc = 'Children'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "ChildrenUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Children'::text THEN a.value ELSE 0::numeric END) AS "ChildrenSales",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Boutique'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "BoutiqueUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Boutique'::text THEN a.value ELSE 0::numeric END) AS "BoutiqueSales",
+ sum(CASE WHEN a.pos_sub_dept_desc = 'Linens'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "LinenUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Linens'::text THEN a.value ELSE 0::numeric END) AS "LinenSales",
+ sum(CASE WHEN a.pos_sub_dept_desc = 'Collectibles'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "CollectiblesUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Collectibles'::text THEN a.value ELSE 0::numeric END) AS "CollectiblesSales",
+ sum(CASE WHEN a.pos_sub_dept_desc = 'Sporting Goods'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "SportingGoodsUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Sporting Goods'::text THEN a.value ELSE 0::numeric END) AS "SportingGoodsSales",
+ sum(CASE WHEN a.pos_sub_dept_desc = 'Toys'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "ToysUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Toys'::text THEN a.value ELSE 0::numeric END) AS "ToysSales",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Wares'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "WaresUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Wares'::text THEN a.value ELSE 0::numeric END) AS "WaresSales",
+ sum(CASE WHEN a.pos_sub_dept_desc = ANY (ARRAY['Seasonal'::text, 'Christmas'::text, 'Halloween%'::text, 'Back to School'::text]) THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "SeasonalUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = ANY (ARRAY['Seasonal'::text, 'Christmas'::text, 'Halloween%'::text, 'Back to School'::text]) THEN a.value ELSE 0::numeric END) AS "SeasonalSales",
+ sum(CASE WHEN a.pos_sub_dept_desc = 'Share The Good'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "ShareTheGoodUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Share The Good'::text THEN a.value ELSE 0::numeric END) AS "ShareTheGoodSales",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Events'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "EventsUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Events'::text THEN a.value ELSE 0::numeric END) AS "EventsSales",
+ sum(CASE WHEN a.pos_sub_dept_desc = 'Commercial Services'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "Commercial-ICUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Commercial Services'::text THEN a.value ELSE 0::numeric END) AS "Commercial-ICSales",
+ sum(CASE WHEN a.pos_sub_dept_desc = 'Gift Card'::text THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "NoGiftCardsIssued",
+    sum(CASE WHEN a.pos_sub_dept_desc = 'Gift Card'::text THEN a.value ELSE 0::numeric END) AS "TotalGiftCardsIssued",
+ sum(CASE WHEN a.pos_dept_desc = 'Donation'::text THEN CAST(a.qty AS INTEGER) ELSE 0 END) AS "ChangeRoundupUnits",
+    sum(CASE WHEN a.pos_dept_desc = 'Donation'::text THEN a.value ELSE 0::numeric END) AS "ChangeRoundup",
+ sum(CASE WHEN a.pos_sub_dept_desc ~~ ANY (ARRAY['20LB%'::text, 'Dept%'::text, 'Mask%'::text]) OR a.pos_dept_desc IS NULL THEN CAST(a.qty AS INTEGER)ELSE 0 END) AS "OtherUnits",
+    sum(CASE WHEN a.pos_sub_dept_desc ~~ ANY (ARRAY['20LB%'::text, 'Dept%'::text, 'Mask%'::text]) OR a.pos_dept_desc IS NULL THEN a.value ELSE 0::numeric END) AS "OtherSales",
+ 0::numeric AS "TotalTax",
+ sum(CASE WHEN CAST(a.location_id AS TEXT) != '' THEN a.value ELSE 0::numeric END) AS "DebugTotalSales"
+ into sales1
+   FROM dw.pos_upc_sales_bal_v  AS a
+  WHERE a.balance_start_dt = (CURRENT_DATE - '1 day'::interval) 
+  GROUP BY a.location_id, a.balance_start_dt;
+
+SELECT 
+ sum(CASE WHEN c.tally_id = '3102'::text THEN CAST(c.qty AS INTEGER)ELSE 0 END) AS "TransactionCount",
+ sum(CASE WHEN c.tally_id = '130'::text THEN CAST(c.qty AS INTEGER) ELSE 0 END) AS "NoVISATransactions",
+    sum(CASE WHEN c.tally_id = '130'::text THEN c.value ELSE 0::numeric END) AS "TotalVISACharges",
+ sum(CASE WHEN c.tally_id = ANY (ARRAY['131'::text, '104'::text]) THEN CAST(c.qty AS INTEGER) ELSE 0 END) AS "NoMastercardTransactions",
+    sum(CASE WHEN c.tally_id = ANY (ARRAY['131'::text, '104'::text]) THEN c.value ELSE 0::numeric END) AS "TotalMastercardCharges",
+ sum(CASE WHEN c.tally_id = '132'::text THEN CAST(c.qty AS INTEGER) ELSE 0 END) AS "NoAMEXTransactions",
+    sum(CASE WHEN c.tally_id = '132'::text THEN c.value ELSE 0::numeric END) AS "TotalAMEXCharges",
+ sum(CASE WHEN c.tally_id = '133'::text THEN CAST(c.qty AS INTEGER)ELSE 0 END) AS "NoDiscoverTransactions",
+    sum(CASE WHEN c.tally_id = '133'::text THEN c.value ELSE 0::numeric END) AS "TotalDiscoverCharges",
+ sum(CASE WHEN c.tally_id = '103'::text THEN CAST(c.qty AS INTEGER)ELSE 0 END) AS "NoDebitTransactions",
+    sum(CASE WHEN c.tally_id = '103'::text THEN c.value ELSE 0::numeric END) AS "TotalDebitCharges",
+ 0 AS "NoE-CheckTransactions",
+ 0 AS "TotalofE-ChecksCollected",
+ sum(CASE WHEN c.tally_id = '102'::text THEN CAST(c.qty AS INTEGER)ELSE 0 END) AS "NoPaperCheckTransactions",
+    sum(CASE WHEN c.tally_id = '102'::text THEN c.value ELSE 0::numeric END) AS "TotalPaperChecksCollected",
+ sum(CASE WHEN c.tally_id = '135'::text THEN CAST(c.qty AS INTEGER)ELSE 0 END) AS "NoStoreCreditsRedeemed",
+    sum(CASE WHEN c.tally_id = '135'::text THEN c.value ELSE 0::numeric END) AS "TotalStoreCreditsRedeemed",
+ sum(CASE WHEN c.tally_id = ANY (ARRAY['124'::text, '134'::text]) THEN CAST(c.qty AS INTEGER)ELSE 0 END) AS "NoGiftCardsRedeemed",
+    sum(CASE WHEN c.tally_id = ANY (ARRAY['124'::text, '134'::text]) THEN c.value ELSE 0::numeric END) AS "TotalGiftCardsRedeemed",
+ sum(CASE WHEN c.tally_id = ANY (ARRAY['117'::text, '129'::text]) THEN CAST(c.qty AS INTEGER)ELSE 0 END) AS "NoGiftCertificatesRedeemed",
+    sum(CASE WHEN c.tally_id = ANY (ARRAY['117'::text, '129'::text]) THEN c.value ELSE 0::numeric END) AS "TotalGiftCertificatesRedeemed",
+ sum(CASE WHEN c.tally_id = ANY (ARRAY['153'::text, '125'::text]) THEN CAST(c.qty AS INTEGER)ELSE 0 END) AS "NoVouchersRedeemed",
+    sum(CASE WHEN c.tally_id = ANY (ARRAY['153'::text, '125'::text]) THEN c.value ELSE 0::numeric END) AS "TotalVouchersRedeemed",
+ sum(CASE WHEN c.tally_id = '3303'::text THEN CAST(c.qty AS INTEGER)ELSE 0 END) AS "NoOtherCardTransactions", --same as GoodRewardsDiscount, but this is a tender
+    sum(CASE WHEN c.tally_id = '3303'::text THEN c.value ELSE 0::numeric END) AS "TotalOtherCardCharges",
+ sum(CASE WHEN c.tally_id = '101'::text THEN c.value ELSE 0::numeric END) AS "ExpectedCash",
+ sum(CASE WHEN c.tally_id = '101'::text THEN c.value ELSE 0::numeric END) AS "TotalCashDeposit", --hand-counted cash
+ 0 AS "TotalChecksDeposit",
+ sum(CASE WHEN c.tally_id = '1007'::text THEN c.value ELSE 0::numeric END) AS "PettyCash",
+ sum(CASE WHEN c.tally_id = '3303'::text THEN CAST(c.qty AS INTEGER)ELSE 0 END) AS "NoGoodRewardsDiscount",
+    sum(CASE WHEN c.tally_id = '3303'::text THEN c.value*-1 ELSE 0::numeric END) AS "TotalGoodRewardsDiscount",
+ sum(CASE WHEN c.tally_id = '3343'::text THEN CAST(c.qty AS INTEGER)ELSE 0 END) AS "NoTMDiscount",
+    sum(CASE WHEN c.tally_id = '3343'::text THEN c.value*-1 ELSE 0::numeric END) AS "TotalTMDiscount",
+ sum(CASE WHEN c.tally_id = '3328'::text THEN CAST(c.qty AS INTEGER)ELSE 0 END) AS "NoSeniorsDiscount",
+    sum(CASE WHEN c.tally_id = '3328'::text THEN c.value*-1 ELSE 0::numeric END) AS "TotalSeniorsDiscount",
+ sum(CASE WHEN c.tally_id = ANY (ARRAY['3301'::text, '3302'::text]) THEN CAST(c.qty AS INTEGER)ELSE 0 END) AS "NoOtherDiscount",
+    sum(CASE WHEN c.tally_id = ANY (ARRAY['3301'::text, '3302'::text]) THEN c.value*-1 ELSE 0::numeric END) AS "TotalOtherDiscount",
+ c.location_id AS "StoreNo2",
+    c.balance_start_dt AS "Date2"
+ into sales2
+   FROM dw.pos_clk_sales_bal AS c
+  WHERE c.balance_start_dt = (CURRENT_DATE - '1 day'::interval) 
+  GROUP BY c.location_id, c.balance_start_dt;
+
+ SELECT * FROM
+ sales1
+ JOIN
+ sales2
+ON sales1."StoreNo" = sales2."StoreNo2" AND sales1."Date" = sales2."Date2"
+;</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">-- Extract store donations data for previous day
+SELECT DISTINCT gia_locations.location_name AS "StoreName",
+    don_counts.don_dt AS "Date",
+    sum(don_counts.count) AS "GGCDonors",
+    0 AS "TextilesHung",
+    0 AS "TextilesRotated",
+   FROM dw.don_counts
+     LEFT JOIN dw.gia_locations ON don_counts.location_id = gia_locations.location_id
+  WHERE don_counts.dedupe_flg = 'Y'::text AND (don_counts.count_type &lt;&gt; ALL (ARRAY['Total'::text, 'Hr Sum'::text, 'Vol. Hrs'::text])) 
+  AND gia_locations.location_type = 'R'::text 
+  AND don_counts.don_dt = (CURRENT_DATE - '1 day'::interval)
+  AND gia_locations.current_version_flg = 'Y'::text
+  GROUP BY gia_locations.location_name, don_counts.don_dt;</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">-- Extract ADC donations data for previous day
+SELECT DISTINCT 
+ replace(replace(don_counts.location_id, '010', '1000'),'090','9000') AS "Store_no",
+    don_counts.don_dt AS "PostingDate",
+    sum(don_counts.count) AS "No_of_ADC_Donors"
+FROM dw.don_counts
+LEFT JOIN dw.gia_locations ON don_counts.location_id = gia_locations.location_id
+WHERE don_counts.dedupe_flg = 'Y'::text 
+ AND (don_counts.count_type &lt;&gt; ALL (ARRAY['Total'::text, 'Hr Sum'::text, 'Vol. Hrs'::text])) 
+ AND (gia_locations.location_type = ANY (ARRAY['D'::text, 'W'::text, 'I'::text, 'B'::text])) 
+ AND don_counts.don_dt = (CURRENT_DATE - '1 day'::interval)
+ AND gia_locations.current_version_flg = 'Y'::text
+GROUP BY don_counts.location_id, don_counts.don_dt;</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">-- Extract labor data for previous day
+SELECT gia_locations.location_name AS "Department Description",
+  EXTRACT(month FROM emp_hou_bal.balance_start_dt::date) ||
+  '/' ||
+  EXTRACT(day FROM emp_hou_bal.balance_start_dt::date) ||
+  '/' ||
+  EXTRACT(year FROM emp_hou_bal.balance_start_dt::date)
+  AS "Date",
+    sum(
+        CASE
+            WHEN emp_hou_bal.paycode_name = ANY (ARRAY['REG'::text, 'TRNG'::text]) THEN emp_hou_bal.hours
+            ELSE 0::numeric
+        END) AS "Regular Hours",
+    sum(
+        CASE
+            WHEN emp_hou_bal.paycode_name = ANY (ARRAY['REG'::text, 'TRNG'::text]) THEN emp_hou_bal.earnings
+            ELSE 0::numeric
+        END) AS "Regular Earnings",
+    sum(
+        CASE
+            WHEN emp_hou_bal.paycode_name = 'OT'::text THEN emp_hou_bal.hours
+            ELSE 0::numeric
+        END) AS "Overtime Hours",
+    sum(
+        CASE
+            WHEN emp_hou_bal.paycode_name = 'OT'::text THEN emp_hou_bal.earnings
+            ELSE 0::numeric
+        END) AS "Overtime Earnings",
+    sum(
+        CASE
+            WHEN emp_hou_bal.paycode_name = 'BRVMT'::text THEN emp_hou_bal.hours
+            ELSE 0::numeric
+        END) AS "Bereav Hours",
+    sum(
+        CASE
+            WHEN emp_hou_bal.paycode_name = 'BRVMT'::text THEN emp_hou_bal.earnings
+            ELSE 0::numeric
+        END) AS "Bereav Earnings",
+    sum(
+        CASE
+            WHEN emp_hou_bal.paycode_name = ANY (ARRAY['STATH'::text, 'STATS'::text, 'STATW'::text]) THEN emp_hou_bal.hours
+            ELSE 0::numeric
+        END) AS "Holiday Hours",
+    sum(
+        CASE
+            WHEN emp_hou_bal.paycode_name = ANY (ARRAY['STATH'::text, 'STATS'::text, 'STATW'::text]) THEN emp_hou_bal.earnings
+            ELSE 0::numeric
+        END) AS "Holiday Earnings",
+    sum(
+        CASE
+            WHEN emp_hou_bal.paycode_name = ANY (ARRAY['VACH'::text, 'VAC'::text, 'WELL'::text, 'WELL-Covid'::text, 'PDSUS'::text, 'EBKTK'::text, 'PBKTK'::text,'PDLOA'::text]) THEN emp_hou_bal.hours
+            ELSE 0::numeric
+        END) AS "PTO Hours",
+    sum(
+        CASE
+            WHEN emp_hou_bal.paycode_name = ANY (ARRAY['VACH'::text, 'VAC'::text, 'WELL'::text, 'WELL-Covid'::text, 'PDSUS'::text, 'EBKTK'::text, 'PBKTK'::text,'PDLOA'::text]) THEN emp_hou_bal.earnings
+            ELSE 0::numeric
+        END) AS "PTO Earnings",
+    0 AS "FMLA Hours",
+    0 AS "FMLA Earnings"
+   FROM dw.emp_hou_bal
+     LEFT JOIN dw.gia_locations ON emp_hou_bal.location_id = gia_locations.location_id
+  WHERE emp_hou_bal.balance_start_dt = (CURRENT_DATE - '1 day'::interval) AND gia_locations.current_version_flg = 'Y'::text
+  AND emp_hou_bal.paycode_name !~~ 'Analytics%'::text AND emp_hou_bal.paycode_name != 'Worked Hours'::text 
+  AND (emp_hou_bal.paycode_name &lt;&gt; ALL (ARRAY['$WKND'::text, 'LATE'::text, 'NPD S'::text, 'NPD V'::text, 'NPDLV'::text, 'NOSHW'::text, 'NPWCB'::text, 'NPSUS'::text, 
+            'FLEX'::text, 'FLEX TK'::text, 'Un-Approved OT'::text, 'EDUC'::text, 'VACPO'::text, 'VACPT'::text, 'RETRO'::text, 'Worked Hours'::text]))
+  AND emp_hou_bal.fin_dept_id = ANY (ARRAY['500'::text, '528'::text, '501'::text])
+  AND emp_hou_bal.volunteer = 'N'
+  GROUP BY gia_locations.location_name, emp_hou_bal.balance_start_dt;
+</code></pre>
+<p class="wp-block-paragraph">Once SQL scripts are completed, create a project folder. In this folder, create a sub-folder called sql_queries, then save the SQL scripts in the latter.</p>
+<h2 class="wp-block-heading">2. Data Transformation</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="cbab93" data-has-transparency="false" style="--dominant-color: #cbab93;" loading="lazy" decoding="async" width="2560" height="1707" src="../Images/873d730d33b456d88f08f160a1496b63.png" alt="Photo by Chris Lawton on Unsplash" class="wp-image-190643 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/0EgzwnhsKLqY39_iW-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/08/0EgzwnhsKLqY39_iW-300x200.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/0EgzwnhsKLqY39_iW-1024x683.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/0EgzwnhsKLqY39_iW-768x512.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/08/0EgzwnhsKLqY39_iW-1536x1024.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/08/0EgzwnhsKLqY39_iW-2048x1365.jpg 2048w" sizes="auto, (max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/0EgzwnhsKLqY39_iW-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@chrislawton?utm_source=medium&amp;utm_medium=referral">Chris Lawton</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">Let’s jump into Python to carry out the rest of the ETL process.</p>
+<p class="wp-block-paragraph">Open the project folder with any code editor of your choice. I am using VS Code. Here, create 4 more files: main.py, emailing.py, .env, requirements.txt.</p>
+<p class="wp-block-paragraph">Your project folder structure should now look like this:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-">Project-Folder/
+├── sql_queries/
+│   ├── wesa_sales.sql
+│   ├── wesa_donor_stores.sql
+    ├── wesa_donor_adc.sql
+    ├── wesa_labor.sql
+├── .env
+├── emailing.py
+├── main.py
+└── requirements.txt</code></pre>
+<h3 class="wp-block-heading">Installing dependencies</h3>
+<p class="wp-block-paragraph">To isolate this project’s libraries from your computer and avoid any future interference, it is advisable to create a virtual environment where all the dependencies pertaining to the project will be installed.</p>
+<p class="wp-block-paragraph">In your code editor, select your Python interpreter and in the terminal, create and activate a virtual environment by running the two lines below. My environment name is wesa_env and I’m using Windows Command Prompt.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-">python -m venv wesa_env
+
+wesa_envScriptsactivate</code></pre>
+<p class="wp-block-paragraph">Enter the following libraries into your requirenments.txt file and then go back to your terminal (command prompt) and install them into your virtual environment by running the next line.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-">pandas==2.2.1
+psycopg2==2.9.9
+paramiko==3.4.0
+python-dotenv</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">python -m pip install -r requirements.txt</code></pre>
+<h3 class="wp-block-heading">Helper function</h3>
+<p class="wp-block-paragraph">In emailing.py, write a code that sends an alert email to you once an SFTP upload fails. The code below creates an email message with the error details and sends it to you using Gmail’s SMTP server and your credentials. Guidance to access Gmail’s SMTP server will be supplied further down in the article.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># import libraries
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+import smtplib
+import os
+from dotenv import load_dotenv
+
+load_dotenv() # this loads all the environment variables
+#define the send email function
+def send_alert_email(error_message):
+    # Email configuration
+    sender_email = os.getenv("SENDER")
+    receiver_email = os.getenv("RECEIVER")
+    password = os.getenv("PWD_EMAIL")
+    # Email content
+    message = MIMEMultipart()
+    message['From'] = sender_email
+    message['To'] = receiver_email
+    message['Subject'] = "SFTP Upload Failed"
+    body = f"Error occurred during SFTP upload:n{error_message}"
+    message.attach(MIMEText(body, 'plain'))
+    # Connect to SMTP server and send email
+    with smtplib.SMTP('smtp.gmail.com', 587) as server:
+        server.starttls()
+        server.login(sender_email, password)
+        server.sendmail(sender_email, receiver_email, message.as_string())
+    print("Alert email sent")</code></pre>
+<h3 class="wp-block-heading">Importing the libraries to your main Python script</h3>
+<p class="wp-block-paragraph">In your main.py file, import the required libraries with the code block below:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import csv
+from datetime import datetime, date, timedelta
+import os
+import emailing # this is in the helper module will be created above
+import psycopg2
+import paramiko
+import pandas as pd
+from dotenv import load_dotenv</code></pre>
+<p class="wp-block-paragraph">I will explain the purpose of three of the above libraries:</p>
+<ul class="wp-block-list">
+<li>Psycopg2 is a PostgreSQL database adapter to Python. It allows the Python program to connect with the database and execute SQL queries.</li>
+<li>Paramiko is used to connect to the remote server through SSH.</li>
+<li>dotenv is used to load environment variables stored in the .env file.</li>
+</ul>
+<h3 class="wp-block-heading">Authenticating the servers</h3>
+<p class="wp-block-paragraph">Since we require access to the PostgreSQL server, the remote SFTP server of the supplier and Gmail’s SMTP server for error email alerts, for privacy purposes we’ll store all credentials as environment variables in our .env file as follows:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Postgres database credentials
+SERVER="enter server name"
+DATABASE="enter database name"
+UID_DB="enter your username"
+PWD_DB="enter your password"
+
+# supplier's FTP server credentials. These will be provided to you by the supplier
+HOST_FTP ="enter host name"
+USER_FTP="enter your username"
+PWD_FTP="enter your password"
+PORT_FTP="enter the port number"
+
+# Your credentials for Gmail SMPT server
+SENDER="enter your gmail address: <a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="e2879a838f928e87a2858f838b8ecc818d8f">[email protected]</a>"
+RECEIVER="enter the email address that will receive the alert"
+PWD_EMAIL="enter your generated app password from your google account"</code></pre>
+<p class="wp-block-paragraph">You can click on this <em><a href="https://support.google.com/mail/thread/205453566/how-to-generate-an-app-password?hl=en">link</a></em> to learn how to generate an app password for GMAIL’s SMTP server.</p>
+<p class="wp-block-paragraph">Next, in your main.py, load the environment variables and fetch the database credentials and the remote server’s SSH credentials.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">load_dotenv() # this loads all the environment variables
+
+# Get your database credentials from environment variables
+SERVER_NAME=os.getenv("SERVER")
+DATABASE_NAME=os.getenv("DATABASE")
+UID=os.getenv("UID_DB")
+PWD=os.getenv("PWD_DB")
+PORT="5432"
+
+# Get remote server SSH credentials from environment variables
+HostName = os.getenv("HOST_FTP")
+UserName = os.getenv("USER_FTP")
+PassWord = os.getenv("PWD_FTP")
+Port = os.getenv("PORT_FTP")</code></pre>
+<p class="wp-block-paragraph">The following code block will create a connection to the PostgreSQL database, execute each of the SQL queries in the sql_queries folder, save the data in a CSV file and convert the CSV file into a Pandas dataframe for cleaning.</p>
+<p class="wp-block-paragraph">After cleaning, the dataframe will be written back into the CSV file. Each of the resulting CSV files will be named as required by the supplier and saved in a temporary folder – temp.</p>
+<p class="wp-block-paragraph">It will then close the connection to the database.</p>
+<p class="wp-block-paragraph">Please note the descriptions attached to each line of code.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">#Define path to local directory
+WORK_SPACE = r"temp"
+
+# Connect to the Postgresql database
+    try:
+        conn = psycopg2.connect(database=DATABASE_NAME, host=SERVER_NAME, user=UID, password=PWD, port=PORT)
+        print("Database connected successfully")
+    except:
+        print("database not connected")
+
+        # Create a cursor
+    cur = conn.cursor()
+
+    # Fetch the SQL queries from the sub-folder
+    for filename in os.listdir("sql_queries"):
+        sql_query_path = os.path.join("sql_queries", filename)
+        # Read the SQL query from the file
+        with open(sql_query_path, 'r') as file:
+                sql_query = file.read()
+
+        # Execute the SQL query
+        cur.execute(sql_query)
+
+        # Fetch all rows from the query result
+        rows = cur.fetchall()
+
+        # Specify the filename for the sales CSV file and dump the rows in it
+        if "sales" in sql_query_path:
+            csv_file_path = os.path.join(WORK_SPACE, ("WESA_SALE_NEW_" + str(((date.today())-timedelta(days = 1)).strftime("%Y%m%d")) + ".csv"))
+            # Write the rows to a CSV file
+            with open(csv_file_path, 'w', newline='') as f:
+                # Create a CSV writer object
+                writer = csv.writer(f)
+                # Write the header (column names)
+                writer.writerow([desc[0] for desc in cur.description])
+                # Write the data rows
+                writer.writerows(rows)
+
+            # Clean the sales csv file: delete last 2 columns, add leading zeros to 'StoreNo' column and create the 'Credits' column
+            data = pd.read_csv(csv_file_path)
+            data = data.iloc[:, :-2]
+            data['StoreNo'] = data['StoreNo'].astype(str).apply(lambda x: x.zfill(3))
+            data['Credits'] = -(data['ShareTheGoodSales'] + data['TotalGiftCardsIssued'] + data['ChangeRoundup'] + data['TotalStoreCreditsRedeemed']).round(2)
+            data.to_csv(csv_file_path, sep=',', encoding='utf-8', index=False)
+
+        # Specify the filename for the store donations CSV file and dump the rows in it
+        if "stores" in sql_query_path:
+            csv_file_path2 = os.path.join(WORK_SPACE, ("WESA_DONR_NEW_" + str(((date.today())-timedelta(days = 1)).strftime("%Y%m%d")) + ".csv"))
+            # Write the rows to a CSV file
+            with open(csv_file_path2, 'w', newline='') as f:
+                # Create a CSV writer object
+                writer2 = csv.writer(f)
+                # Write the header (column names)
+                writer2.writerow([desc[0] for desc in cur.description])
+                # Write the data rows
+                writer2.writerows(rows)
+
+            # Clean the store donations csv file: round the GGCDonors column
+            data = pd.read_csv(csv_file_path2)
+            data['GGCDonors'] = data['GGCDonors'].round(0).astype(int)
+            data.to_csv(csv_file_path2, sep=',', encoding='utf-8', index=False)   
+
+        # Specify the filename for the ADC donations CSV file and dump the rows in it
+        if "donors_adc" in sql_query_path:
+            csv_file_path3 = os.path.join(WORK_SPACE, ("WESA_ADC_" + str(((date.today())-timedelta(days = 1)).strftime("%Y%m%d")) + ".csv"))
+            # Write the rows to a CSV file
+            with open(csv_file_path3, 'w', newline='') as f:
+                # Create a CSV writer object
+                writer3 = csv.writer(f)
+                # Write the header (column names)
+                writer3.writerow([desc[0] for desc in cur.description])
+                # Write the data rows
+                writer3.writerows(rows)
+
+            # Clean the ADC donations CSV file: round the No_of_ADC_Donors column
+            data = pd.read_csv(csv_file_path3)
+            data['No_of_ADC_Donors'] = data['No_of_ADC_Donors'].round(0).astype(int)
+            data.to_csv(csv_file_path3, sep=',', encoding='utf-8', index=False)   
+
+        # Specify the filename for the labor CSV file and dump the rows in it
+        if "labor" in sql_query_path:
+            csv_file_path4 = os.path.join(WORK_SPACE, ("Labor_Payroll." + str(((date.today())-timedelta(days = 1)).strftime("%Y%m%d%H%M%S")) + ".csv"))
+            # Write the rows to a CSV file
+            with open(csv_file_path4, 'w', newline='') as f:
+                # Create a CSV writer object
+                writer4 = csv.writer(f)
+                # Write the header (column names)
+                writer4.writerow([desc[0] for desc in cur.description])
+                # Write the data rows
+                writer4.writerows(rows)
+
+            # Clean the labor CSV file: Rename some values in the Department Description column
+            data = pd.read_csv(csv_file_path4)
+            data['Department Description'] = data['Department Description'].replace({'Impact Centre Eic':'Edmonton Outlet Store', 'Impact Centre Cic':'Calgary Outlet Store'})
+            data.to_csv(csv_file_path4, sep=',', encoding='utf-8', index=False)
+
+    print("All 4 files created")
+
+    # Close the cursor and connection
+    cur.close()
+    conn.close()</code></pre>
+<h2 class="wp-block-heading">3. Data Upload</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="5d5e59" data-has-transparency="false" style="--dominant-color: #5d5e59;" loading="lazy" decoding="async" width="2560" height="1707" src="../Images/d82f80366d2fa003f5acd21fb1f85c44.png" alt="Photo by Claudio Schwarz on Unsplash" class="wp-image-190644 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/0nMzfv3i1thA7XMGw-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/08/0nMzfv3i1thA7XMGw-300x200.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/0nMzfv3i1thA7XMGw-1024x683.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/0nMzfv3i1thA7XMGw-768x512.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/08/0nMzfv3i1thA7XMGw-1536x1024.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/08/0nMzfv3i1thA7XMGw-2048x1365.jpg 2048w" sizes="auto, (max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/0nMzfv3i1thA7XMGw-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@purzlbaum?utm_source=medium&amp;utm_medium=referral">Claudio Schwarz</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">In the same main.py, continue the code with transferring the files to the supplier’s remote server as below.</p>
+<p class="wp-block-paragraph">The code will specify the destination directory, do an Secure Shell connection into the remote server using an SFTP client, loop through all the files in the temp folder, transfer them to the remote directory and then close the connection.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Data transfer from temp folder to WESA remote Server
+
+    # Specify the remote directory
+    remote_directory = "/RemoteFTP-NEW"
+
+    # create ssh client and connect to remote server
+    SSH_Client= paramiko.SSHClient()
+    SSH_Client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    SSH_Client.connect( hostname=HostName, port=Port, username=UserName,
+                    password= PassWord)
+
+    # create an SFTP client object for the connection
+    sftp_Client = SSH_Client.open_sftp()
+
+    # transfer files to the remote server
+    #loop through all files in the local directory and upload only files to the remote directory
+    for file_name in os.listdir(WORK_SPACE):
+        local_file_path = os.path.join(WORK_SPACE, file_name)
+        if os.path.isfile(local_file_path):
+            remote_file_path = os.path.join(remote_directory, file_name)
+            sftp_Client.put(local_file_path, remote_file_path)
+
+    print("All 4 files transferred")
+
+    # close the connection
+    sftp_Client.close()
+    SSH_Client.close()</code></pre>
+<h3 class="wp-block-heading">Error Handling</h3>
+<p class="wp-block-paragraph">The last two code blocs could be placed in a try-catch bloc so that in case of any errors, an exception report will be sent to you using an email alert. Sending this alert will be made possible by the emaling helper function, which was created further up in the article.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">try:
+  # insert the lines above from 'Connecting to the Postgresql database' to 'closing the SSH client'
+
+except Exception as e:
+    emailing.send_alert_email(str(e))  # Sending an email alert
+    print("Upload failed:", str(e))</code></pre>
+<p class="wp-block-paragraph">Finally, in the same main.py, add the following lines to empty the temp folder so that it will be ready to receive new files the next day.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">#Empty the temporary local folder
+for file_name in os.listdir(WORK_SPACE):
+    local_file_path = os.path.join(WORK_SPACE, file_name)
+    if os.path.isfile(local_file_path):
+        os.remove(local_file_path)</code></pre>
+<h2 class="wp-block-heading">4. Task scheduling</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="506079" data-has-transparency="false" style="--dominant-color: #506079;" loading="lazy" decoding="async" width="2560" height="1708" src="../Images/b0205e69f3494a3a0f623ab1dea90b83.png" alt="Photo by Homa Appliances on Unsplash" class="wp-image-190645 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/0Hzj3qA7WgjDYfGJk-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/08/0Hzj3qA7WgjDYfGJk-300x200.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/0Hzj3qA7WgjDYfGJk-1024x683.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/0Hzj3qA7WgjDYfGJk-768x512.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/08/0Hzj3qA7WgjDYfGJk-1536x1025.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/08/0Hzj3qA7WgjDYfGJk-2048x1366.jpg 2048w" sizes="auto, (max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/0Hzj3qA7WgjDYfGJk-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@homaappliances?utm_source=medium&amp;utm_medium=referral">Homa Appliances</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">Using Windows Task Scheduler, schedule the main.py Python file to run at 6:00 am daily.</p>
+<p class="wp-block-paragraph">When necessary, you can use WinSCP to view and ensure that the transferred files are actually sitting in the remote server. However, this is optional, and not part of this ETL process.</p>
+<h2 class="wp-block-heading">Caution</h2>
+<p class="wp-block-paragraph">Please note that the entire ETL process above applies to Windows users only. If you are a Mac or Linux user, you will require alternative ways to go about some of the steps.</p>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">To conclude, this article demonstrates the power of automation in streamlining data transfer processes by leveraging SQL and Python libraries.</p>
+<p class="wp-block-paragraph">From extracting data from a PostgreSQL database and cleaning the data to securely transferring it through SFTP, the automated system significantly reduces both manual effort and human error.</p>
+<p class="wp-block-paragraph">The integration of a reliable email alert system through Gmail’s SMTP server further ensures that any issues in the file transfer process are promptly addressed.</p>
+<p class="wp-block-paragraph">Scheduling the script to run daily ensures consistent data updates, making this solution a dependable data pipeline.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Before I forget</h2>
+<p class="wp-block-paragraph">If you like what you just read, please could you click my ‘Follow’ button here on medium or on <a href="https://www.linkedin.com/in/maryara">LinkedIn</a>, push in some claps, highlight what catches your attention or better still, throw in some comments? Any or all of those will be greatly appreciated.</p>    
+</body>
+</html>

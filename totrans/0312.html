@@ -1,0 +1,456 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Deep Dive into LlamaIndex Workflow: Event-Driven LLM Architecture</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Deep Dive into LlamaIndex Workflow: Event-Driven LLM Architecture</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/deep-dive-into-llamaindex-workflow-event-driven-llm-architecture-8011f41f851a">https://towardsdatascience.com/deep-dive-into-llamaindex-workflow-event-driven-llm-architecture-8011f41f851a</a></blockquote>
+<p class="wp-block-paragraph">Recently, LlamaIndex introduced a new feature called <a href="https://docs.llamaindex.ai/en/stable/understanding/workflows/">Workflow</a> in one of its versions, providing event-driven and logic decoupling capabilities for LLM applications.</p>
+<p class="wp-block-paragraph">In today’s article, we’ll take a deep dive into this feature through a practical mini-project, exploring what’s new and still lacking. Let’s get started.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Introduction</h2>
+<h2 class="wp-block-heading">Why event-driven?</h2>
+<p class="wp-block-paragraph">More and more LLM applications are shifting towards intelligent agent architectures, expecting LLMs to meet user requests through calling different APIs or multiple iterative calls.</p>
+<p class="wp-block-paragraph">This shift, however, brings a problem: as agent applications make more API calls, program responses slow down and code logic becomes more complex.</p>
+<p class="wp-block-paragraph">A typical example is <a href="https://docs.llamaindex.ai/en/stable/api_reference/agent/react/#llama_index.core.agent.react.ReActAgent">ReActAgent</a>, which involves steps like Thought, Action, Observation, and Final Answer, requiring at least three LLM calls and one tool call. If loops are needed, there will be even more I/O calls.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f6f4" data-has-transparency="true" style="--dominant-color: #f6f6f4;" decoding="async" width="1121" height="430" src="../Images/33eb172110b0820e54a61f65798aee48.png" alt="A typical ReAct agent will make at least three calls to LLM. Image by Author" class="wp-image-380429 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/0LLhfB9nZCdp7Ejwr.png 1121w, https://towardsdatascience.com/wp-content/uploads/2024/12/0LLhfB9nZCdp7Ejwr-300x115.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/0LLhfB9nZCdp7Ejwr-1024x393.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/12/0LLhfB9nZCdp7Ejwr-768x295.png 768w" sizes="(max-width: 1121px) 100vw, 1121px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/0LLhfB9nZCdp7Ejwr.png"/><figcaption class="wp-element-caption">A typical ReAct agent will make at least three calls to LLM. Image by Author</figcaption></figure>
+<h2 class="wp-block-heading">Is there a way to optimize this?</h2>
+<p class="wp-block-paragraph">As shown in the diagram above, in a traditional programming model, all I/O calls are linear; the next task must wait until the previous one is completed.</p>
+<p class="wp-block-paragraph">Although mainstream LLMs now support result generation via stream output, in agent applications, we still need to wait for the LLM to finish generating results before returning or moving to the next phase.</p>
+<p class="wp-block-paragraph">Actually, we don’t need all I/O calls to proceed sequentially; they can be executed concurrently, as shown in the diagram below:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f8f7" data-has-transparency="true" style="--dominant-color: #f6f8f7;" decoding="async" width="851" height="231" src="../Images/1796bda31ed43ce6c9dd708bd8f22da0.png" alt="In concurrent programming, multiple steps are executed in parallel. Image by Author" class="wp-image-380432 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/0FWwrtXdOsxYlbURf.png 851w, https://towardsdatascience.com/wp-content/uploads/2024/12/0FWwrtXdOsxYlbURf-300x81.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/0FWwrtXdOsxYlbURf-768x208.png 768w" sizes="(max-width: 851px) 100vw, 851px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/0FWwrtXdOsxYlbURf.png"/><figcaption class="wp-element-caption">In concurrent programming, multiple steps are executed in parallel. Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">Does this diagram look familiar? Yes, Python’s <code>asyncio</code> package provides the ability to execute I/O-bound tasks concurrently, and nearly all I/O-based APIs, including LLM clients, support concurrent execution.</p>
+<p class="wp-block-paragraph">LlamaIndex’s Workflow also utilizes the principles of concurrent programming. It goes further by not only encapsulating the details of the <code>asyncio</code> library but also providing an event mechanism that allows us to decouple different segments of the business process.</p>
+<p class="wp-block-paragraph">Now that we understand the background, let’s step through LlamaIndex Workflow with an actual project.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">First Impressions</h2>
+<p class="wp-block-paragraph">Before the main course, let’s have an appetizer by familiarizing ourselves with the elements and basic principles through a simple code example.</p>
+<h3 class="wp-block-heading">Importing necessary packages</h3>
+<p class="wp-block-paragraph">First, we need to import the necessary tools. Workflow is already included in the latest version of LlamaIndex, no separate installation is needed.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from llama_index.core.workflow import (
+    Event,
+    StartEvent,
+    StopEvent,
+    Workflow,
+    Context,
+    step,
+)</code></pre>
+<h3 class="wp-block-heading">Defining some events</h3>
+<p class="wp-block-paragraph">Since Workflow is an event-driven framework, we should start by defining some events.</p>
+<p class="wp-block-paragraph">To avoid inconsistencies, we can first define a <code>BaseEvent</code>, ensuring all events use the key <code>payload</code> for message passing.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class BaseEvent(Event):
+    payload: str | dict | None</code></pre>
+<p class="wp-block-paragraph">Let’s define our first event of the day: <code>SecondStepEvent</code></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class SecondStepEvent(BaseEvent):
+    ...</code></pre>
+<h3 class="wp-block-heading">Starting simple</h3>
+<p class="wp-block-paragraph">Next, let’s start coding our first Workflow program, which is a subclass of <code>Workflow</code> containing two methods:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class SimpleWorkflow(Workflow):
+    @step
+    async def start(self, ev: StartEvent) -&gt; SecondStepEvent:
+        return SecondStepEvent(payload=ev.payload)
+
+    @step
+    async def second_step(self, ev: SecondStepEvent) -&gt; StopEvent:
+        return StopEvent(result=ev.payload)</code></pre>
+<ol class="wp-block-list">
+<li>The method <code>start</code> accepts a <code>StartEvent</code> and then returns a <code>SecondStepEvent</code>.</li>
+<li>The method <code>second_step</code> accepts a <code>SecondStepEvent</code> and then returns a <code>StopEvent</code>.</li>
+</ol>
+<p class="wp-block-paragraph">Let’s get the code up and running to see how it works.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">s_wf = SimpleWorkflow(timeout=10, verbose=True)
+result = await s_wf.run(payload="hello world")
+print(result)</code></pre>
+<p class="wp-block-paragraph">We have turned on the <code>verbose</code> option so that we can see in detail how the code is executed.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="232427" data-has-transparency="false" style="--dominant-color: #232427;" loading="lazy" decoding="async" width="714" height="127" src="../Images/872f6d8b6e771d2b3c591b16ab2e987d.png" alt="The result of the execution of our first Workflow program. Image by Author" class="wp-image-380434 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/0F_V-H0f1uP_QSA-H.png 714w, https://towardsdatascience.com/wp-content/uploads/2024/12/0F_V-H0f1uP_QSA-H-300x53.png 300w" sizes="auto, (max-width: 714px) 100vw, 714px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/0F_V-H0f1uP_QSA-H.png"/><figcaption class="wp-element-caption">The result of the execution of our first Workflow program. Image by Author</figcaption></figure>
+<h3 class="wp-block-heading">Trying out the visualization tool</h3>
+<p class="wp-block-paragraph">LlamaIndex also generously provides a small tool that allows us to see the entire workflow process, which is very intuitive.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from llama_index.utils.workflow import draw_all_possible_flows
+
+draw_all_possible_flows(SimpleWorkflow, filename="simple_workflow.html")</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="fafbfb" data-has-transparency="false" style="--dominant-color: #fafbfb;" loading="lazy" decoding="async" width="575" height="467" src="../Images/b0edfa4b270b8dd0c5510ad788e40070.png" alt="Flowchart of the first Workflow code. Image by Author" class="wp-image-380436 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/0cbqcz1fQbSF3gb1c.png 575w, https://towardsdatascience.com/wp-content/uploads/2024/12/0cbqcz1fQbSF3gb1c-300x244.png 300w" sizes="auto, (max-width: 575px) 100vw, 575px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/0cbqcz1fQbSF3gb1c.png"/><figcaption class="wp-element-caption">Flowchart of the first Workflow code. Image by Author</figcaption></figure>
+<h3 class="wp-block-heading">Explaining the principles</h3>
+<p class="wp-block-paragraph">A quick look at the source code reveals that Workflow internally maintains a <code>Context</code>, which not only keeps an event queue but also maintains a dictionary containing each step.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8faf9" data-has-transparency="true" style="--dominant-color: #f8faf9;" loading="lazy" decoding="async" width="841" height="356" src="../Images/80d036e8f4c960ad66e15c7c74e2c054.png" alt="Workflow uses a run_flow loop to listen for events and execute steps. Image by Author" class="wp-image-380438 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/0_gaK8KOGCQu0Qe8l.png 841w, https://towardsdatascience.com/wp-content/uploads/2024/12/0_gaK8KOGCQu0Qe8l-300x127.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/0_gaK8KOGCQu0Qe8l-768x325.png 768w" sizes="auto, (max-width: 841px) 100vw, 841px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/0_gaK8KOGCQu0Qe8l.png"/><figcaption class="wp-element-caption">Workflow uses a run_flow loop to listen for events and execute steps. Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">When Workflow is initialized, the <code>step</code> decorator analyzes the signature of each method to determine which events it will receive and return, starting to listen to the event queue, and then storing this method in the <code>step</code> dictionary.</p>
+<p class="wp-block-paragraph">When the Workflow’s <code>run</code> method is launched, it starts a <code>runflow</code> loop, initially placing a <code>StartEvent</code> in the event queue. If there’s a method that accepts this <code>StartEvent</code>, it starts executing and returns the corresponding event, putting it back into the event queue.</p>
+<p class="wp-block-paragraph">The <code>step</code> method can also directly call the Context’s <code>send_event</code> method to place an event in the queue.</p>
+<p class="wp-block-paragraph">If the runflow loop detects a <code>StopEvent</code> in the queue, it exits the flow and returns the final result.</p>
+<p class="wp-block-paragraph">With a basic understanding of the elements and implementation principles, we can now explore the advantages and shortcomings of the Workflow through a hands-on project.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Hands-on Project</h2>
+<p class="wp-block-paragraph">In today’s hands-on project, we will help the supermarket’s purchasing manager create a system to manage SKU inventory based on customer feedback, demonstrating Workflow’s branching and looping control, Streaming events, and concurrent execution features.</p>
+<h3 class="wp-block-heading">Branching and looping control</h3>
+<p class="wp-block-paragraph">In the first version of the feedback monitor, we’ll continuously monitor the latest feedback of a certain SKU, analyze the feedback implied in the input, and then make corresponding actions.</p>
+<p class="wp-block-paragraph">The entire code logic is shown in the diagram below:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f8f8" data-has-transparency="true" style="--dominant-color: #f8f8f8;" loading="lazy" decoding="async" width="641" height="306" src="../Images/7d7b9115bd5b8c22a26cc4d5622da8eb.png" alt="Flowchart of our FeedbackMonitor program. Image by Author" class="wp-image-380440 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1rF7pHCufjHUCaQZQs0L_UA.png 641w, https://towardsdatascience.com/wp-content/uploads/2024/12/1rF7pHCufjHUCaQZQs0L_UA-300x143.png 300w" sizes="auto, (max-width: 641px) 100vw, 641px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1rF7pHCufjHUCaQZQs0L_UA.png"/><figcaption class="wp-element-caption">Flowchart of our FeedbackMonitor program. Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">First, we’ll define an InventoryManager class that uses <code>async</code> to implement the place_order and <code>clear_out</code> methods.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class InventoryManager:
+    async def place_order(self, sku: str) -&gt; None:
+        await asyncio.sleep(0.5)
+        print(f"Will place an order for {sku}")
+
+    async def clear_out(self, sku: str) -&gt; None:
+        await asyncio.sleep(0.5)
+        print(f"Will clear out {sku}")</code></pre>
+<p class="wp-block-paragraph">We also need to implement four events: <code>LoopEvent</code>, <code>GetFeedbackEvent</code>, <code>OrderEvent</code>, and <code>ClearEvent</code>, all of which are subclasses of <code>BaseEvent</code>, ensuring they follow a unified message-passing interface.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class LoopEvent(BaseEvent):
+    ...
+
+class GetFeedbackEvent(BaseEvent):
+    ...
+
+class OrderEvent(BaseEvent):
+    ...
+
+class ClearEvent(BaseEvent):
+    ...</code></pre>
+<p class="wp-block-paragraph">Next, we start implementing the <code>FeedbackMonitorWorkflow</code> class, which contains the core business logic.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class FeedbackMonitorWorkflow(Workflow):
+    def __init__(self, total_cycle: int = 1, *args, **kwargs) -&gt; None:
+        self.total_cycle = total_cycle
+        self.counter = 0
+        self.manager = InventoryManager()
+        super().__init__(*args, **kwargs)
+
+    @step    
+    async def begin(self, ev: StartEvent | LoopEvent) 
+            -&gt; GetFeedbackEvent | StopEvent:
+        print("We now return to the begin step")
+        if isinstance(ev, StartEvent):
+            self.sku = ev.payload
+
+        if self.counter &lt; self.total_cycle:
+            await asyncio.sleep(3)
+            self.counter += 1
+            return GetFeedbackEvent(payload=self.sku)
+        else:
+            return StopEvent(result="We're done for the day.")
+
+    @step
+    async def get_feedback(self, ev: GetFeedbackEvent) -&gt; OrderEvent | ClearEvent:
+        print(f"Wil get the latest feedback for {ev.payload}")
+        if random.random() &lt; 0.3:
+            return ClearEvent(payload='Bad')
+        else:
+            return OrderEvent(payload='Good')
+
+    @step    
+    async def order(self, ev: OrderEvent) -&gt; LoopEvent:
+        print(f"We now buy some sku with feedback {ev.payload}.")
+        await self.manager.place_order(self.sku)
+        return LoopEvent(payload="Start a new cycle.")
+
+    @step
+    async def clear(self, ev: ClearEvent) -&gt; LoopEvent:
+        print(f"We now sell some sku with feedback {ev.payload}")
+        await self.manager.clear_out(self.sku)
+        return LoopEvent(payload="Start a new cycle.")</code></pre>
+<ol class="wp-block-list">
+<li>The <code>begin</code> method is our entry point, accepting <code>StartEvent</code> and <code>LoopEvent</code>.</li>
+<li>The <code>StartEvent</code> is the default event that starts the code, and we pass the SKU through this event.</li>
+<li>The <code>GetFeedbackEvent</code> triggers the <code>get_feedback</code> method to obtain feedback information. For simplicity, we use the <code>random</code> method to generate two feedback, "Good" and "Bad", and then return the corresponding <code>OrderEvent</code> or <code>ClearEvent</code> based on the feedback.</li>
+<li>After a transaction is completed, the <code>LoopEvent</code> reinitiates the <code>begin</code> method for a new round of looping. To simplify the code, we set only one loop.</li>
+<li>In each loop, the <code>begin</code> method returns a <code>GetFeedbackEvent</code> to trigger the acquisition of the latest SKU feedback. If all loops are completed, it returns a <code>StopEvent</code>.</li>
+<li>When a <code>OrderEvent</code> or <code>ClearEvent</code> is received, the corresponding <code>step</code> method executes the transaction based on the sentiment flag in the message body and returns a <code>LoopEvent</code> to start a new loop.</li>
+</ol>
+<p class="wp-block-paragraph">As you can see, by using events, we can decouple complex loops and branching processes, making it possible for corresponding events to trigger new loops.</p>
+<p class="wp-block-paragraph">Let’s use the <code>draw_all_possible_flows</code> tool to see if the flow chart matches our designed business logic diagram.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">draw_all_possible_flows(FeedbackMonitorWorkflow, filename="feedback_monitor_workflow.html")</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8fbf9" data-has-transparency="false" style="--dominant-color: #f8fbf9;" loading="lazy" decoding="async" width="628" height="575" src="../Images/cf87db95e72e164eccbdc20786680d03.png" alt="We use events to decouple branching and looping control. Image by Author" class="wp-image-380442 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/18XEFxo90vvC28mzbSv5ysg.png 628w, https://towardsdatascience.com/wp-content/uploads/2024/12/18XEFxo90vvC28mzbSv5ysg-300x275.png 300w" sizes="auto, (max-width: 628px) 100vw, 628px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/18XEFxo90vvC28mzbSv5ysg.png"/><figcaption class="wp-element-caption">We use events to decouple branching and looping control. Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">Is that all? If it’s just about decoupling loops and branching controls, couldn’t I achieve that with some coding tricks?</p>
+<p class="wp-block-paragraph">Yes, but flow control is just the most superficial layer. Next, let’s experience the powerful potential unleashed by combining <code>asyncio</code> with Workflow.</p>
+<h3 class="wp-block-heading">Streaming events</h3>
+<p class="wp-block-paragraph">When building an agent chain, one of the most headache-inducing issues is how to feed back messages during the execution process to users, helping them understand the progress of code execution.</p>
+<p class="wp-block-paragraph">In the code above, we use the <code>print</code> method to print progress in real-time on the console, but this approach is not feasible for a web applications.</p>
+<p class="wp-block-paragraph">One solution is to launch a separate pipeline to push messages to users in real-time, but when multiple steps are executed concurrently, how to handle this pipeline becomes a challenge.</p>
+<p class="wp-block-paragraph">Fortunately, the Workflow’s Context directly provides a message streaming pipeline, and we can conveniently write messages into this pipeline and handle them uniformly at the calling end through an <code>async for</code> loop.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f6f6" data-has-transparency="true" style="--dominant-color: #f6f6f6;" loading="lazy" decoding="async" width="839" height="306" src="../Images/3e4b25283aca0f5454bbe7e64af46646.png" alt="LlamaIndex Workflow uses a streaming queue to output messages. Image by Author" class="wp-image-380444 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1zK1VpTOx4x0qhHyFHvE4Kw.png 839w, https://towardsdatascience.com/wp-content/uploads/2024/12/1zK1VpTOx4x0qhHyFHvE4Kw-300x109.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/1zK1VpTOx4x0qhHyFHvE4Kw-768x280.png 768w" sizes="auto, (max-width: 839px) 100vw, 839px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1zK1VpTOx4x0qhHyFHvE4Kw.png"/><figcaption class="wp-element-caption">LlamaIndex Workflow uses a streaming queue to output messages. Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">Let’s modify our previous trading program:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class ProgressEvent(BaseEvent):
+    ...
+
+class FeedbackMonitorWorkflowV2(Workflow):
+    def __init__(self, total_cycle: int = 1, *args, **kwargs) -&gt; None:
+        self.total_cycle = total_cycle
+        self.counter = 0
+        self.manager = InventoryManager()
+        super().__init__(*args, **kwargs)
+
+    @step    
+    async def begin(self, ctx: Context,
+                    ev: StartEvent | LoopEvent) 
+            -&gt; GetFeedbackEvent | StopEvent:
+        ctx.write_event_to_stream(
+            ProgressEvent(payload="We now return to the begin step")
+        )
+        ...
+
+    @step
+    async def get_feedback(self, ctx: Context,
+                            ev: GetFeedbackEvent) -&gt; OrderEvent | ClearEvent:
+        ctx.write_event_to_stream(
+            ProgressEvent(payload=f"Wil get the latest feedback for {ev.payload}")
+        )
+        ...
+
+    @step    
+    async def order(self, ctx: Context,
+                  ev: OrderEvent) -&gt; LoopEvent:
+        ctx.write_event_to_stream(
+            ProgressEvent(payload=f"We now buy some sku with feedback {ev.payload}.")
+        )
+        ...
+
+    @step
+    async def clear(self, ctx: Context,
+                   ev: ClearEvent) -&gt; LoopEvent:
+        ctx.write_event_to_stream(
+            ProgressEvent(payload=f"We now sell some sku with feedback {ev.payload}")
+        )
+        ...</code></pre>
+<p class="wp-block-paragraph">In the first step, we pass a <code>Context</code> type parameter in the signature of the <code>step</code> method. This lets Workflow know to pass the current execution context into the <code>step</code> method.</p>
+<p class="wp-block-paragraph">Then, we replace the <code>print</code> method with the <code>ctx.write_event_to_stream</code> method to write messages into the pipeline in real time.</p>
+<p class="wp-block-paragraph">Finally, before waiting for the final result, we use the <code>stream_events</code> method to iterate over the latest messages from the message pipeline.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from datetime import datetime
+
+def streaming_log(message: str) -&gt; None:
+    current_time = datetime.now().strftime("%H:%M:%S")
+    print(f"{current_time} {message}")
+
+feedback_monitor_v2 = FeedbackMonitorWorkflowV2(timeout=10, verbose=False)
+handler = feedback_monitor_v2.run(payload="Apple")
+async for event in handler.stream_events():
+    if isinstance(event , ProgressEvent):
+        streaming_log(event.payload)
+final_result = await handler
+print("Final result: ", final_result)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="252629" data-has-transparency="false" style="--dominant-color: #252629;" loading="lazy" decoding="async" width="628" height="162" src="../Images/7449105de3f2d0024292ce8d91eb0ffe.png" alt="During code execution, Workflow streams out messages through the streaming queue. Image by Author" class="wp-image-380446 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1Ntc2Dff_CUSTdAPiTSfyNA.png 628w, https://towardsdatascience.com/wp-content/uploads/2024/12/1Ntc2Dff_CUSTdAPiTSfyNA-300x77.png 300w" sizes="auto, (max-width: 628px) 100vw, 628px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1Ntc2Dff_CUSTdAPiTSfyNA.png"/><figcaption class="wp-element-caption">During code execution, Workflow streams out messages through the streaming queue. Image by Author</figcaption></figure>
+<h3 class="wp-block-heading">Concurrent execution</h3>
+<p class="wp-block-paragraph">As mentioned at the beginning of the article, for I/O-bound tasks, we can use the <code>asyncio</code> package to make the code execute concurrently, greatly improving the running efficiency. Workflow implements this mechanism for us, encapsulating the <code>asyncio</code> execution code, and letting us focus on the code logic.</p>
+<p class="wp-block-paragraph">Let’s explain using the <code>FeedbackMonitor</code> project as an example.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f6f5" data-has-transparency="true" style="--dominant-color: #f5f6f5;" loading="lazy" decoding="async" width="1001" height="271" src="../Images/5a23ed808b860e82aa7b934ee6dfdb21.png" alt="We can let multiple steps execute in parallel to optimize execution time. Image by Author" class="wp-image-380448 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1ArJQtQ-7TPoY9TW9EgnBFw.png 1001w, https://towardsdatascience.com/wp-content/uploads/2024/12/1ArJQtQ-7TPoY9TW9EgnBFw-300x81.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/1ArJQtQ-7TPoY9TW9EgnBFw-768x208.png 768w" sizes="auto, (max-width: 1001px) 100vw, 1001px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1ArJQtQ-7TPoY9TW9EgnBFw.png"/><figcaption class="wp-element-caption">We can let multiple steps execute in parallel to optimize execution time. Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">This time, we’ll upgrade the project, allowing the <code>FeedbackMonitor</code> to judge whether it’s Good or Bad not through one source but simultaneously through online, offline, and a machine learning trending predictor.</p>
+<p class="wp-block-paragraph">First, we add six events: <code>OnlineEvent</code>, <code>OnlineFeedbackEvent</code>, <code>OfflineEvent</code>, <code>OfflineFeedbackEvent</code>, <code>TrendingPredictionEvent</code>, and <code>PredictionResultEvent</code>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from collections import Counter
+
+class OnlineEvent(BaseEvent):
+    ...
+
+class OnlineFeedbackEvent(BaseEvent):
+    ...
+
+class OfflineEvent(BaseEvent):
+    ...
+
+class OfflineFeedbackEvent(BaseEvent):
+    ...
+
+class TrendingPredictionEvent(BaseEvent):
+    ...
+
+class PredictionResultEvent(BaseEvent):
+    ...
+
+class TradeEvent(BaseEvent):
+    ...</code></pre>
+<p class="wp-block-paragraph">Then, we write a <code>ComplexFeedbackMonitor</code> class as a new Workflow.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class ComplexFeedbackMonitor(Workflow):
+    def __init__(self, *args, **kwargs):
+        self.manager = InventoryManager()
+        super().__init__(*args, **kwargs)
+
+    @step
+    async def start(self, ctx: Context, ev: StartEvent) 
+            -&gt; OnlineEvent | OfflineEvent | TrendingPredictionEvent:
+        self.sku = ev.payload
+
+        ctx.send_event(OnlineEvent(payload=ev.payload))
+        ctx.send_event(OfflineEvent(payload=ev.payload))
+        ctx.send_event(TrendingPredictionEvent(payload=ev.payload))
+
+    @step    
+    async def online_feedback(self, ev: OnlineEvent) -&gt; OnlineFeedbackEvent:
+        await asyncio.sleep(random.randint(1, 3))
+        if random.random() &lt; 0.3:
+            return OnlineFeedbackEvent(payload='Bad')
+        else:
+            return OnlineFeedbackEvent(payload='Good')
+
+    @step
+    async def offline_feedback(self, ev: OfflineEvent) -&gt; OfflineFeedbackEvent:
+        await asyncio.sleep(random.randint(1, 3))
+        if random.random() &lt; 0.3:
+            return OfflineFeedbackEvent(payload='Bad')
+        else:
+            return OfflineFeedbackEvent(payload='Good')
+
+    @step
+    async def trending_predict(self, ev: TrendingPredictionEvent) -&gt; PredictionResultEvent:
+        await asyncio.sleep(random.randint(1, 3))
+        if random.random() &lt; 0.3:
+            return PredictionResultEvent(payload='Bad')
+        else:
+            return PredictionResultEvent(payload='Good')
+
+    @step
+    async def trading_decision(self, ctx: Context,
+                               ev: OnlineFeedbackEvent | OfflineFeedbackEvent | PredictionResultEvent)
+        -&gt; TradeEvent:
+        results = ctx.collect_events(ev, 
+            [OnlineFeedbackEvent, OfflineFeedbackEvent, PredictionResultEvent])
+        if results is not None:
+            voting = dict(Counter([ev.payload for ev in results]))
+            print(voting)
+            feedback = max(voting, key=voting.get)
+            return TradeEvent(payload=feedback)
+
+    @step        
+    async def trade(self, ev: TradeEvent) -&gt; StopEvent:
+        feedback = ev.payload
+        match feedback:
+            case 'Goode':
+                await self.manager.place_order(self.sku)
+            case 'Bad':
+                await self.manager.clear_out(self.sku)
+            case _:
+                print("Do nothing")
+        return StopEvent(result='We are done for the day.')</code></pre>
+<p class="wp-block-paragraph">In the <code>start</code> method, we use <code>ctx.send_event</code> to simultaneously throw out <code>OnlineEvent</code>, <code>OfflineEvent</code>, and <code>TrendingPredictionEvent</code>. Since Workflow determines which messages were thrown out based on the typing annotation of the <code>step</code> method, we still need to mark the returned message types.</p>
+<p class="wp-block-paragraph">Next, we implement the <code>online_feedback</code>, <code>offline_feedback</code>, and <code>trending_predict</code> methods to obtain trading signals and return the corresponding events.</p>
+<p class="wp-block-paragraph">We still use the <code>random</code> method to simulate customer feedback analysis.</p>
+<p class="wp-block-paragraph">As content from different sources requires different parsing times, we hope to wait until all messages return before making a trading decision. At this point, we can use the <code>ctx.collect_events</code> method in the <code>trading_decision</code> method.</p>
+<p class="wp-block-paragraph">Each time a new feedback event returns, the <code>trading_events</code> method executes once.</p>
+<p class="wp-block-paragraph">But the <code>ctx.collect_events</code> method takes all the events we need to wait for as parameters, and its return value remains empty until all feedback events return. At that point, the return value is a list of three feedback events.</p>
+<p class="wp-block-paragraph">We can use the <code>Counter</code> method to count how many times "Good" and "Bad" appear, then take the most voted mark to make a trading decision.</p>
+<p class="wp-block-paragraph">Finally, let’s use the <code>draw_all_possible_flows</code> tool to see how cool our newly designed workflow is:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">draw_all_possible_flows(ComplexFeedbackMonitor, filename='complex_feedback_monitor.html')</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7fbf8" data-has-transparency="false" style="--dominant-color: #f7fbf8;" loading="lazy" decoding="async" width="1221" height="548" src="../Images/24217265344235c86aedc0a41488fdee.png" alt="Workflow executes three asynchronous tasks in parallel and gets the final result. Image by Author" class="wp-image-380450 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1036tCy5dAKG_uBdmg7EJbw.png 1221w, https://towardsdatascience.com/wp-content/uploads/2024/12/1036tCy5dAKG_uBdmg7EJbw-300x135.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/1036tCy5dAKG_uBdmg7EJbw-1024x460.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/12/1036tCy5dAKG_uBdmg7EJbw-768x345.png 768w" sizes="auto, (max-width: 1221px) 100vw, 1221px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1036tCy5dAKG_uBdmg7EJbw.png"/><figcaption class="wp-element-caption">Workflow executes three asynchronous tasks in parallel and gets the final result. Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">Next, let’s execute this workflow and see.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">feedback_monitor = ComplexFeedbackMonitor(timeout=20, verbose=True)
+result = await feedback_monitor.run(payload='Apple')
+print(result)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="242528" data-has-transparency="false" style="--dominant-color: #242528;" loading="lazy" decoding="async" width="724" height="441" src="../Images/7f4f40caf994c1e9f5fc353c56c00d45.png" alt="Detailed process of executing code in parallel with Workflow. Image by Author" class="wp-image-380454 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1DQWCaN64YX65GhSeNK3SEQ.png 724w, https://towardsdatascience.com/wp-content/uploads/2024/12/1DQWCaN64YX65GhSeNK3SEQ-300x183.png 300w" sizes="auto, (max-width: 724px) 100vw, 724px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1DQWCaN64YX65GhSeNK3SEQ.png"/><figcaption class="wp-element-caption">Detailed process of executing code in parallel with Workflow. Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">We can observe that the three methods to obtain feedback from different sources are triggered simultaneously but return at different times.</p>
+<p class="wp-block-paragraph">The first two returned events can trigger the <code>trading_decision</code> method, but cannot continue to trigger the <code>TradeEvent</code>. Only after all three events return and the final trading decision is calculated, is the <code>TradeEvent</code> triggered.</p>
+<p class="wp-block-paragraph">As you can see, with the power of Workflow, we can indeed make our code architecture both clear and efficient.</p>
+<p class="wp-block-paragraph">But don’t be too optimistic, because after some time in practice, I think there are still some shortcomings.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Time to Talk about Shortcomings</h2>
+<p class="wp-block-paragraph">If you review our previous code, you’ll notice that all our code logic is written in the same Workflow, which is fine for simple applications but a disaster for complex real-world applications.</p>
+<p class="wp-block-paragraph">Ideally, we should split different logic into Workflows to maintain the purity of the "single responsibility" principle. The official solution to this requirement is <a href="https://docs.llamaindex.ai/en/stable/understanding/workflows/nested/">nested workflows</a>:</p>
+<h3 class="wp-block-heading">Nested workflows</h3>
+<p class="wp-block-paragraph">Suppose we want to split the trading order logic from the <code>FeedbackMonitor</code> into an independent Workflow. How should we call it when we need to place an order?</p>
+<p class="wp-block-paragraph">The official solution is a nested workflows, i.e., passing another workflow B as a parameter in the <code>step</code> method of workflow A. Then, after workflow A is instantiated, add the instance of workflow B. As shown in the following code:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class OrderStation(Workflow):
+    def __init__(self, *args, **kwargs):
+        self.manager = InventoryManager()
+        super().__init__(*args, **kwargs)
+
+    @step
+    async def trade(self, ev: StartEvent) -&gt; StopEvent:
+        print("We are now in a new workflow named OrderStation")
+        feedback = ev.feedback
+        match feedback:
+            case 'Good':
+                await self.manager.place_order(ev.sku)
+            case 'Bad':
+                await self.manager.clear_out(ev.sku)
+        return StopEvent(result="Done!")
+
+class ComplexFeedbackMonitorV2(ComplexFeedbackMonitor):
+    @step
+    async def trade(self, ev: TradeEvent, order_station: OrderStation) -&gt; StopEvent:
+        feedback = ev.payload
+        await order_station.run(feedback=feedback, sku=self.sku)
+        return StopEvent(result='We are done for the day.')</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">feedback_monitor_v2 = ComplexFeedbackMonitorV2(timeout=20, verbose=False)
+feedback_monitor_v2.add_workflows(
+    order_station=OrderStation(timeout=10, verbose=True)
+)
+result = await feedback_monitor_v2.run(payload='Apple')
+print(result)</code></pre>
+<p class="wp-block-paragraph">Wait a minute, if you have Java development experience, will you be surprised to see this code: isn’t this dependency injection?</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f8f7" data-has-transparency="true" style="--dominant-color: #f8f8f7;" loading="lazy" decoding="async" width="681" height="294" src="../Images/38a6e8e6ee7d2a91c7ca3e53249ac490.png" alt="Nested Workflow works like &quot;dependency injection&quot;. Image by Author" class="wp-image-380456 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1BtcEH_BfkweCUS1B56bSwA.png 681w, https://towardsdatascience.com/wp-content/uploads/2024/12/1BtcEH_BfkweCUS1B56bSwA-300x130.png 300w" sizes="auto, (max-width: 681px) 100vw, 681px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1BtcEH_BfkweCUS1B56bSwA.png"/><figcaption class="wp-element-caption">Nested Workflow works like "dependency injection". Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">It’s indeed similar to dependency injection, but the difference is that we still need to explicitly add the specific workflow instance after the instance is initialized, so there is still coupling, which is the first problem.</p>
+<p class="wp-block-paragraph">Another problem I found during coding is that for nested workflows, I can only call them through the <code>run</code> method, not by calling the corresponding <code>step</code> method in the nested workflow from an external workflow.</p>
+<p class="wp-block-paragraph">Therefore, this is not a good solution for communication between workflows.</p>
+<h3 class="wp-block-heading">Communicate between Workflows</h3>
+<p class="wp-block-paragraph">So, is there any way to truly achieve communication between workflows?
+I searched the API documentation and couldn’t find an official solution, and I noticed that this <a href="https://github.com/run-llama/llama_index/issues/15466">issue</a> also went unanswered. So I decided to try it myself to see if I could solve it.</p>
+<p class="wp-block-paragraph">After reviewing the source code again, I think the <code>ctx.send_event</code> method has some potential, so the first thing I thought of was whether sharing the same Context between two workflows could solve it?</p>
+<p class="wp-block-paragraph">I noticed that instantiating <code>Context</code> requires passing in a <code>workflow</code> instance and setting a workflow’s own Context can be done by passing it in during the <code>run</code> method.</p>
+<p class="wp-block-paragraph">So the code is as follows, keeping the two workflows unchanged, only that the <code>step</code> method in the <code>OrderStation</code> no longer accepts a <code>StartEvent</code> but a specific <code>TradeEventV2</code>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class TradeEventV2(Event):
+    feedback: str
+    sku: str
+
+class OrderStation(Workflow):
+    def __init__(self, *args, **kwargs):
+        self.manager = InventoryManager()
+        super().__init__(*args, **kwargs)
+
+    @step
+    async def trade(self, ev: TradeEventV2) -&gt; StopEvent:
+        print("We are now in a new workflow named OrderStation")
+        feedback = ev.feedback
+        match feedback:
+            case 'Good':
+                await self.manager.place_order(ev.sku)
+            case 'Bad':
+                await self.manager.clear_out(ev.sku)
+        return StopEvent(result="Done!")
+
+class ComplexFeedbackMonitorV3(ComplexFeedbackMonitor):
+    @step
+    async def trade(self, ctx: Context, ev: TradeEvent) -&gt; StopEvent | TradeEventV2:
+        feedback = ev.payload
+        ctx.send_event(
+            TradeEventV2(feedback=feedback, sku=self.sku)
+        )
+        return StopEvent(result='We are done for the day.')</code></pre>
+<p class="wp-block-paragraph">Then I use the <code>OrderStation</code> to create a Context instance and pass it into the <code>FeedbackMonitor</code> instance during the run method execution, and sure enough, it throws an error:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">feedback_monitor_v3 = ComplexFeedbackMonitorV3(timeout=20, verbose=False)
+result = await feedback_monitor_v3.run(payload='Apple')
+print(result)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="282225" data-has-transparency="false" style="--dominant-color: #282225;" loading="lazy" decoding="async" width="793" height="66" src="../Images/2d8e0291f2c278af77069cc9b6edba1a.png" alt="I get an error when I use Context to communicate between two Workflows. Image by Author" class="wp-image-380459 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/0AAYZr5ET8h_Tp1A1.png 793w, https://towardsdatascience.com/wp-content/uploads/2024/12/0AAYZr5ET8h_Tp1A1-300x25.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/12/0AAYZr5ET8h_Tp1A1-768x64.png 768w" sizes="auto, (max-width: 793px) 100vw, 793px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/0AAYZr5ET8h_Tp1A1.png"/><figcaption class="wp-element-caption">I get an error when I use Context to communicate between two Workflows. Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">It seems there is a problem with the method signature validation, let’s try turning off the validation:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">feedback_monitor_v3 = ComplexFeedbackMonitorV3(timeout=20, verbose=False, disable_validation=True)
+order_station = OrderStation(timeout=10, verbose=True)
+result = await feedback_monitor_v3.run(ctx=Context(workflow=order_station),
+                           payload='Apple')
+print(result)</code></pre>
+<p class="wp-block-paragraph">Still no luck, it seems this way won’t work.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="202124" data-has-transparency="false" style="--dominant-color: #202124;" loading="lazy" decoding="async" width="579" height="71" src="../Images/7b94fecd41c4ed452725e4a0caf78fc6.png" alt="The trade method in TradeStation is not triggered. Image by Author" class="wp-image-380460 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1ls_n0EjelNO8IMUtBY2_YQ.png 579w, https://towardsdatascience.com/wp-content/uploads/2024/12/1ls_n0EjelNO8IMUtBY2_YQ-300x37.png 300w" sizes="auto, (max-width: 579px) 100vw, 579px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1ls_n0EjelNO8IMUtBY2_YQ.png"/><figcaption class="wp-element-caption">The trade method in TradeStation is not triggered. Image by Author</figcaption></figure>
+<h3 class="wp-block-heading">Unbound syntax</h3>
+<p class="wp-block-paragraph">Then, I noticed that the documentation mentioned a kind of <a href="https://docs.llamaindex.ai/en/stable/understanding/workflows/unbound_functions/">Unbound syntax</a>, which seems to be able to decouple each step’s logic from the Workflow. The example code is as follows:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class TestWorkflow(Workflow):
+    ...
+
+@step(workflow=TestWorkflow)
+def some_step(ev: StartEvent) -&gt; StopEvent:
+    return StopEvent()</code></pre>
+<p class="wp-block-paragraph">Although we can still only run within one Workflow, it made me feel the feasibility of communication between modules.</p>
+<p class="wp-block-paragraph">Due to the length of the article, I won’t use code to explain here, let me show you a diagram of how to use Unbound syntax for module communication:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f6" data-has-transparency="true" style="--dominant-color: #f7f7f6;" loading="lazy" decoding="async" width="581" height="521" src="../Images/f76a98741662e74bc6a7c3aa239d0f41.png" alt="A diagram to describe how Unbound syntax decouples code logic into multiple modules. Image by Author" class="wp-image-380463 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/12/1_BFoZAvsPtHONwozRlWAFA.png 581w, https://towardsdatascience.com/wp-content/uploads/2024/12/1_BFoZAvsPtHONwozRlWAFA-300x269.png 300w" sizes="auto, (max-width: 581px) 100vw, 581px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/12/1_BFoZAvsPtHONwozRlWAFA.png"/><figcaption class="wp-element-caption">A diagram to describe how Unbound syntax decouples code logic into multiple modules. Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">As shown in the diagram: First, we can define an <code>Application</code> class as a Workflow pipeline, and simultaneously define the required events.</p>
+<p class="wp-block-paragraph">Then, each project team can write their own business logic code and use different <code>step</code> methods to listen and send messages externally.</p>
+<p class="wp-block-paragraph">Finally, we can call the <code>run</code> method of the <code>Application</code> in the fastapi API to mobilize various modules to complete the task.</p>
+<p class="wp-block-paragraph">In this way, business logic can be split into different modules for development, and then different <code>step</code> methods can be called using events.</p>
+<p class="wp-block-paragraph">This indeed achieves the purpose of logic decoupling. However since this method only registers each step to the Workflow in the <code>step</code> decorator through the <code>add_step</code> method, it still does not achieve real communication between Workflows.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Summary</h2>
+<p class="wp-block-paragraph">The new feature of LlamaIndex’s Workflow, makes parallel execution of RAG, LLM generation, and I/O calls a very simple task, and the event-driven architecture also allows the program to decouple from complex logic control.</p>
+<p class="wp-block-paragraph">In today’s article, I demonstrated several features of Workflow through a FeedbackMonitor project.</p>
+<p class="wp-block-paragraph">In project practice, we also found that Workflow still has shortcomings in communication between modules, and we discussed different solutions including nested workflows and unbound syntax.</p>
+<p class="wp-block-paragraph">Finally, as agent frameworks like Langchain and AutoGen start to propose their own event-driven architectures, I believe Workflow is on the right path and will see long-term development. Let’s keep an eye on it.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">Enjoyed this read? <strong><a href="https://www.dataleadsfuture.com/#/portal/signup">Subscribe now to get more cutting-edge data science tips straight to your inbox!</a></strong> Your feedback and questions are welcome – let’s discuss in the comments below!</p>
+<p class="wp-block-paragraph">This article was originally published on <a href="https://www.dataleadsfuture.com/deep-diving-into-llamaindex-workflow-event-driven-llm-architecture/#/portal/signup">Data Leads Future</a>.</p>    
+</body>
+</html>

@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Understanding Race Conditions In the Context of Python</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Understanding Race Conditions In the Context of Python</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/understanding-race-conditions-in-the-context-of-python-c76740a214d0">https://towardsdatascience.com/understanding-race-conditions-in-the-context-of-python-c76740a214d0</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="a4636b" data-has-transparency="true" style="--dominant-color: #a4636b;" decoding="async" width="1280" height="720" class="wp-image-452539 has-transparency" src="../Images/faba39a700ae87cfc2af6a51b4433803.png" alt="Image created in Canva by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1u1z0uPH4NtG-rK2bTx3ORg.png 1280w, https://towardsdatascience.com/wp-content/uploads/2024/05/1u1z0uPH4NtG-rK2bTx3ORg-300x169.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/1u1z0uPH4NtG-rK2bTx3ORg-1024x576.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/1u1z0uPH4NtG-rK2bTx3ORg-768x432.png 768w" sizes="(max-width: 1280px) 100vw, 1280px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1u1z0uPH4NtG-rK2bTx3ORg.png"/><figcaption class="wp-element-caption">Image created in Canva by author</figcaption></figure>
+<p class="wp-block-paragraph">No matter whether you are a Python user who uses threading frequently, or never used threading techniques but wants to try it in the future, there is one concept we can’t bypass. That is the thread safety. It refers to many different kinds of subtle bugs that are particularly caused by multi-threading. While we get benefits from running tasks concurrently in multiple threads, thread safety must always be kept in mind to avoid those bugs.</p>
+<p class="wp-block-paragraph">Out of all the typical multi-threading-related bugs, race condition is a very subtle and annoying one. It may not easily happen if there are not too many threads running in parallel, which makes it more difficult to troubleshoot. However, it is also a bug that can be avoided if we really understand the reasons under the hood.</p>
+<p class="wp-block-paragraph">In this article, I’ll introduce what is a race condition and why it could happen. In Python, the GIL makes it relatively more robust compared to most of the other programming languages, but it still could happen. Under certain circumstances, the race condition may not happen in Python, but I’ll find a way that guarantees to reproduce this bug and explain the mechanisms in detail.</p>
+<h2 class="wp-block-heading">1. What is Race Condition?</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="855e91" data-has-transparency="true" style="--dominant-color: #855e91;" decoding="async" width="1280" height="720" class="wp-image-452540 has-transparency" src="../Images/595e6f6c8497ca1cc87619902b172df6.png" alt="Image created in Canva by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1qN6jLRiy_afbZfJyYYWM9A.png 1280w, https://towardsdatascience.com/wp-content/uploads/2024/05/1qN6jLRiy_afbZfJyYYWM9A-300x169.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/1qN6jLRiy_afbZfJyYYWM9A-1024x576.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/1qN6jLRiy_afbZfJyYYWM9A-768x432.png 768w" sizes="(max-width: 1280px) 100vw, 1280px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1qN6jLRiy_afbZfJyYYWM9A.png"/><figcaption class="wp-element-caption">Image created in Canva by author</figcaption></figure>
+<p class="wp-block-paragraph">When I was a newbie and wrote code with race condition bugs many years ago, I was fortunate that someone had pointed out my mistake on Stack Overflow. However, the explanation was not 100% clear to me. Anyway, my initial understanding at that time was as follows.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>We shouldn’t let multiple threads access a shared resource and modify it concurrently without proper coordination.</p></blockquote>
+<p class="wp-block-paragraph">Otherwise, the race condition will happen and some results from their threads will never be applied to the shared resource.</p>
+<p class="wp-block-paragraph">For example, if we define a global variable <code>counter</code>, and then define a function just simply add <code>1</code> to this variable 100k times. Then, we create 10 threads to run this function concurrently. The code below is the implementation.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import threading
+
+# Shared variable
+counter = 0
+
+# The function
+def increment():
+    global counter
+    for _ in range(100000):
+        counter += 1
+
+# Create multiple threads
+threads = []
+for _ in range(10):
+    thread = threading.Thread(target=increment)
+    threads.append(thread)
+    thread.start()
+
+# Run all the threads and get the result
+for thread in threads:
+    thread.join()
+
+print(f"Final counter value: {counter}")</code></pre>
+<p class="wp-block-paragraph">In the above code, we have used <code>global counter</code> to make sure the variable <code>counter</code> is accessible from inside the <code>increment()</code> function. Then, we simply use the <code>threading</code> module to create 10 threads and put them in a list. Finally, we use the <code>thread.join()</code> method to wait until all the threads are finished. The final value of the variable <code>counter</code> will be output.</p>
+<p class="wp-block-paragraph">OK, in this example, we execute the <code>increment()</code> function 10 times from different threads. If there is no bug, the value of the variable <code>counter</code> should be 100k x 10 = 1,000,000.</p>
+<p class="wp-block-paragraph">However, the race condition bug may happen in the above code, which cause some of the "incremental" action didn’t actually happen. So, what we will get from the variable <code>counter</code> might be less than 1 million.</p>
+<h3 class="wp-block-heading">Demonstration of the Race Condition Bug</h3>
+<p class="wp-block-paragraph">At that time, I tried to find out the answer to why race condition bugs may happen. There are so many articles on the Internet, but most of them tell similar concepts as my above-mentioned. To be honest, after several years, I realised the real reasons for the race condition bugs. So, rather than telling you the concept only, I want to demonstrate a typical race condition case using the diagrams.</p>
+<p class="wp-block-paragraph">Firstly, let’s have a look at the scenario that there is only one thread.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f4" data-has-transparency="true" style="--dominant-color: #f3f3f4;" loading="lazy" decoding="async" width="1734" height="432" class="wp-image-452541 has-transparency" src="../Images/d414589d29da68f254348d35b3cbf401.png" alt="&quot;increment()&quot; function with only one thread" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1zbZu49FxMebzzFZPRcDfsg.png 1734w, https://towardsdatascience.com/wp-content/uploads/2024/05/1zbZu49FxMebzzFZPRcDfsg-300x75.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/1zbZu49FxMebzzFZPRcDfsg-1024x255.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/1zbZu49FxMebzzFZPRcDfsg-768x191.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/05/1zbZu49FxMebzzFZPRcDfsg-1536x383.png 1536w" sizes="auto, (max-width: 1734px) 100vw, 1734px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1zbZu49FxMebzzFZPRcDfsg.png"/><figcaption class="wp-element-caption">"increment()" function with only one thread</figcaption></figure>
+<p class="wp-block-paragraph">Of course, there is surely no bug when there is only one thread. The steps are simple and clear.</p>
+<ol class="wp-block-list">
+<li>Load the global variable <code>counter</code> into the "local" of the function.</li>
+<li>Load the constant 1, because we want to <code>+1</code> to the variable.</li>
+<li>Perform the calculation, <code>counter: 0 + 1 = 1</code> so the local copy of the variable <code>counter</code> equals 1 now.</li>
+<li>Store the local copy of the variable <code>counter</code> will be saved back to the global variable <code>counter</code>.</li>
+</ol>
+<p class="wp-block-paragraph">So, the global variable <code>counter</code> will be equal to 1.</p>
+<p class="wp-block-paragraph">Now, let’s have a look at the scenario with two threads where the race condition bug happened. There are two threads that both add 1 to the variable <code>counter</code>, so the result value should be 2, but the scenario below makes the result incorrectly as 1.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f1f0" data-has-transparency="true" style="--dominant-color: #f3f1f0;" loading="lazy" decoding="async" width="2194" height="940" src="../Images/61867f3ab8b1a7c2e88dade7b2e663d3.png" alt="" class="wp-image-158172 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1c9liNMjDI5rkR0n7Yzn30w.png 2194w, https://towardsdatascience.com/wp-content/uploads/2024/05/1c9liNMjDI5rkR0n7Yzn30w-300x129.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/1c9liNMjDI5rkR0n7Yzn30w-1024x439.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/1c9liNMjDI5rkR0n7Yzn30w-768x329.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/05/1c9liNMjDI5rkR0n7Yzn30w-1536x658.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/05/1c9liNMjDI5rkR0n7Yzn30w-2048x877.png 2048w" sizes="auto, (max-width: 2194px) 100vw, 2194px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1c9liNMjDI5rkR0n7Yzn30w.png"/></figure>
+<p class="wp-block-paragraph">When there are two threads, Python GIL (Global Interpreter Lock) may lock some threads at a certain stage, so the other threads will have chances to be executed rather than staying hungry. One thread will only be started after the other thread is locked. If you are interested in how multi-threading works in Python with more details, please check out the article below.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/dont-know-what-is-python-gil-this-may-be-the-easiest-tutorial-3b99805d2225"><strong>Probably the Easiest Tutorial for Python Threads, Processes and GIL</strong></a></p></blockquote>
+<p class="wp-block-paragraph">Now, let’s go back to the diagram itself. The problem starts from the step loading the global variable <code>counter</code>.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eeeded" data-has-transparency="true" style="--dominant-color: #eeeded;" loading="lazy" decoding="async" width="736" height="830" class="wp-image-452542 has-transparency" src="../Images/e733599fd8e0718cfab2c5ea96368916.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1-4SmOQP9YMnu-B87MOHo-w.png 736w, https://towardsdatascience.com/wp-content/uploads/2024/05/1-4SmOQP9YMnu-B87MOHo-w-266x300.png 266w" sizes="auto, (max-width: 736px) 100vw, 736px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1-4SmOQP9YMnu-B87MOHo-w.png"/></figure>
+<p class="wp-block-paragraph">Yes, long story short, the <code>Thread2</code> loaded the variable <code>counter</code> before <code>Thread1</code> save the result back to the global variable. Both the "increment" calculations happened independently in the corresponding thread, and they ended up with a result that <code>counter = 1</code>at their local scope, because <code>0+1=1</code>. Therefore, both threads save the result <code>counter = 1</code> from their local scope back to the global variable <code>counter</code>.</p>
+<p class="wp-block-paragraph">In the example from the diagram particularly, <code>Thread2</code> will overwrite <code>counter = 1</code> with <code>counter = 1</code> again. So, the final result of the variable <code>counter</code> will be 1, <strong>though it should be 2.</strong></p>
+<p class="wp-block-paragraph">OK. I hope the above explanation makes sense to you. Are you curious why I haven’t run the code to reproduce the race condition bugs? Good question, I’ll show you the reason in the next section.</p>
+<h2 class="wp-block-heading">2. Why Python Is "Robust" to Race Condition?</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="53615b" data-has-transparency="true" style="--dominant-color: #53615b;" loading="lazy" decoding="async" width="1280" height="720" class="wp-image-452543 has-transparency" src="../Images/8e869c1d253c770dd94bb495551c111a.png" alt="Image created in Canva by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1Aj-8QVmpSl-Gp09HWt60-w.png 1280w, https://towardsdatascience.com/wp-content/uploads/2024/05/1Aj-8QVmpSl-Gp09HWt60-w-300x169.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/1Aj-8QVmpSl-Gp09HWt60-w-1024x576.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/1Aj-8QVmpSl-Gp09HWt60-w-768x432.png 768w" sizes="auto, (max-width: 1280px) 100vw, 1280px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1Aj-8QVmpSl-Gp09HWt60-w.png"/><figcaption class="wp-element-caption">Image created in Canva by author</figcaption></figure>
+<p class="wp-block-paragraph">OK. Let’s run the code we have at the beginning.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eeefee" data-has-transparency="true" style="--dominant-color: #eeefee;" loading="lazy" decoding="async" width="916" height="984" class="wp-image-452544 has-transparency" src="../Images/bb8b79e6043c8cce73c1b3bc2e06cb92.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1Cww-vpopuW-aHVekIrFISQ.png 916w, https://towardsdatascience.com/wp-content/uploads/2024/05/1Cww-vpopuW-aHVekIrFISQ-279x300.png 279w, https://towardsdatascience.com/wp-content/uploads/2024/05/1Cww-vpopuW-aHVekIrFISQ-768x825.png 768w" sizes="auto, (max-width: 916px) 100vw, 916px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1Cww-vpopuW-aHVekIrFISQ.png"/></figure>
+<p class="wp-block-paragraph">Hold on, the result <code>1,000,000</code> is actually correct, which means that the race condition bug didn’t happen. To be honest, when I saw this I was surprised, too. Initially, I suspected the bug didn’t happen because the race condition is such a bug that happens by chance. So, I ran the code about 10 times more, and the bug still not happening. That can’t be explained by probability.</p>
+<p class="wp-block-paragraph">Finally, I found this pull request from the <code>CPython</code> repo.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://github.com/python/cpython/pull/18334"><strong>bpo-29988: Only check evalbreaker after calls and on backwards egdes. by markshannon · Pull Request…</strong></a></p></blockquote>
+<p class="wp-block-paragraph">Basically, this pull request has optimised the behaviour of the Python Interpreter. Long story short, this change in <strong>Python 3.10</strong> reduced the frequency of GIL being released or acquired. When the steps are not too complex, such as loading a constant number and adding it to another number, the GIL will let it continue. So, one run of the <code>increment()</code> function has become an atomic action. Of course, the race condition will not happen.</p>
+<p class="wp-block-paragraph">Then, another question was raised, when GIL will lock a thread and resume another one? The answer is the "eval breaker", which will be explained in the next section.</p>
+<h2 class="wp-block-heading">3. When Race Condition May Happen in Python?</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="7a2933" data-has-transparency="true" style="--dominant-color: #7a2933;" loading="lazy" decoding="async" width="1280" height="720" class="wp-image-452545 has-transparency" src="../Images/d253078213c511a63dc8c0ad51c1b567.png" alt="Image created in Canva by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1IN4Lu0ep-fUpU4Zsr70new.png 1280w, https://towardsdatascience.com/wp-content/uploads/2024/05/1IN4Lu0ep-fUpU4Zsr70new-300x169.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/1IN4Lu0ep-fUpU4Zsr70new-1024x576.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/1IN4Lu0ep-fUpU4Zsr70new-768x432.png 768w" sizes="auto, (max-width: 1280px) 100vw, 1280px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1IN4Lu0ep-fUpU4Zsr70new.png"/><figcaption class="wp-element-caption">Image created in Canva by author</figcaption></figure>
+<p class="wp-block-paragraph">OK, from the previous section, we know that GIL will not lock a thread because "loading a constant number" is not an "eval breaker". What is an eval breaker exactly?</p>
+<p class="wp-block-paragraph">It refers to certain types of operations that may trigger the GIL to release the lock and possibly switch to another thread to be executed. Typical eval breakers include</p>
+<ul class="wp-block-list">
+<li>I/O operations such as writing data to a file, receiving data from the network, etc.</li>
+<li>Function calls. For example, the operation is calling another function and wants to use the result for the next step. Since executing another function is more likely to be a time-consuming operation, this is an eval breaker, too.</li>
+<li>Loop or iteration starts. Some loop iterations could be long-running so they might be eval breakers as well.</li>
+</ul>
+<p class="wp-block-paragraph">OK. We now understand what are the typical eval breakers. So, we can try to reproduce the race condition bug, now.</p>
+<p class="wp-block-paragraph">The easiest way of doing this is just converting the "loading constant number" into a function. Please see the code as follows.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import threading
+
+# A shared variable
+counter = 0
+
+def one(): 
+    return 1 
+
+def increment():
+    global counter
+    for _ in range(100000):
+        counter += one()
+
+threads = []
+
+# Create and start multiple threads
+for _ in range(10):
+    thread = threading.Thread(target=increment)
+    threads.append(thread)
+    thread.start()
+
+# Wait for all threads to complete
+for thread in threads:
+    thread.join()
+
+print(f"Final counter value: {counter}")</code></pre>
+<p class="wp-block-paragraph">We defined a function <code>one()</code> which just returns a number 1. Well, I know it doesn’t make any sense, but it should be the easiest way for demonstration purposes. Let’s execute it.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efedec" data-has-transparency="true" style="--dominant-color: #efedec;" loading="lazy" decoding="async" width="950" height="1142" class="wp-image-452546 has-transparency" src="../Images/2f969505d61b16a93287f8dc8b42f458.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1rPoZD7wMUalhujmEd3SX5A.png 950w, https://towardsdatascience.com/wp-content/uploads/2024/05/1rPoZD7wMUalhujmEd3SX5A-250x300.png 250w, https://towardsdatascience.com/wp-content/uploads/2024/05/1rPoZD7wMUalhujmEd3SX5A-852x1024.png 852w, https://towardsdatascience.com/wp-content/uploads/2024/05/1rPoZD7wMUalhujmEd3SX5A-768x923.png 768w" sizes="auto, (max-width: 950px) 100vw, 950px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1rPoZD7wMUalhujmEd3SX5A.png"/></figure>
+<p class="wp-block-paragraph">See, the result is incorrect now, which shows that the race condition did happen. BTW, the final counter value should vary if you execute it multiple times because race condition is such a bug with probability to happen.</p>
+<h2 class="wp-block-heading">Summary</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="71615f" data-has-transparency="true" style="--dominant-color: #71615f;" loading="lazy" decoding="async" width="1280" height="720" class="wp-image-452547 has-transparency" src="../Images/52acce58e6125d70815f7e21fe0b2142.png" alt="Image created in Canva by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1_634ISp_cqaI0mnRNZI6mw.png 1280w, https://towardsdatascience.com/wp-content/uploads/2024/05/1_634ISp_cqaI0mnRNZI6mw-300x169.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/1_634ISp_cqaI0mnRNZI6mw-1024x576.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/1_634ISp_cqaI0mnRNZI6mw-768x432.png 768w" sizes="auto, (max-width: 1280px) 100vw, 1280px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/05/1_634ISp_cqaI0mnRNZI6mw.png"/><figcaption class="wp-element-caption">Image created in Canva by author</figcaption></figure>
+<p class="wp-block-paragraph">I hope all the content above will help you to understand what is a race condition bug in Python and when it may happen. Also, in Python 3.10, an optimisation makes Python more robust to this bug in certain scenarios. However, we still need to bear in mind that the bug could be happening in other scenarios.</p>
+<p class="wp-block-paragraph">The purpose of this article is not only to introduce the bug itself. By understanding it thoroughly, this piece of knowledge will help us to avoid this type of bug during our development. Hope it helps!</p>    
+</body>
+</html>

@@ -1,0 +1,325 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>How to Run Bootstrap Analysis in BigQuery</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>How to Run Bootstrap Analysis in BigQuery</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/how-to-run-bootstrap-analysis-in-bigquery-029090b0bdcf">https://towardsdatascience.com/how-to-run-bootstrap-analysis-in-bigquery-029090b0bdcf</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="bca588" data-has-transparency="false" style="--dominant-color: #bca588;" decoding="async" width="1792" height="1024" src="../Images/ebd65cbaa82d360155124ee37c84ac60.png" alt="Obligatory pair of boots with straps | created via DALLE" class="wp-image-173325 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/0lJ82iuJncgrOpQYM.jpg 1792w, https://towardsdatascience.com/wp-content/uploads/2024/02/0lJ82iuJncgrOpQYM-300x171.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/0lJ82iuJncgrOpQYM-1024x585.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/0lJ82iuJncgrOpQYM-768x439.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/0lJ82iuJncgrOpQYM-1536x878.jpg 1536w" sizes="(max-width: 1792px) 100vw, 1792px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/0lJ82iuJncgrOpQYM.jpg"/><figcaption class="wp-element-caption">Obligatory pair of boots with straps | created via DALLE</figcaption></figure>
+<h2 class="wp-block-heading">Introduction</h2>
+<p class="wp-block-paragraph">Imagine you’re trying to gauge the average height of all the trees in a vast forest. It’s impractical to measure each one, instead, you measure a small sample and use those measurements to estimate the average for the entire forest. Bootstrapping, in statistics, works on a similar principle.</p>
+<p class="wp-block-paragraph">This involves taking a small sample from your data and, through a method of repeated sampling, estimates statistics (like the mean, median or standard deviation) for your dataset. This technique allows you to make inferences about populations from small samples with greater confidence.</p>
+<p class="wp-block-paragraph"><strong>In this article, we will cover:</strong></p>
+<ul class="wp-block-list">
+<li>The basics of bootstrapping, what is it exactly?</li>
+<li>How to achieve a bootstrapped sample in BigQuery</li>
+<li>An experiment to understand how results change based on varying sample sizes, and how that relates to a known statistic</li>
+<li>A stored procedure you can take away and use yourself</li>
+</ul>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Bootstrapping Basics</h2>
+<p class="wp-block-paragraph">At its core, bootstrapping involves randomly selecting a number of observations from a dataset, with replacement, to form what is known as a "bootstrap sample."</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="bda08b" data-has-transparency="false" style="--dominant-color: #bda08b;" decoding="async" width="1792" height="1024" class="wp-image-445214 not-transparent" src="../Images/f9a1a9e33c927e60a7e4170fd714052d.png" alt="Basket of apples | Created via DALLE" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/0GamiTml4C7FILIcQ.jpg 1792w, https://towardsdatascience.com/wp-content/uploads/2024/02/0GamiTml4C7FILIcQ-300x171.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/0GamiTml4C7FILIcQ-1024x585.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/0GamiTml4C7FILIcQ-768x439.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/0GamiTml4C7FILIcQ-1536x878.jpg 1536w" sizes="(max-width: 1792px) 100vw, 1792px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/0GamiTml4C7FILIcQ.jpg"/><figcaption class="wp-element-caption">Basket of apples | Created via DALLE</figcaption></figure>
+<p class="wp-block-paragraph">Let’s simplify this concept using a scenario where you have a basket of 25 apples and you’re curious about the average weight of apples in a larger context, like a market.</p>
+<h3 class="wp-block-heading">The Grab and Note Technique</h3>
+<p class="wp-block-paragraph">Start by diving into your basket to grab an apple at random, weigh it, and then, instead of setting it aside, you put it right back into your basket. This way, every time you reach in for an apple, every single one, including the one you just weighed, is fair game to be picked again.</p>
+<h3 class="wp-block-heading">Repeat</h3>
+<p class="wp-block-paragraph">Now, you repeat the grab, weigh, and replace action the same amount of times as there are apples in your basket, so 25 times in this scenario. Because you’re putting apples back after weighing them, you might end up weighing the same apple multiple times or possibly not at all. It’s the luck of the draw.</p>
+<p class="wp-block-paragraph">After completing 25 grabs, you have your first bootstrap sample. This sample is essentially a snapshot of potential average weights based on the apples you’ve randomly selected. To build a robust understanding, this process is often replicated hundreds or thousands of times.</p>
+<p class="wp-block-paragraph">These thousands of bootstrap samples serve as the foundation for understanding the variability and reliability of statistical estimates derived from limited data. This method’s strength lies in its ability to provide insight into the distribution of a statistic without relying on traditional assumptions, which might not always be valid or verifiable.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">How to Generate a Bootstrap Sample in BigQuery</h2>
+<p class="wp-block-paragraph">BigQuery doesn’t have a method for easily generating bootstrap samples, so we need to get a bit creative. I’ll start by using a small dataset of 25 rows.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Later, we will tackle a larger dataset with various sample and bootstrap sizes!</p></blockquote>
+<p class="wp-block-paragraph">For this example, I’ve created a random dataset that simulates the weights of apples.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-less">SELECT
+    apples AS Apple_ID,
+    CAST(FLOOR((RAND() + RAND() + RAND() + RAND() + RAND() + RAND() + RAND() + RAND() + RAND() + RAND()) / 10 * 200 + 100) AS INT64) AS weight
+FROM
+    UNNEST(GENERATE_ARRAY(1, 25)) AS apples</code></pre>
+<h3 class="wp-block-heading"><strong>Step 1</strong></h3>
+<p class="wp-block-paragraph">Generate an array of integers between 1 and 25 using <code>GENERATE_ARRAY(1, 25)</code>. Each integer represents an apple.</p>
+<h3 class="wp-block-heading"><strong>Step 2</strong></h3>
+<p class="wp-block-paragraph">Unnest the generated array to create a row for each apple.</p>
+<h3 class="wp-block-heading"><strong>Step 3</strong></h3>
+<p class="wp-block-paragraph">Calculate the weight for each apple. I’ve achieved this by averaging ten calls to <code>RAND()</code>, which generates a random number between 0 and 1 then scaling to fit within the 100 to 300-gram range.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>The 10 calls to RAND brings in the central limit theorem to help build a normal distribution.</p></blockquote>
+<p class="wp-block-paragraph">Finally, the weight is rounded down to the nearest whole number using <code>FLOOR</code> and cast to an <code>INT64</code> type.</p>
+<p class="wp-block-paragraph">These 25 apples average at 198.48 in weight, which we will compare against when we’ve generated our bootstrap samples.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<figure class="wp-block-image size-large"><img data-dominant-color="655b55" data-has-transparency="false" style="--dominant-color: #655b55;" loading="lazy" decoding="async" width="2560" height="1707" class="wp-image-445216 not-transparent" src="../Images/8970dfa3bef3e99e565a2978a9041d7e.png" alt="Photo by Kelly Sikkema on Unsplash" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/0RHYi_Jhmn5O9eHaF-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/02/0RHYi_Jhmn5O9eHaF-300x200.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/0RHYi_Jhmn5O9eHaF-1024x683.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/0RHYi_Jhmn5O9eHaF-768x512.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/0RHYi_Jhmn5O9eHaF-1536x1024.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/02/0RHYi_Jhmn5O9eHaF-2048x1365.jpg 2048w" sizes="auto, (max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/0RHYi_Jhmn5O9eHaF-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@kellysikkema?utm_source=medium&amp;utm_medium=referral">Kelly Sikkema</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<h3 class="wp-block-heading">Step 1: Setting Up</h3>
+<p class="wp-block-paragraph">To start, we’ll declare and set some variables.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">DECLARE BOOTSTRAP_SAMPLES, SAMPLE_SIZE INT64;
+
+SET BOOTSTRAP_SAMPLES = 100;
+SET SAMPLE_SIZE = (SELECT COUNT(*) FROM medium_examples.Apples_Demonstration);</code></pre>
+<ul class="wp-block-list">
+<li><code>BOOTSTRAP_SAMPLES</code>: The number of bootstrap samples we want to generate. In this example, we’ll create 100 samples.</li>
+<li><code>SAMPLE_SIZE</code>: The number of data points in our dataset. This will be obtained from the dataset itself, as your sample size for each bootstrap should equal the size of the data source you’re sampling from.</li>
+</ul>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Step 2: Generating Bootstrap Samples</h3>
+<p class="wp-block-paragraph">The core of our bootstrapping method involves creating a mapping that allows us to select data points multiple times (with replacement).</p>
+<ul class="wp-block-list">
+<li><strong>Creating a mapping table:</strong> We use two arrays generated in BigQuery to create a mapping between bootstrap samples and total dataset rows. This mapping will ensure that each sample can include any data point multiple times, enabling the "with replacement" aspect of bootstrapping.</li>
+</ul>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">WITH mapping AS (
+  SELECT 
+    bootstrap_index,
+    CAST(FLOOR(RAND() * SAMPLE_SIZE) AS INT64) + 1 AS row_num
+  FROM 
+    UNNEST(GENERATE_ARRAY(1, BOOTSTRAP_SAMPLES)) AS bootstrap_index, 
+    UNNEST(GENERATE_ARRAY(1, SAMPLE_SIZE))
+)</code></pre>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Step 3: Analysing Bootstrapped Data</h3>
+<p class="wp-block-paragraph">After establishing our mapping, we join with the original dataset to compute the average weight of apples in each bootstrap sample.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">WITH bootstrapped_data AS (
+  SELECT 
+    bootstrap_index,
+    ROUND(AVG(weight), 2) AS avg_weight
+  FROM 
+    mapping
+  LEFT JOIN 
+    (
+      SELECT
+        weight,
+        ROW_NUMBER() OVER () AS row_num
+      FROM
+        medium_examples.Apples_Demonstration
+    )
+    USING(row_num)
+  GROUP BY
+    bootstrap_index
+)</code></pre>
+<p class="wp-block-paragraph">This calculates the average weight of apples for each of the 100 bootstrapped samples.</p>
+<h3 class="wp-block-heading">Step 4: Obtaining Final Results</h3>
+<p class="wp-block-paragraph">Finally, we calculate the overall average weight, standard error, and 95% confidence intervals from our bootstrapped samples</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT
+  ROUND(AVG(avg_weight) OVER (), 2) AS weight_avg,
+  ROUND(STDDEV(avg_weight) OVER (), 2) AS standard_error_weight,
+  ROUND(PERCENTILE_CONT(avg_weight, 0.025) OVER (), 2) AS weight_low_interval,
+  ROUND(PERCENTILE_CONT(avg_weight, 0.975) OVER (), 2) AS weight_high_interval
+FROM bootstrapped_data
+LIMIT 1</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f0f1f1" data-has-transparency="true" style="--dominant-color: #f0f1f1;" loading="lazy" decoding="async" width="882" height="79" class="wp-image-445218 has-transparency" src="../Images/e8db74f4254cc67b3bc1b8d06d458c77.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1PvxeipmX9NccfK5-NdX0Tw.png 882w, https://towardsdatascience.com/wp-content/uploads/2024/02/1PvxeipmX9NccfK5-NdX0Tw-300x27.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1PvxeipmX9NccfK5-NdX0Tw-768x69.png 768w" sizes="auto, (max-width: 882px) 100vw, 882px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1PvxeipmX9NccfK5-NdX0Tw.png"/></figure>
+<p class="wp-block-paragraph">This leaves us with some stats that tell us more about how much our apples might weigh on average and the expected range. Here’s the gist:</p>
+<ul class="wp-block-list">
+<li><strong>Average Weight:</strong> We’ve got an average apple weight of 198.63 units.</li>
+<li><strong>Standard Error:</strong> The standard error is like a reality check, telling us how confident we can be about our average weight. Ours is 3.3 units, which is pretty good! It means our average weight isn’t just a wild guess; it’s a reliable estimate. My general rule of thumb is to divide standard error by the average weight, and if the outcome is less than 5% it indicates a relatively precise estimate across our samples <em>(1.66% here)</em>.</li>
+<li><strong>Confidence Interval:</strong> This is our "safety net," ranging from 192.11 to 205.9 units. It’s a way of saying, "We’re 95% sure the real average weight of all apples falls within this range".</li>
+</ul>
+<p class="wp-block-paragraph">Here is the full query.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">##############################################################
+################### VARIABLE DECLARATION #####################
+##############################################################
+
+DECLARE BOOTSTRAP_SAMPLES, SAMPLE_SIZE INT64;
+DECLARE ACTUAL_AVG FLOAT64;
+
+##############################################################
+###################### VARIABLE SETTING ######################
+##############################################################
+
+SET BOOTSTRAP_SAMPLES = 100;
+SET SAMPLE_SIZE = (SELECT count(*) FROM medium_examples.Apples_Demonstration);
+
+##############################################################
+################ BOOTSTRAP SAMPLE GENERATOR ##################
+##############################################################
+
+WITH mapping as (
+SELECT 
+    bootstrap_index,
+    cast(floor(rand() * SAMPLE_SIZE) as int64) + 1 as row_num
+FROM 
+    unnest(generate_array(1, BOOTSTRAP_SAMPLES)) as bootstrap_index, 
+    unnest(generate_array(1, SAMPLE_SIZE))
+),
+
+bootstrapped_data as (
+select 
+    bootstrap_index,
+    count(*) as total_rows,
+    round(avg(weight), 2) as weight_avg
+from 
+    mapping
+join 
+    (
+    SELECT
+        weight,
+        row_number() over () as row_num
+    FROM
+        medium_examples.Apples_Demonstration
+    )
+    using(row_num)
+group by
+    bootstrap_index
+)
+
+SELECT
+    round(avg(weight_avg) over (), 2) as overall_weight_avg,
+    round(stddev(weight_avg) over (), 2) as standard_error_weight,
+    round(percentile_cont(weight_avg, 0.025) over (), 2) AS weight_low_interval,
+    round(percentile_cont(weight_avg, 0.975) over (), 2) AS weight_high_interval
+FROM 
+    bootstrapped_data
+LIMIT 1</code></pre>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Generating a Lot of Apples</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="7d7b66" data-has-transparency="true" style="--dominant-color: #7d7b66;" loading="lazy" decoding="async" width="2679" height="1526" class="wp-image-445219 has-transparency" src="../Images/fbc70fddd0f394ca10e35a2d21018a23.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1LDdu_26cusggvPmHJv48CA.png 2679w, https://towardsdatascience.com/wp-content/uploads/2024/02/1LDdu_26cusggvPmHJv48CA-300x171.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1LDdu_26cusggvPmHJv48CA-1024x583.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1LDdu_26cusggvPmHJv48CA-768x437.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/1LDdu_26cusggvPmHJv48CA-1536x875.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/02/1LDdu_26cusggvPmHJv48CA-2048x1167.png 2048w" sizes="auto, (max-width: 2679px) 100vw, 2679px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1LDdu_26cusggvPmHJv48CA.png"/></figure>
+<h3 class="wp-block-heading">Let’s take this a step further.</h3>
+<p class="wp-block-paragraph">This time, I’m going to create a bunch of apples just like before, but we’re working with <strong>2,500 apples this time</strong>, each weighing between 100 and 300 grams.</p>
+<p class="wp-block-paragraph">Imagine we’ve gone to a market and weighed every single apple there, so we can consider this dataset as our population which we will take samples from soon.</p>
+<p class="wp-block-paragraph">Checking the distribution in Looker Studio, we can see the dataset follows a nice bell-shaped curve as expected from our generator. This dataset has an average weight of 199.23.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="d6ecd7" data-has-transparency="true" style="--dominant-color: #d6ecd7;" loading="lazy" decoding="async" width="1709" height="1046" class="wp-image-445225 has-transparency" src="../Images/fac25f8259fff292f40c19a47f970344.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1AsqtiQAMTHCAGsFv_UcsmQ.png 1709w, https://towardsdatascience.com/wp-content/uploads/2024/02/1AsqtiQAMTHCAGsFv_UcsmQ-300x184.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1AsqtiQAMTHCAGsFv_UcsmQ-1024x627.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1AsqtiQAMTHCAGsFv_UcsmQ-768x470.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/1AsqtiQAMTHCAGsFv_UcsmQ-1536x940.png 1536w" sizes="auto, (max-width: 1709px) 100vw, 1709px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1AsqtiQAMTHCAGsFv_UcsmQ.png"/></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Exploring Sample Sizes in Bootstrapping</h2>
+<p class="wp-block-paragraph">When you’re dealing with real-world data, control over your sample size might not always be in your hands. You could be working with a fixed number of survey responses or volunteers for a study. Other times, you might choose your sample size without knowing the full extent of the population, like guessing the number of apples in a market or trees in a forest. Pinning down the total population can be challenging, if not outright impossible.</p>
+<h3 class="wp-block-heading">When bootstrapping, two frequently asked questions emerge:</h3>
+<ul class="wp-block-list">
+<li>How many bootstrap samples are ideal?</li>
+<li>What’s the smallest sample size I can work with effectively?</li>
+</ul>
+<p class="wp-block-paragraph">The truth is, there’s no one-size-fits-all answer. I plan to test a variety of sample sizes ranging from 1% to 25% of the population, with bootstrap sample sizes ranging from 10 to as many as 100,000.</p>
+<p class="wp-block-paragraph">This range will help examine how adjustments in size from small to large can shed light on the relationship between sample size, number of bootstrap samples, and the overall quality of our analysis.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e7ecf3" data-has-transparency="true" style="--dominant-color: #e7ecf3;" loading="lazy" decoding="async" width="851" height="757" class="wp-image-445227 has-transparency" src="../Images/1f92f472b7baac3cfd1c05fd3454484d.png" alt="Visual Representation of the Task" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1dCyjML5rwg7k8nK1UR0k3g.png 851w, https://towardsdatascience.com/wp-content/uploads/2024/02/1dCyjML5rwg7k8nK1UR0k3g-300x267.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1dCyjML5rwg7k8nK1UR0k3g-768x683.png 768w" sizes="auto, (max-width: 851px) 100vw, 851px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1dCyjML5rwg7k8nK1UR0k3g.png"/><figcaption class="wp-element-caption">Visual Representation of the Task</figcaption></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">The Results</h2>
+<p class="wp-block-paragraph">Comparing the bootstrap analysis outcomes with the actual population average of 199.23, we can draw several insights regarding the accuracy of each test and deduce the impact of varying sample sizes.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="cbd7d5" data-has-transparency="true" style="--dominant-color: #cbd7d5;" loading="lazy" decoding="async" width="1110" height="770" class="wp-image-445229 has-transparency" src="../Images/a2c8e927515118a7717b935d8fedc2a3.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1xi5zB3-54oZ7lZX8TjaDog.png 1110w, https://towardsdatascience.com/wp-content/uploads/2024/02/1xi5zB3-54oZ7lZX8TjaDog-300x208.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1xi5zB3-54oZ7lZX8TjaDog-1024x710.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1xi5zB3-54oZ7lZX8TjaDog-768x533.png 768w" sizes="auto, (max-width: 1110px) 100vw, 1110px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1xi5zB3-54oZ7lZX8TjaDog.png"/></figure>
+<h3 class="wp-block-heading">Key Points</h3>
+<p class="wp-block-paragraph"><strong>Initial Variability:</strong> With 10 bootstrap samples, there’s a notable variance from the actual average across all sample sizes, indicating insufficient sampling.</p>
+<p class="wp-block-paragraph"><strong>Diminishing Returns Beyond 1,000 Bootstrap Samples:</strong> From 1,000 bootstrap samples onwards, changes in estimates become negligible. The results stabilize, suggesting that increasing the number of bootstrap samples beyond this point does little to improve accuracy.</p>
+<p class="wp-block-paragraph"><strong>Sample Size 500 and 625 – High Accuracy:</strong> Both demonstrated high accuracy, particularly from 100 bootstrap samples onward, closely mirroring the actual average, although these required a sample size of 20% and 25% of the population (respectively) which isn’t always achiveable.</p>
+<p class="wp-block-paragraph">From what I’ve found in my tests, taking a 10% chunk of our apple bunch (250 apples) and running 1,000 bootstrap samples hit the sweet spot. When I tried using more samples than that, the numbers didn’t really change much – they stayed pretty much in the same ballpark. This provides us with a 95% confidence interval of 198.03–202.13.</p>
+<h2 class="wp-block-heading">The Query</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="c4b9b6" data-has-transparency="false" style="--dominant-color: #c4b9b6;" loading="lazy" decoding="async" width="2560" height="1707" class="wp-image-445232 not-transparent" src="../Images/434468d7a87d16124e208def6ac60cb1.png" alt="Photo by charlesdeluvio on Unsplash" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/07McnM7-YW3b3qdgq-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/02/07McnM7-YW3b3qdgq-300x200.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/07McnM7-YW3b3qdgq-1024x683.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/07McnM7-YW3b3qdgq-768x512.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/07McnM7-YW3b3qdgq-1536x1024.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/02/07McnM7-YW3b3qdgq-2048x1365.jpg 2048w" sizes="auto, (max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/07McnM7-YW3b3qdgq-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@charlesdeluvio?utm_source=medium&amp;utm_medium=referral">charlesdeluvio</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">Admittedly, I might have gone a bit overboard with my approach this time, driven by the thrill of tackling a challenge. Instead of manually adjusting and executing the bootstrap generator for each of the 25 scenarios shown earlier, I crafted a single query that autonomously manages the entire process.</p>
+<p class="wp-block-paragraph">In case you’re interested, I’ve included my query below.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">##############################################################
+################### VARIABLE DECLARATION #####################
+##############################################################
+
+DECLARE DESTINATION_TABLE, TARGET_TABLE, REGION, TABLE_ID, METRIC, QUERY STRING;
+DECLARE TEMP_TABLES ARRAY&lt;STRING&gt;;
+DECLARE SAMPLE_SIZE, BOOTSTRAP_SAMPLE, TABLE_ROWS INT64;
+DECLARE LOOP_COUNTER, LOOP_COUNTER_INNER INT64 DEFAULT 1;
+DECLARE BOOTSTRAP_SAMPLES, TOTAL_ROWS ARRAY&lt;INT64&gt;;
+DECLARE PERC_OF_SAMPLE ARRAY&lt;FLOAT64&gt;;
+
+##############################################################
+###################### VARIABLE SETTING ######################
+##############################################################
+
+SET TARGET_TABLE = 'spreadsheep-20220603.medium_examples.Apples';
+SET BOOTSTRAP_SAMPLES = [10, 100, 1000, 10000, 100000];
+SET REGION = 'region-US';
+SET PERC_OF_SAMPLE = [0.01, 0.05, 0.1, 0.2, 0.25];
+SET METRIC = 'weight';
+
+EXECUTE IMMEDIATE ("select total_rows from "||REGION||".INFORMATION_SCHEMA.TABLE_STORAGE_BY_PROJECT where table_schema = split('"||TARGET_TABLE||"', '.')[1] and table_name = split('"||TARGET_TABLE||"', '.')[2]") INTO SAMPLE_SIZE;
+
+##############################################################
+#################### TEMP TABLES CREATION ####################
+##############################################################
+
+REPEAT
+
+    SET TABLE_ID = split(TARGET_TABLE, '.')[2]||"_"||CAST(PERC_OF_SAMPLE[ORDINAL(LOOP_COUNTER)] * 100 AS INT64)||"_perc_sample";
+    SET TEMP_TABLES = IF(TEMP_TABLES IS NULL, [TABLE_ID], ARRAY_CONCAT(TEMP_TABLES, [TABLE_ID]));
+
+    SET TABLE_ROWS = CAST(SAMPLE_SIZE * PERC_OF_SAMPLE[ORDINAL(LOOP_COUNTER)] AS INT64);
+    SET TOTAL_ROWS = IF(TOTAL_ROWS IS NULL, [TABLE_ROWS], ARRAY_CONCAT(TOTAL_ROWS, [TABLE_ROWS]));
+
+    EXECUTE IMMEDIATE ("CREATE TEMP TABLE `"||TABLE_ID||"` AS (SELECT * FROM "||TARGET_TABLE||" ORDER BY RAND() LIMIT "||TABLE_ROWS||")");
+
+    SET LOOP_COUNTER = LOOP_COUNTER + 1;
+    UNTIL LOOP_COUNTER &gt; ARRAY_LENGTH(PERC_OF_SAMPLE)
+
+END REPEAT;
+
+##############################################################
+################ BOOTSTRAP SAMPLE GENERATOR ##################
+##############################################################
+
+SET LOOP_COUNTER = 1;
+
+REPEAT
+    SET TABLE_ID = TEMP_TABLES[ORDINAL(LOOP_COUNTER)];
+
+    REPEAT
+        SET BOOTSTRAP_SAMPLE = BOOTSTRAP_SAMPLES[ORDINAL(LOOP_COUNTER_INNER)];
+
+        CREATE OR REPLACE TEMP TABLE bootstrap_selection_generator as (
+        select 
+            bootstrap_index,
+            cast(floor(rand() * TOTAL_ROWS[ORDINAL(LOOP_COUNTER)]) as int64) as row_num
+        from 
+            unnest(generate_array(1, BOOTSTRAP_SAMPLE)) as bootstrap_index, 
+            unnest(generate_array(1, TOTAL_ROWS[ORDINAL(LOOP_COUNTER)]))
+        );
+
+        SET QUERY = CONCAT(
+            "select "||TOTAL_ROWS[ORDINAL(LOOP_COUNTER)]||", concat('sample_"||BOOTSTRAP_SAMPLE||"','_',bootstrap_index), avg("||METRIC||") from bootstrap_selection_generator ",
+            "left join (SELECT "||METRIC||", row_number() over () as row_num FROM "||TABLE_ID||") using(row_num) group by 1,2");
+
+        EXECUTE IMMEDIATE ("insert into spreadsheep-20220603.medium_examples.Apple_Samples ("||QUERY||")");
+
+        SET LOOP_COUNTER_INNER = LOOP_COUNTER_INNER + 1;
+        UNTIL LOOP_COUNTER_INNER &gt; ARRAY_LENGTH(BOOTSTRAP_SAMPLES)
+    END REPEAT;
+
+    SET LOOP_COUNTER_INNER = 1;
+
+    SET LOOP_COUNTER = LOOP_COUNTER + 1;
+    UNTIL LOOP_COUNTER &gt; ARRAY_LENGTH(TEMP_TABLES)
+END REPEAT</code></pre>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Random Distribution</h2>
+<p class="wp-block-paragraph">In previous section, we worked with data that fit a nice, bell-shaped curve. Now, I’m curious about what happens when we use a completely random distribution instead.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="c0e2c2" data-has-transparency="true" style="--dominant-color: #c0e2c2;" loading="lazy" decoding="async" width="1691" height="977" class="wp-image-445241 has-transparency" src="../Images/2965021b7f7ba6360d43e4f8f783ff71.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1Ww_F5_urxIKjadwR55iubg.png 1691w, https://towardsdatascience.com/wp-content/uploads/2024/02/1Ww_F5_urxIKjadwR55iubg-300x173.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1Ww_F5_urxIKjadwR55iubg-1024x592.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1Ww_F5_urxIKjadwR55iubg-768x444.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/1Ww_F5_urxIKjadwR55iubg-1536x887.png 1536w" sizes="auto, (max-width: 1691px) 100vw, 1691px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1Ww_F5_urxIKjadwR55iubg.png"/></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="d1d9d9" data-has-transparency="true" style="--dominant-color: #d1d9d9;" loading="lazy" decoding="async" width="1113" height="770" class="wp-image-445242 has-transparency" src="../Images/945474f20ff35891e1442b71ff612d91.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/16mPx3ycDUXONIYA_Y2c1Ng.png 1113w, https://towardsdatascience.com/wp-content/uploads/2024/02/16mPx3ycDUXONIYA_Y2c1Ng-300x208.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/16mPx3ycDUXONIYA_Y2c1Ng-1024x708.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/16mPx3ycDUXONIYA_Y2c1Ng-768x531.png 768w" sizes="auto, (max-width: 1113px) 100vw, 1113px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/16mPx3ycDUXONIYA_Y2c1Ng.png"/></figure>
+<p class="wp-block-paragraph">My findings suggest that hitting the population average with a random distribution is a bit tougher. However, the pattern regarding the optimal bootstrap sample size still holds. Starting with 1,000 bootstrap samples proves effective, particularly when using a 20% sample size of our data. For this scenario, the 95% confidence interval stretched from 196.41 to 205.80, nicely encompassing the true average of 200.00.</p>
+<p class="wp-block-paragraph">Standard error rates were on the higher side for smaller sample sizes. This hints that leaning towards a larger sample size might be a smart move when dealing with data that shows more unpredictability.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Bootstrap Stored Procedure</h2>
+<p class="wp-block-paragraph">To make my bootstrap analyses easier down the line, I’ve created a stored procedure. This is designed so that both I and my team members can run our analyses more smoothly in the future.</p>
+<p class="wp-block-paragraph">Here’s all you need to do to use it:</p>
+<ul class="wp-block-list">
+<li><strong>Bootstrap Samples:</strong> Decide how many bootstrap samples you’d like to generate.</li>
+<li><strong>Sample Size:</strong> Choose your sample size, which should match the total number of rows in your table.</li>
+<li><strong>Table ID:</strong> Identify the table_id of the table you’re bootstrapping from.</li>
+<li><strong>Metric:</strong> Select the metric you’re aiming to measure.</li>
+</ul>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">CREATE OR REPLACE PROCEDURE `spreadsheep-20220603.medium_examples.bootstrap_generator`(BOOTSTRAP_SAMPLES INT64, SAMPLE_SIZE INT64, TABLE_ID STRING, METRIC STRING)
+BEGIN
+
+DECLARE QUERY STRING;
+
+SET QUERY = CONCAT("with mapping as (select bootstrap_index, cast(floor(rand() * "||SAMPLE_SIZE||") as int64) + 1 as row_num ",
+                   "from unnest(generate_array(1, "||BOOTSTRAP_SAMPLES||")) as bootstrap_index, unnest(generate_array(1, "||SAMPLE_SIZE||"))), nn");
+
+SET QUERY = CONCAT(QUERY, "bootstrapped_data as (select bootstrap_index, round(avg("||METRIC||"), 2) as metric from mapping ",
+                          "left join (SELECT "||METRIC||", row_number() over () as row_num FROM "||TABLE_ID||") using(row_num) group by bootstrap_index) nn");
+
+SET QUERY = CONCAT(QUERY, "SELECT avg(metric) over () as bootstrap_average, stddev(metric) over () as standard_error, ",
+                          "percentile_cont(metric, 0.025) over () AS confidence_interval_lower_bound, percentile_cont(metric, 0.975) over () AS confidence_interval_upper_bound FROM bootstrapped_data LIMIT 1");
+
+SELECT QUERY;
+EXECUTE IMMEDIATE(QUERY);
+END</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f7f7" data-has-transparency="true" style="--dominant-color: #f6f7f7;" loading="lazy" decoding="async" width="1443" height="314" class="wp-image-445243 has-transparency" src="../Images/3ebe9662d7be154ed412aab74d6cda3b.png" alt="" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1FNoeE06P2E_KffyWLcdv4A.png 1443w, https://towardsdatascience.com/wp-content/uploads/2024/02/1FNoeE06P2E_KffyWLcdv4A-300x65.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1FNoeE06P2E_KffyWLcdv4A-1024x223.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1FNoeE06P2E_KffyWLcdv4A-768x167.png 768w" sizes="auto, (max-width: 1443px) 100vw, 1443px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1FNoeE06P2E_KffyWLcdv4A.png"/></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">That brings this article to an end. If you have any questions or challenges, please feel free to comment, and I’ll answer when I can.</p>
+<p class="wp-block-paragraph">I frequently write articles for BigQuery and Looker Studio. If you’re interested, consider following me here on Medium for more!</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><em><strong>All images, unless otherwise noted, are by the author.</strong></em></p></blockquote>
+<p class="wp-block-paragraph"><em><strong>Stay classy folks!
+Tom</strong></em></p>    
+</body>
+</html>

@@ -1,0 +1,514 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Python’s Parallel Paradigm Shift</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Python’s Parallel Paradigm Shift</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/pythons-parallel-paradigm-shift-2bb40d3c2dd0">https://towardsdatascience.com/pythons-parallel-paradigm-shift-2bb40d3c2dd0</a></blockquote>
+<h3 class="wp-block-heading">What’s happening?</h3>
+<p class="wp-block-paragraph">One of the most anticipated changes in Python (removal of the GIL – see PEP 703) is ready to test right now. The current pre-release version of Python (3.13.0b4) has experimental support for running with the global interpreter lock disabled when built with the <code>--disable-gil</code> flag. Pythons built with this flag are also referred to as <strong><code>free-threaded</code></strong>versions of Python.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><strong>NB Work on this is still ongoing, so bugs are to be expected. Don’t use this version on production systems.</strong></p></blockquote>
+<p class="wp-block-paragraph">In this article, I’ll take you through how to build this version of Python and show some examples of code with and without the GIL enabled to see what differences it makes to run times.</p>
+<h3 class="wp-block-heading">Why does this matter?</h3>
+<p class="wp-block-paragraph">In a word, <strong>"performance".</strong></p>
+<p class="wp-block-paragraph">Because free-threaded execution can use all the available cores on your system simultaneously, code will often run faster. As data scientists, and ML or data engineers this applies not only to your code but also to the code that builds the systems, frameworks, and libraries that you rely on.</p>
+<p class="wp-block-paragraph">Many machine learning and data science tasks are CPU-intensive, particularly during model training and data preprocessing. The removal of the GIL could lead to significant performance improvements for these CPU-bound tasks.</p>
+<p class="wp-block-paragraph">A lot of popular ML and data science libraries in Python (like NumPy, Dask, Pandas, Scikit-learn) face constraints because they have had to work around the GIL. Its removal could lead to:-</p>
+<ul class="wp-block-list">
+<li>Simplified and potentially more efficient implementations of these libraries</li>
+<li>New optimization opportunities in existing libraries</li>
+<li>Development of new libraries that can take full advantage of parallel processing</li>
+</ul>
+<h3 class="wp-block-heading">Pre-requisites</h3>
+<p class="wp-block-paragraph">Unless you can find someone who has already built a no-GIL version of Python and made it available, you’re going to have to build it yourself.</p>
+<p class="wp-block-paragraph">Don’t worry, it’s not as complicated as it sounds.</p>
+<p class="wp-block-paragraph">Because building software in this way is way easier on Linux-based systems and I run Windows, I opted to install WSL2 Ubuntu first.</p>
+<p class="wp-block-paragraph">If you’ve never done this before, I wrote up a guide on how to do it that you can read by following the link below.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://blog.stackademic.com/installing-wsl2-ubuntu-for-windows-81122c551bc2"><strong>Installing WSL2 Ubuntu for Windows</strong></a></p></blockquote>
+<h3 class="wp-block-heading">Build and Install free-threaded Python</h3>
+<p class="wp-block-paragraph">Follow these steps.</p>
+<p class="wp-block-paragraph"><strong>1/ Choose your version of Python</strong></p>
+<p class="wp-block-paragraph">As far as I’m aware, all the pre-release 3.13 versions allow you to build with the GIL disabled flag. So that would include 3.13.0b1, 3.13.0b2, 3.13.0b3 and 3.13.0b4. There may be others too.</p>
+<p class="wp-block-paragraph">I chose to use the latest 3.13.0b4 version.</p>
+<p class="wp-block-paragraph">To download it, click on</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://www.python.org/downloads/source/"><strong>Python Source Releases for Source release</strong></a></p></blockquote>
+<p class="wp-block-paragraph">You should see a screen like this.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f9f9" data-has-transparency="true" style="--dominant-color: #f8f9f9;" decoding="async" width="2088" height="1696" src="../Images/fa50e8841661a26d80fb694eb162a3cb.png" alt="Image from python.org website" class="wp-image-192697 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1IJMV5nh_rP87u2BN_8TFJg.png 2088w, https://towardsdatascience.com/wp-content/uploads/2024/07/1IJMV5nh_rP87u2BN_8TFJg-300x244.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1IJMV5nh_rP87u2BN_8TFJg-1024x832.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1IJMV5nh_rP87u2BN_8TFJg-768x624.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/07/1IJMV5nh_rP87u2BN_8TFJg-1536x1248.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/07/1IJMV5nh_rP87u2BN_8TFJg-2048x1664.png 2048w" sizes="(max-width: 2088px) 100vw, 2088px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1IJMV5nh_rP87u2BN_8TFJg.png"/><figcaption class="wp-element-caption">Image from python.org website</figcaption></figure>
+<p class="wp-block-paragraph">Click on the version you want to download to your system. I used the gzipped source tarball for version 3.13.0b4.</p>
+<p class="wp-block-paragraph"><strong>2/ Create a directory to hold your build files.</strong></p>
+<p class="wp-block-paragraph">I usually have a <strong>projects</strong> directory on my Ubuntu system for the work I’m doing.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-shell">$ cd
+$ mkdir projects</code></pre>
+<p class="wp-block-paragraph"><strong>3/ Copy the downloaded Python tarball file to your projects directory and unpack it.</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-shell">$ cd ~/projects
+$ # copy tarball either via bash, DOS CMD Line or 
+$ # manually to projects folder 
+$ #
+$ tar xzf Python-3.13.0b4.tgz</code></pre>
+<p class="wp-block-paragraph"><strong>4/ Install pre-build dependencies</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-shell">$ # The above tar command will have created this folder
+$ cd ~/projects/Python-3.13.0b4
+$ # Install dependencies
+$  sudo apt install build-essential zlib1g-dev libncurses5-dev libgdbm-dev libnss3-dev libssl-dev libsqlite3-dev libreadline-dev libffi-dev wget libbz2-dev</code></pre>
+<p class="wp-block-paragraph"><strong>5/ Configure the disable-gil option</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-shell">$  ./configure --disable-gil</code></pre>
+<p class="wp-block-paragraph"><strong>6/ Build and install Python</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go">$ make
+$ sudo make install</code></pre>
+<p class="wp-block-paragraph"><strong>7/ Confirm the build has worked OK</strong></p>
+<figure class="wp-block-image size-large"><img data-dominant-color="361933" data-has-transparency="true" style="--dominant-color: #361933;" decoding="async" width="1440" height="176" src="../Images/e9e699118ff37295eff5270e56181992.png" alt="Image by Author" class="wp-image-192698 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1Fi-f8PWEQLNbVDqn-8O82g.png 1440w, https://towardsdatascience.com/wp-content/uploads/2024/07/1Fi-f8PWEQLNbVDqn-8O82g-300x37.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1Fi-f8PWEQLNbVDqn-8O82g-1024x125.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1Fi-f8PWEQLNbVDqn-8O82g-768x94.png 768w" sizes="(max-width: 1440px) 100vw, 1440px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1Fi-f8PWEQLNbVDqn-8O82g.png"/><figcaption class="wp-element-caption">Image by Author</figcaption></figure>
+<h3 class="wp-block-heading">Setting up a development environment</h3>
+<p class="wp-block-paragraph">Let’s set up a development environment that uses our new Python version. I use conda for this but use whichever tools you’re most comfortable with.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-shell">$ # The python version below is just a place-holder
+$ # We'll change that soon
+$ #
+$ conda create -n gil_free_python python=3.11
+$ conda activate gil_free_python
+$ # get rid of the 3.11 version
+$ conda remove python
+
+Channels:
+ - defaults
+ - conda-forge
+Platform: linux-64
+Collecting package metadata (repodata.json): done
+Solving environment: done
+## Package Plan ##
+  environment location: /home/tom/miniconda3/envs/gil_free_python
+  removed specs:
+    - python
+
+The following packages will be REMOVED:
+  bzip2-1.0.8-h5eee18b_6
+  ld_impl_linux-64-2.38-h1181459_1
+  libffi-3.4.4-h6a678d5_1
+  libstdcxx-ng-11.2.0-h1234567_1
+  libuuid-1.41.5-h5eee18b_0
+  ncurses-6.4-h6a678d5_0
+  pip-24.0-py311h06a4308_0
+  python-3.11.9-h955ad1f_0
+  readline-8.2-h5eee18b_0
+  setuptools-69.5.1-py311h06a4308_0
+  sqlite-3.45.3-h5eee18b_0
+  tk-8.6.14-h39e8969_0
+  tzdata-2024a-h04d1e81_0
+  wheel-0.43.0-py311h06a4308_0
+  xz-5.4.6-h5eee18b_1
+  zlib-1.2.13-h5eee18b_1
+
+Proceed ([y]/n)? y
+Preparing transaction: done
+$
+$ # now link to the new 3.13  version
+$ ln -s /usr/local/bin/python3.13 $CONDA_PREFIX/bin/python
+$ python --version
+
+Python 3.13.0b4
+</code></pre>
+<p class="wp-block-paragraph">The version of Python we just built allows you to pass a bunch of implementation-specific flags that control how Python runs. To see these, run the following command.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-plaintext">$ python --help-xoptions
+
+The following implementation-specific options are available:
+-X cpu_count=N: override the return value of os.cpu_count();
+         -X cpu_count=default cancels overriding; also PYTHON_CPU_COUNT
+-X dev : enable Python Development Mode; also PYTHONDEVMODE
+-X faulthandler: dump the Python traceback on fatal errors;
+         also PYTHONFAULTHANDLER
+-X frozen_modules=[on|off]: whether to use frozen modules; the default is "on"
+         for installed Python and "off" for a local build;
+         also PYTHON_FROZEN_MODULES
+-X gil=[0|1]: enable (1) or disable (0) the GIL; also PYTHON_GIL
+-X importtime: show how long each import takes; also PYTHONPROFILEIMPORTTIME
+-X int_max_str_digits=N: limit the size of int&lt;-&gt;str conversions;
+         0 disables the limit; also PYTHONINTMAXSTRDIGITS
+-X no_debug_ranges: don't include extra location information in code objects;
+         also PYTHONNODEBUGRANGES
+-X perf: support the Linux "perf" profiler; also PYTHONPERFSUPPORT=1
+-X pycache_prefix=PATH: write .pyc files to a parallel tree instead of to the
+         code tree; also PYTHONPYCACHEPREFIX
+-X showrefcount: output the total reference count and number of used
+         memory blocks when the program finishes or after each statement in
+         the interactive interpreter; only works on debug builds
+-X tracemalloc[=N]: trace Python memory allocations; N sets a traceback limit
+         of N frames (default: 1); also PYTHONTRACEMALLOC=N
+-X utf8[=0|1]: enable (1) or disable (0) UTF-8 mode; also PYTHONUTF8
+-X warn_default_encoding: enable opt-in EncodingWarning for 'encoding=None';
+         also PYTHONWARNDEFAULTENCODING</code></pre>
+<p class="wp-block-paragraph">The one we’re interested in is this.</p>
+<ul class="wp-block-list">
+<li>-X gil=[0|1]: enable (1) or disable (0) the GIL; also PYTHON_GIL</li>
+</ul>
+<h3 class="wp-block-heading">Testing GIL-free Python</h3>
+<p class="wp-block-paragraph">To test, we’ll create some multi-threading and multi-processing Python scripts, run them with the above flag and specify whether Python uses the GIL or not.</p>
+<p class="wp-block-paragraph"><strong>Example Python Script 1</strong></p>
+<p class="wp-block-paragraph">Our first script just does some calculations to find prime numbers.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import threading
+import time
+import multiprocessing
+
+def is_prime(n):
+    """Check if a number is prime."""
+    if n &lt; 2:
+        return False
+    for i in range(2, int(n**0.5) + 1):
+        if n % i == 0:
+            return False
+    return True
+
+def find_primes(start, end):
+    """Find all prime numbers in the given range."""
+    primes = []
+    for num in range(start, end + 1):
+        if is_prime(num):
+            primes.append(num)
+    return primes
+
+def worker(worker_id, start, end):
+    """Worker function to find primes in a specific range."""
+    print(f"Worker {worker_id} starting")
+    primes = find_primes(start, end)
+    print(f"Worker {worker_id} found {len(primes)} primes")
+
+def main():
+    """Main function to coordinate the multi-threaded prime search."""
+    start_time = time.time()
+
+    # Get the number of CPU cores
+    num_cores = multiprocessing.cpu_count()
+    print(f"Number of CPU cores: {num_cores}")
+
+    # Define the range for prime search
+    total_range = 2_000_000
+    chunk_size = total_range // num_cores
+
+    threads = []
+    # Create and start threads equal to the number of cores
+    for i in range(num_cores):
+        start = i * chunk_size + 1
+        end = (i + 1) * chunk_size if i &lt; num_cores - 1 else total_range
+        thread = threading.Thread(target=worker, args=(i, start, end))
+        threads.append(thread)
+        thread.start()
+
+    # Wait for all threads to complete
+    for thread in threads:
+        thread.join()
+
+    # Calculate and print the total execution time
+    end_time = time.time()
+    total_time = end_time - start_time
+    print(f"All workers completed in {total_time:.2f} seconds")
+
+if __name__ == "__main__":
+    main()</code></pre>
+<p class="wp-block-paragraph">The <code>is_prime</code> function checks if a given number is prime.</p>
+<p class="wp-block-paragraph">The <code>find_primes</code> function finds all prime numbers within a given range.</p>
+<p class="wp-block-paragraph">The <code>worker</code> function is the target for each thread, finding primes in a specific range.</p>
+<p class="wp-block-paragraph">The <code>main</code> function coordinates the multi-threaded prime search:</p>
+<ul class="wp-block-list">
+<li>It divides the total range into the number of chunks corresponding to how many cores the system has (32 in my case).</li>
+<li>Creates and starts 32 threads, each searching a small part of the range.</li>
+<li>Waits for all threads to complete.</li>
+<li>Calculates and prints the total execution time.</li>
+</ul>
+<p class="wp-block-paragraph"><strong>Timing results</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-plaintext">$ # GIL_ENABLED
+$ #
+$ python -X gil=1 pytest.py
+
+Number of CPU cores: 32
+Worker 0 starting
+Worker 1 starting
+Worker 2 starting
+Worker 3 starting
+Worker 4 starting
+Worker 5 starting
+Worker 0 found 6275 primes
+Worker 6 starting
+Worker 7 starting
+Worker 8 starting
+Worker 1 found 5459 primes
+Worker 3 found 5080 primes
+...
+...
+Worker 31 starting
+Worker 10 found 4640 primes
+Worker 16 found 4501 primes
+Worker 23 found 4403 primes
+...
+...
+Worker 22 found 4439 primes
+Worker 30 found 4338 primes
+Worker 29 found 4345 primes
+Worker 27 found 4346 primes
+Worker 28 found 4338 primes
+Worker 31 found 4304 primes
+
+All workers completed in 5.63 seconds</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-plaintext">$ # GIL_DISABLED
+$ #
+$ python -X gil=0 pytest.py
+
+Number of CPU cores: 32
+Worker 0 starting
+Worker 1 starting
+Worker 2 starting
+...
+...
+Worker 29 starting
+Worker 30 starting
+Worker 31 starting
+Worker 0 found 6275 primes
+Worker 1 found 5459 primes
+Worker 2 found 5230 primes
+...
+...
+Worker 26 found 4377 primes
+Worker 29 found 4345 primes
+Worker 30 found 4338 primes
+Worker 25 found 4346 primes
+Worker 28 found 4338 primes
+Worker 31 found 4304 primes
+
+All workers completed in 0.48 seconds</code></pre>
+<p class="wp-block-paragraph">OK, that was impressive. If my maths are correct, the NO-GIL version outperformed the GIL version by … a lot!</p>
+<p class="wp-block-paragraph"><strong>Example Python Script 2</strong></p>
+<p class="wp-block-paragraph">In this example, we’ll use the concurrent.futures model to read multiple text files simultaneously and count and display the number of lines and words in each.</p>
+<p class="wp-block-paragraph">Before we do that, we need some data files to process. I used the <strong><code>faker</code></strong> library to do that. It just writes 1,000,000 random, nonsense sentences each to 20 separate text files.</p>
+<p class="wp-block-paragraph"><strong>NB You need to pip install faker but doing this also installs Python 3.12 as part of that process, so be sure to install it in a different environment to one with the Python 3.13 version.</strong></p>
+<p class="wp-block-paragraph">Here’s the code to create the files.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-shell">$ # create a data folder to hold the data files
+$ cd ~/projects
+$ mkdir data</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># create 20 files each containing 1,000,000 randomly made up
+# sentences using the faker library
+#
+from faker import Faker
+import random
+import concurrent.futures
+import time
+
+def generate_sample_file(filename, num_sentences=1000000):
+    start_time = time.time()
+    fake = Faker()
+
+    sentences = [fake.sentence(nb_words=random.randint(5, 15)) for _ in range(num_sentences)]
+
+    with open(filename, 'w') as file:
+        file.write('n'.join(sentences))
+
+    return filename, end_time - start_time
+
+def main():
+    num_files = 20
+    max_workers = 10  # Number of concurrent workers
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+        # Create a list of future objects
+        futures = [executor.submit(generate_sample_file, f"./data/file_{i}.txt") for i in range(1, num_files + 1)]
+
+        # Process results as they complete
+        for future in concurrent.futures.as_completed(futures):
+            try:
+                filename, duration = future.result()
+                print(f"Generated {filename} in {duration:.2f} seconds")
+            except Exception as exc:
+                print(f'An exception occurred: {exc}')
+
+if __name__ == "__main__":
+    main()</code></pre>
+<p class="wp-block-paragraph">Here’s an example of part of the first file that was created.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">$ sed 10q file_1.txt
+
+Remember build raise get section leader accept.
+His call read act opportunity for imagine full if build.
+Any contain book south note describe.
+Pull law seven wind add.
+Test most material gas likely military arm wife mouth his.
+Ability affect fire personal choose thing law heavy rock have.
+How hospital check.
+According choose pressure sell support.
+Relate rule article address writer sense character these.
+Fly traditional same us teacher manage develop either seven.</code></pre>
+<p class="wp-block-paragraph">OK, now to the code to read and process the files.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import concurrent.futures
+import os
+import time
+
+def process_file(filename):
+    """
+    Process a single file, returning its line count and word count.
+    """
+    try:
+        with open(filename, 'r') as file:
+            content = file.read()
+            lines = content.split('n')
+            words = content.split()
+            return filename, len(lines), len(words)
+    except Exception as e:
+        return filename, -1, -1  # Return -1 for both counts if there's an error
+
+def main():
+    start_time = time.time()  # Start the timer
+
+    # List to hold our files
+    files = [f"./data/file_{i}.txt" for i in range(1, 21)]  # Assumes 20 files named file_1.txt to file_20.txt
+
+    # Use a ThreadPoolExecutor to process files in parallel
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
+        # Submit all file processing tasks
+        future_to_file = {executor.submit(process_file, file): file for file in files}
+
+        # Process results as they complete
+        for future in concurrent.futures.as_completed(future_to_file):
+            file = future_to_file[future]
+            try:
+                filename, line_count, word_count = future.result()
+                if line_count == -1:
+                    print(f"Error processing {filename}")
+                else:
+                    print(f"{filename}: {line_count} lines, {word_count} words")
+            except Exception as exc:
+                print(f'{file} generated an exception: {exc}')
+
+    end_time = time.time()  # End the timer
+    print(f"Total execution time: {end_time - start_time:.2f} seconds")
+
+if __name__ == "__main__":
+    main()</code></pre>
+<p class="wp-block-paragraph"><strong>Timings</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">$ # GIL_ENABLED
+$ #
+$ python -X gil=1 pytest_read_files.py
+
+./data/file_3.txt: 1000000 lines, 9520545 words
+./data/file_4.txt: 1000000 lines, 9520829 words
+./data/file_7.txt: 1000000 lines, 9513063 words
+./data/file_6.txt: 1000000 lines, 9525163 words
+./data/file_9.txt: 1000000 lines, 9513434 words
+./data/file_1.txt: 1000000 lines, 9514814 words
+./data/file_11.txt: 1000000 lines, 9514737 words
+./data/file_10.txt: 1000000 lines, 9520212 words
+./data/file_12.txt: 1000000 lines, 9518785 words
+./data/file_15.txt: 1000000 lines, 9520427 words
+./data/file_5.txt: 1000000 lines, 9513879 words
+./data/file_2.txt: 1000000 lines, 9525032 words
+./data/file_8.txt: 1000000 lines, 9524547 words
+./data/file_13.txt: 1000000 lines, 9520297 words
+./data/file_14.txt: 1000000 lines, 9516835 words
+./data/file_17.txt: 1000000 lines, 9520110 words
+./data/file_16.txt: 1000000 lines, 9507996 words
+./data/file_18.txt: 1000000 lines, 9514181 words
+./data/file_20.txt: 1000000 lines, 9516411 words
+./data/file_19.txt: 1000000 lines, 9522945 words
+
+Total execution time: 10.04 seconds</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">$ # GIL_DISABLED
+$ #
+$ python -X gil=0 pytest_read_files.py
+
+./data/file_2.txt: 1000000 lines, 9525032 words
+./data/file_4.txt: 1000000 lines, 9520829 words
+./data/file_7.txt: 1000000 lines, 9513063 words
+./data/file_1.txt: 1000000 lines, 9514814 words
+./data/file_5.txt: 1000000 lines, 9513879 words
+./data/file_3.txt: 1000000 lines, 9520545 words
+./data/file_8.txt: 1000000 lines, 9524547 words
+./data/file_10.txt: 1000000 lines, 9520212 words
+./data/file_6.txt: 1000000 lines, 9525163 words
+./data/file_9.txt: 1000000 lines, 9513434 words
+./data/file_16.txt: 1000000 lines, 9507996 words
+./data/file_13.txt: 1000000 lines, 9520297 words
+./data/file_18.txt: 1000000 lines, 9514181 words
+./data/file_11.txt: 1000000 lines, 9514737 words
+./data/file_12.txt: 1000000 lines, 9518785 words
+./data/file_17.txt: 1000000 lines, 9520110 words
+./data/file_15.txt: 1000000 lines, 9520427 words
+./data/file_14.txt: 1000000 lines, 9516835 words
+./data/file_19.txt: 1000000 lines, 9522945 words
+./data/file_20.txt: 1000000 lines, 9516411 words
+
+Total execution time: 2.13 seconds</code></pre>
+<p class="wp-block-paragraph">Much like in our first example, there was a significant improvement in the run time using Python GIL free.</p>
+<p class="wp-block-paragraph"><strong>Example Python Script 3</strong></p>
+<p class="wp-block-paragraph">For our final example, we’ll try some Matrix multiplication using the multiprocessing module.</p>
+<p class="wp-block-paragraph">Here is the code.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import multiprocessing
+import time
+
+def multiply_matrices(A, B, result, start_row, end_row):
+    """Multiply a submatrix of A and B and store the result in the corresponding submatrix of result."""
+    for i in range(start_row, end_row):
+        for j in range(len(B[0])):
+            sum = 0
+            for k in range(len(B)):
+                sum += A[i][k] * B[k][j]
+            result[i][j] = sum
+
+def main():
+    """Main function to coordinate the multi-process matrix multiplication."""
+    start_time = time.time()
+
+    # Define the size of the matrices
+    size = 1000
+    A = [[1 for _ in range(size)] for _ in range(size)]
+    B = [[1 for _ in range(size)] for _ in range(size)]
+    result = multiprocessing.Manager().list([[0 for _ in range(size)] for _ in range(size)])
+
+    # Get the number of CPU cores
+    num_cores = multiprocessing.cpu_count()
+    print(f"Number of CPU cores: {num_cores}")
+
+    chunk_size = size // num_cores
+
+    processes = []
+    # Create and start processes equal to the number of cores
+    for i in range(num_cores):
+        start_row = i * chunk_size
+        end_row = size if i == num_cores - 1 else (i + 1) * chunk_size
+        process = multiprocessing.Process(target=multiply_matrices, args=(A, B, result, start_row, end_row))
+        processes.append(process)
+        process.start()
+
+    # Wait for all processes to complete
+    for process in processes:
+        process.join()
+
+    end_time = time.time()  # End the timer
+    print(f"Total execution time (matrix multiplication): {end_time - start_time:.2f} seconds")
+
+if __name__ == "__main__":
+    main()</code></pre>
+<p class="wp-block-paragraph"><strong>Timings</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ruby">$ # GIL_ENABLED
+$ #
+~$ python -X gil=1 pytest_matmult.py
+Number of CPU cores: 32
+Total execution time (matrix multiplication): 68.46 seconds</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-ruby">
+$ # GIL_DISABLED
+$ #
+python -X gil=0 pytest_matmult.py
+Number of CPU cores: 32
+Total execution time (matrix multiplication): 9.21 seconds</code></pre>
+<p class="wp-block-paragraph">Another impressive performance increase from the GIL free version. Bear in mind that this is <em><strong>just</strong></em> an example. Using an external library such as NumPy to do matrix multiplication is at least an order of magnitude faster than even my GIL-free example.</p>
+<p class="wp-block-paragraph">On this last test, what was interesting was that I also had a multi-threading version of the code and tested it too. I was surprised when this version was significantly slower than the multiprocessing version. This seems to go against the ethos of what GIL-free is supposed to offer. Certainly, in my other two examples, the multiprocessing versions I tried were much slower than the multi-threading versions I presented. Could be a bug or some other memory/synchronisation issue. If anyone reading this has any ideas that could explain this seeming anomaly, I’d love to hear them in the comments.</p>
+<h3 class="wp-block-heading">Summary</h3>
+<p class="wp-block-paragraph">Are you excited yet? The ability to run Python programs free of the GIL in forthcoming versions of Python is definitely something to look forward to if the timing improvements I’ve seen are anything to go by.</p>
+<p class="wp-block-paragraph">However, we should remember that the GIL was put into Python for a reason. As Python coders, we all have a responsibility to ensure that the code we write isn’t going to stomp over bits of memory it shouldn’t do, cause race conditions or otherwise screw up our programs unintentionally. I suppose that is true whether the GIL is there or not!</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph">_Ok, that’s all for me for now. Hopefully, you found this article useful. If you did, please check out my profile page at <a href="https://medium.com/@thomas_reid">this link</a>. From there you can see my other published stories and subscribe to get notified when I post new content._</p>
+<p class="wp-block-paragraph"><em><strong>Times are tough and wallets constrained, but if you got real value from this article, please consider <a href="https://ko-fi.com/taupirho">buying me a wee dram</a>.</strong></em></p>
+</blockquote>
+<p class="wp-block-paragraph">If you enjoyed this content, here are some other articles I’ve written that may interest you.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><a href="https://towardsdatascience.com/pyspark-explained-user-defined-functions-40a71f924b1a"><strong>PySpark Explained: User-Defined Functions</strong></a></p>
+<p class="wp-block-paragraph"><a href="https://ai.gopubby.com/an-introduction-to-fabric-the-best-ai-tool-youve-never-heard-of-94a0b4f59ac6"><strong>An introduction to Fabric: The best AI tool you’ve never heard of?</strong></a></p>
+</blockquote>    
+</body>
+</html>

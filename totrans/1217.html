@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Understanding When and How to Implement FastAPI Middleware (Examples and Use Cases)</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Understanding When and How to Implement FastAPI Middleware (Examples and Use Cases)</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/understanding-when-and-how-to-implement-fastapi-middleware-examples-and-use-cases-c2bd37cb4ffe">https://towardsdatascience.com/understanding-when-and-how-to-implement-fastapi-middleware-examples-and-use-cases-c2bd37cb4ffe</a></blockquote>
+<p class="wp-block-paragraph">Middleware sits between an API router its routes, acting as a layer where you can run code before and after a request is handled. In this article we’ll explore two key use cases of middleware in FastAPI, demonstrating both <em>how</em> it works and <em>why</em> it’s useful. Let’s code!</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">A. Setting up</h2>
+<p class="wp-block-paragraph">To begin, let’s create a simple API that serves as a base for our middleware examples. The app below has only one route: <code>test</code> which simulates actual work by sleeping for a few milliseconds before returning "OK".</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import random
+import time
+
+from fastapi import FastAPI
+app = FastAPI(title="My API")
+
+@app.get('/test')
+def test_route() -&gt; str:
+    sleep_seconds:float = random.randrange(10, 100) / 100
+    time.sleep(sleep_seconds)
+    return "OK"</code></pre>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">What is middleware?</h3>
+<p class="wp-block-paragraph">Middleware acts as a filter between the incoming HTTP request and the processing done by your application. Think of it like airport security: every passenger must go through security before and after boarding the plane. Similarly, every API request passes through middleware: both before being handled and after the response is created.</p>
+<p class="wp-block-paragraph">To illustrate, we’ll create middleware that:</p>
+<ol class="wp-block-list">
+<li>Measures how long a request takes to process</li>
+<li>Adds a unique ID to the request’s state</li>
+</ol>
+<h3 class="wp-block-heading">Minimal middleware</h3>
+<p class="wp-block-paragraph">In FastAPI, we add middleware to our app using the <code>@app.middleware</code> decorator. Below is the simples implementation:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">@app.middleware("http")
+async def add_middleware(request: Request, call_next:Callable):
+    return await call_next(request)</code></pre>
+<p class="wp-block-paragraph">Here’s what happens:</p>
+<ul class="wp-block-list">
+<li>FastAPI listens to <a href="https://asgi.readthedocs.io/en/latest/specs/www.html#request-receive-event">ASGI ‘http’ events</a></li>
+<li>The <code>request</code> object and a <code>call_next</code> callable are injected into the middleware function</li>
+<li>The <code>call_next</code> function represents the next step in the request-handling pipeline, which could be another middleware or the actual route handler</li>
+</ul>
+<p class="wp-block-paragraph">Currently, the middleware simply passes the request along to the next step. In the next part, however, we’ll see that we can execute code before and after calling <code>call_next</code> to add functionality.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/dynamic-lazy-dependency-injection-in-python-a96e6980becd"><strong>Dynamic, Lazy Dependency Injection in Python</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">B. Timer (before and after request)</h2>
+<p class="wp-block-paragraph">We can use middleware to measure how long a request takes to process. Here’s how:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">@app.middleware("http")
+async def time_request(request: Request, call_next:Callable):
+    # Start timing
+    strt = time.perf_counter()
+
+    # Handle request
+    response:StreamingResponse = await call_next(request)
+
+    # Finish timing request
+    duration_ms = (time.perf_counter() - strt) * 1000
+    print(f"RESP {response.status_code} ({duration_ms:.0f}ms) @{request.url.path} {request.url.query}")
+
+    # Parse headers and return response
+    response.headers["X-Process-Time"] = str(duration_ms * 1000)
+    return response</code></pre>
+<p class="wp-block-paragraph">How it works:</p>
+<ol class="wp-block-list">
+<li><strong>Start timing</strong> using <code>time.perf_counter</code> before calling <code>call_next</code></li>
+<li><strong>Handle request</strong>: the middleware calls <code>call_next</code>, allowing the request to proceed to the next step in the pipeline</li>
+<li><strong>Finish timing</strong>: after <code>call_next</code>, we measure and log the elapsed time</li>
+<li><strong>Modify response</strong>: Add timing information to the response headers to make the duration accessible to clients.</li>
+</ol>
+<h3 class="wp-block-heading">Use cases</h3>
+<ul class="wp-block-list">
+<li>Security: assert the request contains the right headers to allow access to a route, block requets from suspicous IP’s</li>
+<li>Rate Limiting: prevent abuse of APIs by controlling the number of requests per IP-address</li>
+<li>Content compression: gzip API responses e.g.</li>
+<li>Logging: capture all requests and responses for debugging, record user activity or suspicious patterns</li>
+<li>Metrics: collect data on request count, error rates, payload sizes etc.</li>
+</ul>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/turn-your-python-function-into-a-decorator-with-one-line-of-code-1ebd738f31c0"><strong>Turn Your Python Function into a Decorator with One Line of Code</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">C. Request ID (adding data to request state)</h2>
+<p class="wp-block-paragraph">In the previous part we’ve seen that we can execute code before our request is handled. Next we’ll use the same technique to enrich the request’s state by adding custom data. One example is to add a unique request ID, which allows you to track and relate function calls throughout the request life cycle.</p>
+<h3 class="wp-block-heading">Adding data to the request state</h3>
+<p class="wp-block-paragraph">Adding data to the state of the request is super easy, we just store the data in the state of our request:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-less">@app.middleware("http")
+async def add_correlation_id(request: Request, call_next:Callable) -&gt; StreamingResponse:
+    request.state.correlation_id = uuid.uuid4().hex
+    return await call_next(request)</code></pre>
+<h3 class="wp-block-heading">Using request state data from in our route</h3>
+<p class="wp-block-paragraph">Once the request contains a <code>correlation_id</code>, you can access it in your route handler. Let’s update our route in order to extract the request:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-less">@app.get('/test')
+def test_route(request: Request) -&gt; str:
+    print(request.state.correlation_id)
+
+    ===rest of the function===</code></pre>
+<p class="wp-block-paragraph">This works because the middleware generates a unique correlation ID and stores it in the request’s state. Then, in the route, the <code>request</code> object is injected, allowing you to access the stored <code>correlation_id</code>.</p>
+<h3 class="wp-block-heading">Use cases:</h3>
+<ul class="wp-block-list">
+<li><strong>Authentication and authorization</strong>: attach user information (user ID or role) to the request.</li>
+<li><strong>Localization</strong>: add language or region preferences to the request for rendering responses in the appropriate language e.g.</li>
+<li><strong>Caching</strong>: attach frequently accessed data such as configuration settings.</li>
+<li><strong>Dependency Injection</strong>: provide utilities like loggers or API clients.</li>
+<li>A/B testing: Add feature flags to enabled or disabled specific functionalities.</li>
+</ul>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/how-to-store-and-query-100-million-items-using-just-77mb-with-python-bloom-filters-6b3e8549f032"><strong>How to Store and Query 100 Million Items Using Just 77MB with Python Bloom Filters</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">Middleware is a powerful tool for enhancing your FastAPI app. It provides a convenient way to handle cross-cutting concerns like timing., logging and data enrichment. BY using the examples and use cases in this app, I hope you are better equipped to build more robust and feature-rich APIs.</p>
+<p class="wp-block-paragraph">I hope this article was as clear as I intended it to be but if this is not the case please let me know what I can do to clarify further. In the meantime, check out my <strong><a href="https://mikehuls.com/">other articles</a></strong> on all kinds of programming-related topics.</p>
+<p class="wp-block-paragraph">Happy coding!</p>
+<p class="wp-block-paragraph">— Mike</p>
+<p class="wp-block-paragraph">P.s: like what I’m doing? <a href="http://mikehuls.com">Follow me</a>!</p>    
+</body>
+</html>

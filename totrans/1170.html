@@ -1,0 +1,600 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>To Index or Not to Index</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>To Index or Not to Index</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/to-index-or-not-to-index-8be32ad45cae">https://towardsdatascience.com/to-index-or-not-to-index-8be32ad45cae</a></blockquote>
+<p class="wp-block-paragraph">SQL indexing is a term often thrown around in data circles – you may have heard phrases like "just apply an index". It is also a question often asked in interviews – "what steps can take to improve query times on table X?". It is something that is syntactically easy to implement but I have found not much attention is paid to what actually happens under the hood. In this article I aim to do just that by using a relational MySQL Database (DB). I will cover what an index is, how to implement it, how it works under the hood, along with some considerations of when not to use indexes. As with many technologies, even SQL indexes have their trade-offs.</p>
+<p class="wp-block-paragraph">In my examples I use a simple MySQL container from Docker. I do not cover how this works but feel free to reach out if you have any questions. I will show the code I use to populate the DB in this article for you to adapt for your own use case and experiment yourself.</p>
+<p class="wp-block-paragraph">I start off with a high-level overview. The more granular detail is later on in the article. As such, I hope I can provide valuable insights to a wide readership of varying technical inclinations. If you’re like me you’ll find the visualisations in the article very useful when wrapping your head around the concept.</p>
+<p class="wp-block-paragraph">As always, feel free to reach out with any questions. You are also welcome to check-out some of my other articles relating to <a href="https://medium.com/towards-data-science/how-to-efficiently-fine-tune-your-own-open-source-llm-using-novel-techniques-code-provided-03a4e67d1b48">fine-tuning</a> and <a href="https://medium.com/towards-data-science/quantisation-and-co-reducing-inference-times-on-llms-by-80-671db9349bdb">quantisation</a> of modern open-source LLM’s.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">What is a SQL index – high-level</h2>
+<p class="wp-block-paragraph">An index is used to create a separate data structure to our existing table. The new data structure allows us to organise and store data in such a way that lookups, insertions, deletions and range queries (among others) can be performed more efficiently.</p>
+<p class="wp-block-paragraph">Generally speaking, you should consider using an index when:</p>
+<ul class="wp-block-list">
+<li>Queries frequently filter, join or sort based on specific columns eg:</li>
+</ul>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT * FROM employees WHERE employee_id = 12345;</code></pre>
+<ul class="wp-block-list">
+<li>Tables are large and full table scans are expensive</li>
+<li>Read performance is critical (e.g. for OLAP systems) and write operations are relatively infrequent</li>
+</ul>
+<p class="wp-block-paragraph">As with everything there are trade-offs:</p>
+<ul class="wp-block-list">
+<li>As mentioned, they create a separate data structure which means they take up extra storage space</li>
+<li>Indexes slow down write operations (<strong>INSERT, UPDATE, DELETE</strong>) because the index needs to be updated whenever the data changes.</li>
+<li>Over-indexing (applying multiple indexes to a table) can lead to diminishing returns, where the cost of maintaining the indexes outweighs their performance benefits.</li>
+</ul>
+<p class="wp-block-paragraph">As such you will want to consider which columns you choose on which to apply your indexes, analysing your query patterns helps here. Also consider table size and the balance between read and write performance.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">What is a SQL index – a little lower level</h2>
+<p class="wp-block-paragraph">In the case of MySQL, the new data structure that is created when implementing an index is referred to as a B-tree or a self-balancing tree.</p>
+<p class="wp-block-paragraph">Implementing an index in MySQL is easy. Imagine you already have an <em><strong>employees</strong></em> table. Here is the syntax for creating an index on this table:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">CREATE INDEX idx_employee_id ON employees(employee_id);</code></pre>
+<p class="wp-block-paragraph">We now have an <em><strong>employees</strong></em> table with an index on the _<strong>employee_id</strong>_ column.</p>
+<p class="wp-block-paragraph">A B-tree is a balanced and sorted data structure, meaning the tree remains flat, even as the dataset grows. All the leaf nodes are at the same level, keeping the number of comparisons and node accesses low. Which is ultimately what improves the read speed on the table.</p>
+<p class="wp-block-paragraph">Let’s look at a tangible example to further clarify this concept.</p>
+<p class="wp-block-paragraph">Consider the following employees table:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="424242" data-has-transparency="false" style="--dominant-color: #424242;" decoding="async" width="916" height="196" src="../Images/7883589540cc509723f8873790ac72b7.png" alt="employees table" class="wp-image-185367 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1V17gs4il5vlyB6LZRwVFHA.png 916w, https://towardsdatascience.com/wp-content/uploads/2024/11/1V17gs4il5vlyB6LZRwVFHA-300x64.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1V17gs4il5vlyB6LZRwVFHA-768x164.png 768w" sizes="(max-width: 916px) 100vw, 916px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1V17gs4il5vlyB6LZRwVFHA.png"/><figcaption class="wp-element-caption">employees table</figcaption></figure>
+<p class="wp-block-paragraph">We previously applied an index to the _<strong>employee_id</strong>_ column because we know we will be querying this one a lot.</p>
+<p class="wp-block-paragraph">In the above case, the values of the _<strong>employee_id</strong>_ column (1001,1002 etc.) will be the keys of our B-tree. The role of these keys is to act as pointers or references to the actual data in the database. It is important to note that the key does not directly store data. It merely serves as pointer.</p>
+<p class="wp-block-paragraph">For example if we query our table for _<strong>employee_id = 1004</strong><em>, we navigate down the tree to find which leaf node contains the record for that specific </em><strong>employee_id</strong>_. The leaf nodes contain both the keys and reference to the actual data. Once the database has reached the leaf node, it follows the pointer to retrieve the full record from the table.</p>
+<p class="wp-block-paragraph">In an actual B-tree structure, our data may look something like this:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-yaml">                               [1003]
+                               /   
+                    [1001, 1002]   [1004, 1005]</code></pre>
+<p class="wp-block-paragraph">Each of these keys (_<strong>employee_id</strong>_ values) will be a pointer the leaf nodes and the data in our table:</p>
+<p class="wp-block-paragraph">[1001] → Row Pointer for employee_id = 1001 ("Alice", HR, 50000)
+[1002] → Row Pointer for employee_id = 1002 ("Bob", Engineering, 55000)
+[1003] → Row Pointer for employee_id = 1003 ("Charlie", Marketing, 60000)[1004] → Row Pointer for employee_id = 1004 ("David", Sales, 65000)
+[1005] → Row Pointer for employee_id = 1005 ("Eve", Engineering, 70000)</p>
+<p class="wp-block-paragraph">Let’s say we’re again searching for the data corresponding to _<strong>employee_id = 1004</strong>_. We start at the root node (top) of our B-tree – which is in this case 1003. Since 1004 &gt; 1003, it moves to the right node of our tree containing [1004, 1005]. The leaf node contains the actual key (1004) and a pointer to the row where employee_id = 1004 is stored (the row for "David").</p>
+<p class="wp-block-paragraph">By navigating the tree structure in such a way we have removed the necessity to search the entire table for a specific key. In a <a href="https://medium.com/towards-data-science/big-o-a-practical-approach-319a6a3c8b27">previous article</a> I covered the topic of BigO notation. If we were to measure the increased performance in terms of the number of records, we have moved from <strong>O(n)</strong> (where in the worst case we need to scan the entire table to find our specific record), to <strong>O(log n)</strong>, where <strong>n</strong> is the number of rows in our table. This is a considerable increase in performance which becomes particularly evident when working with large modern databases containing terabytes of data.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Testing the performance</h2>
+<p class="wp-block-paragraph">In this next section I provide the python code for setting up my DB, creating a table with dummy data, and comparing the query times of a table with an index and one without. In this code I set an index on the <em><strong>department</strong></em> column. Adapt this code as you see necessary. I hope the comments are sufficient to explain what is happening in each code block.</p>
+<p class="wp-block-paragraph"><strong>Please not it is bad practice to store DB credentials in plain-text. I am only doing it here for the purpose of demonstration.</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import mysql.connector
+import time
+import random
+import string
+
+# Database connection configuration
+db_config = {
+    'user': '', #set a user
+    'password': '', #set a password
+    'host': '127.0.0.1', #local
+    'database': 'test_db'
+}
+
+# Connect to MySQL
+connection = mysql.connector.connect(**db_config)
+cursor = connection.cursor()
+
+# Step 1: Create employees table
+def create_table():
+    cursor.execute("DROP TABLE IF EXISTS employees")
+    cursor.execute("""
+        CREATE TABLE employees (
+            employee_id INT PRIMARY KEY AUTO_INCREMENT,
+            name VARCHAR(100),
+            department VARCHAR(50),
+            salary DECIMAL(10, 2)
+        )
+    """)
+    print("Table 'employees' created.")
+
+# Step 2: Insert dummy data (e.g., 500,000 rows)
+def insert_dummy_data(number_of_rows):
+    departments = ['HR', 'Engineering', 'Sales', 'Marketing', 'Finance']
+    for _ in range(number_of_rows):
+        name = ''.join(random.choices(string.ascii_uppercase + string.ascii_lowercase, k=10))
+        department = random.choice(departments)
+        salary = round(random.uniform(30000, 120000), 2)
+
+        cursor.execute("""
+            INSERT INTO employees (name, department, salary)
+            VALUES (%s, %s, %s)
+        """, (name, department, salary))
+
+    connection.commit()
+    print(f"{number_of_rows} rows of dummy data inserted.")
+
+# Step 3: Measure query execution time
+def measure_query_time(query):
+    start_time = time.time()
+    cursor.execute(query)
+    cursor.fetchall() 
+    end_time = time.time()
+    return end_time - start_time
+
+# Step 4: Run queries with and without an index
+def run_queries():
+    # Query to find employees in the 'Engineering' department
+    query = "SELECT * FROM employees WHERE department = 'Engineering'"
+
+    # 4.1 Run query without an index
+    print("Running query without index...")
+    time_without_index = measure_query_time(query)
+    print(f"Query time without index: {time_without_index:.4f} seconds")
+
+    # 4.2 Create an index on the department column
+    print("Creating index on 'department' column...")
+    cursor.execute("CREATE INDEX idx_department ON employees(department)")
+    connection.commit()
+
+    # 4.3 Run the same query with the index
+    print("Running query with index...")
+    time_with_index = measure_query_time(query)
+    print(f"Query time with index: {time_with_index:.4f} seconds")
+
+    # Drop the index after test
+    cursor.execute("DROP INDEX idx_department ON employees")
+    connection.commit()
+    print("Index on 'department' column dropped.")
+
+if __name__ == "__main__":
+    try:
+        # Create table and insert dummy data
+        create_table()
+        insert_dummy_data(500000)
+
+        # Run and compare queries with and without an index
+        run_queries()
+
+    finally:
+        cursor.close()
+        connection.close()</code></pre>
+<p class="wp-block-paragraph">With the above code we have a working script that inserts 500,000 rows of dummy data to our employees table. It then measures the read performance on the table both using an index and without. I get the following output:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">Table 'employees' created.
+500000 rows of dummy data inserted.
+Running query without index...
+Query time without index: 0.2715 seconds
+Creating index on 'department' column...
+Running query with index...
+Query time with index: 0.2680 seconds
+Index on 'department' column dropped.</code></pre>
+<p class="wp-block-paragraph">As we can see, on a table with 500,000 rows, the query on our indexed table was marginally faster than the non-indexed equivalent. As the size of your table increases, the difference will become more and more noticeable. The <em><strong>department</strong></em> column also has low cardinality – more on the importance of that later. Your mileage may vary depending on what system you are running this code on along with specs of your computer etc.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">Just a brief note before we move to a an ‘under the hood’ implementation of a B-tree. It is possible to add indexes to more than 1 column within a table.</p>
+<p class="wp-block-paragraph">The syntax would look something like this:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">CREATE INDEX idx_department_salary ON employees(department, salary);</code></pre>
+<p class="wp-block-paragraph">Here we add an index to both the <em><strong>department</strong></em> and <em><strong>salary</strong></em> columns. This would be useful when writing multi-column queries such as:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT * FROM employees WHERE department = 'Engineering' AND salary &gt; 50000;</code></pre>
+<p class="wp-block-paragraph">By applying the index to both department and salary columns, it is optimised for the query that searches those particular columns to get the corresponding data. Again I wish to state that just adding a load of indexes to your tables is not optimal. So please take into consider the points I listed earlier when implementing indexes to your tables.</p>
+<p class="wp-block-paragraph">Whilst most databases do not expose the actual underlying raw data structure (the internal nodes of a B-tree) directly, in MySQL we can get some insight how indexes are used by the query engine by using <em><strong>EXPLAIN</strong></em> and <em><strong>SHOW INDEX</strong></em> syntax.</p>
+<p class="wp-block-paragraph">Below is a code implementation where we check the outputs of <em><strong>SHOW INDEX</strong></em> before and after setting an index and finally we run the <em><strong>EXPLAIN</strong></em> command for the query.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Connect to MySQL
+connection = mysql.connector.connect(**db_config)
+cursor = connection.cursor()
+
+# Step 1: Create employees table
+def create_table():
+    cursor.execute("DROP TABLE IF EXISTS employees")
+    cursor.execute("""
+        CREATE TABLE employees (
+            employee_id INT PRIMARY KEY AUTO_INCREMENT,
+            name VARCHAR(100),
+            department VARCHAR(50),
+            salary DECIMAL(10, 2)
+        )
+    """)
+    print("Table 'employees' created.")
+
+# Step 2: Insert dummy data (e.g., 10,000 rows)
+def insert_dummy_data(num_rows=10000):
+    departments = ['HR', 'Engineering', 'Sales', 'Marketing', 'Finance']
+    for _ in range(num_rows):
+        name = ''.join(random.choices(string.ascii_uppercase + string.ascii_lowercase, k=10))
+        department = random.choice(departments)
+        salary = round(random.uniform(30000, 120000), 2)
+
+        cursor.execute("""
+            INSERT INTO employees (name, department, salary)
+            VALUES (%s, %s, %s)
+        """, (name, department, salary))
+
+    connection.commit()
+    print(f"{num_rows} rows of dummy data inserted.")
+
+# Step 3: Show index information before creating the index
+def show_index():
+    print("nRunning SHOW INDEX on 'employees' table...")
+    cursor.execute("SHOW INDEX FROM employees")
+    result = cursor.fetchall()
+    columns = cursor.column_names
+
+    # Print the index information in a readable format
+    if result:
+        print(f"{' | '.join(columns)}")
+        print("-" * 120)
+        for row in result:
+            print(" | ".join(str(item) for item in row))
+    else:
+        print("No indexes available on 'employees' table.")
+
+# Step 4: Create index on the department column
+def create_index():
+    print("nCreating index on 'department' column...")
+    cursor.execute("CREATE INDEX idx_department ON employees(department)")
+    connection.commit()
+    print("Index on 'department' column created.")
+
+# Step 5: Run EXPLAIN query to show how the index is used
+def run_explain(query):
+    print("nRunning EXPLAIN for the query...")
+    cursor.execute(f"EXPLAIN {query}")
+    result = cursor.fetchall()
+    columns = cursor.column_names
+
+    # Print the results in a readable format
+    print(f"{' | '.join(columns)}")
+    print("-" * 80)
+    for row in result:
+        print(" | ".join(str(item) for item in row))
+
+# Step 6: Drop the index on the department column
+def drop_index():
+    print("nDropping index on 'department' column...")
+    cursor.execute("DROP INDEX idx_department ON employees")
+    connection.commit()
+    print("Index on 'department' column dropped.")
+
+# Run the steps in the correct order
+if __name__ == "__main__":
+    try:
+        # Create table and insert dummy data
+        create_table()
+        insert_dummy_data(10000)
+
+        # Show index info BEFORE creating the index (should show no index)
+        show_index()
+
+        # Create the index
+        create_index()
+
+        # Show index info AFTER creating the index (should show the new index)
+        show_index()
+
+        # Example query to run EXPLAIN on, to see how the index is used
+        query = "SELECT * FROM employees WHERE department = 'Engineering'"
+        run_explain(query)
+
+        # Optionally drop the index after testing
+        drop_index()
+
+    finally:
+        cursor.close()
+        connection.close()</code></pre>
+<p class="wp-block-paragraph">Pay special attention to steps 3,4 and 5. Below is the output of this code:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">Table 'employees' created.
+10000 rows of dummy data inserted.
+
+Running SHOW INDEX on 'employees' table...
+Table | Non_unique | Key_name | Seq_in_index | Column_name | Collation | Cardinality | Sub_part | Packed | Null | Index_type | Comment | Index_comment | Visible | Expression
+------------------------------------------------------------------------------------------------------------------------
+employees | 0 | PRIMARY | 1 | employee_id | A | 2 | None | None |  | BTREE |  |  | YES | None
+
+Creating index on 'department' column...
+Index on 'department' column created.
+
+Running SHOW INDEX on 'employees' table...
+Table | Non_unique | Key_name | Seq_in_index | Column_name | Collation | Cardinality | Sub_part | Packed | Null | Index_type | Comment | Index_comment | Visible | Expression
+------------------------------------------------------------------------------------------------------------------------
+employees | 0 | PRIMARY | 1 | employee_id | A | 2 | None | None |  | BTREE |  |  | YES | None
+employees | 1 | idx_department | 1 | department | A | 5 | None | None | YES | BTREE |  |  | YES | None
+
+Running EXPLAIN for the query...
+id | select_type | table | partitions | type | possible_keys | key | key_len | ref | rows | filtered | Extra
+--------------------------------------------------------------------------------
+1 | SIMPLE | employees | None | ref | idx_department | idx_department | 203 | const | 2026 | 100.0 | None
+
+Dropping index on 'department' column...
+Index on 'department' column dropped.</code></pre>
+<p class="wp-block-paragraph">Whilst the output is not that easy on the eye, I wish to point out some key takeaways. After adding the index, we can see it is represented after running the <em><strong>SHOW INDEX</strong></em> query. As mentioned before I also like to look at the cardinality of a column when considering if I should add an index. The higher the cardinality, the more selective and efficient our index. Another way of looking at this is that an index on a column of unique ids or email addresses are much better candidates for indexing than low cardinality columns (eg Boolean values or status flags) with only a few unique values. Finally we can see our index is implemented as B-tree which was as expected when using MySQL.</p>
+<p class="wp-block-paragraph">It’s worth spending a bit of time reviewing these outputs in your code. I have only covered the quick wins but further conclusions can be drawn when reviewing the other outputs from the <em><strong>EXPLAIN</strong></em> and <em><strong>SHOW INDEX</strong></em> queries</p>
+<p class="wp-block-paragraph">So that’s it for the high level stuff. I’ve hopefully given you a useful overview of what a SQL index is, how it speeds up your queries, when to use indexes (and when not to) along with some technical implementations of indexes. For those who wish to stop reading I thank you for your time. I will continue this article with a Python implementation of a B-tree for those of you who wish to see how the algorithm works.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">B-tree under the hood</h2>
+<p class="wp-block-paragraph">We’ll start by listing the requirements of our B-tree and translating them to code.</p>
+<ul class="wp-block-list">
+<li>
+<p class="wp-block-paragraph"><strong>Minimum and maximum number of keys per node.</strong>
+A b-tree must have at least <strong>t-1</strong> and at most <strong>2t -1</strong> keys, where <strong>t</strong> is the minimum degree of the tree.
+A node in a B-tree must always have enough keys to stay balanced. If a node has fewer than <strong>t-1</strong> keys, it is considered underflowing. If it has more than <strong>2t -1</strong> keys, it is considered overflowing.</p>
+</li>
+<li>
+<p class="wp-block-paragraph"><strong>Balanced tree structure</strong>All leaf nodes must appear at the same level in the tree, ensuring that the tree remains balanced.
+B-trees are balanced trees, meaning the height of the tree is minimised, and all leaf nodes are at the same depth from the root.
+This ensures the search time is efficient (<strong>O(log(n)</strong>) as mentioned previously.</p>
+</li>
+<li>
+<p class="wp-block-paragraph"><strong>Splitting full nodes</strong>When a node becomes full (i.e. it has <strong>2t – 1</strong> keys), it must be split into two nodes and one key is moved up to the parent node.
+The splitting is what ensures B-trees remain balanced and prevents any nodes from becoming too large</p>
+</li>
+<li>
+<p class="wp-block-paragraph"><strong>Insertion into non-full nodes</strong>Insertions should always occur in a non-full nide. If a node is full, it must be split before the new key is inserted.
+B-trees grow dynamically and we need to ensure that when we insert a key, the node has space for it. If the node is full, we split it and move the new key into the appropriate mode.</p>
+</li>
+<li>
+<p class="wp-block-paragraph"><strong>Search operation</strong>We need a way to efficiently find a key in the B-tree.
+The search operation should therefore start from the root, moving through the nodes by comparing the key with the keys in each node and deciding which child node to move into.</p>
+</li>
+<li><strong>Root node special case</strong>The root node is a special case as it can have few than <strong>t-1</strong> keys if it is the only node in the tree.</li>
+<li><strong>Leaf nodes</strong>Leaf nodes are the bottom-most nodes in the tree and they only contain keys (no child pointers). When a key is inserted into a lead, it is simply added to the list of keys in that node.</li>
+<li>
+<p class="wp-block-paragraph"><strong>Time complexity</strong>The primary reason for using a B-tree is to ensure efficient search operations even for large datasets.
+We handle this by recursively splitting the nodes and keeping the tree balanced.
+As mentioned previously this is what adds compute overhead as the tree needs to constantly be rebalanced when writing to the table.</p>
+</li>
+</ul>
+<p class="wp-block-paragraph">Let’s begin!</p>
+<p class="wp-block-paragraph">First we’ll create our B-tree Node with t, keys, children and leaf attributes:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class BTreeNode:
+    def __init__(self, t, leaf=False):
+        self.t = t  # Minimum degree (defines the range for number of keys)
+        self.keys = []  # List of keys in the node
+        self.children = []  # List of child pointers
+        self.leaf = leaf  # Is this node a leaf node?
+
+    def __str__(self):
+        return f"Keys: {self.keys}, Leaf: {self.leaf}"</code></pre>
+<p class="wp-block-paragraph">Next we’ll create the tree itself:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class BTree:
+    def __init__(self, t):
+        self.root = BTreeNode(t, True)  # Start with an empty root node
+        self.t = t  # Minimum degree</code></pre>
+<p class="wp-block-paragraph">Then we’ll define the search method of the tree:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def search(self, node, k):
+        """
+        Search for a key `k` starting from the given node.
+        """
+        # Find the first key greater than or equal to k
+        i = 0
+        while i &lt; len(node.keys) and k &gt; node.keys[i]:
+            i += 1
+
+        # If the found key is equal to k, return this node
+        if i &lt; len(node.keys) and node.keys[i] == k:
+            return node, i
+
+        # If the key is not found here and this is a leaf node
+        if node.leaf:
+            return None
+
+        # Go to the appropriate child
+        return self.search(node.children[i], k)
+</code></pre>
+<p class="wp-block-paragraph">We then add an insert method that handles splitting of a node if necessary:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def insert(self, k):
+        """
+        Insert a new key `k` into the B-tree.
+        """
+        root = self.root
+
+        # If the root is full, tree grows in height
+        if len(root.keys) == 2 * self.t - 1:
+            # Create a new root
+            new_root = BTreeNode(self.t, False)
+            # Old root becomes a child of the new root
+            new_root.children.append(self.root)
+            # Split the old root and move a key to the new root
+            self.split_child(new_root, 0)
+            self.root = new_root
+
+        # Insert the key into the non-full root node
+        self.insert_non_full(self.root, k)</code></pre>
+<p class="wp-block-paragraph">Next we handle inserting into non-full nodes:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def insert_non_full(self, node, k):
+        """
+        Insert a key into a node that is not full.
+        """
+        i = len(node.keys) - 1
+
+        if node.leaf:
+            # Insert the new key into this leaf node
+            node.keys.append(0)  # Add a dummy key to extend the list
+            while i &gt;= 0 and k &lt; node.keys[i]:
+                node.keys[i + 1] = node.keys[i]
+                i -= 1
+            node.keys[i + 1] = k
+        else:
+            # Move to the appropriate child node
+            while i &gt;= 0 and k &lt; node.keys[i]:
+                i -= 1
+            i += 1
+            if len(node.children[i].keys) == 2 * self.t - 1:
+                # If the child is full, split it
+                self.split_child(node, i)
+                if k &gt; node.keys[i]:
+                    i += 1
+            self.insert_non_full(node.children[i], k)</code></pre>
+<p class="wp-block-paragraph">Then we’ll handle the _<strong>split_child</strong>_ functionality to ensure our tree stays balanced and maintains search efficiency:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def split_child(self, parent, i):
+        """
+        Split a full child node of `parent` at index `i`.
+        """
+        t = self.t
+        full_child = parent.children[i]
+        new_child = BTreeNode(t, full_child.leaf)  # Create a new node
+
+        # The new node takes the last t-1 keys from the full child
+        parent.children.insert(i + 1, new_child)
+        parent.keys.insert(i, full_child.keys[t - 1])
+
+        new_child.keys = full_child.keys[t:(2 * t - 1)]
+        full_child.keys = full_child.keys[:t - 1]
+
+        # If full_child is not a leaf, transfer its children to new_child
+        if not full_child.leaf:
+            new_child.children = full_child.children[t:(2 * t)]
+            full_child.children = full_child.children[:t]</code></pre>
+<p class="wp-block-paragraph">Finally I’ll add a print_tree method so we can test it works and watch our tree grow!</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def print_tree(self, node, level=0):
+        """
+        Print the B-tree structure.
+        """
+        print("Level", level, "Keys:", node.keys)
+        if not node.leaf:
+            for child in node.children:
+                self.print_tree(child, level + 1)
+
+if __name__ == "__main__":
+    # Create a B-tree with a minimum degree of 3
+    b_tree = BTree(t=3)
+
+    # Inserting keys and printing the B-tree structure after each insertion
+    keys_to_insert = [10, 20, 5, 6, 12, 30, 7, 17, 3, 4, 2, 50, 60]
+    print("Inserting keys into the B-tree and showing structure after each insertion:n")
+
+    for key in keys_to_insert:
+        print(f"nInserting {key}...")
+        b_tree.insert(key)
+        b_tree.print_tree(b_tree.root)
+        print("-" * 40)  # Separator
+
+    # Search for a key
+    search_key = 6
+    print(f"nSearching for key {search_key} in the B-tree:")
+    result = b_tree.search(b_tree.root, search_key)
+    if result:
+        node, idx = result
+        print(f"Key {search_key} found in node: {node.keys}")
+    else:
+        print(f"Key {search_key} not found.")</code></pre>
+<p class="wp-block-paragraph">The output looks as follows:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-">Inserting keys into the B-tree and showing structure after each insertion:
+
+Inserting 10...
+Level 0 Keys: [10]
+----------------------------------------
+
+Inserting 20...
+Level 0 Keys: [10, 20]
+----------------------------------------
+
+Inserting 5...
+Level 0 Keys: [5, 10, 20]
+----------------------------------------
+
+Inserting 6...
+Level 0 Keys: [5, 6, 10, 20]
+----------------------------------------
+
+Inserting 12...
+Level 0 Keys: [5, 6, 10, 12, 20]
+----------------------------------------
+
+Inserting 30...
+Level 0 Keys: [10]
+Level 1 Keys: [5, 6]
+Level 1 Keys: [12, 20, 30]
+----------------------------------------
+
+Inserting 7...
+Level 0 Keys: [10]
+Level 1 Keys: [5, 6, 7]
+Level 1 Keys: [12, 20, 30]
+----------------------------------------
+
+Inserting 17...
+Level 0 Keys: [10]
+Level 1 Keys: [5, 6, 7]
+Level 1 Keys: [12, 17, 20, 30]
+----------------------------------------
+
+Inserting 3...
+Level 0 Keys: [10]
+Level 1 Keys: [3, 5, 6, 7]
+Level 1 Keys: [12, 17, 20, 30]
+----------------------------------------
+
+Inserting 4...
+Level 0 Keys: [10]
+Level 1 Keys: [3, 4, 5, 6, 7]
+Level 1 Keys: [12, 17, 20, 30]
+----------------------------------------
+
+Inserting 2...
+Level 0 Keys: [5, 10]
+Level 1 Keys: [2, 3, 4]
+Level 1 Keys: [6, 7]
+Level 1 Keys: [12, 17, 20, 30]
+----------------------------------------
+
+Inserting 50...
+Level 0 Keys: [5, 10]
+Level 1 Keys: [2, 3, 4]
+Level 1 Keys: [6, 7]
+Level 1 Keys: [12, 17, 20, 30, 50]
+----------------------------------------
+
+Inserting 60...
+Level 0 Keys: [5, 10, 20]
+Level 1 Keys: [2, 3, 4]
+Level 1 Keys: [6, 7]
+Level 1 Keys: [12, 17]
+Level 1 Keys: [30, 50, 60]
+----------------------------------------
+
+Searching for key 6 in the B-tree:
+Key 6 found in node: [6, 7]</code></pre>
+<p class="wp-block-paragraph">This output shows the the growing structure of the B-tree.</p>
+<p class="wp-block-paragraph">We start with a route node of only the value 10. This is the first node added to the tree so it makes sense that this is the root. As we insert more values, we see leaf nodes being added and the tree performing it’s self-balancing – when the root node is full (contains 5 values as <strong>t=3</strong> and <strong>2t – 1 = 5</strong>)until finally we have:</p>
+<ul class="wp-block-list">
+<li>A root node containing the keys [5, 10, 20]</li>
+<li>The first child node contains the keys [2, 3, 4]</li>
+<li>The second child node contains the keys [6, 7]</li>
+<li>The right-most child node containing [30, 50, 60]</li>
+</ul>
+<p class="wp-block-paragraph">When searching for key 6, the algorithm finds it in the node containing [6, 7]. Which is correct 🙂</p>
+<p class="wp-block-paragraph">It is possible to represent this visually also using Matplotlib. Below is the code to do so. Simply replace the _<strong>print_tree(self, node, level=0)</strong>_ method in the previous code block:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def plot_tree(self):
+        fig, ax = plt.subplots(figsize=(12, 6))
+        ax.axis('off')
+        self._plot_node(self.root, ax, 0, 0, 100)
+        plt.show()
+
+    def _plot_node(self, node, ax, x, y, spacing):
+        # Plot the keys in the current node
+        keys_text = " | ".join(map(str, node.keys))
+        ax.text(x, y, f"[{keys_text}]", ha='center', va='center', bbox=dict(boxstyle="round,pad=0.3", fc="lightblue", ec="black"))
+
+        # If this is not a leaf, plot each child node
+        if not node.leaf:
+            child_x = x - spacing * (len(node.children) - 1) / 2
+            for i, child in enumerate(node.children):
+                # Draw a line from this node to each child
+                ax.plot([x, child_x], [y, y - 10], color="black", lw=1)
+                # Recursively plot the child node
+                self._plot_node(child, ax, child_x, y - 10, spacing / 2)
+                child_x += spacing
+
+if __name__ == "__main__":
+    # Create a B-tree with a minimum degree of 3
+    b_tree = BTree(t=3)
+
+    # Inserting keys and visualizing the B-tree structure after each insertion
+    keys_to_insert = [10, 20, 5, 6, 12, 30, 7, 17, 3, 4, 2, 50, 60]
+    print("Inserting keys into the B-tree and showing the structure graphically:")
+
+    for key in keys_to_insert:
+        print(f"Inserting {key}...")
+        b_tree.insert(key)
+    b_tree.plot_tree()</code></pre>
+<p class="wp-block-paragraph">The output looks like this:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fcfcfc" data-has-transparency="true" style="--dominant-color: #fcfcfc;" decoding="async" width="2192" height="1522" src="../Images/8700c14c9828825113d4c8333267c810.png" alt="" class="wp-image-185368 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1aiE_x70kt2rp4y7maCOqwQ.png 2192w, https://towardsdatascience.com/wp-content/uploads/2024/11/1aiE_x70kt2rp4y7maCOqwQ-300x208.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1aiE_x70kt2rp4y7maCOqwQ-1024x711.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1aiE_x70kt2rp4y7maCOqwQ-768x533.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1aiE_x70kt2rp4y7maCOqwQ-1536x1067.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/1aiE_x70kt2rp4y7maCOqwQ-2048x1422.png 2048w" sizes="(max-width: 2192px) 100vw, 2192px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1aiE_x70kt2rp4y7maCOqwQ.png"/></figure>
+<p class="wp-block-paragraph">Again, mirroring what we saw earlier with a root node of [5, 10, 20] and the respective leaf nodes below.</p>
+<p class="wp-block-paragraph">Great – our implementation works. Our tree effectively splits the data into a balanced tree (B-tree), actively balances the tree as more values are added, and is able to find the correct node containing our data. We are able to quickly traverse our shallow tree to find the correct keys and corresponding data.</p>
+<p class="wp-block-paragraph">Thank you for sticking with me until the end. If you have any questions to the above please let me know.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph"><em>All images belong to the author unless otherwise stated.</em></p>    
+</body>
+</html>

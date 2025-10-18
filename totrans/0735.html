@@ -1,0 +1,304 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Line-By-Line, Let’s Reproduce GPT-2: Section 3 – Training</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Line-By-Line, Let’s Reproduce GPT-2: Section 3 – Training</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/line-by-line-lets-reproduce-gpt-2-section-3-training-f2fef87880fc">https://towardsdatascience.com/line-by-line-lets-reproduce-gpt-2-section-3-training-f2fef87880fc</a></blockquote>
+<p class="wp-block-paragraph">In the first blog post, we went about coding up the architecture for the Transformer. In the second blog post, we optimized the NVIDIA interactions. To round out our series, we will now pre-train the GPT-2 Model. If you haven’t already, I highly recommend <a href="https://www.youtube.com/watch?v=l8pRSuU81PU">checking out Andrej Karpathy’s "Let’s reproduce GPT-2 (124M)" video</a>, and the two previous entries in our series below.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><a href="https://towardsdatascience.com/line-by-line-lets-reproduce-gpt-2-section-1-b26684f98492"><strong>Line By Line, Let’s Reproduce GPT-2: Section 1</strong></a></p>
+<p class="wp-block-paragraph"><a href="https://towardsdatascience.com/line-by-line-lets-reproduce-gpt-2-section-2-hardware-optimization-86e71c91d9bb"><strong>Line-By-Line, Let’s Reproduce GPT-2: Section 2 – Hardware Optimization</strong></a></p>
+</blockquote>
+<p class="wp-block-paragraph">Without further ado, let’s dive in!</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">Before we start pre-training, we’ll want to make a few modifications to the code both for better performance and then for better visibility while we train. Note that we will be modifying many parts of the code multiple times, so if you’re following along note that you won’t be able to run the code until the very end.</p>
+<h2 class="wp-block-heading">AdamW Hyperparameters</h2>
+<p class="wp-block-paragraph">The first thing we do here is adjust our AdamW hyperparameters to follow more closely with the GPT-3 training. While we’ve mostly been following the GPT-2 setup, the GPT-2 paper does not specify its AdamW betas or epsilon, so instead we will follow the GPT-3 setup.</p>
+<p class="wp-block-paragraph">GPT-3 set the betas at 0.9 and 0.95 (note that the defaults in PyTorch as of writing were 0.9 and 0.999) along with an epsilon of 1e-8 (note that this is equal to the PyTorch default as of writing).</p>
+<p class="wp-block-paragraph">The AdamW Optimizer is complex, so I won’t go too far into the details here. For our purposes, the betas are two values we use to tell AdamW how far to look into the past. Beta-1 informs the decay rate of the moving average of gradients, and Beta-2 informs the decay rate of the moving average of squared gradients. The optimizer users these values (along with the learning rate) in determining the optimal next value to set given its current position in the loss function.</p>
+<p class="wp-block-paragraph">By changing the second beta from .99 to 0.95, we are telling the optimizer not to look as far in the past as before. Epsilon meanwhile tells the model how much at minimum to move weights. 1e-8 appears to be the value set based off empirical results.</p>
+<h2 class="wp-block-heading">Gradient Clipping</h2>
+<p class="wp-block-paragraph">Next from the GPT-3 paper, we will clip the gradients. The idea here is to hedge against a bad batch. If you have a bad batch, you wind up having your model overcompensate by adjusting more parameters than it really should. This can result in overwriting good parameter values within the model, effectively reversing previous steps. To avoid this overcompensation, we clip the gradient so that it has a maximum norm. This mathematically means that our gradients cannot be above a certain size (1.0 in this case).</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)</code></pre>
+<p class="wp-block-paragraph">While this prevents our model from changing a lot in the beginning, it also prevents it from changing too much from one specific batch. As at the beginning it will be changing across multiple batches in a row this shouldn’t be an issue.</p>
+<p class="wp-block-paragraph">Note though that this is kind of a ‘band-aid’ fix to the problem of bad data in our training dataset. When a bad batch appears in the dataset it can have issues that this only mitigates. Removing it entirely and having a high quality dataset is best.</p>
+<h2 class="wp-block-heading">Learning Rate Scheduler</h2>
+<p class="wp-block-paragraph">Let’s go a little deeper about when we want the model to change its parameters. We use the learning rate value to tell the optimizer how much it should be changing the values. If there is one hyperparameter that changes behavior drastically, it is this one. This value determines how big of a step the optimizer takes on the loss function after each training step. Too big and you overcorrect, too small and you don’t correct enough.</p>
+<p class="wp-block-paragraph">In the past we set this at a constant value, but as we expect more changes at the beginning than at the end, we are going to write a scheduler to adjust the learning rate during training.</p>
+<p class="wp-block-paragraph">Our code below starts in the warmup stage when it will use the max learning rate. This makes sense as most of the stored weights are random and so major changes to these weights are likely required.</p>
+<p class="wp-block-paragraph">After our warmup is done, we are in a phase where we want to lower the learning rate to stop changing as many of the weights and thus keep more of the weights the same or similar between rounds. The theory here is that as the model is training the weights are getting closer and closer to good values, so any major changes due to a high learning rate is counter productive. We are using cosine decay to determine how quickly we decay to the minimum learning rate.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># inside of our training loop
+# ...
+max_lr = 6e-4
+min_lr = max_lr * 0.1
+warmup_steps = 715
+max_steps = 19073 
+    if it &lt; warmup_steps:
+        return max_lr * (it+1) / warmup_steps
+    if it &gt; max_steps:
+        return min_lr
+    decay_ratio = (it - warmup_steps) / (max_steps - warmup_steps)
+    assert 0 &lt;= decay_ratio &lt;= 1
+    coeff = 0.5 * (1.0 + math.cos(math.pi * decay_ratio))
+    return min_lr + coeff * (max_lr - min_lr)
+# ...</code></pre>
+<p class="wp-block-paragraph">Note that in the GPT-3 paper, they had a number of steps where the learning rate would simply be the minimum learning rate, whereas in the above we only hit that at the end of our training.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ebecec" data-has-transparency="true" style="--dominant-color: #ebecec;" decoding="async" width="2254" height="742" src="../Images/c6499b0eb786728c147a703723c3b4de.png" alt="Table 2.1 from &quot;Language Models are Few-Shot Learners&quot;" class="wp-image-190020 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/18W0wTXosHNHTc1SDPAirMw.png 2254w, https://towardsdatascience.com/wp-content/uploads/2024/09/18W0wTXosHNHTc1SDPAirMw-300x99.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/18W0wTXosHNHTc1SDPAirMw-1024x337.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/18W0wTXosHNHTc1SDPAirMw-768x253.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/09/18W0wTXosHNHTc1SDPAirMw-1536x506.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/09/18W0wTXosHNHTc1SDPAirMw-2048x674.png 2048w" sizes="(max-width: 2254px) 100vw, 2254px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/18W0wTXosHNHTc1SDPAirMw.png"/><figcaption class="wp-element-caption">Table 2.1 from <a href="https://arxiv.org/pdf/2005.14165">"Language Models are Few-Shot Learners"</a></figcaption></figure>
+<p class="wp-block-paragraph">One other thing to note here is that the learning rates tend to get smaller as you have larger models. The idea here is that with larger models you have more weights to memorize things, so it’s alright if you are not updating them as often at the beginning. In my opinion, this is an interesting place to do further research, as model distillation has shown that big models (such as Llama 3.1 405B) can have much of their performance retained in dramatically smaller models (like the Llama3.1 70B).</p>
+<h2 class="wp-block-heading">Weight Decay and Fused AdamW</h2>
+<p class="wp-block-paragraph">Next, we are going to setup the optimizers to have weight decay, or where we are putting a depreciating calculation onto our weights after each training step. The thinking here is to avoid overfitting. As we decay these weights, we are forcing the optimizer to continually increase their value to keep them high. This dynamic makes it highly unlikely a few weights get very high values and begin to dominate. The default for AdamW is 0.01, which is 10x smaller than what we intend to use for our training.</p>
+<p class="wp-block-paragraph">In the below, we split up the parameters into categories that we want to decay and ones that we won’t. Our focus here is to weight decay the ones involved in matrix multiplication and for the embeddings. We can filter these out by selecting weights with dimensions greater than 1.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class GPT(nn.Module):
+# ...
+   def configure_optimizers(self, weight_decay, learning_rate, device):
+        param_dict = {pn: p for pn, p in self.named_parameters()}
+        param_dict = {pn: p for pn, p in param_dict.items() if p.requires_grad}
+        decay_params = [p for n, p in param_dict.items() if p.dim() &gt;= 2]
+        nodecay_params = [p for n, p in param_dict.items() if p.dim() &lt; 2]
+        optim_groups = [
+            {'params': decay_params, 'weight_decay': weight_decay},
+            {'params': nodecay_params, 'weight_decay': 0.0}
+        ]
+        num_decay_params = sum(p.numel() for p in decay_params)
+        num_nodecay_params = sum(p.numel() for p in nodecay_params)
+        print(f"num decayed parameter tensors: {len(decay_params)}, with {num_decay_params:,} parameters")
+        print(f"num non-decayed parameter tensors: {len(nodecay_params)}, with {num_nodecay_params:,} parameters")
+        fused_available = 'fused' in inspect.signature(torch.optim.AdamW).parameters
+        use_fused = fused_available and 'cuda' in device
+        print(f"using fused AdamW: {use_fused}")
+        optimizer = torch.optim.AdamW(optim_groups, lr=learning_rate, betas=(0.9, 0.95), eps=1e-8, fused=use_fused)
+        return optimizer</code></pre>
+<p class="wp-block-paragraph">Another item that Karpathy points out is the use of used kernels for AdamW. <a href="https://medium.com/towards-data-science/line-by-line-lets-reproduce-gpt-2-section-2-hardware-optimization-86e71c91d9bb">Like we went over last time</a>, fused kernels are a way to optimize memory movements and computational efficiency within the GPU so that more calculations happen while the relevant data is in SRAM. By using the used version of AdamW, we gain a major speedup in our code.</p>
+<h2 class="wp-block-heading">Gradient Accumulation</h2>
+<p class="wp-block-paragraph">Returning to our GPT-3 table, we should note that the only variable in this table we have yet to hard-code is the batch size. In this paper, they used a batch size of 500,000 tokens. If we processed that many naively, given that our maximum sequence length (T) is equal to 1024, we would need to have a B value of 488 (500,000/1024 ~= 488). Even using high-quality GPUs of today, we do not have enough memory for this.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ececec" data-has-transparency="true" style="--dominant-color: #ececec;" decoding="async" width="1310" height="458" src="../Images/c380af8cb10299004716e52dd89776fe.png" alt="Table 2.1 from &quot;Language Models are Few-Shot Learners&quot;" class="wp-image-190021 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/11gqaoCPhdbhaROqI3Z_s7A.png 1310w, https://towardsdatascience.com/wp-content/uploads/2024/09/11gqaoCPhdbhaROqI3Z_s7A-300x105.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/11gqaoCPhdbhaROqI3Z_s7A-1024x358.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/11gqaoCPhdbhaROqI3Z_s7A-768x269.png 768w" sizes="(max-width: 1310px) 100vw, 1310px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/11gqaoCPhdbhaROqI3Z_s7A.png"/><figcaption class="wp-element-caption">Table 2.1 from <a href="https://arxiv.org/pdf/2005.14165">"Language Models are Few-Shot Learners"</a></figcaption></figure>
+<p class="wp-block-paragraph">Nevertheless, we do want to use the exact batch size, so we turn to gradient accumulation to fix the issue. The idea here is to do many ‘micro batches’ and then sum up their gradients to get the equivalent result of having run one regular batch.</p>
+<p class="wp-block-paragraph">Note that to avoid a mathematical disruption to our gradient calculation, we have to scale our loss for the number of gradient steps that we will be taking in total ( loss = loss / grad_accum_steps ).</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-vbnet">    loss_accum = 0.0
+    for micro_step in range(grad_accum_steps):
+        x, y = train_loader.next_batch()
+        x, y = x.to(device), y.to(device)
+        with torch.autocast(device_type=device, dtype=torch.bfloat16):
+            logits, loss = model(x, y)
+        loss = loss / grad_accum_steps
+        loss_accum += loss.detach()
+        loss.backward()</code></pre>
+<h2 class="wp-block-heading">Distributed Data Parallelization</h2>
+<p class="wp-block-paragraph">This is the game changer. Before we make this change, our code was running on only one GPU. With the Distributed Data Parallelization (ddp) we’re about to implement, it will now begin using all of the 8 A100s we provisioned. Naturally, this is also where a lot of the complexity of our code is going to arise.</p>
+<h3 class="wp-block-heading"><em>Rank vs Local Rank</em></h3>
+<p class="wp-block-paragraph">Our first major change is to set the necessary variables to use ddp. Inside of our os environment, there is a variable called RANK in the environment. You will not see this set anywhere in our code. Instead, it is set when we run our program via the command <code>torchrun - standalone - nproc_per_node=8 train_gpt2.py</code>. This command tells us that we will be running 8 processes on each node in our cluster.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">ddp = int(os.environ.get('RANK', -1)) != -1 # is this a ddp run?
+if ddp:
+    # use of DDP atm demands CUDA, we set the device appropriately according to rank
+    assert torch.cuda.is_available(), "for now i think we need CUDA for DDP"
+    init_process_group(backend='nccl')
+    ddp_rank = int(os.environ['RANK'])
+    ddp_local_rank = int(os.environ['LOCAL_RANK'])
+    ddp_world_size = int(os.environ['WORLD_SIZE'])
+    device = f'cuda:{ddp_local_rank}'
+    torch.cuda.set_device(device)
+    master_process = ddp_rank == 0 # this process will do logging, checkpointing etc.
+else:
+    # vanilla, non-DDP run
+    ddp_rank = 0
+    ddp_local_rank = 0
+    ddp_world_size = 1
+    master_process = True
+    # attempt to autodetect device
+    device = "cpu"
+    if torch.cuda.is_available():
+        device = "cuda"
+    elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        device = "mps"
+    print(f"using device: {device}")</code></pre>
+<p class="wp-block-paragraph">To start walking through our code, we determine if we are running on ‘ddp’ if our RANK is not equal to -1 (the default for when it is not set). Once we know we are using ddp, we tell PyTorch to use nccl (Nvidia Collective Communcations Library) to handle the connection between the GPUs. This helps us synchronize gradient accumulations later on. Then, we capture the environment variables relevant to us. <code>WORLD_SIZE</code> tells us how many GPUs are involved (in our case 8). <code>RANK</code> helps us identify each process running throughout the entire job, while <code>LOCAL_RANK</code> helps identify a process running on a specific node.</p>
+<p class="wp-block-paragraph">The example below is helpful to see the difference between <code>RANK</code> and <code>LOCAL_RANK</code>:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="2e2e2e" data-has-transparency="false" style="--dominant-color: #2e2e2e;" loading="lazy" decoding="async" width="780" height="726" src="../Images/d70a6a7b726e57dbccced41f283f3d58.png" alt="Image by Author - Rank vs Local Rank between 2 nodes" class="wp-image-190022 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1coX2MQNCvisqk_YPRBOAAA.png 780w, https://towardsdatascience.com/wp-content/uploads/2024/09/1coX2MQNCvisqk_YPRBOAAA-300x279.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1coX2MQNCvisqk_YPRBOAAA-768x715.png 768w" sizes="auto, (max-width: 780px) 100vw, 780px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1coX2MQNCvisqk_YPRBOAAA.png"/><figcaption class="wp-element-caption">Image by Author – Rank vs Local Rank between 2 nodes</figcaption></figure>
+<p class="wp-block-paragraph">We choose <code>RANK</code> of 0 arbitrarily to the master process which will handle all the accumulation and checkpointing in our training.</p>
+<h3 class="wp-block-heading">Loading in Data to the Processes</h3>
+<p class="wp-block-paragraph">Now that we’re running parallel processes, we need to make sure each process has its own distinct data to train off. To do so, we are adjusting our <code>next_batch()</code> function so that the <code>current_position</code> variable we use to set aside tokens for each batch is distinct for each process we’re running.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class DataLoaderLite:
+    def __init__(self, B, T, process_rank, num_processes):
+        self.B = B
+        self.T = T
+        self.process_rank = process_rank
+        self.num_processes = num_processes
+
+        with open('shakespeare.txt', "r") as f:
+            text = f.read()
+
+        enc = tiktoken.get_encoding('gpt2')
+        tokens = enc.encode(text)
+        self.tokens = torch.tensor(tokens)
+        if master_process:
+            print(f"loaded {len(self.tokens)} tokens")
+
+        self.current_position = self.B * self.T * self.process_rank #change here
+
+    def next_batch(self):
+        B, T = self.B, self.T
+        buf = self.tokens[self.current_position: self.current_position+(B*T + 1)]
+        x = (buf[:-1]).view(B, T)
+        y = (buf[1:]).view(B,T)
+
+        self.current_position += B * T * self.num_processes
+        if self.current_position + (B * T * self.num_processes + 1) &gt; len(self.tokens):
+            self.current_position = self.B * self.T * self.process_rank # change here
+        return x,y</code></pre>
+<p class="wp-block-paragraph">In our training loop we need to be careful to avoid having our accumulators and gradients distort. We first make sure that only when we are on the last microstep of the batch do we run the backwards gradient.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">if ddp:
+    model.require_backward_grad_sync = (micro_step == grad_accum_steps - 1)
+loss.backward()</code></pre>
+<p class="wp-block-paragraph">Then after the batch is done, we run the below reduce to average out all of the loss found. This helps make sure that the processes don’t get out of sync and that their loss values are appropriately calculated with the other processes.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">if ddp: 
+    dist.all_reduce(loss_accum, op=dist.ReduceOp.AVG)</code></pre>
+<p class="wp-block-paragraph">With that, we’ve readied our code to run in parallel! A lot of the major complexity is handled by <code>nccl</code> , but throughout the training loop we’ll need to be careful not to accidentally give our calculations side effects.</p>
+<h2 class="wp-block-heading">Training Corpus Improvements</h2>
+<h3 class="wp-block-heading">Data Sets</h3>
+<p class="wp-block-paragraph">Up until now, we’ve been training off of the Shakespeare text. If there is one most important truth of Machine Learning it is this: data quality is of paramount importance. Thus, we are going to upgrade our data set to upgrade our model.</p>
+<p class="wp-block-paragraph">There are a few high quality sets that Karpathy points out. <a href="https://huggingface.co/datasets/togethercomputer/RedPajama-Data-1T">Red Pajama</a> was created by trying to recreate the dataset Meta used to train Llama1. It’s pulling from Wikipedia, Github, ArXiv, StackExchange, a cleaned version of Common Crawl (C4) and Common Crawl itself. There was also a major effort to deduplicate.</p>
+<p class="wp-block-paragraph"><a href="https://www.cerebras.net/blog/slimpajama-a-627b-token-cleaned-and-deduplicated-version-of-redpajama">Slim Pajama</a> takes Red Pajama and further cleans and deduplicates it, bringing down the total token count. While more data is generally good, the higher quality you can make that data the better.</p>
+<p class="wp-block-paragraph">With that in mind, we also have <a href="https://huggingface.co/spaces/HuggingFaceFW/blogpost-fineweb-v1">FineWeb</a> and <a href="https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu">FineWeb Edu</a>. FineWeb is 15 trillion tokens long and has detailed documentation on how its authors assembled it. FineWeb Edu is a distillation of FineWeb into only examples of high educational value – while an inherently subjective determination, the authors still point out that FineWeb Edu outperforms its peers. We will be using FineWeb EDU which uses an Open Data Commons License.</p>
+<h3 class="wp-block-heading">Adding in Shards</h3>
+<p class="wp-block-paragraph">Even though FineWeb Edu is smaller than FineWeb, the version we’re using is still enormous – 10 billion tokens. Naturally, we cannot simply load that many tokens into memory like we could with Shakespeare.txt. Instead, we’re going to load the tokens in via shards.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class DataLoaderLite:
+    def __init__(self, B, T, process_rank, num_processes):
+        self.B = B
+        self.T = T
+        self.process_rank = process_rank
+        self.num_processes = num_processes
+
+        assert split in {'train', 'val'}
+
+        # get the shard filenames
+        data_root = "edu_fineweb10B"
+        shards = os.listdir(data_root)
+        shards = [s for s in shards if split in s]
+        shards = sorted(shards)
+        shards = [os.path.join(data_root, s) for s in shards]
+        self.shards = shards
+        assert len(shards) &gt; 0, f"no shards found for split {split}"
+
+        if master_process:
+            print(f"found {len(shards)} shards for split {split}")
+
+        self.current_shard = 0
+        self.tokens = load_tokens(self.shards[self.current_shard])
+        self.current_position = self.B * self.T * self.process_rank
+
+    def next_batch(self):
+        B, T = self.B, self.T
+        buf = self.tokens[self.current_position: self.current_position+(B*T + 1)]
+        x = (buf[:-1]).view(B, T)
+        y = (buf[1:]).view(B,T)
+
+        self.current_position += B * T * self.num_processes
+        if self.current_position + (B * T * self.num_processes + 1) &gt; len(self.tokens):
+            self.current_shard = (self.current_shard + 1) % len(self.shards)
+            self.tokens = load_tokens(self.shards[self.current_shard])
+            self.current_position = B * T * self.process_rank
+        return x,y</code></pre>
+<p class="wp-block-paragraph">A shard is a piece of a data corpus. We often hear them discussed in database terms, but the term applies here as we load in the tokens. For the above, we are making changes to the <code>next_batch</code> so that the tokens we load in are coming from the correct shard. Other than that, our logic about the position within that shard stays the same.</p>
+<h3 class="wp-block-heading">Loading in Tokens</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def load_tokens(filename):
+    npt = np.load(filename)
+    npt = npt.astype(np.int32)
+    ptt = torch.tensor(npt, dtype=torch.long)
+    return ptt</code></pre>
+<p class="wp-block-paragraph">Finally, we create a <code>load_tokens</code> function that will actually follow the same method we did for Shakespeare.txt, only we are telling <code>numpy</code> to load in the tokens as integer 32 so that <code>torch.compile()</code> can optimize.</p>
+<p class="wp-block-paragraph">The big picture here is that we are capping the amount of memory that is needed to load in a shard. If we load in all at once, we would run out of memory, so instead we are loading in pieces at a time.</p>
+<p class="wp-block-paragraph">We have to make sure we have our dataset before we start our training run, so we will run <code>python fineweb.py</code> to pull in all of the data. This took a good bit of time for me, but your speed may vary depending on your connection speed.</p>
+<h2 class="wp-block-heading">Validation Loop</h2>
+<p class="wp-block-paragraph">Like with all machine learning, we want a way to figure out how close the model’s performance is getting to optimal. While loss is an important measurement, without testing the model on data it has never seen before, we cannot know if we’re overfitting.</p>
+<p class="wp-block-paragraph">To avoid this issue, the below code will test the model on data it has not seen before and calculate its loss.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">    if step % 100 == 0:
+        model.eval()
+        val_loader.reset()
+        with torch.no_grad():
+            val_loss_accum = 0.0
+            val_loss_steps = 20
+            for _ in range(val_loss_steps):
+                x, y = val_loader.next_batch()
+                x, y = x.to(device), y.to(device)
+                with torch.autocast(device_type=device, dtype=torch.bfloat16):
+                    logits, loss = model(x, y)
+                loss = loss / val_loss_steps
+                val_loss_accum += loss.detach()
+        if ddp:
+            dist.all_reduce(val_loss_accum, op=dist.ReduceOp.AVG)
+        if master_process:
+            print(f"validation loss: {val_loss_accum.item():.4f}")
+
+    # training loop
+    model.train()</code></pre>
+<p class="wp-block-paragraph">Here we are running 20 steps of validation and taking the average across those. Remember we are using a different dataset than the one for training, so we are doing 20 to avoid having one bad batch give us a terrible validation value.</p>
+<p class="wp-block-paragraph">The end result here is that we should have a sense through training of how well the model is generalizing.</p>
+<h2 class="wp-block-heading">HellaSwag Evaluation</h2>
+<p class="wp-block-paragraph">Another way that we determine performance is by running on a particular test dataset. HellaSwag is one such dataset that used to be used for benchmarking. Recently, State-of-the-Art models are getting ~95% on the dataset, making it hard to really differentiate quality based off the dataset alone. Nevertheless, in the time of GPT-2 this was a difficult one to crack, so we’ll use it here to gauge performance.</p>
+<p class="wp-block-paragraph">Evaluating off HellaSwag is not as simple as calculating the entropy loss though. HellaSwag asks the LLM to complete a sentence by choosing one of 4 different possibilities (think multiple choice). Our model cannot really do that, so instead we have to get creative with how the model "chooses" an option.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">if (step % 250 == 0 or last_step) and (not use_compile):
+        num_correct_norm = 0
+        num_total = 0
+        for i, example in enumerate(iterate_examples("val")):
+            # only process examples for select processes
+            if i % ddp_world_size != ddp_rank:
+                continue
+            # render the example into tokens and labels
+            _, tokens, mask, label = render_example(example)
+            tokens = tokens.to(device)
+            mask = mask.to(device)
+            # get the logits
+            with torch.no_grad():
+                with torch.autocast(device_type=device_type, dtype=torch.bfloat16):
+                    logits, loss = model(tokens)
+                pred_norm = get_most_likely_row(tokens, mask, logits)
+            num_total += 1
+            num_correct_norm += int(pred_norm == label)
+        # reduce the stats across all processes
+        if ddp:
+            num_total = torch.tensor(num_total, dtype=torch.long, device=device)
+            num_correct_norm = torch.tensor(num_correct_norm, dtype=torch.long, device=device)
+            dist.all_reduce(num_total, op=dist.ReduceOp.SUM)
+            dist.all_reduce(num_correct_norm, op=dist.ReduceOp.SUM)
+            num_total = num_total.item()
+            num_correct_norm = num_correct_norm.item()
+        acc_norm = num_correct_norm / num_total
+        if master_process:
+            print(f"HellaSwag accuracy: {num_correct_norm}/{num_total}={acc_norm:.4f}")
+            with open(log_file, "a") as f:
+                f.write(f"{step} hella {acc_norm:.4f}n")</code></pre>
+<p class="wp-block-paragraph">In the above code, we have the model pull in each possible answer and then get the logits from each one. Whichever answer has the highest probabilities from the logits, that’s the one the model "picked" and we can then evaluate its performance.</p>
+<p class="wp-block-paragraph">This code works by taking advantage of the batching nature of our model’s training loop. We grab from each example the tokens, a mask letting us know where new tokens should be generated from, and a label so we know the right answer for each example. We get the logits from each of the options and then use these to get a probability for each option. Our function <code>get_most_likely_row</code> will output which row is the "chosen" one for the model, and we can then compare this with the label to evaluate if the model chose correctly.</p>
+<p class="wp-block-paragraph">We only do this every 250 steps arbitrarily. Obviously evaluating at every step is going to be expensive and only doing it at the end won’t let you see how your model is progressing through the training. Thus, picking a good cadence to run this against is hard to do.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Torchrun</h2>
+<p class="wp-block-paragraph">And that is it! We are now ready to train! To make use of our data parallelization work, we will make use of the <code>torchrun</code> cli tool:</p>
+<p class="wp-block-paragraph"><code>torchrun --standalone --nproc_per_node=8 train_gpt2.py</code></p>
+<p class="wp-block-paragraph">To explain this command, <code>standalone</code> signals that we are going to run the training process on one node. This make sense as we are only using 1 CPU rather than a cluster. If this was using a cluster, we would need to provide an external process to coordinate the training. <code>nproc_per_node</code> tells the system that we have 8 processes to run per node, corresponding with the 8 GPUs we have attached, this means our LOCAL_RANK will run from 0 to 7 along with our RANK running at the same range. If we had a cluster, then these numbers would not have the same range.</p>
+<h2 class="wp-block-heading">Estimation of Training Time</h2>
+<p class="wp-block-paragraph">I trained the model on 8 x A100s with 40GB of memory each. Because I had less memory to work with, I had to reduce my batch size from the 64 used in the video to the 16 that would fit on my GPUs.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="292929" data-has-transparency="false" style="--dominant-color: #292929;" loading="lazy" decoding="async" width="1282" height="1572" src="../Images/cad75c00d7e4af5f9382c6158e3c587d.png" alt="Image by Author - Screen Capture of NVIDIA Memory Usage during training" class="wp-image-190023 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/15CBxTw4p11uBOTcvZInhhw.png 1282w, https://towardsdatascience.com/wp-content/uploads/2024/09/15CBxTw4p11uBOTcvZInhhw-245x300.png 245w, https://towardsdatascience.com/wp-content/uploads/2024/09/15CBxTw4p11uBOTcvZInhhw-835x1024.png 835w, https://towardsdatascience.com/wp-content/uploads/2024/09/15CBxTw4p11uBOTcvZInhhw-768x942.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/09/15CBxTw4p11uBOTcvZInhhw-1253x1536.png 1253w" sizes="auto, (max-width: 1282px) 100vw, 1282px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/15CBxTw4p11uBOTcvZInhhw.png"/><figcaption class="wp-element-caption">Image by Author – Screen Capture of NVIDIA Memory Usage during training</figcaption></figure>
+<p class="wp-block-paragraph">As you can see from the image above, a batch size of 16 did not fully use the GPU’s memory, however, 32 was just enough to get the CUDA <code>OutOfMemoryError</code> , so I had no choice but to underuse my GPUs here. For future optimizations, this is a key area for improvement.</p>
+<p class="wp-block-paragraph">Going at a rate of roughly half a second per step, my model was finished training in about two and a half hours.</p>
+<h2 class="wp-block-heading">Results</h2>
+<p class="wp-block-paragraph">After running, we can compare the loss and HellaSwag evaluations with the 124 million parameter OpenAI models.</p>
+<p class="wp-block-paragraph">Looking at our loss, we see a nice curve showing loss gradually decrease over time – with our curve going below the OpenAI GPT-2 loss at around step 6500. Obviously OpenAI had high quality hardware and good optimizations at the time, the key difference here is likely that we had better data at our hands. This is an excellent way to showcase how much quality data makes a difference</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dbe6ef" data-has-transparency="true" style="--dominant-color: #dbe6ef;" loading="lazy" decoding="async" width="1136" height="886" src="../Images/64804252ff7e60bf89548ac11ed21930.png" alt="Image by Author - Loss over Steps with our Training vs OpenAI's" class="wp-image-190024 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1K4heqYPQEBXpemyCe-sFkA.png 1136w, https://towardsdatascience.com/wp-content/uploads/2024/09/1K4heqYPQEBXpemyCe-sFkA-300x234.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1K4heqYPQEBXpemyCe-sFkA-1024x799.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1K4heqYPQEBXpemyCe-sFkA-768x599.png 768w" sizes="auto, (max-width: 1136px) 100vw, 1136px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1K4heqYPQEBXpemyCe-sFkA.png"/><figcaption class="wp-element-caption">Image by Author – Loss over Steps with our Training vs OpenAI’s</figcaption></figure>
+<p class="wp-block-paragraph">Next, for the HellaSwag eval, we see that our model did better than GPT-2, but not better than GPT-3. Remember that HellaSwag is a multiple choice test, so the expected result is 0.25. Our result of around 0.31 is good, but certainly not near the 0.95 performance we see from modern SoTA models. To improve our model’s performance at HellaSwag, we could start off by adding more tokens to our corpus – GPT-3 was trained on 300 billion tokens, or roughly 30x more data than ours!</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f9f9" data-has-transparency="true" style="--dominant-color: #f9f9f9;" loading="lazy" decoding="async" width="1096" height="884" src="../Images/a52062da819dbc58434df3da16e365ed.png" alt="Image by Author - HellaSwag Eval over Training Steps vs OpenAI" class="wp-image-190025 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/09/1B-rzGk7J1ab2tE-1Ic4uGw.png 1096w, https://towardsdatascience.com/wp-content/uploads/2024/09/1B-rzGk7J1ab2tE-1Ic4uGw-300x242.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/09/1B-rzGk7J1ab2tE-1Ic4uGw-1024x826.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/09/1B-rzGk7J1ab2tE-1Ic4uGw-768x619.png 768w" sizes="auto, (max-width: 1096px) 100vw, 1096px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/09/1B-rzGk7J1ab2tE-1Ic4uGw.png"/><figcaption class="wp-element-caption">Image by Author – HellaSwag Eval over Training Steps vs OpenAI</figcaption></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Closing</h2>
+<p class="wp-block-paragraph">Thank you for making it to the end of this series with me! Obviously there is a tremendous amount of information here, a lot of which is likely to change as the field progresses and finds better ways of doing things. Nevertheless, this should serve as an excellent starting point for those looking to build models on their own and understand how this powerful technology works. If you’d like to see the fully completed code, see Karpathy’s <a href="https://github.com/karpathy/build-nanogpt/blob/master/train_gpt2.py">github repo here</a>.</p>
+<p class="wp-block-paragraph">If you have any further questions or comments, please let me know!</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">[1] Karpathy, A., <a href="https://youtu.be/l8pRSuU81PU?feature=shared">"Let’s reproduce GPT-2 (124M)"</a> (2024), YouTube</p>
+<p class="wp-block-paragraph">[2] Graetz, F., <a href="https://towardsdatascience.com/why-adamw-matters-736223f31b5d">"Why AdamW matters"</a> (2018), Towards Data Science</p>
+<p class="wp-block-paragraph">[3] Brown, T., et al., <a href="https://arxiv.org/pdf/2005.14165">"Language Models are Few-Shot Learners"</a> (2020), arXiv</p>    
+</body>
+</html>

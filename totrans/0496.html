@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Hosting Multiple LLMs on a Single Endpoint</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Hosting Multiple LLMs on a Single Endpoint</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/hosting-multiple-llms-on-a-single-endpoint-32eda0201832">https://towardsdatascience.com/hosting-multiple-llms-on-a-single-endpoint-32eda0201832</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="4d0f0d" data-has-transparency="false" style="--dominant-color: #4d0f0d;" decoding="async" width="1000" height="786" src="../Images/2c603a8fe76e81bae1c68289871e0a57.png" alt="Image from Unsplash by Michael Dziedzic" class="wp-image-132269 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/0vLNK-LPwDJB9IXBk.jpg 1000w, https://towardsdatascience.com/wp-content/uploads/2024/01/0vLNK-LPwDJB9IXBk-300x236.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/0vLNK-LPwDJB9IXBk-768x604.jpg 768w" sizes="(max-width: 1000px) 100vw, 1000px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/0vLNK-LPwDJB9IXBk.jpg"/><figcaption class="wp-element-caption">Image from <a href="https://unsplash.com/photos/red-and-black-abstract-illustration-aQYgUYwnCsM">Unsplash</a> by <strong><a href="https://unsplash.com/@lazycreekimages">Michael Dziedzic</a></strong></figcaption></figure>
+<p class="wp-block-paragraph">The past year has witnessed an explosion in the Large Language Model (LLM) space with a number of new models paired with various technologies and tools to help train, host, and evaluate these models. Specifically, Hosting/Inference is where the power of these LLMs and Machine Learning in general is recognized, as without inference there is no visual result or purpose to these models.</p>
+<p class="wp-block-paragraph">As I’ve documented in the past, <a href="https://aws.plainenglish.io/four-different-ways-to-host-large-language-models-on-amazon-sagemaker-4d1b027812b5">hosting these LLMs</a> can be quite challenging due to the size of the model and utilizing the associated hardware behind a model efficiently. While we’ve worked with model serving technologies such as <a href="https://towardsdatascience.com/deploying-llms-on-amazon-sagemaker-with-djl-serving-8220e3cfad0c">DJL Serving</a>, <a href="https://towardsdatascience.com/deploying-large-language-models-with-huggingface-tgi-981747c669e3">Text Generation Inference (TGI)</a>, and <a href="https://towardsdatascience.com/deploying-pytorch-models-with-nvidia-triton-inference-server-bb139066a387">Triton</a> in conjunction with a model/infrastructure hosting platform such as Amazon SageMaker to be able to host these LLMs, another question arises as we try to productionize our LLM use-cases. <strong>How we can we do this for multiple LLMs?</strong></p>
+<p class="wp-block-paragraph">Why does the initial question even arise? When we get to production level use-cases, its common to have multiple models that may be utilized. For instance, maybe a Llama model is used for your summarization use-case, while a Falcon model is powering your chatbot. While we can host these models each on their own persistent endpoint, this leads to heavy cost implications. A solution where both cost and performance/resource allocation and optimization is considered is needed.</p>
+<p class="wp-block-paragraph">In this article, we will explore how we can utilize an advanced hosting option known as <a href="https://aws.amazon.com/blogs/aws/amazon-sagemaker-adds-new-inference-capabilities-to-help-reduce-foundation-model-deployment-costs-and-latency/">SageMaker Inference Components</a> to address this problem and build out an example where we host both a <a href="https://huggingface.co/google/flan-t5-xxl">Flan</a> and <a href="https://huggingface.co/tiiuae/falcon-7b">Falcon</a> model on a singular endpoint.</p>
+<p class="wp-block-paragraph"><strong>NOTE</strong>: This <a href="https://aws.amazon.com/blogs/machine-learning/part-2-model-hosting-patterns-in-amazon-sagemaker-getting-started-with-deploying-real-time-models-on-sagemaker/">article</a> assumes an intermediate understanding of Python, LLMs, and Amazon SageMaker Inference. I would suggest following this article for getting started with Amazon SageMaker Inference.</p>
+<p class="wp-block-paragraph"><strong>DISCLAIMER</strong>: I am a Machine Learning Architect at AWS and my opinions are my own.</p>
+<h2 class="wp-block-heading">Table of Contents</h2>
+<ol class="wp-block-list">
+<li>Inference Components Introduction</li>
+<li>Other Multi-Model SageMaker Inference Hosting Options</li>
+<li>Hosting Multiple LLMs Example</li>
+<li>Additional Resources &amp; Conclusion</li>
+</ol>
+<h2 class="wp-block-heading">1. Inference Components Introduction</h2>
+<p class="wp-block-paragraph"><a href="https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/sagemaker/client/create_inference_component.html">SageMaker Inference Components</a> are a newly introduced multi-model Hosting option within <a href="https://docs.aws.amazon.com/sagemaker/latest/dg/realtime-endpoints.html">SageMaker Real-Time Inference</a>. For SageMaker Real-Time Inference you have a persistent endpoint with a set of dedicated hardware for which you can enable AutoScaling. The general flow to create a <a href="https://towardsdatascience.com/deploying-a-pre-trained-sklearn-model-on-amazon-sagemaker-826a2b5ac0b6">vanilla SageMaker Endpoint</a> is the following:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e3e3e3" data-has-transparency="false" style="--dominant-color: #e3e3e3;" decoding="async" width="521" height="61" class="wp-image-527646 not-transparent" src="../Images/fff3f4aa55a94e26bf72d84b628990c7.png" alt="Vanilla SageMaker Endpoint Flow (Screenshot by Author)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1eYhYgg7ewO56hzwzaPp8lQ.jpeg 521w, https://towardsdatascience.com/wp-content/uploads/2024/01/1eYhYgg7ewO56hzwzaPp8lQ-300x35.jpeg 300w" sizes="(max-width: 521px) 100vw, 521px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1eYhYgg7ewO56hzwzaPp8lQ.jpeg"/><figcaption class="wp-element-caption">Vanilla SageMaker Endpoint Flow (Screenshot by Author)</figcaption></figure>
+<p class="wp-block-paragraph">For our new endpoint for which we can add multiple Inference Components, our creation/orchestration process would look something like the following:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e8e8e8" data-has-transparency="false" style="--dominant-color: #e8e8e8;" loading="lazy" decoding="async" width="721" height="61" class="wp-image-527648 not-transparent" src="../Images/0e61eee22bff97fdbce78a911d51c1c4.png" alt="Inference Component Flow (Screenshot by Author)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/144stcuPXgwsCb2JNRyhyUA.jpeg 721w, https://towardsdatascience.com/wp-content/uploads/2024/01/144stcuPXgwsCb2JNRyhyUA-300x25.jpeg 300w" sizes="auto, (max-width: 721px) 100vw, 721px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/144stcuPXgwsCb2JNRyhyUA.jpeg"/><figcaption class="wp-element-caption">Inference Component Flow (Screenshot by Author)</figcaption></figure>
+<p class="wp-block-paragraph">Now what is an Inference Component? An Inference Component is very similar to a vanilla <a href="https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/sagemaker/client/create_model.html">SageMaker Model object</a>. You can specify model data and the container for the model that you are trying to host. The key difference is that you can specify the compute that is required to host this model. You can define this in an API call similar to the following:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-yaml">"ComputeResourceRequirements": {
+   "NumberOfAcceleratorDevicesRequired": 1, 
+   "NumberOfCpuCoresRequired": 1, 
+   "MinMemoryRequiredInMb": 1024
+}</code></pre>
+<p class="wp-block-paragraph">The <strong>number of accelerators</strong> can either be a GPU or Inferentia based device, while you can also specify CPU cores and memory as needed. Additionally, at runtime you can set an <strong>initial copy count</strong>. This means a model copy is already loaded and ready to serve requests (can help mitigate cold-starts and keep the model warm).</p>
+<p class="wp-block-paragraph">Within Inference Components, you can also apply AutoScaling based off of the average number of invocations each copy of your model is receiving. For instance if you have a singular copy of a model and it is hitting a certain threshold of invocations that you have specified in your AutoScaling policy, you can scale your number of copies up based off of the limit you have specified. Note that each copy will reserve the compute requirements you have specified so you want to ensure that you have the appropriate number of instances behind your endpoint to be able to host the number of copies you may create.</p>
+<p class="wp-block-paragraph">In essence within Inference Components the main features that we want to keep in mind are the following:</p>
+<ul class="wp-block-list">
+<li>Each Inference Component has its own container and model data, it is model server/container agnostic. For instance you can have an IC that is utilizing a TGI container and an IC that is utilizing a DJL Serving container on the same endpoint.</li>
+<li>You can add n number of Inference Components to your endpoint, this is the multi-model angle to this hosting option.</li>
+<li>You can specify the compute resources requirements for each Inference Component/Model.</li>
+<li>You can specify an initial copy count for the Inference Component/Model that you are dealing with.</li>
+<li>You can <strong>scale at a per Inference Component/Model basis</strong> with Application AutoScaling configured for the number of copies behind your IC. With this feature you can also scale your IC to 0 copies.</li>
+</ul>
+<p class="wp-block-paragraph">In today’s example we won’t explore the scaling portion, but we’ll take a look at how we <strong>can add two separate LLMs as Inference Components to a SageMaker endpoint</strong>. Before that let’s cover other multi-model options within SageMaker Inference to avoid confusion for which option to use when.</p>
+<h2 class="wp-block-heading">2. Other Multi-Model SageMaker Inference Hosting Options</h2>
+<p class="wp-block-paragraph">While Inference Components introduce a new way of hosting multiple models on SageMaker Real-Time Inference, there’s already a few prior options that can also be utilized depending on your use-case.</p>
+<ul class="wp-block-list">
+<li><a href="https://docs.aws.amazon.com/sagemaker/latest/dg/multi-model-endpoints.html">Multi-Model Endpoints (MME)</a></li>
+<li><a href="https://docs.aws.amazon.com/sagemaker/latest/dg/multi-container-endpoints.html">Multi-Container Endpoints (MCE)</a></li>
+</ul>
+<p class="wp-block-paragraph">To understand the full difference between both options please reference to my starter article <a href="https://towardsdatascience.com/sagemaker-multi-model-vs-multi-container-endpoints-304f4c151540">here</a>. In essence, MME can be used when you have multiple similar flavored models, meaning same container/model framework. <strong>With MME you can mount multiple models on a singular container on a dedicated endpoint.</strong> MCE can be utilized when you have different containers/model frameworks. <strong>With MCE you have multiple containers on a singular endpoint.</strong> Inference Components can be thought of as a bit of a marriage between the options, but for specific use-cases it is best to utilize one of the two existing options.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ececec" data-has-transparency="false" style="--dominant-color: #ececec;" loading="lazy" decoding="async" width="491" height="292" class="wp-image-527649 not-transparent" src="../Images/97a637433851b18180d6b104f4d536c5.png" alt="Multi-Model Options (Screenshot by Author)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1HjAG4SU8IdPwa1yFiUPsWw.jpeg 491w, https://towardsdatascience.com/wp-content/uploads/2024/01/1HjAG4SU8IdPwa1yFiUPsWw-300x178.jpeg 300w" sizes="auto, (max-width: 491px) 100vw, 491px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1HjAG4SU8IdPwa1yFiUPsWw.jpeg"/><figcaption class="wp-element-caption">Multi-Model Options (Screenshot by Author)</figcaption></figure>
+<p class="wp-block-paragraph">There are specific considerations you need to think of within each advanced inference option as well. For instance within MME, there’s automatic loading and unloading of models done depending on traffic. Within MCE there’s options to chain these containers together into a singular <a href="https://docs.aws.amazon.com/sagemaker/latest/dg/inference-pipelines.html">inference pipeline</a> for inference. <strong>In use-cases where you do want to control the hardware behind each model and scale at a per model basis it’s best to utilize Inference Components</strong>.</p>
+<p class="wp-block-paragraph">Each option has its own pros and cons, so it’s important to evaluate your performance requirements and model(s) inference patterns to make the <a href="https://aws.amazon.com/blogs/machine-learning/scale-foundation-model-inference-to-hundreds-of-models-with-amazon-sagemaker-part-1/">right hosting decision</a>.</p>
+<h2 class="wp-block-heading">3. Hosting Multiple LLMs Example</h2>
+<p class="wp-block-paragraph">For our example we’ll be hosting both the <a href="https://huggingface.co/google/flan-t5-xxl">FlanT5XXL</a> and <a href="https://huggingface.co/tiiuae/falcon-7b">Falcon7B</a> models using Inference Components on a singular endpoint. For our orchestration, we will be using some of the same tools in the <a href="https://towardsdatascience.com/sagemaker-python-sdk-vs-boto3-sdk-45c424e8e250">SageMaker Python SDK and the AWS Python SDK (Boto3)</a>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import boto3
+import sagemaker
+import time
+from time import gmtime, strftime
+
+#Setup
+client = boto3.client(service_name="sagemaker")
+runtime = boto3.client(service_name="sagemaker-runtime")
+boto_session = boto3.session.Session()
+s3 = boto_session.resource('s3')
+region = boto_session.region_name
+sagemaker_session = sagemaker.Session()
+role = sagemaker.get_execution_role()
+print(f"Role ARN: {role}")
+print(f"Region: {region}")</code></pre>
+<p class="wp-block-paragraph">Traditionally a SageMaker Model object is the first step of creation in SageMaker Real-Time Inference. In this case we skip this step of the process as we define the model data and container artifacts when creating our Inference Components itself. We directly go to the <a href="https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/sagemaker/client/create_endpoint_config.html">SageMaker Endpoint Configuration</a> creation, which has a few key changes.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Container Parameters, increase health check for LLMs: 
+variant_name = "AllTraffic"
+instance_type = "ml.g5.24xlarge"
+model_data_download_timeout_in_seconds = 3600
+container_startup_health_check_timeout_in_seconds = 3600
+
+# Setting up managed AutoScaling
+initial_instance_count = 1
+max_instance_count = 2
+print(f"Initial instance count: {initial_instance_count}")
+print(f"Max instance count: {max_instance_count}")
+
+# Endpoint Config Creation
+endpoint_config_response = client.create_endpoint_config(
+    EndpointConfigName=epc_name,
+    ExecutionRoleArn=role,
+    ProductionVariants=[
+        {
+            "VariantName": variant_name,
+            "InstanceType": instance_type,
+            "InitialInstanceCount": 1,
+            "ModelDataDownloadTimeoutInSeconds": model_data_download_timeout_in_seconds,
+            "ContainerStartupHealthCheckTimeoutInSeconds": container_startup_health_check_timeout_in_seconds,
+            "ManagedInstanceScaling": {
+                "Status": "ENABLED",
+                "MinInstanceCount": initial_instance_count,
+                "MaxInstanceCount": max_instance_count,
+            },
+            # can set to least outstanding or random: https://aws.amazon.com/blogs/machine-learning/minimize-real-time-inference-latency-by-using-amazon-sagemaker-routing-strategies/
+            "RoutingConfig": {"RoutingStrategy": "LEAST_OUTSTANDING_REQUESTS"},
+        }
+    ],
+)</code></pre>
+<p class="wp-block-paragraph">Traditionally with Endpoint Configuration we just define the initial instance count and type. In this case however, we add a few key parameters:</p>
+<ul class="wp-block-list">
+<li><strong>Managed Instance AutoScaling</strong>: With Inference Components you can scale at the Model/Container level. Here you can scale the number of model copies depending on the traffic you are receiving. However, the hardware behind your endpoint must also scale to be able to have enough resources to host those extra copies. SageMaker offers managed instance autoscaling depending on the scaling of these Inference Components, we enable that in the Endpoint Configuration.</li>
+<li><strong>Routing Strategy</strong>: Additionally, we can also configure the <a href="https://aws.amazon.com/blogs/machine-learning/minimize-real-time-inference-latency-by-using-amazon-sagemaker-routing-strategies/">routing strategy</a> of requests. The default here is random routing, but we enable Least Outstanding Requests (LOR) routing. In this case requests are routed to the instance that has the most capacity to serve the request, this is a combination/formula of monitoring the number of inference components and traffic on each instance.</li>
+</ul>
+<p class="wp-block-paragraph">Once our Endpoint Configuration has been defined, we can <a href="https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/sagemaker/client/create_endpoint.html">create an endpoint</a> in the usual manner.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">#Endpoint Creation
+endpoint_name = "ic-ep" + strftime("%Y-%m-%d-%H-%M-%S", gmtime())
+create_endpoint_response = client.create_endpoint(
+    EndpointName=endpoint_name,
+    EndpointConfigName=epc_name,
+)</code></pre>
+<p class="wp-block-paragraph">Once the endpoint has been created, we focus on the new flow of adding an Inference Component. Once again think of an Inference Component as very similar to a SageMaker Model object. You need the same Model Data and Container specification defined. In this case we can even directly create a SageMaker Model object and have our Inference Component, inherit that metadata that is needed.</p>
+<p class="wp-block-paragraph">For our Flan and Falcon models, we use the <a href="https://github.com/huggingface/text-generation-inference">Text Generation Inference (TGI) container</a> to directly grab these model artifacts (TGI will be the model server).</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from sagemaker.huggingface import HuggingFaceModel, get_huggingface_llm_image_uri
+import json
+
+# utilizing huggingface TGI container
+image_uri = get_huggingface_llm_image_uri("huggingface",version="1.1.0")
+print(f"TGI Image: {image_uri}")
+
+# Flan T5 TGI Model
+flant5_model = {"Image": image_uri, "Environment": {"HF_MODEL_ID": "google/flan-t5-xxl"}}
+flant5_model_name = "flant5-model" + strftime("%Y-%m-%d-%H-%M-%S", gmtime())
+print(f"Flan Model Name: {flant5_model_name}")
+
+#note: falcon 7b takes just one GPU, sharding is not supported
+falcon7b_model = {"Image": image_uri, "Environment": {'HF_MODEL_ID':'tiiuae/falcon-7b'}}
+falcon7b_model_name = "falcon7b-model" + strftime("%Y-%m-%d-%H-%M-%S", gmtime())
+print(f"Falcon Model Name: {falcon7b_model_name}")</code></pre>
+<p class="wp-block-paragraph">We then create a SageMaker Model object and pass in the model metadata to our <a href="https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/sagemaker/client/create_inference_component.html">Inference Component</a>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># create model object for flan t5
+create_flan_model_response = client.create_model(
+    ModelName=flant5_model_name,
+    ExecutionRoleArn=role,
+    Containers=[flant5_model],
+)
+print("Flan Model Arn: " + create_flan_model_response["ModelArn"])
+
+# flan inference component reaction, inherit SageMaker Model object
+create_flan_ic_response = client.create_inference_component(
+    InferenceComponentName=flant5_ic_name,
+    EndpointName=endpoint_name,
+    VariantName=variant_name,
+    Specification={
+        "ModelName": flant5_model_name,
+        "ComputeResourceRequirements": {
+            # enables tensor parallel via TGI, reserving 2 GPUs (g5.24xlarge has 4 GPUs)
+            "NumberOfAcceleratorDevicesRequired": 2,
+            "NumberOfCpuCoresRequired": 1,
+            "MinMemoryRequiredInMb": 1024,
+        },
+    },
+    # can setup autoscaling for copies
+    RuntimeConfig={"CopyCount": 1},
+)
+
+print("IC Flan Arn: " + create_flan_ic_response["InferenceComponentArn"])</code></pre>
+<p class="wp-block-paragraph">Notice that we pass in the SageMaker Model name that contains our Container and Model Data information to our Inference Component. Our Inference Component (IC) will inherit this information and then we also define the components that make an IC different from our traditional SageMaker Real-Time Inference Flow.</p>
+<p class="wp-block-paragraph">The key differences for Inference Components lie at the hardware and scaling parameters we define. Notice that we define <strong>NumberOfAcceleratorDevicesRequired</strong>, this parameter can mean either GPU or Inferentia based instances. Note that you want to consider how much hardware you have available. In our case we use an ml.g5.24xlarge instance for our endpoint, this instance has 4 GPUs available. By saying we have 2 devices required, we <strong>assign 2 GPUs for each copy of the model that we create</strong>. Once again we also define the <strong>CopyCount</strong> in the Runtime Config. In this case we defined 2 GPUs as with Flan we want to enable Tensor Parallel via our TGI container. For certain models, multiple accelerators may not even be required. For instance for our Falcon Inference Component, Tensor Parallel is not enabled for Falcon 7B so we only define a 1 GPU requirement as the following:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-perl"># create falcon model object
+create_falcon_model_response = client.create_model(
+    ModelName=falcon7b_model_name,
+    ExecutionRoleArn=role,
+    Containers=[falcon7b_model],
+)
+print("Falcon Model Arn: " + create_falcon_model_response["ModelArn"])
+
+falcon_ic_name = "falcon-ic" + strftime("%Y-%m-%d-%H-%M-%S", gmtime())
+variant_name = "AllTraffic"
+
+# falcon inference component requirement
+create_falcon_ic_response = client.create_inference_component(
+    InferenceComponentName=falcon_ic_name,
+    EndpointName=endpoint_name,
+    VariantName=variant_name,
+    Specification={
+        "ModelName": falcon7b_model_name,
+        "ComputeResourceRequirements": {
+            # For falcon 7b only one GPU is needed: https://github.com/huggingface/text-generation-inference/issues/418#issuecomment-1579186709
+            "NumberOfAcceleratorDevicesRequired": 1,
+            "NumberOfCpuCoresRequired": 1,
+            "MinMemoryRequiredInMb": 1024,
+        },
+    },
+    # can setup autoscaling for copies
+    RuntimeConfig={"CopyCount": 1},
+)
+print("IC Falcon Arn: " + create_falcon_ic_response["InferenceComponentArn"])</code></pre>
+<p class="wp-block-paragraph">Once your Inference Components have been created you can see in the Studio UI that there are multiple models enabled on your endpoint:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="22242c" data-has-transparency="true" style="--dominant-color: #22242c;" loading="lazy" decoding="async" width="2306" height="808" class="wp-image-527651 has-transparency" src="../Images/6a723ef8b661aa74258cdd56d5f75cac.png" alt="Inference Components (Creation)" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1HN3JH11GVxHzdFzGy9bJYA.png 2306w, https://towardsdatascience.com/wp-content/uploads/2024/01/1HN3JH11GVxHzdFzGy9bJYA-300x105.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1HN3JH11GVxHzdFzGy9bJYA-1024x359.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1HN3JH11GVxHzdFzGy9bJYA-768x269.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1HN3JH11GVxHzdFzGy9bJYA-1536x538.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/01/1HN3JH11GVxHzdFzGy9bJYA-2048x718.png 2048w" sizes="auto, (max-width: 2306px) 100vw, 2306px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1HN3JH11GVxHzdFzGy9bJYA.png"/><figcaption class="wp-element-caption">Inference Components (Creation)</figcaption></figure>
+<p class="wp-block-paragraph">Invoking these Inference Components is very similar to invoking a traditional MME or MCE endpoint, we specify the Inference Component name as its own parameter.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import json
+
+# sample request
+payload = "What is the capitol of the United States?"
+response = runtime.invoke_endpoint(
+    EndpointName=endpoint_name,
+    InferenceComponentName=falcon_ic_name, #specify IC name
+    ContentType="application/json",
+    Accept="application/json",
+    Body=json.dumps(
+        {
+            "inputs": payload,
+            "parameters": {
+                "early_stopping": True,
+                "length_penalty": 2.0,
+                "max_new_tokens": 50,
+                "temperature": 1,
+                "min_length": 10,
+                "no_repeat_ngram_size": 3,
+                },
+        }
+    ),
+)
+result = json.loads(response["Body"].read().decode())
+result</code></pre>
+<h2 class="wp-block-heading">4. Additional Resources &amp; Conclusion</h2>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://github.com/RamVegiraju/SageMaker-Deployment/blob/master/LLM-Hosting/Inference-Components/falcon-flan-tgi-ic.ipynb"><strong>SageMaker-Deployment/LLM-Hosting/Inference-Components/falcon-flan-tgi-ic.ipynb at master ·…</strong></a></p></blockquote>
+<p class="wp-block-paragraph">The code for the entire example can be found at the link above. For additional resources around Inference Components please refer to the official AWS Blog <a href="https://aws.amazon.com/blogs/machine-learning/reduce-model-deployment-costs-by-50-on-average-using-sagemakers-latest-features/">here</a> and the <a href="https://github.com/aws/amazon-sagemaker-examples/tree/main/inference/generativeai/llm-workshop">SageMaker LLM workshop</a>. Inference Components offer a production level view into scaling not just your LLM models, but any other ML models you may have in a performance and cost optimal manner.</p>
+<p class="wp-block-paragraph">Stay tuned for more GenAI/AWS articles and deep dives into the topics we have discussed above and more. As always thank you for reading and feel free to leave any feedback.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph"><em>If you enjoyed this article feel free to connect with me on <a href="https://www.linkedin.com/in/ram-vegiraju-81272b162/">LinkedIn</a> and subscribe to my Medium <a href="https://ram-vegiraju.medium.com/subscribe">Newsletter</a>.</em></p>    
+</body>
+</html>

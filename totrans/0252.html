@@ -1,0 +1,298 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Compressing Large Language Models (LLMs)</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Compressing Large Language Models (LLMs)</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/compressing-large-language-models-llms-9f406eea5b5e">https://towardsdatascience.com/compressing-large-language-models-llms-9f406eea5b5e</a></blockquote>
+<p class="wp-block-paragraph">This article is part of a <a href="https://shawhin.medium.com/list/large-language-models-llms-8e009ae3054c">larger series</a> on using large language models (LLMs) in practice. While the immense scale of LLMs is responsible for their impressive performance across a wide range of use cases, this presents <strong>challenges in their application to real-world problems</strong>. In this article, I discuss how we can overcome these challenges by compressing LLMs. I start with a high-level overview of key concepts and then walk through a concrete example with Python code.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<figure class="tds-iframe__wrapper"><div class="tds-iframe__wrapper-inner"><iframe frameborder="0" scrolling="no" class="wp-block-html" src="https://cdn.embedly.com/widgets/media.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2FFLkUOkeMd5M%3Ffeature%3Doembed&amp;display_name=YouTube&amp;url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DFLkUOkeMd5M&amp;image=https%3A%2F%2Fi.ytimg.com%2Fvi%2FFLkUOkeMd5M%2Fhqdefault.jpg&amp;key=a19fcc184b9711e1b4764040d3dc5c07&amp;type=text%2Fhtml&amp;schema=youtube" height="480" width="854"/></div></figure>
+<p class="wp-block-paragraph">The AI mantra of 2023 was <em>"Bigger is Better</em>," where the equation for improving language models was pretty simple: <strong>more data + more parameters + more compute = better performance</strong> [1].</p>
+<p class="wp-block-paragraph">While this is likely still the case (GPT-5 coming soon?), there are obvious challenges with working with 100B+ parameter models. For example, a 100B parameter model using FP16 requires 200GB <em>just</em> for storage!</p>
+<p class="wp-block-paragraph">Needless to say, most consumer devices (e.g. phones, tablets, laptops) can’t handle models this big. <em><strong>But.. what if we could make them smaller?</strong></em></p>
+<h2 class="wp-block-heading"><strong>Model Compression</strong></h2>
+<p class="wp-block-paragraph"><strong>Model compression</strong> aims to <strong>reduce the size of machine learning models without sacrificing performance</strong> [2]. This works for (big) neural networks because they are often <em>over-parameterized</em> (i.e. consist of redundant computational units) [3].</p>
+<p class="wp-block-paragraph">The key benefit of model compression is <strong>lower inference costs</strong>. This means wider accessibility of powerful ML models (i.e. running LLMs locally on your laptop), lower-cost integration of AI into consumer products, and on-device inference, which supports user privacy and security [3].</p>
+<h2 class="wp-block-heading"><strong>3 Ways to Compress Models</strong></h2>
+<p class="wp-block-paragraph">There is a wide range of techniques for model compression. Here, I will focus on 3 broad categories.</p>
+<ul class="wp-block-list">
+<li><strong>Quantization</strong> – Representing models with lower precision data types</li>
+<li><strong>Pruning</strong> – Removing unnecessary components from a model</li>
+<li><strong>Knowledge Distillation</strong> – Training a smaller model using a bigger one</li>
+</ul>
+<p class="wp-block-paragraph"><em>Note</em>: these approaches are independent of one another. Thus, <strong>techniques from multiple categories can be combined</strong> for maximum compression!</p>
+<h2 class="wp-block-heading"><strong>1) Quantization</strong></h2>
+<p class="wp-block-paragraph">While quantization might sound like a scary and sophisticated word, it is a simple idea. It consists of <strong>lowering the precision of model parameters</strong>. You can think of this as converting a high-resolution image to a lower-resolution one while still maintaining the picture’s core properties.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="cfa293" data-has-transparency="true" style="--dominant-color: #cfa293;" decoding="async" width="1016" height="386" src="../Images/dc1e650782a0281fda975fc5d2916632.png" alt="Quantization analogy. Image by author." class="wp-image-190248 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1M_0ZN9vERSCayZID56g1UA.png 1016w, https://towardsdatascience.com/wp-content/uploads/2024/08/1M_0ZN9vERSCayZID56g1UA-300x114.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1M_0ZN9vERSCayZID56g1UA-768x292.png 768w" sizes="(max-width: 1016px) 100vw, 1016px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1M_0ZN9vERSCayZID56g1UA.png"/><figcaption class="wp-element-caption">Quantization analogy. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">Two common classes of quantization techniques are <strong>Post-training Quantization (PTQ)</strong> and <strong>Quantization-Aware Training (QAT)</strong>.</p>
+<h3 class="wp-block-heading"><strong>1.1) Post-training Quantization (PTQ)</strong></h3>
+<p class="wp-block-paragraph">Given a neural network, <strong>Post-training Quantization (PTQ)</strong> compresses the model by <strong>replacing parameters with a lower-precision data type</strong> (e.g. FP16 to INT-8). This is one of the fastest and simplest ways to reduce a model’s computational requirements because it <strong>requires no additional training or data labeling</strong> [4].</p>
+<p class="wp-block-paragraph">While this is a relatively easy way to cut model costs, excessive quantization in this way (e.g., FP16 to INT4) often leads to performance degradation, which limits the potential gains of PTQ. [3]</p>
+<h3 class="wp-block-heading"><strong>1.2) Quantization-Aware Training (QAT)</strong></h3>
+<p class="wp-block-paragraph">For situations where greater compression is needed, PTQ’s limitations can be overcome by <strong>training models (from scratch) with lower-precision data types</strong>. This is the idea behind Quantization-Aware Training (QAT) [5].</p>
+<p class="wp-block-paragraph">While this approach is more technically demanding, it can lead to a significantly smaller, well-performing model. For instance, the BitNet architecture used a <strong>ternary data type (i.e. 1.58-bit)</strong> to match the performance of the original Llama LLM [6]!</p>
+<p class="wp-block-paragraph">Of course, a large technical gap exists between PTQ and from-scratch QAT. An approach between the two is <strong>Quantization-aware Fine-tuning</strong>, which consists of additional training of a pre-trained model after quantization [3].</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/qlora-how-to-fine-tune-an-llm-on-a-single-gpu-4e44d6b5be32"><strong>QLoRA – How to Fine-Tune an LLM on a Single GPU</strong></a></p></blockquote>
+<h2 class="wp-block-heading"><strong>2) Pruning</strong></h2>
+<p class="wp-block-paragraph">The goal of <strong>pruning</strong> is to <strong>remove model components that have little impact on performance</strong> [7]. This is effective because ML models (especially large ones) tend to learn redundant and noisy structures [3].</p>
+<p class="wp-block-paragraph">An analogy here is like clipping dead branches from a tree. Removing them reduces the size of the tree without harming it.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e9e4da" data-has-transparency="true" style="--dominant-color: #e9e4da;" loading="lazy" decoding="async" width="880" height="580" src="../Images/bb7d8831b236c77f5e8641b1b9db5be7.png" alt="Pruning analogy. Image by author." class="wp-image-190249 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1l9mhfjOIRnohnycafFXLIw.png 880w, https://towardsdatascience.com/wp-content/uploads/2024/08/1l9mhfjOIRnohnycafFXLIw-300x198.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1l9mhfjOIRnohnycafFXLIw-768x506.png 768w" sizes="auto, (max-width: 880px) 100vw, 880px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1l9mhfjOIRnohnycafFXLIw.png"/><figcaption class="wp-element-caption">Pruning analogy. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">Pruning approaches can be categorized into two buckets: <strong>Unstructured</strong> and <strong>Structured Pruning</strong>.</p>
+<h3 class="wp-block-heading"><strong>2.1) Unstructured Pruning</strong></h3>
+<p class="wp-block-paragraph"><strong>Unstructured pruning</strong> <strong>removes unimportant weights from a neural network</strong> (i.e. setting them to zero). For example, early works such as Optimal Brain Damage and Optimal Brain Surgeon computed a saliency score for each parameter in the network by estimating the impact pruning on the loss function [7].</p>
+<p class="wp-block-paragraph">More recently, magnitude-based approaches (i.e. removing weights with the smallest absolute value) have become more popular due to their simplicity and scalability [7].</p>
+<p class="wp-block-paragraph">While the granularity of unstructured pruning can significantly decrease parameter count, these <strong>gains require specialized hardware to be realized</strong> [7]. Unstructured pruning results in sparse matrix operations (i.e. multiplying matrixes with lots of zeros), which standard hardware cannot do more efficiently than non-sparse operations.</p>
+<h3 class="wp-block-heading"><strong>2.2) Structured Pruning</strong></h3>
+<p class="wp-block-paragraph">Alternatively, <strong>structured pruning</strong> <strong>removes entire structures from a neural network</strong> (e.g. attention heads, neurons, and layers) [5]. This avoids the spare matrix operation problem because entire matrices can be dropped from the model rather than individual parameters.</p>
+<p class="wp-block-paragraph">While there are various ways to identify structures for pruning, in principle, they all seek to remove structures with the smallest impact on performance. A survey of structured pruning approaches is available in reference [5].</p>
+<h2 class="wp-block-heading"><strong>3) Knowledge Distillation</strong></h2>
+<p class="wp-block-paragraph"><strong>Knowledge Distillation</strong> <strong>transfers knowledge from a (larger) teacher model to a (smaller) student model</strong> [5]. One way to do this is to generate predictions with a teacher model and use them to train a student model. Learning from the teacher model’s output logits (i.e., probabilities for all possible next tokens) provides richer information than the original training data, which improves student model performance [8].</p>
+<p class="wp-block-paragraph">More recent distillation applications <strong>discard the need for logits</strong> altogether and <strong>learn from synthetic data generated from the teacher model</strong>. A popular example is Stanford’s Alpaca model, which fine-tuned the LLaMa 7B (foundation) model using synthetic data from OpenAI’s text-davinci-003 (i.e. the original ChatGPT model), enabling it to follow user instructions [9].</p>
+<h2 class="wp-block-heading"><strong>Example code: Compressing a Text Classifier with Knowledge Distillation + Quantization</strong></h2>
+<p class="wp-block-paragraph">With a basic understanding of various compression techniques, let’s see a hands-on example of how to do this in Python. Here, we will compress a 100M parameter model that classifies URLs as safe or unsafe (i.e. phishing).</p>
+<p class="wp-block-paragraph">We first use knowledge distillation to compress the 100M parameter model into a 50M parameter one. Then, using 4-bit quantization, we further reduced the memory footprint by 3X, resulting in a <strong>final model that is 7X smaller than our original one</strong>.</p>
+<p class="wp-block-paragraph">The example code is available on <a href="https://github.com/ShawhinT/YouTube-Blog/tree/main/LLMs/model-compression">GitHub</a>. The models (<a href="https://huggingface.co/shawhin/bert-phishing-classifier_teacher">Teacher</a>, <a href="https://huggingface.co/shawhin/bert-phishing-classifier_student">Student</a>, <a href="https://huggingface.co/shawhin/bert-phishing-classifier_student_4bit">Student-4bit</a>) and <a href="https://huggingface.co/datasets/shawhin/phishing-site-classification">dataset</a> are freely available on the Hugging Face Hub.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">We start by importing a few helpful libraries.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from datasets import load_dataset
+
+from transformers import AutoTokenizer, AutoModelForSequenceClassification
+from transformers import DistilBertForSequenceClassification, DistilBertConfig
+
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from torch.utils.data import DataLoader
+
+from sklearn.metrics import accuracy_score, precision_recall_fscore_support</code></pre>
+<p class="wp-block-paragraph">Then, we load our dataset from the Hugging Face Hub. This includes training (2100 rows), testing (450 rows), and validation (450 rows) sets.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">data = load_dataset("shawhin/phishing-site-classification")</code></pre>
+<p class="wp-block-paragraph">Next, we load in our teacher model. To help speed up training, I loaded the model onto a T4 GPU that was freely available on Google Colab.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># use Nvidia GPU
+device = torch.device('cuda')
+
+# Load teacher model and tokenizer
+model_path = "shawhin/bert-phishing-classifier_teacher"
+
+tokenizer = AutoTokenizer.from_pretrained(model_path)
+teacher_model = AutoModelForSequenceClassification.from_pretrained(model_path)
+                                                  .to(device)</code></pre>
+<p class="wp-block-paragraph">The teacher model is a fine-tuned version of Goolge’s <a href="https://huggingface.co/google-bert/bert-base-uncased">bert-base-uncased</a> that performs binary classification on phishing website URLs. The code to train the teacher model is available on <a href="https://github.com/ShawhinT/YouTube-Blog/tree/main/LLMs/model-compression">GitHub</a>.</p>
+<p class="wp-block-paragraph">For the student model, we initialize a new model from scratch based on <a href="https://huggingface.co/distilbert/distilbert-base-uncased">distilbert-base-uncased</a>. We modify the architecture by removing two layers and four attention heads from the remaining layers.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Load student model
+my_config = DistilBertConfig(n_heads=8, n_layers=4) # drop 4 heads per layer and 2 layers
+
+student_model = DistilBertForSequenceClassification
+                                    .from_pretrained("distilbert-base-uncased",
+                                    config=my_config,)
+                                    .to(device)</code></pre>
+<p class="wp-block-paragraph">Before we can train our student model, we will need to <strong>tokenize the dataset</strong>. This is important because the models expect input text to be represented in a particular way.</p>
+<p class="wp-block-paragraph">Here, I pad examples based on each batch’s longest example. This allows the batches to be represented as a PyTorch tensor.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># define text preprocessing
+def preprocess_function(examples):
+    return tokenizer(examples["text"], padding='max_length', truncation=True)
+
+# tokenize all datasetse
+tokenized_data = data.map(preprocess_function, batched=True)
+tokenized_data.set_format(type='torch', 
+                          columns=['input_ids', 'attention_mask', 'labels'])</code></pre>
+<p class="wp-block-paragraph">Another important step before training is defining an evaluation strategy for our models during training. Below, I define a function that computes the <strong>accuracy, precision, recall, and F1 score</strong> given a model and dataset.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Function to evaluate model performance
+def evaluate_model(model, dataloader, device):
+    model.eval()  # Set model to evaluation mode
+    all_preds = []
+    all_labels = []
+
+    # Disable gradient calculations
+    with torch.no_grad():
+        for batch in dataloader:
+            input_ids = batch['input_ids'].to(device)
+            attention_mask = batch['attention_mask'].to(device)
+            labels = batch['labels'].to(device)
+
+            # Forward pass to get logits
+            outputs = model(input_ids, attention_mask=attention_mask)
+            logits = outputs.logits
+
+            # Get predictions
+            preds = torch.argmax(logits, dim=1).cpu().numpy()
+            all_preds.extend(preds)
+            all_labels.extend(labels.cpu().numpy())
+
+    # Calculate evaluation metrics
+    accuracy = accuracy_score(all_labels, all_preds)
+    precision, recall, f1, _ = precision_recall_fscore_support(all_labels, 
+                                                              all_preds, 
+                                                              average='binary')
+
+    return accuracy, precision, recall, f1</code></pre>
+<p class="wp-block-paragraph">Now, we are ready to begin the training process. To allow our student model to learn from both the ground truth labels in the training set (i.e., hard targets) and the teacher model’s logits (i.e., soft targets), we must construct a special loss function that considers both targets.</p>
+<p class="wp-block-paragraph">This is done by <strong>combining the KL divergence</strong> of the student and teacher’s output probability distribution <strong>with the cross entropy loss</strong> of the student’s logits with the ground truth.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Function to compute distillation and hard-label loss
+def distillation_loss(student_logits, teacher_logits, 
+                      true_labels, temperature, alpha):
+    # Compute soft targets from teacher logits
+    soft_targets = nn.functional.softmax(teacher_logits / temperature, dim=1)
+    student_soft = nn.functional.log_softmax(student_logits / temperature, dim=1)
+
+    # KL Divergence loss for distillation
+    distill_loss = nn.functional.kl_div(student_soft, 
+                                    soft_targets, 
+                                    reduction='batchmean') * (temperature ** 2)
+
+    # Cross-entropy loss for hard labels
+    hard_loss = nn.CrossEntropyLoss()(student_logits, true_labels)
+
+    # Combine losses
+    loss = alpha * distill_loss + (1.0 - alpha) * hard_loss
+
+    return loss</code></pre>
+<p class="wp-block-paragraph">Next, we define our hyperparameters, optimizer, and train/test datasets.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># hyperparameters
+batch_size = 32
+lr = 1e-4
+num_epochs = 5
+temperature = 2.0
+alpha = 0.5
+
+# define optimizer
+optimizer = optim.Adam(student_model.parameters(), lr=lr)
+
+# create training data loader
+dataloader = DataLoader(tokenized_data['train'], batch_size=batch_size)
+# create testing data loader
+test_dataloader = DataLoader(tokenized_data['test'], batch_size=batch_size)</code></pre>
+<p class="wp-block-paragraph">Finally, we train our student model using PyTorch.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># put student model in train mode
+student_model.train()
+
+# train model
+for epoch in range(num_epochs):
+    for batch in dataloader:
+        # Prepare inputs
+        input_ids = batch['input_ids'].to(device)
+        attention_mask = batch['attention_mask'].to(device)
+        labels = batch['labels'].to(device)
+
+        # Disable gradient calculation for teacher model
+        with torch.no_grad():
+            teacher_outputs = teacher_model(input_ids, 
+                                            attention_mask=attention_mask)
+            teacher_logits = teacher_outputs.logits
+
+        # Forward pass through the student model
+        student_outputs = student_model(input_ids, 
+                                        attention_mask=attention_mask)
+        student_logits = student_outputs.logits
+
+        # Compute the distillation loss
+        loss = distillation_loss(student_logits, teacher_logits, labels, 
+                                  temperature, alpha)
+
+        # Backpropagation
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+
+    print(f"Epoch {epoch + 1} completed with loss: {loss.item()}")
+
+    # Evaluate the teacher model
+    teacher_accuracy, teacher_precision, teacher_recall, teacher_f1 = 
+                         evaluate_model(teacher_model, test_dataloader, device)
+
+    print(f"Teacher (test) - Accuracy: {teacher_accuracy:.4f}, 
+                              Precision: {teacher_precision:.4f}, 
+                              Recall: {teacher_recall:.4f}, 
+                              F1 Score: {teacher_f1:.4f}")
+
+    # Evaluate the student model
+    student_accuracy, student_precision, student_recall, student_f1 = 
+                         evaluate_model(student_model, test_dataloader, device)
+
+    print(f"Student (test) - Accuracy: {student_accuracy:.4f}, 
+                              Precision: {student_precision:.4f}, 
+                              Recall: {student_recall:.4f}, 
+                              F1 Score: {student_f1:.4f}")
+    print("n")
+
+    # put student model back into train mode
+    student_model.train()</code></pre>
+<p class="wp-block-paragraph">The training results are shown in the screenshot below. Remarkably, by the end of training, the <strong>student model outperformed the teacher</strong> across all evaluation metrics!</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="474747" data-has-transparency="false" style="--dominant-color: #474747;" loading="lazy" decoding="async" width="930" height="516" src="../Images/05d53a28f55faa262fa6dfaf3a23a378.png" alt="Knowledge distillation training results. Image by author." class="wp-image-190250 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1-5iHN2Q3ZnrEBmucP1y8TQ.png 930w, https://towardsdatascience.com/wp-content/uploads/2024/08/1-5iHN2Q3ZnrEBmucP1y8TQ-300x166.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1-5iHN2Q3ZnrEBmucP1y8TQ-768x426.png 768w" sizes="auto, (max-width: 930px) 100vw, 930px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1-5iHN2Q3ZnrEBmucP1y8TQ.png"/><figcaption class="wp-element-caption">Knowledge distillation training results. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">As a final step, we can evaluate the models on the independent validation set, i.e., data not used in training model parameters or tuning hyperparameters.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># create testing data loader
+validation_dataloader = DataLoader(tokenized_data['validation'], batch_size=8)
+
+# Evaluate the teacher model
+teacher_accuracy, teacher_precision, teacher_recall, teacher_f1 = 
+                   evaluate_model(teacher_model, validation_dataloader, device)
+print(f"Teacher (validation) - Accuracy: {teacher_accuracy:.4f}, 
+                               Precision: {teacher_precision:.4f}, 
+                               Recall: {teacher_recall:.4f}, 
+                               F1 Score: {teacher_f1:.4f}")
+
+# Evaluate the student model
+student_accuracy, student_precision, student_recall, student_f1 = 
+                   evaluate_model(student_model, validation_dataloader, device)
+print(f"Student (validation) - Accuracy: {student_accuracy:.4f}, 
+                               Precision: {student_precision:.4f}, 
+                               Recall: {student_recall:.4f}, 
+                               F1 Score: {student_f1:.4f}")</code></pre>
+<p class="wp-block-paragraph">Here, again, we see the student outperform the teacher.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="4f4f4f" data-has-transparency="false" style="--dominant-color: #4f4f4f;" loading="lazy" decoding="async" width="1188" height="65" src="../Images/7a06f32eccc1c9c9eec50b9a28ba0dfd.png" alt="Model performances on the validation set. Image by author." class="wp-image-190251 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1kajMTfpJTJYcFMu-8UWvfA.png 1188w, https://towardsdatascience.com/wp-content/uploads/2024/08/1kajMTfpJTJYcFMu-8UWvfA-300x16.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1kajMTfpJTJYcFMu-8UWvfA-1024x56.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/08/1kajMTfpJTJYcFMu-8UWvfA-768x42.png 768w" sizes="auto, (max-width: 1188px) 100vw, 1188px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1kajMTfpJTJYcFMu-8UWvfA.png"/><figcaption class="wp-element-caption">Model performances on the validation set. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">So far, we’ve <strong>reduced our model from 109M parameters (438 MB) to 52.8M parameters (211 MB)</strong>. However, we can go one step further and quantize the student model.</p>
+<p class="wp-block-paragraph">First, we push the model of the <a href="https://huggingface.co/shawhin/bert-phishing-classifier_student">Hugging Face Hub</a>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">student_model.push_to_hub("shawhin/bert-phishing-classifier_student")</code></pre>
+<p class="wp-block-paragraph">Then, we can load it back in using 4-bit quantization. For that, we can use the BitsAndBytes integration in the transformers library.</p>
+<p class="wp-block-paragraph">We set up the config to store model parameters using the <strong>4-bit NormalFloat</strong> <strong>data type</strong> described in the <a href="https://medium.com/towards-data-science/qlora-how-to-fine-tune-an-llm-on-a-single-gpu-4e44d6b5be32">QLoRA</a> paper and the <strong>bfloat16</strong> <strong>for computation</strong> [10].</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from transformers import BitsAndBytesConfig
+
+# load model in model as 4-bit
+nf4_config = BitsAndBytesConfig(
+    load_in_4bit=True,
+    bnb_4bit_quant_type="nf4",
+    bnb_4bit_compute_dtype = torch.bfloat16,
+    bnb_4bit_use_double_quant=True
+)
+
+model_nf4 = AutoModelForSequenceClassification.from_pretrained(model_id, 
+                                                device_map=device, 
+                                                quantization_config=nf4_config)</code></pre>
+<p class="wp-block-paragraph">We can then evaluate our quantized model on the validation set.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Evaluate the student model
+quantized_accuracy, quantized_precision, quantized_recall, quantized_f1 = 
+                       evaluate_model(model_nf4, validation_dataloader, device)
+
+print("Post-quantization Performance")
+print(f"Accuracy: {quantized_accuracy:.4f}, 
+        Precision: {quantized_precision:.4f}, 
+        Recall: {quantized_recall:.4f}, 
+        F1 Score: {quantized_f1:.4f}")</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="484848" data-has-transparency="false" style="--dominant-color: #484848;" loading="lazy" decoding="async" width="894" height="70" src="../Images/d5b58917dbf1b205f695a0351034a7d2.png" alt="Student model performance on the validation set after quantization. Image by author." class="wp-image-190252 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/08/1NtsbvduBzWt0V5puF2Eqfg.png 894w, https://towardsdatascience.com/wp-content/uploads/2024/08/1NtsbvduBzWt0V5puF2Eqfg-300x23.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/08/1NtsbvduBzWt0V5puF2Eqfg-768x60.png 768w" sizes="auto, (max-width: 894px) 100vw, 894px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/08/1NtsbvduBzWt0V5puF2Eqfg.png"/><figcaption class="wp-element-caption">Student model performance on the validation set after quantization. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">Once again, we see a small performance improvement after compression (down to 62.7MB). An intuitive explanation for this is <strong>Occam’s Razor principle</strong>, which states that <strong>simpler models are better</strong>.</p>
+<p class="wp-block-paragraph">In this case, the model may be overparameterized for this binary classification task. Thus, simplifying the model results in better performance.</p>
+<h2 class="wp-block-heading">Recap</h2>
+<p class="wp-block-paragraph">While modern large language models (LLMs) demonstrate impressive performance on various tasks, their scale presents challenges in deploying them in real-world settings.</p>
+<p class="wp-block-paragraph">Recent innovations in model compression techniques help mitigate these challenges by reducing the computational cost of LLM solutions. Here, we discussed three broad categories of compression techniques (Quantization, Pruning, and Knowledge Distillation) and walked through an example implementation in Python.</p>
+<p class="wp-block-paragraph">More on LLMs 👇</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://shawhin.medium.com/list/8e009ae3054c"><strong>Large Language Models (LLMs)</strong></a></p></blockquote>
+<p class="wp-block-paragraph"><strong>My website</strong>: <a href="https://www.shawhintalebi.com/">https://www.shawhintalebi.com/</a></p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">[1] <a href="https://arxiv.org/abs/2001.08361">Scaling Laws for Neural Language Models</a></p>
+<p class="wp-block-paragraph">[2] <a href="https://arxiv.org/abs/1710.09282">A Survey of Model Compression and Acceleration for Deep Neural Networks</a></p>
+<p class="wp-block-paragraph">[3] <a href="https://machinelearning.apple.com/research/model-compression-in-practice">Model Compression in Practice: Lessons Learned from Practitioners Creating On-device Machine Learning Experiences</a></p>
+<p class="wp-block-paragraph">[4] <a href="https://arxiv.org/abs/1710.09282">Model Compression for Deep Neural Networks: A Survey</a></p>
+<p class="wp-block-paragraph">[5] <a href="https://arxiv.org/abs/2308.07633">A Survey on Model Compression for Large Language Models</a></p>
+<p class="wp-block-paragraph">[6] <a href="https://arxiv.org/abs/2402.17764">The Era of 1-bit LLMs: All Large Language Models are in 1.58 Bits</a></p>
+<p class="wp-block-paragraph">[7] <a href="https://arxiv.org/abs/1710.01878">To prune, or not to prune: exploring the efficacy of pruning for model compression</a></p>
+<p class="wp-block-paragraph">[8] <a href="https://arxiv.org/abs/1503.02531">Distilling the Knowledge in a Neural Network</a></p>
+<p class="wp-block-paragraph">[9] <a href="https://crfm.stanford.edu/2023/03/13/alpaca.html">Alpaca: A Strong, Replicable Instruction-Following Model</a></p>
+<p class="wp-block-paragraph">[10] <a href="https://arxiv.org/abs/2305.14314">QLoRA: Efficient Finetuning of Quantized LLMs</a></p>    
+</body>
+</html>

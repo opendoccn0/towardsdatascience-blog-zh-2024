@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Dynamic, Lazy Dependency Injection in Python</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Dynamic, Lazy Dependency Injection in Python</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/dynamic-lazy-dependency-injection-in-python-a96e6980becd">https://towardsdatascience.com/dynamic-lazy-dependency-injection-in-python-a96e6980becd</a></blockquote>
+<p class="wp-block-paragraph">Dependency Injection (DI) solves many problems by improving testability, decoupling, maintainability and readability. However, managing dependencies can sometimes introduce new problems. When do we initialize them? How do we initialize? Can they be reused effectively?</p>
+<p class="wp-block-paragraph">In order to take DI to the next level I’ve created <a href="https://pypi.org/project/fastinject">FastInject</a>: a Python package that simplifies dependency management with just a few decorators. FastInject automatically handles dependency instantiation and injection so that you can focus on your project. Features:</p>
+<ul class="wp-block-list">
+<li><strong>improved performance</strong>: Only create dependencies when they are actually needed</li>
+<li><strong>simpler initialization</strong>: Dependencies are resolved dynamically</li>
+<li><strong>avoid circular imports</strong>: Dependency resolution is deferred until runtime</li>
+<li><strong>improved flexibility</strong>: Dependencies can be influenced by runtime information or configuration</li>
+</ul>
+<p class="wp-block-paragraph">Let’s code!</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Contents</h2>
+<ol class="wp-block-list">
+<li>DI refresher: A comparison of code that uses DI versus code that doesn’t</li>
+<li>
+<p class="wp-block-paragraph">Dependency management with FastInject:
+Learn how to automatically declare and inject dependencies into your functions</p>
+</li>
+<li>Conclusion: Why FastInject simplifies your development process</li>
+</ol>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/turn-your-python-function-into-a-decorator-with-one-line-of-code-1ebd738f31c0"><strong>Turn Your Python Function into a Decorator with One Line of Code</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Refresher: DI vs No-DI</h2>
+<p class="wp-block-paragraph">Dependency injection is a design pattern that allows you to decouple components in your application by <strong>injecting dependencies</strong> rather than hardcoding them. Instead of your class instantiating its dependencies, they are provided externally.</p>
+<p class="wp-block-paragraph">Let’s compare two pieces of code: without DI and with DI.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Without DI: A Tightly Coupled Example</h3>
+<p class="wp-block-paragraph">Here’s a simple class, <code>DatabaseHelper</code>, that is tightly coupled with <code>PostgresConnection</code> to interact with a database. It’s tightly coupled because <code>DatabaseHelper</code> instantiates <code>PostgresConnection</code> in its constructor:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class PostgresConnection:
+  def __init__(self, constring:str):
+    self.constring = constring
+
+  def execute(self, stmt:str) -&gt; List[Dict]:
+    print(f"simulating query executing '{stmt}' on {self.constring}..")
+    return [{'id': 1, 'data': 'xxx'}]
+
+class DatabaseHelper:
+  dbcon:PostgresConnection
+
+  def __init__(self, constring:str):
+    self.dbcon = PostgresConnection(constring=constring)
+
+  def get_users(self):
+    return self.dbcon.execute("select * from users")</code></pre>
+<p class="wp-block-paragraph">Usage:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">dbhelper = DatabaseHelper(constring="user:passs@mydatabase")
+users:List[Dict] = dbhelper.get_users()
+print(users)</code></pre>
+<p class="wp-block-paragraph">Problems with this approach:</p>
+<ul class="wp-block-list">
+<li><strong>Tightly coupled classes</strong>: <code>DatabaseHelper</code> must know about the connection string and how to create a <code>PostgresConnection</code>.</li>
+<li><strong>Inflexible</strong>: It’s impossible to swap <code>PostgresConnection</code> for, say, a <code>SqlServerConnection</code> since it’s hardcoded in the <code>DatabaseHelper</code> class.</li>
+<li><strong>Testing difficulties</strong>: Due to the tight coupling it’s quite difficult to test <code>DatabaseHelper</code>. You’ll need to use patches and mocks in your tests, making testing quite cumbersome.</li>
+<li><strong>Reduced readability</strong>: all these interlinked dependencies make the code harder to maintain.</li>
+</ul>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/python-init-is-not-a-constructor-a-deep-dive-in-python-object-creation-9134d971e334"><strong>Python: <strong>init</strong> is NOT a constructor: a deep dive in Python object creation</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">With DI: A Loosely Coupled Example</h3>
+<p class="wp-block-paragraph">We’ll refactor using DI. First, we’ll create a generic <code>Connection</code> interface using an Abstract Base Class (ABC).</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import abc
+from typing import Dict, List
+
+class Connection(abc.ABC):
+    @abc.abstractmethod
+    def execute(self, stmt: str) -&gt; List[Dict]:
+        pass
+
+class PostgresConnection(Connection):
+    def __init__(self, constring:str):
+        self.constring = constring
+
+    def execute(self, stmt:str) -&gt; List[Dict]:
+        print(f"simulating query executing '{stmt}' on {self.constring}..")
+        return [{'id': 1, 'data': 'xxx'}]</code></pre>
+<p class="wp-block-paragraph">Now, we rewrite <code>DatabaseHelper</code> to accept any <code>Connection</code> instance:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class DatabaseHelper:
+    dbcon:Connection
+    def __init__(self, dbcon:Connection):
+        self.dbcon = dbcon
+    def get_users(self):
+        return self.dbcon.execute("select * from users")</code></pre>
+<p class="wp-block-paragraph">Usage (notice that we inject <code>PostgresConnection</code> into <code>DatabaseHelper</code>):</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">dbcon_postgres = PostgresConnection(constring="user:passs@mydatabase")
+  dbhelper = DatabaseHelper(dbcon=dbcon_postgres)
+  users:List[Dict] = dbhelper.get_users()
+  print(users)</code></pre>
+<p class="wp-block-paragraph">Benefits:</p>
+<ul class="wp-block-list">
+<li><strong>Loosely coupled classes</strong>: <code>DatabaseHelper</code> accepts <code>PostgresConnection</code> and any other class that implements the <code>Connection</code> ABC</li>
+<li><strong>Testability</strong>: You can instantiate <code>DatabaseHelper</code> with a mock connection for unit tests</li>
+<li><strong>Runtime Flexibility</strong>: We can swap connection types at runtime:</li>
+</ul>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">if os.getenv("DB_TYPE") == "sqlserver":
+    dbcon = SqlServerConnection(constring="user:pass@sqlserverhost")
+else:
+    dbcon = PostgresConnection(constring="user:pass@postgreshost")
+dbhelper = DatabaseHelper(dbcon=dbcon)</code></pre>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/cython-for-absolute-beginners-30x-faster-code-in-two-simple-steps-bbb6c10d06ad"><strong>Cython for absolute beginners: 30x faster code in two simple steps</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">FastInject: managing injectable dependencies</h2>
+<p class="wp-block-paragraph">While DI solves many problems, it introduces challenges:</p>
+<ul class="wp-block-list">
+<li><strong>When</strong> and <strong>how</strong> should dependencies be initialized?</li>
+<li>How do we manage <strong>circular imports</strong> or <strong>dependency graphs</strong>?</li>
+</ul>
+<p class="wp-block-paragraph">We’ll use FastInject to handles these concerns. Just <strong>declare dependencies</strong> as <strong>injectable</strong>, and they’ll be <strong>instantiated</strong> and <strong>injected automatically</strong>.</p>
+<p class="wp-block-paragraph">You don’t need to manually instantiate dependencies yourself and import them throughout your app. Dependencies are resolved at runtime instead of at import time, reducing the likelihood of circular dependencies.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Minimal Example: Lazy Injection</h2>
+<p class="wp-block-paragraph">Here’s a simple service<em>.</em> With the <code>injectable</code> decorator we’ll mark it as injectable:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import time, datetime
+from fastinject import injectable
+
+@injectable()           # &lt;-- Declares TimeStamp to be injectable
+class TimeStamp:
+    ts: float
+
+    def __init__(self) -&gt; None:
+        self.ts = time.time()
+   @property
+    def datetime_str(self) -&gt; str:
+        return datetime.datetime.fromtimestamp(self.ts).strftime("%Y-%m-%d %H:%M:%S")</code></pre>
+<p class="wp-block-paragraph">We want to inject <code>TimeStamp</code> into a function; just add the <code>inject</code> decorator:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from fastinject import inject
+from services import TimeStamp
+
+@inject()               # &lt;-- Injects required services into function
+def function_with_injection(ts: TimeStamp):
+    print(f"In the injected function, the current time is {ts.datetime_str}.")
+
+if __name__ == "__main__":
+    function_with_injection()</code></pre>
+<p class="wp-block-paragraph">These two decorators are enough to inject instances of <code>TimeStamp</code> into the function! Key points:</p>
+<ul class="wp-block-list">
+<li>the function is called without any arguments: they are <strong>injected automatically</strong> at runtime. This is what the <code>inject</code> decorator does.</li>
+<li>No more import errors or circular dependencies since <strong>we don’t need to import instances</strong> of <code>TimeStamp</code>. Once the <code>inject</code> decorator recognizes the <code>TimeStamp</code> type hint in the function, it will create and provide an instance.</li>
+</ul>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/args-vs-kwargs-which-is-the-fastest-way-to-call-a-function-in-python-afb2e817120"><strong>Args vs kwargs: which is the fastest way to call a function in Python?</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Singleton Dependencies</h2>
+<p class="wp-block-paragraph">Some services only require one instance across your application’s lifetime. These so-called singletons are useful for ensuring that shared resources, such as database connections or API clients, are not recreated unnecessarily.</p>
+<p class="wp-block-paragraph">By declaring the <code>scope</code> of the injectable to be a <code>singleton</code>, no more than one instance will be created in you app’s lifetime, saving the time and resources for recreating instances:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from typing import Dict, List
+from src.fastinject import inject, injectable, singleton
+
+@injectable(scope=singleton)           # &lt;-- set scope to singleton
+class ApiClient:
+    def __init__(self) -&gt; None:
+        pass
+
+    def get_users(self) -&gt; List[Dict]:
+        """retrieves users from the database"""
+        return [{"id": 1, "name": "mike"}]</code></pre>
+<p class="wp-block-paragraph">Usage:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">@inject()
+def function_1(api_client: ApiClient):
+    print(f"fn1: Get users with api-client {id(api_client)}")
+    return api_client.get_users()
+
+@inject()
+def function_2(api_client: ApiClient):
+    print(f"fn2: Get users with api-client {id(api_client)}")
+    return api_client.get_users()</code></pre>
+<p class="wp-block-paragraph">Both functions will receive the same instance of <code>ApiClient</code>.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Nested Dependencies</h2>
+<p class="wp-block-paragraph">Sometimes it’s required <em>how</em> to create dependencies, especially when some rely on each other, like in our previous example where <code>DatabaseHelper</code> requires an instance of <code>DatabaseConnection</code>.</p>
+<p class="wp-block-paragraph">In order to specify <em>how</em> certain services need to be instantiated, FastInject provides a <code>ServiceConfig</code> class. This allows you to create a class with methods that detail how certain services need to be instantiated.</p>
+<p class="wp-block-paragraph">In the example below we provide two services: <code>AppConfiguration</code> and <code>DatabaseConnection</code> (which depends on <code>AppConfiguration</code>):</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">@injectable()
+class MyServiceConfig(ServiceConfig):
+    @provider
+    def provide_app_config(self) -&gt; AppConfiguration:
+        return AppConfiguration("my_db_config_string")
+
+    @singleton
+    @provider
+    def provide_database_connection(self) -&gt; DatabaseConnection:
+        return DatabaseConnection(
+          connection_string=self.provide_app_config().connection_string
+        )</code></pre>
+<p class="wp-block-paragraph">Key points:</p>
+<ul class="wp-block-list">
+<li><code>MyServiceConfig</code> must inherit from <code>ServiceConfig</code></li>
+<li>Make all services specified in the service config injectable with the <code>@injectable</code> decorator.</li>
+<li>all methods decorated with <code>provider</code> provide injecatble types</li>
+<li>We can decorate Services within the config; e.g. by declaring that the database-connection is a singleton</li>
+<li>FastInject automatically resolves the dependency graph</li>
+</ul>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Duplicate types, other options and demos</h2>
+<p class="wp-block-paragraph">The list below contains some additional features that FastInject offers. You can check out the <a href="https://github.com/mike-huls/fastinject/?tab=readme-ov-file#How-to">full list with demos here</a>.</p>
+<ul class="wp-block-list">
+<li>Using <strong>Singletons</strong></li>
+<li>Registering <strong>multiple services of the same type</strong></li>
+<li>Using the registry to <strong><a href="https://github.com/mike-huls/fastinject/blob/master/demo/demo5_add_and_get_services_from_registry.py">add services at runtime</a></strong></li>
+<li>Using the registry to <strong><a href="https://github.com/mike-huls/fastinject/blob/master/demo/demo6_add_and_get_service_config_imperatively.py">add service config at runtime</a></strong></li>
+<li>Using <strong><a href="https://github.com/mike-huls/fastinject/blob/master/demo/demo7_multiple_registries.py">multiple registries</a></strong></li>
+<li><strong><a href="https://github.com/mike-huls/fastinject/blob/master/demo/demo9_eagerly_validate.py">Validate all registered services</a></strong>. This is especially convenient for bootstrapping your application</li>
+</ul>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/applying-python-multiprocessing-in-2-lines-of-code-3ced521bac8f"><strong>Applying Python multiprocessing in 2 lines of code</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">To make full use of the benefits of Dependency Injection, it’s important to manage your dependencies. Controlling when and how instances of your services are created and injected is essential for an uncomplicated project that is more flexible to extend, easier to maintain and simpler to test.</p>
+<p class="wp-block-paragraph">With FastInject I hope to have demonstrated one beginner-friendly, straight-forward way to to automatically instantiate and inject instances of your services. By dynamically resolving dependencies we avoid avoiding circular imports, simplifying the development process. Additionally, lazy initialization ensures that services are only created when needed, enhancing performance and resource efficiency.</p>
+<p class="wp-block-paragraph">I hope this article was as clear as I intended it to be but if this is not the case please let me know what I can do to clarify further. In the meantime, check out my <strong><a href="https://mikehuls.com">other articles</a></strong> on all kinds of programming-related topics.</p>
+<p class="wp-block-paragraph">Happy coding!</p>
+<p class="wp-block-paragraph">— Mike</p>
+<p class="wp-block-paragraph">P.s: like what I’m doing? <a href="http://mikehuls.medium.com">Follow me</a>!</p>    
+</body>
+</html>

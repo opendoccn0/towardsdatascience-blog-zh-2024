@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Advanced Query Transformations to Improve RAG</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Advanced Query Transformations to Improve RAG</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/advanced-query-transformations-to-improve-rag-11adca9b19d1">https://towardsdatascience.com/advanced-query-transformations-to-improve-rag-11adca9b19d1</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="909494" data-has-transparency="false" style="--dominant-color: #909494;" decoding="async" width="1792" height="1024" src="../Images/a752c107b60085e64e1cbdff0b7c82f5.png" alt="Image by author. AI Generated." class="wp-image-123678 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/0w3tdm3HuG3tbGOxX.jpg 1792w, https://towardsdatascience.com/wp-content/uploads/2024/01/0w3tdm3HuG3tbGOxX-300x171.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/0w3tdm3HuG3tbGOxX-1024x585.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/0w3tdm3HuG3tbGOxX-768x439.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/0w3tdm3HuG3tbGOxX-1536x878.jpg 1536w" sizes="(max-width: 1792px) 100vw, 1792px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/0w3tdm3HuG3tbGOxX.jpg"/><figcaption class="wp-element-caption">Image by author. AI Generated.</figcaption></figure>
+<p class="wp-block-paragraph">Retrieval augmented generation has become one of the most discussed topics in generative AI literature. With the daily influx of blog articles and scientific papers, it can be challenging to stay updated. However, the popularity of RAG is well-deserved, as no other solution has proven as efficient for mitigating hallucinations in large language models.</p>
+<p class="wp-block-paragraph">RAG enhances a language model’s general knowledge with reliable external sources like Wikipedia pages, private PDFs, etc. That’s why the most important step for RAG is to ensure that our retrieval finds the right documents to feed into the model.</p>
+<p class="wp-block-paragraph">We need RAG so much because we currently face limitations in fitting full documents into the context window. Reasons include restricted token length for model inputs, the proportional increase in computational cost, and issues like "lost in the middle" which refers to a phenomenon where models struggle to use information found in the middle of a long input context [2].</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efeef3" data-has-transparency="true" style="--dominant-color: #efeef3;" decoding="async" width="1386" height="994" class="wp-image-503430 has-transparency" src="../Images/dd63b1d3f17881d6ca39510ee4dec772.png" alt="Relationship between model performance and the position of the relevant information in the context window.[2]" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1EQ_JERWU7eiVyLLoScAKeg.png 1386w, https://towardsdatascience.com/wp-content/uploads/2024/01/1EQ_JERWU7eiVyLLoScAKeg-300x215.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1EQ_JERWU7eiVyLLoScAKeg-1024x734.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1EQ_JERWU7eiVyLLoScAKeg-768x551.png 768w" sizes="(max-width: 1386px) 100vw, 1386px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1EQ_JERWU7eiVyLLoScAKeg.png"/><figcaption class="wp-element-caption">Relationship between model performance and the position of the relevant information in the context window.[2]</figcaption></figure>
+<p class="wp-block-paragraph">If the retrieved documents are too long or irrelevant, as the saying goes, garbage in, garbage out.</p>
+<p class="wp-block-paragraph">There are many techniques for enhancing RAG, creating the additional challenge of knowing when to apply each. In this article, we will analyze query transformations and how to use a router to select the appropriate transformation based on the input prompt.</p>
+<p class="wp-block-paragraph">The idea behind query transformations is that the retriever may not consider a user’s initial prompt particularly similar to the relevant documents in the database. In these cases, we can modify the query to increase its relevance to our sources before retrieving and feeding them to the language model.</p>
+<p class="wp-block-paragraph">We will start with a simple RAG application by loading three Wikipedia pages about Nicolas Cage, The Best of Times (the television pilot in which Nicolas Cage made his acting debut), and Leonardo DiCaprio.</p>
+<p class="wp-block-paragraph">We will then split the documents into chunks of 256 characters with no overlap. These chunks will be embedded and indexed in a Vector Store, which stores everything in memory by default, but if you want persistent options, dozens of options are available.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">WikipediaReader = download_loader("WikipediaReader")
+
+loader = WikipediaReader()
+pages = ['Nicolas_Cage', 'The_Best_of_Times_(1981_film)', 'Leonardo DiCaprio']
+documents = loader.load_data(pages=pages, auto_suggest=False, redirect = False)
+
+llm = OpenAI(temperature=0, model="gpt-3.5-turbo")
+gpt3 = OpenAI(temperature=0, model="text-davinci-003")
+
+embed_model = OpenAIEmbedding(model= OpenAIEmbeddingModelType.TEXT_EMBED_ADA_002)
+service_context_gpt3 = ServiceContext.from_defaults(llm=gpt3, chunk_size = 256, chunk_overlap=0, embed_model=embed_model)
+
+index = VectorStoreIndex.from_documents(documents, service_context=service_context_gpt3)
+retriever = index.as_retriever(similarity_top_k=3)</code></pre>
+<p class="wp-block-paragraph">Now, we have to make sure that the model answers only based on the context and does not rely on its training data, even if it may have previously learned the answer.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># The response from original prompt
+from llama_index.prompts import PromptTemplate
+
+template = (
+"We have provided context information below. n"
+    "---------------------n"
+    "{context_str}"
+    "n---------------------n"
+    "Given this information, please answer the question: {query_str}n"
+    "Don't give an answer unless it is supported by the context above.n"
+)
+
+qa_template = PromptTemplate(template)</code></pre>
+<p class="wp-block-paragraph">We will test the RAG application we just created using two more complex queries. Let’s take a look at the first one.</p>
+<p class="wp-block-paragraph"><strong>Query 1 – "Who directed the pilot that marked the acting debut of Nicolas Cage?"</strong></p>
+<p class="wp-block-paragraph">The first challenging query requires linking multiple pieces of information: Nicolas Cage’s acting debut and the director of that specific film. The prompt mentions only Nicolas Cage, while the director’s name is not included anywhere.</p>
+<p class="wp-block-paragraph">Since the model doesn’t know the name of the television pilot that marked Cage’s debut, called "The Best of Times", it cannot retrieve the relevant details from the documents we indexed.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">question = "Who directed the pilot that marked the acting debut of Nicolas Cage?"
+
+contexts = retriever.retrieve(question)
+context_list = [n.get_content() for n in contexts]
+
+prompt = qa_template.format(context_str="nn".join(context_list), query_str=question)
+response = llm.complete(prompt)
+
+print(str(response))</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f1f1" data-has-transparency="true" style="--dominant-color: #f1f1f1;" loading="lazy" decoding="async" width="1480" height="172" class="wp-image-503431 has-transparency" src="../Images/2a4e77c31e7560440a22967deb5b51cf.png" alt="Simple RAG output for the first query. Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1pZBMEZgifPkbYdF7F5YCCQ.png 1480w, https://towardsdatascience.com/wp-content/uploads/2024/01/1pZBMEZgifPkbYdF7F5YCCQ-300x35.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1pZBMEZgifPkbYdF7F5YCCQ-1024x119.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1pZBMEZgifPkbYdF7F5YCCQ-768x89.png 768w" sizes="auto, (max-width: 1480px) 100vw, 1480px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1pZBMEZgifPkbYdF7F5YCCQ.png"/><figcaption class="wp-element-caption">Simple RAG output for the first query. Image by author</figcaption></figure>
+<p class="wp-block-paragraph"><strong>Query 2 – "Compare the education received by Nicolas Cage and Leonardo DiCaprio."</strong></p>
+<p class="wp-block-paragraph">For the second query, the retriever selects relevant chunks of text only about Leonardo DiCaprio’s education. The chunks about Nicolas Cage are irrelevant, so we cannot get an accurate comparison.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">question = "Compare the education received by Nicolas Cage and Leonardo DiCaprio."
+
+contexts = retriever.retrieve(question)
+
+context_list = [n.get_content() for n in contexts]
+
+prompt = qa_template.format(context_str="nn".join(context_list), query_str=question)
+
+response = llm.complete(prompt)
+print(str(response))</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="ececec" data-has-transparency="true" style="--dominant-color: #ececec;" loading="lazy" decoding="async" width="1504" height="500" class="wp-image-503432 has-transparency" src="../Images/d113fcfcc4b466f914670563a733eaac.png" alt="Simple RAG output for the second query. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/10l0YICNvGEaTpZ89z1na7w.png 1504w, https://towardsdatascience.com/wp-content/uploads/2024/01/10l0YICNvGEaTpZ89z1na7w-300x100.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/10l0YICNvGEaTpZ89z1na7w-1024x340.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/10l0YICNvGEaTpZ89z1na7w-768x255.png 768w" sizes="auto, (max-width: 1504px) 100vw, 1504px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/10l0YICNvGEaTpZ89z1na7w.png"/><figcaption class="wp-element-caption">Simple RAG output for the second query. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">Let’s analyze some query transformation techniques and see which works best in each case.</p>
+<h2 class="wp-block-heading">HyDE</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f6f6" data-has-transparency="true" style="--dominant-color: #f6f6f6;" loading="lazy" decoding="async" width="1352" height="504" class="wp-image-503433 has-transparency" src="../Images/94a16cca448272004482420ee2546510.png" alt="HyDE. Image by the author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1dS6SZzjcQU83er977WAW0g.png 1352w, https://towardsdatascience.com/wp-content/uploads/2024/01/1dS6SZzjcQU83er977WAW0g-300x112.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1dS6SZzjcQU83er977WAW0g-1024x382.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1dS6SZzjcQU83er977WAW0g-768x286.png 768w" sizes="auto, (max-width: 1352px) 100vw, 1352px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1dS6SZzjcQU83er977WAW0g.png"/><figcaption class="wp-element-caption">HyDE. Image by the author.</figcaption></figure>
+<p class="wp-block-paragraph">Hypothetical Document Embeddings (HyDE) is a technique for generating document embeddings to retrieve relevant documents without needing actual training data. First, an LLM creates a hypothetical answer in response to a query. While reflecting patterns of relevance to the query, this answer includes information that might not be factually accurate.</p>
+<p class="wp-block-paragraph">Next, both the query and the generated answer are transformed into embeddings. The system then identifies and retrieves actual documents from a predefined database that are closest to these embeddings in the vector space.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e8e8e4" data-has-transparency="true" style="--dominant-color: #e8e8e4;" loading="lazy" decoding="async" width="2692" height="792" class="wp-image-503434 has-transparency" src="../Images/a608957d3805c012c3139ccb7f15e491.png" alt="Illustration of the HyDE model [3]" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1dZnaxSGEvZlNJtiLQ5nDNg.png 2692w, https://towardsdatascience.com/wp-content/uploads/2024/01/1dZnaxSGEvZlNJtiLQ5nDNg-300x88.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1dZnaxSGEvZlNJtiLQ5nDNg-1024x301.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1dZnaxSGEvZlNJtiLQ5nDNg-768x226.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/01/1dZnaxSGEvZlNJtiLQ5nDNg-1536x452.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/01/1dZnaxSGEvZlNJtiLQ5nDNg-2048x603.png 2048w" sizes="auto, (max-width: 2692px) 100vw, 2692px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1dZnaxSGEvZlNJtiLQ5nDNg.png"/><figcaption class="wp-element-caption">Illustration of the HyDE model [3]</figcaption></figure>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from llama_index.indices.query.query_transform import HyDEQueryTransform
+from llama_index.query_engine.transform_query_engine import (
+    TransformQueryEngine,
+)
+
+index = VectorStoreIndex.from_documents(documents, service_context=service_context_gpt3)
+query_engine = index.as_query_engine(similarity_top_k=3)
+
+hyde = HyDEQueryTransform(include_original=True)
+hyde_query_engine = TransformQueryEngine(query_engine, hyde)</code></pre>
+<p class="wp-block-paragraph"><strong>Query 1</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">response = hyde_query_engine.query("Who directed the pilot that marked the acting debut of Nicolas Cage?")
+print(response)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f2" data-has-transparency="false" style="--dominant-color: #f2f2f2;" loading="lazy" decoding="async" width="1506" height="168" class="wp-image-503435 not-transparent" src="../Images/78fbda403f9997d8805688fae893f5d1.png" alt="HyDE RAG output for the first query. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/15g_m6v7ueATMOLsVIG9NQQ.png 1506w, https://towardsdatascience.com/wp-content/uploads/2024/01/15g_m6v7ueATMOLsVIG9NQQ-300x33.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/15g_m6v7ueATMOLsVIG9NQQ-1024x114.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/15g_m6v7ueATMOLsVIG9NQQ-768x86.png 768w" sizes="auto, (max-width: 1506px) 100vw, 1506px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/15g_m6v7ueATMOLsVIG9NQQ.png"/><figcaption class="wp-element-caption">HyDE RAG output for the first query. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">We have made some partial progress – the model’s answer is still incorrect, but it has moved closer to the right response. Specifically, it was now able to identify the name of the television pilot ("Best of Times"). Let’s see what the hallucinated answer looks like.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">query_bundle = hyde("Who directed the pilot that marked the acting debut of Nicolas Cage?")
+hyde_doc = query_bundle.embedding_strs[0]
+hyde_doc</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="333333" data-has-transparency="false" style="--dominant-color: #333333;" loading="lazy" decoding="async" width="1306" height="211" class="wp-image-503436 not-transparent" src="../Images/ff9280d401fd33b412d13508b4ebb6c3.png" alt="HyDE output for the first query. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/13oTouqMYtXILfMnRnp2k_Q.png 1306w, https://towardsdatascience.com/wp-content/uploads/2024/01/13oTouqMYtXILfMnRnp2k_Q-300x48.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/13oTouqMYtXILfMnRnp2k_Q-1024x165.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/13oTouqMYtXILfMnRnp2k_Q-768x124.png 768w" sizes="auto, (max-width: 1306px) 100vw, 1306px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/13oTouqMYtXILfMnRnp2k_Q.png"/><figcaption class="wp-element-caption">HyDE output for the first query. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">While it is not true that Francis Coppola directed "The Best of Times", at least the hallucination included the movie’s name.</p>
+<p class="wp-block-paragraph"><strong>Query 2</strong></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">response = hyde_query_engine.query("Compare the education received by Nicolas Cage and Leonardo DiCaprio.")
+print(response)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="ebebeb" data-has-transparency="true" style="--dominant-color: #ebebeb;" loading="lazy" decoding="async" width="1494" height="510" class="wp-image-503437 has-transparency" src="../Images/369f462ffa53426f53dd267d7deb09f4.png" alt="HyDE RAG output for the second query. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1SXqCYqIV9zbuw6VnVy4v3g.png 1494w, https://towardsdatascience.com/wp-content/uploads/2024/01/1SXqCYqIV9zbuw6VnVy4v3g-300x102.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1SXqCYqIV9zbuw6VnVy4v3g-1024x350.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1SXqCYqIV9zbuw6VnVy4v3g-768x262.png 768w" sizes="auto, (max-width: 1494px) 100vw, 1494px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1SXqCYqIV9zbuw6VnVy4v3g.png"/><figcaption class="wp-element-caption">HyDE RAG output for the second query. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">The answer is correct because the hallucinated answer improved the output significantly. The LLM already had information about the actors’ education in the training data.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="353535" data-has-transparency="false" style="--dominant-color: #353535;" loading="lazy" decoding="async" width="1320" height="650" class="wp-image-503438 not-transparent" src="../Images/f6743b8f72d2523396401f6009c120bb.png" alt="HyDE output for the second query. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1GjvarL1brFGH2NIifJWldA.png 1320w, https://towardsdatascience.com/wp-content/uploads/2024/01/1GjvarL1brFGH2NIifJWldA-300x148.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1GjvarL1brFGH2NIifJWldA-1024x504.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1GjvarL1brFGH2NIifJWldA-768x378.png 768w" sizes="auto, (max-width: 1320px) 100vw, 1320px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1GjvarL1brFGH2NIifJWldA.png"/><figcaption class="wp-element-caption">HyDE output for the second query. Image by author.</figcaption></figure>
+<h2 class="wp-block-heading">Sub Questions</h2>
+<p class="wp-block-paragraph">The Sub Questions technique uses a divide-and-conquer approach to handle complex questions. It first analyzes the questions and breaks them down into simpler sub-questions. Each sub-question targets different relevant documents that can provide part of the answer.</p>
+<p class="wp-block-paragraph">The engine then gathers the intermediate responses and synthesizes all the partial results into a final response.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># setup base query engine as tool
+query_engine_tools = [
+    QueryEngineTool(
+        query_engine=vector_query_engine,
+        metadata=ToolMetadata(
+            name="Sub-question query engine",
+            description="Questions about actors",
+        ),
+    ),
+]
+
+query_engine = SubQuestionQueryEngine.from_defaults(
+    query_engine_tools=query_engine_tools,
+    service_context=service_context,
+    use_async= False
+)</code></pre>
+<p class="wp-block-paragraph"><strong>Query 1</strong></p>
+<figure class="wp-block-image size-large"><img data-dominant-color="eeeeee" data-has-transparency="false" style="--dominant-color: #eeeeee;" loading="lazy" decoding="async" width="1482" height="170" class="wp-image-503439 not-transparent" src="../Images/d275d355ec525c13dbd0bb979b1095b6.png" alt="Sub Questions RAG output for the first query. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1AtE1cHKjDPFw_Z_Ux-XdMw.png 1482w, https://towardsdatascience.com/wp-content/uploads/2024/01/1AtE1cHKjDPFw_Z_Ux-XdMw-300x34.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1AtE1cHKjDPFw_Z_Ux-XdMw-1024x117.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1AtE1cHKjDPFw_Z_Ux-XdMw-768x88.png 768w" sizes="auto, (max-width: 1482px) 100vw, 1482px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1AtE1cHKjDPFw_Z_Ux-XdMw.png"/><figcaption class="wp-element-caption">Sub Questions RAG output for the first query. Image by author.</figcaption></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="262626" data-has-transparency="false" style="--dominant-color: #262626;" loading="lazy" decoding="async" width="1261" height="126" class="wp-image-503440 not-transparent" src="../Images/6ea357091917a4cc0ab90f5f9dce32f6.png" alt="Generated Sub Questions for the first query. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1TY6mSNzUFEn52X7_EOFbXg.png 1261w, https://towardsdatascience.com/wp-content/uploads/2024/01/1TY6mSNzUFEn52X7_EOFbXg-300x30.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1TY6mSNzUFEn52X7_EOFbXg-1024x102.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1TY6mSNzUFEn52X7_EOFbXg-768x77.png 768w" sizes="auto, (max-width: 1261px) 100vw, 1261px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1TY6mSNzUFEn52X7_EOFbXg.png"/><figcaption class="wp-element-caption">Generated Sub Questions for the first query. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">There are no ways to break down this question into simpler sub-questions that would make it easier to answer. The model tried to generate one sub-question but didn’t provide any additional context beyond the original query, wasting computation on ineffective transformations.</p>
+<p class="wp-block-paragraph"><strong>Query 2</strong></p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ececec" data-has-transparency="false" style="--dominant-color: #ececec;" loading="lazy" decoding="async" width="1504" height="316" class="wp-image-503441 not-transparent" src="../Images/23e3296d9c2f5b73b10da1025e6fc841.png" alt="Sub Questions RAG output for the second query. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1WHYG2Z6nzfgLlwec2R6JCQ.png 1504w, https://towardsdatascience.com/wp-content/uploads/2024/01/1WHYG2Z6nzfgLlwec2R6JCQ-300x63.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1WHYG2Z6nzfgLlwec2R6JCQ-1024x215.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1WHYG2Z6nzfgLlwec2R6JCQ-768x161.png 768w" sizes="auto, (max-width: 1504px) 100vw, 1504px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1WHYG2Z6nzfgLlwec2R6JCQ.png"/><figcaption class="wp-element-caption">Sub Questions RAG output for the second query. Image by author.</figcaption></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="252525" data-has-transparency="false" style="--dominant-color: #252525;" loading="lazy" decoding="async" width="1302" height="206" class="wp-image-503442 not-transparent" src="../Images/9bee73640abc46beeafac3de835b87dc.png" alt="Generated Sub Questions for the second query. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1XQew-KOEOVmC-A8TMavVag.png 1302w, https://towardsdatascience.com/wp-content/uploads/2024/01/1XQew-KOEOVmC-A8TMavVag-300x47.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1XQew-KOEOVmC-A8TMavVag-1024x162.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1XQew-KOEOVmC-A8TMavVag-768x122.png 768w" sizes="auto, (max-width: 1302px) 100vw, 1302px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1XQew-KOEOVmC-A8TMavVag.png"/><figcaption class="wp-element-caption">Generated Sub Questions for the second query. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">This time, generating sub-questions was extremely useful because we needed to compare two distinct pieces of information – the educational backgrounds of two different people. Each sub-question can be answered independently using the retrieved context.</p>
+<h2 class="wp-block-heading">Multi-Step Query Transformation</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="e7e9e7" data-has-transparency="true" style="--dominant-color: #e7e9e7;" loading="lazy" decoding="async" width="1106" height="1094" class="wp-image-503443 has-transparency" src="../Images/05b69342e90726597cfa08725f4908cd.png" alt="Self-ask + Search Engine [1]" srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1Nen6WVH8sfr-Oudxk_wwRw.png 1106w, https://towardsdatascience.com/wp-content/uploads/2024/01/1Nen6WVH8sfr-Oudxk_wwRw-300x297.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1Nen6WVH8sfr-Oudxk_wwRw-1024x1013.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1Nen6WVH8sfr-Oudxk_wwRw-768x760.png 768w" sizes="auto, (max-width: 1106px) 100vw, 1106px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1Nen6WVH8sfr-Oudxk_wwRw.png"/><figcaption class="wp-element-caption">Self-ask + Search Engine [1]</figcaption></figure>
+<p class="wp-block-paragraph">The multi-step query transformation approach is based on the self-ask method, where the language model asks and answers follow-up questions to itself before answering the original question. This helps the model combine facts and insights it learned separately during pretraining.</p>
+<p class="wp-block-paragraph">The original paper showed that LLMs often fail to compose two facts together, even if they know each one independently. For example, a model may know Fact A and Fact B but fail to deduce the implication of A and B together.</p>
+<p class="wp-block-paragraph">The self-ask method aims to overcome this limitation. At test time, we simply provide the prompt and question to the model. Then, it automatically generates any necessary follow-up questions to connect facts, compose reasoning steps, and decide when to stop [1].</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">query_engine = MultiStepQueryEngine(
+    query_engine=query_engine,
+    query_transform=step_decompose_transform_gpt3,
+    index_summary=index_summary
+)</code></pre>
+<p class="wp-block-paragraph"><strong>Query 1</strong></p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Don Mischer directed the pilot that marked the acting debut of Nicolas Cage.</p></blockquote>
+<p class="wp-block-paragraph">This is the first time we have had a correct answer to this query! Let’s see the intermediate questions.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="3a3b2c" data-has-transparency="true" style="--dominant-color: #3a3b2c;" loading="lazy" decoding="async" width="1130" height="118" class="wp-image-503444 has-transparency" src="../Images/cdfa4ca43ac7750f250cda1ea375302b.png" alt="MultiStepQueryEngine output for the first query. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/16xvRn0CjRJQJpwh4XuEy4Q.png 1130w, https://towardsdatascience.com/wp-content/uploads/2024/01/16xvRn0CjRJQJpwh4XuEy4Q-300x31.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/16xvRn0CjRJQJpwh4XuEy4Q-1024x107.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/16xvRn0CjRJQJpwh4XuEy4Q-768x80.png 768w" sizes="auto, (max-width: 1130px) 100vw, 1130px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/16xvRn0CjRJQJpwh4XuEy4Q.png"/><figcaption class="wp-element-caption">MultiStepQueryEngine output for the first query. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">The output of the first sub-question was the following:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>The Best of Times pilot that marked the acting debut of Nicolas Cage was not directed by anyone in the Coppola family. It was directed by Rod Amateau.</p></blockquote>
+<p class="wp-block-paragraph">Having identified the pilot name, the second sub-question now asks specifically about the director:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Who directed the Best of Times pilot that marked the acting debut of Nicolas Cage?</p></blockquote>
+<p class="wp-block-paragraph">This multi-step approach helped the model build on the additional context from the prior question and led us to the correct answer.</p>
+<p class="wp-block-paragraph"><strong>Query 2</strong></p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Nicolas Cage received education in the field of theater, film, and television at UCLA School of Theater, Film and Television. On the other hand, Leonardo DiCaprio attended the Los Angeles Center for Enriched Studies, Seeds Elementary School, and John Marshall High School. However, DiCaprio dropped out of high school and later earned a general equivalency diploma.</p></blockquote>
+<figure class="wp-block-image size-large"><img data-dominant-color="3a3a2a" data-has-transparency="true" style="--dominant-color: #3a3a2a;" loading="lazy" decoding="async" width="1076" height="177" class="wp-image-503445 has-transparency" src="../Images/b47c3a8ae671e43704737dd5a753d6a2.png" alt="MultiStepQueryEngine output for the second query. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1bY6EvGD7cqvN8BMz3APmsA.png 1076w, https://towardsdatascience.com/wp-content/uploads/2024/01/1bY6EvGD7cqvN8BMz3APmsA-300x49.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1bY6EvGD7cqvN8BMz3APmsA-1024x168.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1bY6EvGD7cqvN8BMz3APmsA-768x126.png 768w" sizes="auto, (max-width: 1076px) 100vw, 1076px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1bY6EvGD7cqvN8BMz3APmsA.png"/><figcaption class="wp-element-caption">MultiStepQueryEngine output for the second query. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">The multi-step approach was also useful in this case. Our opinion is that for the second query, the sub-question technique from before is a better fit because it can be parallelized. The questions are independent and don’t need to build on top of each other. But a multi-step approach can also be useful.</p>
+<h2 class="wp-block-heading">RouterQueryEngine</h2>
+<p class="wp-block-paragraph">Each query transformation proved useful for different cases. The sub-question decomposition works best for questions that can be broken into simpler sub-questions, like comparing Nicolas Cage and Leonardo DiCaprio’s education.</p>
+<p class="wp-block-paragraph">Multi-step transformation works best for queries that require exploring context iteratively, like linking multiple facets of information.</p>
+<p class="wp-block-paragraph">Simple queries might not need any transformations at all, and applying them would be a waste of resources.</p>
+<p class="wp-block-paragraph">To handle choosing between all these cases, we can use a <em>RouterQueryEngine</em> – we give an LLM a set of tools for query transformations and let it decide the best one to apply based on the input prompt.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-makefile">query_engine = RouterQueryEngine(
+    selector=PydanticSingleSelector.from_defaults(),
+    query_engine_tools=[
+        simple_tool,
+        multi_step_tool,
+        sub_question_tool,
+    ],
+)</code></pre>
+<p class="wp-block-paragraph">We created a router that allows selection between no transformation, sub-question decomposition, or multi-step transformations as needed for each unique query. Let’s examine how the router reasons about which approach to take.</p>
+<p class="wp-block-paragraph">First of all, we will choose a very simple question that needs no transformations.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ini">response_1 = query_engine.query("What is Nicolas Cage's profession?")</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="282828" data-has-transparency="false" style="--dominant-color: #282828;" loading="lazy" decoding="async" width="1291" height="110" class="wp-image-503446 not-transparent" src="../Images/7e041a891fbe8b5c00dce7f6007bb72b.png" alt="RouterQueryEngine output choosing simple_tool. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1qyx6eSFN6aLLmv8z46cmdA.png 1291w, https://towardsdatascience.com/wp-content/uploads/2024/01/1qyx6eSFN6aLLmv8z46cmdA-300x26.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1qyx6eSFN6aLLmv8z46cmdA-1024x87.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1qyx6eSFN6aLLmv8z46cmdA-768x65.png 768w" sizes="auto, (max-width: 1291px) 100vw, 1291px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1qyx6eSFN6aLLmv8z46cmdA.png"/><figcaption class="wp-element-caption">RouterQueryEngine output choosing simple_tool. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">The router made the right choice by assessing that the query is relatively simple. No query transformations are needed to decompose or expand this question since it asks directly about a single fact regarding Nicolas Cage’s occupation.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ini">response_2 = query_engine.query("Compare the education received by Nicolas Cage and Leonardo DiCaprio.")</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="2a2a2a" data-has-transparency="false" style="--dominant-color: #2a2a2a;" loading="lazy" decoding="async" width="1303" height="358" class="wp-image-503447 not-transparent" src="../Images/bf7b31cb066f0eba4db790854357e5e3.png" alt="RouterQueryEngine output choosing sub_question_tool. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1ViMKHBXW_fcU_LLzdaCLgA.png 1303w, https://towardsdatascience.com/wp-content/uploads/2024/01/1ViMKHBXW_fcU_LLzdaCLgA-300x82.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1ViMKHBXW_fcU_LLzdaCLgA-1024x281.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1ViMKHBXW_fcU_LLzdaCLgA-768x211.png 768w" sizes="auto, (max-width: 1303px) 100vw, 1303px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1ViMKHBXW_fcU_LLzdaCLgA.png"/><figcaption class="wp-element-caption">RouterQueryEngine output choosing sub_question_tool. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">To answer a comparative question, the router accurately broke it down into simpler sub-questions about each individual.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ini">response_3 = query_engine.query("Who directed the pilot that marked the acting debut of Nicolas Cage?")</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="313127" data-has-transparency="true" style="--dominant-color: #313127;" loading="lazy" decoding="async" width="1290" height="277" class="wp-image-503448 has-transparency" src="../Images/58718199e52d06980c0eb04db457a25d.png" alt="RouterQueryEngine output choosing multi_step_tool. Image by author." srcset="https://towardsdatascience.com/wp-content/uploads/2024/01/1cCM4xZ5zMVBuCrWqpFeYkA.png 1290w, https://towardsdatascience.com/wp-content/uploads/2024/01/1cCM4xZ5zMVBuCrWqpFeYkA-300x64.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/01/1cCM4xZ5zMVBuCrWqpFeYkA-1024x220.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/01/1cCM4xZ5zMVBuCrWqpFeYkA-768x165.png 768w" sizes="auto, (max-width: 1290px) 100vw, 1290px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/01/1cCM4xZ5zMVBuCrWqpFeYkA.png"/><figcaption class="wp-element-caption">RouterQueryEngine output choosing multi_step_tool. Image by author.</figcaption></figure>
+<p class="wp-block-paragraph">For the third query, the router recognizes that answering correctly requires linking multiple pieces of contextual information – specifically, identifying the pilot episode that marked Cage’s acting debut and then determining who directed that particular pilot.</p>
+<h2 class="wp-block-heading"><strong>Conclusion</strong></h2>
+<p class="wp-block-paragraph">As we have explored, enhancing RAG through advanced query transformations can significantly improve model performance.</p>
+<p class="wp-block-paragraph">While query transformation is just one of many techniques for improving retrieval, it demonstrates the potential and need for customized analysis that merges retrieval with the reasoning capabilities inherent to LLMs.</p>
+<p class="wp-block-paragraph">. . .</p>
+<p class="wp-block-paragraph"><em>If you enjoyed this article, join <strong><a href="https://textgeneration.substack.com/">Text Generation</a></strong> – our newsletter has two weekly posts with the latest insights on Generative AI and Large Language Models.</em></p>
+<p class="wp-block-paragraph">_You can find the full code for this project on<a href="https://github.com/partycia/query_transformations"> GitHub</a>._</p>
+<p class="wp-block-paragraph"><em>You can also find me on <a href="https://www.linkedin.com/in/ibrezeanu/">LinkedIn</a>.</em></p>
+<p class="wp-block-paragraph">. . .</p>
+<p class="wp-block-paragraph"><strong>References</strong></p>
+<ol class="wp-block-list">
+<li><a href="https://arxiv.org/abs/2210.03350">Measuring and Narrowing the Compositionality Gap in Language Models</a></li>
+<li><a href="https://arxiv.org/abs/2307.03172">Lost in the Middle: How Language Models Use Long Contexts</a></li>
+<li><a href="https://arxiv.org/abs/2212.10496">Precise Zero-Shot Dense Retrieval without Relevance Labels</a></li>
+</ol>    
+</body>
+</html>

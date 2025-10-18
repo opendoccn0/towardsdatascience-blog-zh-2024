@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Data Model Design 101: Composite vs Surrogate Keys</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Data Model Design 101: Composite vs Surrogate Keys</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/data-model-design-101-composite-vs-surrogate-keys-032d8e1defe1">https://towardsdatascience.com/data-model-design-101-composite-vs-surrogate-keys-032d8e1defe1</a></blockquote>
+<p class="wp-block-paragraph">I’ve recently been writing a data model to represent a new part of our business. The data requires a lot of questions to be asked, as it’s quite difficult to understand intuitively.</p>
+<p class="wp-block-paragraph">The data model requires that I join similar, yet different, datasets from two different sources into one dataset. Any time you merge two datasets, it’s integral for you to think about the unique key that will then act as the primary key of this new dataset.</p>
+<p class="wp-block-paragraph">Unfortunately, you can’t assume that the primary key in each dataset will carry over into the resultant one. This is because these keys, if incrementing integers, will tend to be duplicated from dataset to dataset.</p>
+<p class="wp-block-paragraph">However, you can create a new key.</p>
+<p class="wp-block-paragraph">In this article, we will discuss two options for creating a unique key in a data model—a surrogate key or a composite key. What are the differences between these? When should you use one versus the other?</p>
+<h2 class="wp-block-heading">Surrogate vs Composite Key</h2>
+<p class="wp-block-paragraph"><strong>Composite keys are made up of more than one identifying field, together the fields that make it up are unique.</strong> They are created from real-world values and whose meaning can be understood when read</p>
+<p class="wp-block-paragraph"><strong>Surrogate keys are generated for the sole purpose of being a primary key and don’t contain any real-world meaning.</strong> They **** are typically hash values that make data retrieval fast and easy.</p>
+<h2 class="wp-block-heading">When to Use a Surrogate Key vs Composite Key</h2>
+<p class="wp-block-paragraph">Composite keys are ideal when you still want to maintain the value of your data. While composite keys are a unique combination of fields, you can generate a new field based on these values to make the unique lookup of records easier.</p>
+<p class="wp-block-paragraph">This is what I recommend when using a composite key in a data model. We will go over an easy way to use SQL or dbt to generate a composite key within any of your data models.</p>
+<p class="wp-block-paragraph">Surrogate keys are ideal when you don’t need to maintain the value of your data and want a fast and efficient way to retrieve your data. These are often used when datasets are unique across 3 or more fields, making a composite key difficult to use. They are also used in very large tables where a composite key may not be practical.</p>
+<h2 class="wp-block-heading">How to Generate a Composite Key</h2>
+<p class="wp-block-paragraph">Composite keys are quite easy to create using basic SQL. You simply need to concatenate two or more fields:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT
+  user_id || customer_signup_year AS _user_ck
+FROM users_2023_unioned_users_2024</code></pre>
+<p class="wp-block-paragraph">Before doing this, make sure you check for NULL values. If there’s a possibility that either of these fields is NULL, you will need to figure out how to deal with that so that these NULL values do not persist in your composite key.</p>
+<p class="wp-block-paragraph">If using a data transformation tool like dbt, I highly recommend turning this simple function into a macro that you can reuse across multiple different data models.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">{% macro generate_composite_key(column_name_1, column_name_2) -%} 
+
+  {{ column_name_1 }} || {{ column_name_2 }}
+
+{%- endmacro %}</code></pre>
+<p class="wp-block-paragraph">Now you can simply reference this macro whenever generating a composite key!</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">SELECT 
+  {{ generate_composite_key('user_id', 'customer_signup_year' }} AS _user_ck
+FROM users_2023_unioned_users_2024</code></pre>
+<p class="wp-block-paragraph">This will come in handy especially if you add more complex logic to handle NULL values.</p>
+<h2 class="wp-block-heading">How to Generate a Surrogate Key</h2>
+<p class="wp-block-paragraph">To generate a surrogate key, you can build off the same logic that we used to generate a composite key. You simply add an MD5 function to the concatenated fields.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT
+  md5(user_id || customer_signup_year) AS _user_sk
+FROM users_2023_unioned_users_2024</code></pre>
+<p class="wp-block-paragraph">The MD5 function in SQL returns a 128-bit checksum for a string which can be used as a hashed key.</p>
+<p class="wp-block-paragraph">One thing to note- make sure the datatypes of the fields being used to generate these keys are the same across all locations where you generate them. If the data types are different, the key values will vary.</p>
+<p class="wp-block-paragraph">dbt has a particularly useful function for <a href="https://github.com/dbt-labs/dbt-utils?tab=readme-ov-file#generate_surrogate_key-source">generating surrogate keys</a> as part of the dbt_utils package. The best part is that it handles any NULL values for you, so you don’t need to build out this logic yourself.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT
+  {{ dbt_utils.generate_surrogate_key(['user_id', 'customer_signup_year']) }} AS _user_sk 
+FROM users_2023_unioned_users_2024</code></pre>
+<p class="wp-block-paragraph">With this function, if <code>user_id</code> or <code>customer_signup_year</code> is NULL, the function will handle it so that the values will be repeated across each use of the function.</p>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">Data modeling requires a lot of architectural choices, especially when it comes to keys. Choosing the right key will allow your data model to be more user-friendly, faster, and more efficient.</p>
+<p class="wp-block-paragraph">Be sure to keep these 3 things in mind when deciding between a composite and surrogate key:</p>
+<ul class="wp-block-list">
+<li>Is it helpful for the end user to see the values that make up the key?</li>
+<li>How large is the data model going to be?</li>
+<li>Do NULL values need to be handled?</li>
+</ul>
+<p class="wp-block-paragraph">Let these questions guide you on which architectural decision to make for your model. Happy data modeling!</p>
+<p class="wp-block-paragraph">For more easy-to-understand explanations of hard data concepts, <a href="https://learnanalyticsengineering.substack.com/">subscribe</a> to my free weekly newsletter.</p>    
+</body>
+</html>

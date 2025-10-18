@@ -1,0 +1,251 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Productionize LLM RAG App in Django – Part I: Celery</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Productionize LLM RAG App in Django – Part I: Celery</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/productionize-llm-rag-app-in-django-part-i-celery-26053b4acad6">https://towardsdatascience.com/productionize-llm-rag-app-in-django-part-i-celery-26053b4acad6</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="e3dbd2" data-has-transparency="true" style="--dominant-color: #e3dbd2;" decoding="async" width="1920" height="1080" src="../Images/56cc258515affb00cf4929db7b592c66.png" alt="Image credit: Outside Inc" class="wp-image-141597 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1JMVURxp9iej9hM06H5u0uw.png 1920w, https://towardsdatascience.com/wp-content/uploads/2024/04/1JMVURxp9iej9hM06H5u0uw-300x169.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1JMVURxp9iej9hM06H5u0uw-1024x576.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/1JMVURxp9iej9hM06H5u0uw-768x432.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/04/1JMVURxp9iej9hM06H5u0uw-1536x864.png 1536w" sizes="(max-width: 1920px) 100vw, 1920px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1JMVURxp9iej9hM06H5u0uw.png"/><figcaption class="wp-element-caption">Image credit: Outside Inc</figcaption></figure>
+<p class="wp-block-paragraph">It’s been a while since my last LLM post and I’m excited to share that my prototype has been successfully productionized as Outside’s first LLM-powered chatbot, Scout. If you are an Outside+ member, you can check it out over at <a href="https://scout.outsideonline.com/">https://scout.outsideonline.com/</a>.</p>
+<p class="wp-block-paragraph">This journey began as my weekend curiosity project back in March 2023. I had the idea to build a Q&amp;A chatbot using OpenAI’s LLMs and Outside’s content as a knowledge base. Later I shared my prototype at our internal product demo day and I was thrilled by the interest it managed to spark. Scout quickly became an official project. On November 28th 2023, we launched Scout to limited Outside+ members. Fast forward to today, April 12th, 2024, over 28.3k unique users have already utilized this Outdoor Companion AI tool.</p>
+<p class="wp-block-paragraph">I couldn’t be more grateful for this moonstruck experience and I’ve been planning to write a mini-series to share some behind-the-scenes insights into what it takes to bring LLM &amp; RAG powered apps to life. So far I’ve planned to cover the following three parts:</p>
+<ul class="wp-block-list">
+<li>🦦 Part 1: Automate Pinecone Daily Upsert with Celery and Slack monitoring</li>
+<li>🦦 Part 2: Building an LLM Websocket API in Django with Postman Testing</li>
+<li>🦦 Part 3: Monitoring LLM Apps with Datadog: synthetic tests, OpenAI, and Pinecone usage tracking</li>
+</ul>
+<p class="wp-block-paragraph">This post will dive into Part 1, setting up scheduled tasks with Celery Beat to automatically upsert embeddings into the Pinecone vector database. And we’ll set up slack updates for easy monitoring. Let’s get started!</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">The Promise of RAG: updated and relevant data</h2>
+<p class="wp-block-paragraph">LLMs typically have training data cut off date, the current gpt-4-turbo was cut off at 2023-Dec (to my writing day -2024-April). The promise of using RAG is that we can equip LLMs with more fresh and domain specific data to reduce hallucinations and improve user experience. Thus the question: <strong>how can we keep the knowledge base fresh and up to date?</strong> The answer is – using <strong>Celery</strong> and <strong>Celery Beat</strong> to schedule a periodical task (daily or weekly) to embed newly published content and send them to Pinecone.</p>
+<h2 class="wp-block-heading">Celery vs Celery Beat vs Celery Worker</h2>
+<p class="wp-block-paragraph">When my coworker first heard using celery, he was utterly confused: "If it’s 「celery」, why add 「beet」? Two vegetables?!!" If you read the <a href="https://docs.celeryq.dev/en/v5.3.6/getting-started/introduction.html">official definitions</a>, and you find yourself still confused about which is which, you are not alone. I have two analogies that might just help untangle this confusion once and for all.</p>
+<p class="wp-block-paragraph">The first analogy: imagine <strong>Celery</strong> as an <strong>orchestra</strong>, and <strong>Celery Beat</strong> as the <strong>conductor</strong>, who sets the pace and rhythm for the performance, hence the "Beat" is more of a music beat 🎵  and nothing to do with the vegetable beet.</p>
+<p class="wp-block-paragraph">The second one is my favorite: imagine <strong>Celery</strong> as a <strong>bee hive</strong>, <strong>Celery Worker</strong> as <strong>bee worker</strong> and <strong>Celery beat</strong> as <strong>one diligent bee</strong> tasked to keep track of the schedule. Now let’s bring the original definition back:</p>
+<ul class="wp-block-list">
+<li><strong>Celery</strong>: a task queue, which can be used to distribute tasks across threads or machines</li>
+<li><strong>Celery Beat</strong>: a scheduler, which can be used to schedule periodic tasks</li>
+<li><strong>Celery Worker</strong>: the worker which execute the tasks.</li>
+</ul>
+<figure class="wp-block-image size-large"><img data-dominant-color="3f4133" data-has-transparency="true" style="--dominant-color: #3f4133;" decoding="async" width="2296" height="1350" class="wp-image-514827 has-transparency" src="../Images/8f8c53933fdbd472fcf6245accf72e7d.png" alt="Image created by author using freepik.com (bees), flaticon, and Canva" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1RbGRNsVtAKucfyFq9JIpMQ.png 2296w, https://towardsdatascience.com/wp-content/uploads/2024/04/1RbGRNsVtAKucfyFq9JIpMQ-300x176.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1RbGRNsVtAKucfyFq9JIpMQ-1024x602.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/04/1RbGRNsVtAKucfyFq9JIpMQ-768x452.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/04/1RbGRNsVtAKucfyFq9JIpMQ-1536x903.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/04/1RbGRNsVtAKucfyFq9JIpMQ-2048x1204.png 2048w" sizes="(max-width: 2296px) 100vw, 2296px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1RbGRNsVtAKucfyFq9JIpMQ.png"/><figcaption class="wp-element-caption">Image created by author using freepik.com (bees), flaticon, and Canva</figcaption></figure>
+<p class="wp-block-paragraph">Now we get the intuitive understanding of what celery can help us with, let’s write code for a real-world example to make it more concrete.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Daily Pinecone Upsert Pipeline</h2>
+<p class="wp-block-paragraph">As a media company, we typically have new articles published every day. So we want to capture the newly published articles, create embeddings and store those embeddings to Pinecone.</p>
+<h3 class="wp-block-heading">Step 1: capture the new articles</h3>
+<p class="wp-block-paragraph">This one is relatively easy, we use <code>SQL</code> to select articles added to our <code>ContentItem</code> table in the past 25 hours.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-sql">SELECT
+    item_uuid AS id,
+    item_source,
+    item_title AS title,
+    body_content AS content,
+    item_url,
+    item_image_url,
+    item_created_at
+FROM content_items
+WHERE
+    item_created_at &gt;= CURRENT_TIMESTAMP - INTERVAL '25' HOUR
+    AND item_type = 'article'
+    AND sponsored = 0
+    AND syndicated = FALSE
+    AND item_uuid IS NOT NULL
+    AND item_title IS NOT NULL
+    AND LENGTH(body_content) &gt; 100
+ORDER BY item_created_at DESC</code></pre>
+<h3 class="wp-block-heading">Step 2: Fetch -&gt; Embed -&gt; Upsert to Pinecone</h3>
+<p class="wp-block-paragraph">This is the main script that defines the daily task to fetch new articles, embed them and upsert to Pinecone.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">class UpdatePinecone:
+    """
+    Daily Task to Fetch, Embed and Upsert Data to Pinecone
+    """
+
+    def __init__(self, content_type):
+        self.batch_limit = 100
+        self.texts = []
+        self.metadatas = []
+        self.upserted_items = set()
+        self.omitted_items = set()
+        self.content_type = content_type
+        self.text_splitter = self.initialize_text_splitter()
+
+    def initialize_text_splitter(self):
+        if self.content_type == 'articles':
+            return RecursiveCharacterTextSplitter(
+                chunk_size=400,
+                chunk_overlap=20,
+                length_function=self.tiktoken_len,
+                separators=["nn", "n", " ", ""]
+            )
+        elif self.content_type == 'videos':
+            return RecursiveCharacterTextSplitter(
+                chunk_size=600,
+                chunk_overlap=40,
+                length_function=self.tiktoken_len,
+                separators=["nn", "n", " ", ""]
+            )
+
+    def connect_pinecone(self):
+        # Get relevant settings
+        openai_api_key = settings.OPENAI_API_KEY
+        pinecone_api_key = settings.PINECONE_API_KEY
+        index_name = "scout"
+
+        # initialize Pinecone
+        pinecone.init(api_key=pinecone_api_key,
+                      environment="us-east-1-aws")
+        index = pinecone.Index(index_name)
+
+        embed = OpenAIEmbeddings(openai_api_key=openai_api_key, max_retries=2)
+
+        return index, embed
+
+    def tiktoken_len(self, text):
+        tokenizer = tiktoken.get_encoding('p50k_base')
+        tokens = tokenizer.encode(
+            text,
+            disallowed_special=()
+        )
+        return len(tokens)
+
+    def embed_upsert_batch(self, index, embed):
+        # Generate unique ids for each text chunk
+        ids = [str(uuid4()) for _ in range(len(self.texts))]
+        embeds = embed.embed_documents(self.texts)
+        try:
+            index.upsert(vectors=zip(ids, embeds, self.metadatas))
+            self.upserted_items.update(
+                metadata['item_url'] for metadata in self.metadatas)
+        except Exception as e:
+            logger.error(f"Error during upsert: {str(e)}")
+            self.omitted_items.update(
+                metadata['item_url'] for metadata in self.metadatas)
+
+    def upsert_pinecone(self):
+        # 0. Connect to Pinecone
+        index, embed = self.connect_pinecone()
+
+        # 1. Get Scout relevant item data from db based on content type
+        logger.info(f"FETCH {self.content_type.upper()} CONTENT ITEM DATA FOR SCOUT")
+
+        sql_file_path = os.path.join(
+            os.path.dirname(os.path.dirname(__file__)),
+            'discovery_service', 'sql', f'get_{self.content_type}_for_scout.sql')
+        with open(sql_file_path) as sql_file:
+            query = sql_file.read()
+
+        df_item = pd.read_sql(query, connection)
+        # convert df to dict
+        data = df_item.to_dict('records')
+
+        # 2. Embed and Upsert to Pinecone
+        for i, record in enumerate(data):
+            metadata = {
+                'item_uuid': str(record['id']),
+                'item_source': record['item_source'],
+                'item_title': record['title'],
+                'item_url': record['item_url'],
+                'item_image_url': record['item_image_url'],
+                'item_created_at': record['item_created_at']
+            }
+
+            record_texts = self.text_splitter.split_text(record['content'])
+            record_metadatas = [{
+                "chunk": j, "text": text, **metadata
+            } for j, text in enumerate(record_texts)]
+
+            self.texts.extend(record_texts)
+            self.metadatas.extend(record_metadatas)
+
+            # 5a. len(texts) is now at the batch limit, so we'll upsert it, empty the list, and repeat.
+            if len(self.texts) &gt;= self.batch_limit:
+                self.embed_upsert_batch(index, embed)
+                # Reset self.texts and self.metadatas
+                self.texts = []
+                self.metadatas = []
+
+        # 5b. If there are any remaining items in texts, we'll upsert those as well
+        if len(self.texts) &gt; 0:
+            self.embed_upsert_batch(index, embed)
+
+        # 6. Send Slack message with summary
+        slack.send_pinecone_upsert_report(self.content_type, self.upserted_items, self.omitted_items)</code></pre>
+<p class="wp-block-paragraph">Above is the starting script which includes the usual components for Pinecone upsert:</p>
+<ul class="wp-block-list">
+<li>I created two sets <code>upserted_items</code> and <code>omited_items</code> to help us track how many articles have been successuflly embeded and upserted and how many were failed.</li>
+<li><code>initialize_text_splitter</code> : this is a function worth pointing out. It’s based on Langchain’s recursive text splitter but it has different parameters based on the content type. The reason is due to the difference between articles and videos:</li>
+<li>for articles: the body_content itself has paragraph (<code>/n/n</code> separator) and sentence (<code>/n</code> separator), which result in meaningful chunks by using 400 tokens + 20 tokens overlap</li>
+<li>for videos: the text data is from transcripts, which have many line breaker and captions like "(tranquil music)". We need to use a larger chunk to create meaningful embeddings. (600 tokens + 40 tokens overlap). <strong>Another tip for embedding video transcripts</strong>: I found that using transcripts alone wasn’t yielding good results. My current hack is concatenate item_title, item_subtitle and transcripts together as video’s content. This produces much better Q&amp;A results.</li>
+<li><code>upsert_pinecone</code> : this is the most important function which does the heavy-lifting to fetch and upsert data.</li>
+<li>Get Scout relevant item data: this is to read the sql file we created in Step 1, which fetches articles published in the past 25 hours. </li>
+<li>Uptill <code>5b</code> , it’s adapted from <a href="None">James Briggs</a>‘s sample code for <code>pinecone-client==2.2.4</code> </li>
+<li>What might be helpful to you is the final step – Send slack message with summary, which will post message to our dedicated slack channel like below.</li>
+</ul>
+<figure class="wp-block-image size-large"><img data-dominant-color="24262a" data-has-transparency="true" style="--dominant-color: #24262a;" loading="lazy" decoding="async" width="980" height="720" class="wp-image-514828 has-transparency" src="../Images/532cb7e5a1e1f7ba4abd45fc9d60106e.png" alt="Slack summary for upsert Pinecone via Celery Beat" srcset="https://towardsdatascience.com/wp-content/uploads/2024/04/1vMV_Jsj0PUXC8q0regWSMQ.png 980w, https://towardsdatascience.com/wp-content/uploads/2024/04/1vMV_Jsj0PUXC8q0regWSMQ-300x220.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/04/1vMV_Jsj0PUXC8q0regWSMQ-768x564.png 768w" sizes="auto, (max-width: 980px) 100vw, 980px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/04/1vMV_Jsj0PUXC8q0regWSMQ.png"/><figcaption class="wp-element-caption">Slack summary for upsert Pinecone via Celery Beat</figcaption></figure>
+<h3 class="wp-block-heading">Step 3: Slack monitoring</h3>
+<p class="wp-block-paragraph">In order to send slack message about the task summary, you’ll need a separate python script like below:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import requests
+from django.conf import settings
+from slack import WebClient
+
+# Use your organization slack url
+webhook_url = 'https://hooks.slack.com/services/xxxxxx'
+
+def _send(channel, msg, icon=":partydeploy:"):
+    if settings.SEND_SLACK:
+        host = socket.gethostname()
+        slack_data = {"channel": channel, "username": "discovobot",
+                      "text": f"{settings.DEPLOYED_ENV} [{host}]n{msg}",
+                      "icon_emoji": icon}
+
+        requests.post(  # noqa: F841
+            webhook_url, data=json.dumps(slack_data),
+            headers={'Content-Type': 'application/json'}
+        )
+    else:
+        logger.debug(msg)
+
+def send_pinecone_upsert_report(content_type, upserted_items, omitted_items):
+    msg = f"🌐  Pinecone Daily Report:n{'-' * 25}n" 
+          f"📈  Upserted {len(upserted_items)} unique URLs.n" 
+          f"🚫  Omitted {len(omitted_items)} URLs."
+    _send("#discovery-data-report", msg)</code></pre>
+<p class="wp-block-paragraph">Notice that in <code>_send</code> function, it would check which <code>DEPLOYED_ENV</code> is, since you might have various environments like <code>prod</code> , <code>stage</code> and <code>dev</code> . You can use this to specify case like – only send slack summary when the pipeline is running in production env.</p>
+<h3 class="wp-block-heading">Step 4: Add task to tasks.py</h3>
+<p class="wp-block-paragraph">We store the long python script created in Step 2 as <code>update_pinecone_task.py</code> under <code>scripts</code> folder. So we just need to import the script and decorate the task with either <code>@shared_task</code> or <code>@app.task</code> .</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">@app.task(ignore_result=True)
+def upsert_content_to_pinecone(content_type: str):
+    from scripts.update_pinecone_task import UpdatePinecone
+    if 'prod' not in settings.ENV:
+        return
+    update = UpdatePinecone(content_type=content_type)
+    update.upsert_pinecone()</code></pre>
+<p class="wp-block-paragraph">Notice that we only want to run this in <code>prod</code> environment, because we don’t want to accidentally embed articles in our stage database into Pinecone database. If you have stage environment in your Pinecone instance, then you could also try to run the pipeline in stage environment.</p>
+<h3 class="wp-block-heading">Step 5: Add our task to Celery Beat Schedule</h3>
+<p class="wp-block-paragraph">This is the final step! In Django, we have <code>settings.py</code> , and we can add our task with desired running schedule to Celery Beat Schedule.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">CELERY_BEAT_SCHEDULE = {
+    "Upsert Articles to Pinecone": {
+            "task": "discovery_service.tasks.upsert_content_to_pinecone",
+            "args": [],
+            "kwargs": {"content_type": "articles"},
+            "schedule": crontab(hour=1, minute=0),  # daily at 1am (MTN)
+        },
+    "Upsert Videos to Pinecone": {
+        "task": "discovery_service.tasks.upsert_content_to_pinecone",
+        "args": [],
+        "kwargs": {"content_type": "videos"},
+        "schedule": crontab(hour=2, minute=0, day_of_week=6),  # Every Sunday at 2am (MTN)
+}</code></pre>
+<p class="wp-block-paragraph">Configuring Celery Beat Schedule In <code>settings.py</code>, we define the Celery Beat schedule using a dictionary format. Within this configuration, we specify the task to execute (<code>discovery_service.tasks.upsert_content_to_pinecone</code>), along with any required arguments or keyword arguments. The schedule itself is set using <code>crontab(hour=1, minute=0)</code> to ensure the article update task runs daily at 1 am in UTC time. For videos, because we don’t have new videos published every day, so we run this at weekly schedule instead of daily.</p>
+<p class="wp-block-paragraph">To customize crontab schedule, you can find more details <a href="https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html#crontab-schedules">here</a>.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Summary</h2>
+<p class="wp-block-paragraph">Let’s recap the workflow involved in setting up the Celery Beat task. Key files include <code>update_pinecone_task.py</code> and <code>tasks.py</code>. The former contains the logic for fetching, embedding, and upserting data into Pinecone, while the latter defines a celery task <code>upsert_content_to_pinecone()</code> that orchestrates this process. Additionally, we utilize <code>settings.py</code> to configure the Celery Beat schedule, ensuring our article task runs daily and video task runs weekly at specific times.</p>
+<p class="wp-block-paragraph">The heart of our Celery task resides in <code>update_pinecone_task.py</code>. Here, we define a class <code>UpdatePinecone</code> which encapsulates the logic for connecting to Pinecone, fetching data, embedding it, and performing the upsert. Additionally, error handling and reporting mechanisms, such as sending Slack messages, are integrated to ensure robustness and visibility into task execution.</p>
+<p class="wp-block-paragraph">That’s all for today. I hope this post is useful for you to keep your knowledge base up to date if you are building LLM RAG apps. If you have any questions, feel free to <a href="https://www.linkedin.com/in/pamewen/">reach out</a> or leave a comment here. And remember, if you’re considering building a Websocket API for LLM using Django, be sure to come back for Part 2 of this Productionize LLM series!</p>
+<p class="wp-block-paragraph">PS: I recently started a <a href="https://open.substack.com/pub/asyncwind/p/async-wind-chronicles-1-in-remembrance?r=9eehf&amp;utm_campaign=post&amp;utm_medium=web">newsletter</a> to share more personal / less technical stuff captured my fancy. If you like to receive occasional emails from me, feel free to sign up! (No pressure, only if you feel like it~) My wonderful mother-in-law subscribed to me after reading the first issue, so you’ll be in good company! 😁</p>    
+</body>
+</html>

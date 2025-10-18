@@ -1,0 +1,512 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Backpropagation Through Time – How RNNs Learn</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Backpropagation Through Time – How RNNs Learn</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/backpropagation-through-time-how-rnns-learn-e5bc03ad1f0a">https://towardsdatascience.com/backpropagation-through-time-how-rnns-learn-e5bc03ad1f0a</a></blockquote>
+<figure class="wp-block-image size-large"><img data-dominant-color="2e2c1e" data-has-transparency="true" style="--dominant-color: #2e2c1e;" decoding="async" width="512" height="512" src="../Images/dc81bca4908cb0cfdfb989d928489326.png" alt="&quot;https://www.flaticon.com/free-icons/neural-network&quot; title=&quot;neural network icons&quot;&gt;Neural network icons created by pojok d - Flaticon." class="wp-image-139526 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/14UkBR13uJuuWCpachtLq_g.png 512w, https://towardsdatascience.com/wp-content/uploads/2024/05/14UkBR13uJuuWCpachtLq_g-300x300.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/14UkBR13uJuuWCpachtLq_g-150x150.png 150w" sizes="(max-width: 512px) 100vw, 512px" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/14UkBR13uJuuWCpachtLq_g.png"/><figcaption class="wp-element-caption">“<a href="https://www.flaticon.com/free-icons/neural-network">https://www.flaticon.com/free-icons/neural-network</a>” title=”neural network icons”&gt;Neural network icons created by pojok d – Flaticon.</figcaption></figure>
+
+
+
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+
+
+
+<p class="wp-block-paragraph">Recurrent Neural Networks (RNNs) are regular feedforward neural network variants that handle sequence-based data like time series and natural language.</p>
+
+
+
+<p class="wp-block-paragraph">They achieve this by adding a “recurrent” neuron that allows information to be fed through from past inputs and outputs to the next step. The diagram below depicts a traditional RNN:</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f8fa" data-has-transparency="true" style="--dominant-color: #f6f8fa;" decoding="async" width="975" height="474" src="../Images/b1f0dc0d610404c9441f4cd1aa705834.png" alt="Example architecture of RNNs. Diagram by author." class="wp-image-481928 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1OL-a_CPZ2PjfY9gt4bIpFg-1.png 975w, https://towardsdatascience.com/wp-content/uploads/2024/05/1OL-a_CPZ2PjfY9gt4bIpFg-1-300x146.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/1OL-a_CPZ2PjfY9gt4bIpFg-1-768x373.png 768w" sizes="(max-width: 975px) 100vw, 975px" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/1OL-a_CPZ2PjfY9gt4bIpFg-1.png"/><figcaption class="wp-element-caption">Example architecture of RNNs. Diagram by author.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">On the left side is a recurrent neuron, and on the right-hand side is the recurrent neuron <em>unrolled through time.</em> Notice __ how the previous executions are passed on to the subsequent calculations.</p>
+
+
+
+<p class="wp-block-paragraph">This adds some inherent “memory” in the system that aids the model in picking up historical patterns that happened previously in time.</p>
+
+
+
+<p class="wp-block-paragraph">When predicting _<strong>Y_1</strong><em>, the recurrent neuron uses the inputs of </em><strong>X_1</strong><em> and the output from the previous time step, </em><strong>Y_0</strong><em>. This means that </em><strong>Y_0′</strong><em>s influence on </em><strong>Y_1</strong><em> is direct, and it also indirectly influences </em><strong>Y_2.</strong>_</p>
+
+
+
+<p class="wp-block-paragraph">If you want a complete introduction to RNNs and some worked examples, check out my previous post.</p>
+
+
+
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><a href="https://contributor.insightmediagroup.io/recurrent-neural-networks-an-introduction-to-sequence-modelling-478e0e07c4ec"><strong>Recurrent Neural Networks – An Introduction To Sequence Modelling</strong></a></p>
+</blockquote>
+
+
+
+<p class="wp-block-paragraph">However, in this article we are going to go over exactly how RNNs learn using something called <strong>backpropagation through time (BPTT)!</strong></p>
+
+
+
+<h2 class="wp-block-heading">What Is Backpropagation?</h2>
+
+
+
+<p class="wp-block-paragraph">Before diving into BPTT, its worth recapping over normal <a href="https://contributor.insightmediagroup.io/forward-pass-backpropagation-neural-networks-101-3a75996ada3b">backpropagation</a>. Backpropagation is the algorithm used to train the regular feed-forward neural networks.</p>
+
+
+
+<p class="wp-block-paragraph">The essence of backpropagation is to adjust each parameter in the neural network based on the loss function, aiming to minimise the error. This adjustment is made using partial derivatives and the chain rule.</p>
+
+
+
+<p class="wp-block-paragraph">Let me show you a straightforward example through <a href="https://www.tutorialspoint.com/python_deep_learning/python_deep_learning_computational_graphs.htm">compute graphs</a>, which resemble neural networks very well.</p>
+
+
+
+<p class="wp-block-paragraph">Consider the following function:</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="256" height="29" src="../Images/33f6c96f866cf14b16a84c3cc3fa57d4.png" alt="Equation generated by author in LaTeX." class="wp-image-508180 has-transparency" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/147Ox3m-OdQSmPt7rDZRCxA-1.png"/><figcaption class="wp-element-caption">Equation generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">We can plot it as a compute graph, which is just a way of visualising the function:</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="f9faf9" data-has-transparency="true" style="--dominant-color: #f9faf9;" loading="lazy" decoding="async" width="1808" height="472" src="../Images/4c0d36f59c7345904a2dd137cb80f275.png" alt="Compute graph example. Diagram by author." class="wp-image-508181 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1Qs2K_mLrlGIsPuxCQzT97w-1.png 1808w, https://towardsdatascience.com/wp-content/uploads/2024/05/1Qs2K_mLrlGIsPuxCQzT97w-1-300x78.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/1Qs2K_mLrlGIsPuxCQzT97w-1-1024x267.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/1Qs2K_mLrlGIsPuxCQzT97w-1-768x200.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/05/1Qs2K_mLrlGIsPuxCQzT97w-1-1536x401.png 1536w" sizes="auto, (max-width: 1808px) 100vw, 1808px" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/1Qs2K_mLrlGIsPuxCQzT97w-1.png"/><figcaption class="wp-element-caption">Compute graph example. Diagram by author.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">Let’s now plug in some random numbers:</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f8f7" data-has-transparency="true" style="--dominant-color: #f8f8f7;" loading="lazy" decoding="async" width="1844" height="476" src="../Images/bca9fd7065bc254f42c7b07080ccc93c.png" alt="Compute graph example with numbers. Diagram by author." class="wp-image-508182 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/11U6YjUSoBYhhNiRfkxAzow-1.png 1844w, https://towardsdatascience.com/wp-content/uploads/2024/05/11U6YjUSoBYhhNiRfkxAzow-1-300x77.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/11U6YjUSoBYhhNiRfkxAzow-1-1024x264.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/11U6YjUSoBYhhNiRfkxAzow-1-768x198.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/05/11U6YjUSoBYhhNiRfkxAzow-1-1536x396.png 1536w" sizes="auto, (max-width: 1844px) 100vw, 1844px" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/11U6YjUSoBYhhNiRfkxAzow-1.png"/><figcaption class="wp-element-caption">Compute graph example with numbers. Diagram by author.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">The minimum of <em><strong>f(x,y,z)</strong></em> can be calculated using calculus. Notably, we need to know the partial derivative of <em><strong>f(x,y,z)</strong></em> with respect to all three of its variables: <em><strong>x, y,</strong></em> and <em><strong>z</strong></em>.</p>
+
+
+
+<p class="wp-block-paragraph">We can start by calculating the partial derivatives for <em><strong>p=x-y</strong></em> and <em><strong>f=pz</strong></em>:</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="384" height="154" src="../Images/571ac3b9c5ee8a31c42199bab94a6380.png" alt="Equation generated by author in LaTeX." class="wp-image-508183 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1r-yor7xya7ScX5ylx_SBTg-1.png 384w, https://towardsdatascience.com/wp-content/uploads/2024/05/1r-yor7xya7ScX5ylx_SBTg-1-300x120.png 300w" sizes="auto, (max-width: 384px) 100vw, 384px" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/1r-yor7xya7ScX5ylx_SBTg-1.png"/><figcaption class="wp-element-caption">Equation generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">But, how do we get?</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="164" height="67" src="../Images/4ce64acdaa4c3e863555c1100e9750a4.png" alt="Equation generated by author in LaTeX." class="wp-image-508184 has-transparency" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/1_qtMJO4b4Nh3Vs2Uap7byw-1.png"/><figcaption class="wp-element-caption">Equation generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">Well, we use the _<strong><a href="https://en.wikipedia.org/wiki/Chain_rule">chain rule!</a></strong><em> This is an example for </em><strong>x</strong>_:</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="191" height="67" src="../Images/cb262a55c1d02e78d93890135e28320c.png" alt="Equation generated by author in LaTeX." class="wp-image-508185 has-transparency" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/1Za9T2hrtbwCJoP1STuxkJA-1.png"/><figcaption class="wp-element-caption">Equation generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">By combining different partial derivatives, we can get our desired expression. So, for the example above:</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="244" height="67" src="../Images/ca650f79ecf40a8a070a97670d32681b.png" alt="Equation generated by author in LaTeX." class="wp-image-508186 has-transparency" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/1jQaEm5qXc_AVXoRp3N02sQ-1.png"/><figcaption class="wp-element-caption">Equation generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">The gradient of the output, <em><strong>f</strong></em>, with respect to <em><strong>x</strong></em> is <em><strong>z</strong></em>. This makes sense as <em><strong>z</strong></em> is the only value we multiply <em><strong>x.</strong></em></p>
+
+
+
+<p class="wp-block-paragraph">Repeating for <em><strong>y</strong></em> and <em><strong>z</strong></em>:</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="241" height="149" src="../Images/1afc38eb4de3bb277d522266cb2b31d8.png" alt="Equation generated by author in LaTeX." class="wp-image-508187 has-transparency" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/1ILS5rPJHr81Zvr0QKe5B_A-1.png"/><figcaption class="wp-element-caption">Equation generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">We can write these gradients and their corresponding values on the compute graph:</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f6f6" data-has-transparency="true" style="--dominant-color: #f6f6f6;" loading="lazy" decoding="async" width="1870" height="670" src="../Images/5fe5ccf1f81de2143e9462eaf7efa235.png" alt="Compute graph example with numbers and gradients. Diagram by author." class="wp-image-508188 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/11h5-kpv1K8j42mw4efBQ6w-1.png 1870w, https://towardsdatascience.com/wp-content/uploads/2024/05/11h5-kpv1K8j42mw4efBQ6w-1-300x107.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/11h5-kpv1K8j42mw4efBQ6w-1-1024x367.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/11h5-kpv1K8j42mw4efBQ6w-1-768x275.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/05/11h5-kpv1K8j42mw4efBQ6w-1-1536x550.png 1536w" sizes="auto, (max-width: 1870px) 100vw, 1870px" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/11h5-kpv1K8j42mw4efBQ6w-1.png"/><figcaption class="wp-element-caption">Compute graph example with numbers and gradients. Diagram by author.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph"><a href="https://contributor.insightmediagroup.io/why-gradient-descent-is-so-common-in-data-science-def3e6515c5c">Gradient descent</a> works by updating the values (<em><strong>x,y,z</strong></em>) by a small amount in the opposite direction of the gradient. The goal of gradient descent is to try and minimise the output function. For example, for <em><strong>x:</strong></em></p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="180" height="62" src="../Images/eae5698db0fe0ab79007fca16ff1ae78.png" alt="Equation generated by author in LaTeX." class="wp-image-508189 has-transparency" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/143d1ZdJ-T1rgB-doDAO4tw-1.png"/><figcaption class="wp-element-caption">Equation generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">Where <em><strong>h</strong></em> is called the <a href="https://deepchecks.com/glossary/learning-rate-in-machine-learning/#:~:text=The%20learning%20rate%2C%20denoted%20by,network%20concerning%20the%20loss%20gradient%3E.">learning rate</a>, it decides how much the parameter will get updated. For this case, let’s define <em><strong>h=0.1</strong></em>, so <em><strong>x=3.7</strong></em>.</p>
+
+
+
+<p class="wp-block-paragraph">What is the output now?</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f6f5" data-has-transparency="true" style="--dominant-color: #f6f6f5;" loading="lazy" decoding="async" width="1870" height="648" src="../Images/041d12a718711c9e7b90f00b5384b1c6.png" alt="Compute graph example with numbers and gradients after performing gradient descent. Diagram by author." class="wp-image-508190 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1tFnwDVlhENXumWH7KsHaYQ-1.png 1870w, https://towardsdatascience.com/wp-content/uploads/2024/05/1tFnwDVlhENXumWH7KsHaYQ-1-300x104.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/1tFnwDVlhENXumWH7KsHaYQ-1-1024x355.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/1tFnwDVlhENXumWH7KsHaYQ-1-768x266.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/05/1tFnwDVlhENXumWH7KsHaYQ-1-1536x532.png 1536w" sizes="auto, (max-width: 1870px) 100vw, 1870px" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/1tFnwDVlhENXumWH7KsHaYQ-1.png"/><figcaption class="wp-element-caption">Compute graph example with numbers and gradients after performing gradient descent. Diagram by author.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">The output got smaller, in other words, it’s getting minimised!</p>
+
+
+
+<p class="wp-block-paragraph">I hope this gives you some intuition about how backpropagation works. It’s basically just gradient descent, but it uses the chain rule to pass on upstream gradients.</p>
+
+
+
+<p class="wp-block-paragraph">I have a full article on backpropagation, in case you want to read further.</p>
+
+
+
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><a href="https://contributor.insightmediagroup.io/forward-pass-backpropagation-neural-networks-101-3a75996ada3b"><strong>Forward Pass &amp; Backpropagation In Neural Networks</strong></a></p>
+</blockquote>
+
+
+
+<h2 class="wp-block-heading">What Is Backpropagation Through Time?</h2>
+
+
+
+<h3 class="wp-block-heading">Overview</h3>
+
+
+
+<p class="wp-block-paragraph">So, we have just seen that backpropagation is just gradient descent, but we are propagating the error (derivatives) backwards at each network layer.</p>
+
+
+
+<p class="wp-block-paragraph">BPTT extends this definition by carrying backpropagation at each point in time. Let’s walk through an example.</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f8fa" data-has-transparency="true" style="--dominant-color: #f6f8fa;" loading="lazy" decoding="async" width="1272" height="816" src="../Images/c9013ece0944c463c17ba6ae40ee58f8.png" alt="An RNN with associated weights matrices. Diagram by author." class="wp-image-197355 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1Qek4dWO634SpVL22DfNRjg.png 1272w, https://towardsdatascience.com/wp-content/uploads/2024/05/1Qek4dWO634SpVL22DfNRjg-300x192.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/1Qek4dWO634SpVL22DfNRjg-1024x657.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/1Qek4dWO634SpVL22DfNRjg-768x493.png 768w" sizes="auto, (max-width: 1272px) 100vw, 1272px" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/1Qek4dWO634SpVL22DfNRjg.png"/><figcaption class="wp-element-caption">An RNN with associated weights matrices. Diagram by author.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">In this diagram:</p>
+
+
+
+<ul class="wp-block-list">
+<li class="wp-block-list-item"><em><strong>Y</strong></em> is the output vectors</li>
+
+
+
+<li class="wp-block-list-item"><em><strong>X</strong></em> are the input vectors for the features</li>
+
+
+
+<li class="wp-block-list-item"><em><strong>h</strong></em> are the hidden states</li>
+
+
+
+<li class="wp-block-list-item"><em><strong>V</strong></em> is the weighted matrix for the output</li>
+
+
+
+<li class="wp-block-list-item"><em><strong>U</strong></em> is the weighted matrix for the input</li>
+
+
+
+<li class="wp-block-list-item"><em><strong>W</strong></em> is the weighted matrix for the hidden states</li>
+</ul>
+
+
+
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph">I have omitted the bias terms for simplicity.</p>
+</blockquote>
+
+
+
+<p class="wp-block-paragraph">For any time <em><strong>t</strong></em> the following is the computed output:</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="358" height="96" src="../Images/72850d43f21d6b5a757a4313fc2704a8.png" alt="General RNN equation. Generated by author in LaTeX." class="wp-image-197354 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1ePAnU9ngAy29zJj1_yTmjA.png 358w, https://towardsdatascience.com/wp-content/uploads/2024/05/1ePAnU9ngAy29zJj1_yTmjA-300x80.png 300w" sizes="auto, (max-width: 358px) 100vw, 358px" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/1ePAnU9ngAy29zJj1_yTmjA.png"/><figcaption class="wp-element-caption">General RNN equation. Generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">Here we have <strong><em>σ</em></strong> as an <a href="https://contributor.insightmediagroup.io/activation-functions-non-linearity-neural-networks-101-ab0036a2e701">activation function</a>, typically <em>tanh</em> or <em>sigmoid</em>.</p>
+
+
+
+<p class="wp-block-paragraph">Let’s say our loss function is the mean squared error:</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="244" height="40" src="../Images/bea866e869eb4a3ac26fa179f7b09bd0.png" alt="Loss function for RNN. Equation generated by author in LaTeX." class="wp-image-446714 has-transparency" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/06/1Kn7oH9ba3Ggmj731vS90Lw-1.png"/><figcaption class="wp-element-caption">Loss function for RNN. Equation generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">Where _<strong>A_t</strong>_ is the actual value that we want our prediction to equal.</p>
+
+
+
+<h3 class="wp-block-heading">Backpropagation Through Time</h3>
+
+
+
+<p class="wp-block-paragraph">Now, we are in a position to start doing BPTT after this problem has been set up.</p>
+
+
+
+<p class="wp-block-paragraph">Remember, the goal of backpropagation is to adjust the weights and parameters of our model to minimise the error. This is done by taking the partial derivative of the weights and parameters with respect to the error.</p>
+
+
+
+<p class="wp-block-paragraph">Let’s start by calculating the updates for time step 3.</p>
+
+
+
+<p class="wp-block-paragraph"><strong>For the V weighted matrix:</strong></p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="275" height="80" src="../Images/05e39e0aaa88bb4f5c1511a2c5e504bd.png" alt="Equation generated by author in LaTeX." class="wp-image-508191 has-transparency" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/12w-BEkRlPUc-kfAUVi9nmQ-1.png"/><figcaption class="wp-element-caption">Equation generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">This one is pretty straightforward, _<strong>E_3</strong><em> is a function of </em><strong>Y_3,</strong><em> so we </em><strong>**<em> differentiate </em></strong>E_<strong><em>3 with respect to </em></strong>Y_<strong><em>3 and </em></strong>Y_<strong><em>3 with respect to </em></strong>V.**_ Nothing too complicated happening here.</p>
+
+
+
+<p class="wp-block-paragraph"><strong>For the W weighted matrix:</strong></p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="1097" height="80" src="../Images/a5236f9f3f94e461499061d58225249e.png" alt="Equation generated by author in LaTeX." class="wp-image-446715 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1AhNdGr2YVZd2N5Ui5cE49Q-1.png 1097w, https://towardsdatascience.com/wp-content/uploads/2024/06/1AhNdGr2YVZd2N5Ui5cE49Q-1-300x22.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1AhNdGr2YVZd2N5Ui5cE49Q-1-1024x75.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1AhNdGr2YVZd2N5Ui5cE49Q-1-768x56.png 768w" sizes="auto, (max-width: 1097px) 100vw, 1097px" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/06/1AhNdGr2YVZd2N5Ui5cE49Q-1.png"/><figcaption class="wp-element-caption">Equation generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">Now it’s getting a bit fancy!</p>
+
+
+
+<p class="wp-block-paragraph">The first term in the expression is relatively straightforward_<strong>. E_3</strong><em> is a function of </em><strong>Y_3</strong><em>, </em><strong>Y_3</strong><em> is a function of </em><strong>h_3</strong><em>, </em><strong>h_3</strong><em> is an element in </em><strong>W.</strong><em> This is the same process we saw for the </em><strong>V</strong>_ matrix.</p>
+
+
+
+<p class="wp-block-paragraph">However, we can’t just stop there as matrix <em><strong>W</strong></em> is also used in previous steps for _<strong>h_2</strong><em> and </em><strong>h_1</strong>_, so we have to differentiate with respect to those past steps.</p>
+
+
+
+<p class="wp-block-paragraph">We need to consider the effect of <em><strong>W</strong></em> across all time steps since the state _<strong>h_3</strong>_ depends on previous states in the RNN.</p>
+
+
+
+<p class="wp-block-paragraph"><strong>For the U weighted matrix:</strong></p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="1093" height="80" src="../Images/98cb0362e9408a31e91cb36ef80c4dd8.png" alt="Equation generated by author in LaTeX." class="wp-image-508192 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1ewbtp6mOc9eIVMc8MxW0GQ-1.png 1093w, https://towardsdatascience.com/wp-content/uploads/2024/05/1ewbtp6mOc9eIVMc8MxW0GQ-1-300x22.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/05/1ewbtp6mOc9eIVMc8MxW0GQ-1-1024x75.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/05/1ewbtp6mOc9eIVMc8MxW0GQ-1-768x56.png 768w" sizes="auto, (max-width: 1093px) 100vw, 1093px" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/1ewbtp6mOc9eIVMc8MxW0GQ-1.png"/><figcaption class="wp-element-caption">Equation generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">The error with respect to the <em><strong>U</strong></em> matrix is very similar to that for <strong>W,</strong> with the difference that we differentiate the hidden states <em><strong>h</strong></em> with respect to <em><strong>U</strong></em>.</p>
+
+
+
+<p class="wp-block-paragraph">Remember, the hidden state is a composite function of the previous hidden state and the new input.</p>
+
+
+
+<h3 class="wp-block-heading">Generalised Formula</h3>
+
+
+
+<p class="wp-block-paragraph">BPTT can be generalised as follows:</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="339" height="106" src="../Images/7f14634195f20ed4f188b818f0431864.png" alt="Generalised backpropagation through time. Equation generated by author in LaTeX." class="wp-image-197356 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/1vhhE0Wa08nc2XgWrgaDOYg-1.png 339w, https://towardsdatascience.com/wp-content/uploads/2024/05/1vhhE0Wa08nc2XgWrgaDOYg-1-300x94.png 300w" sizes="auto, (max-width: 339px) 100vw, 339px" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/1vhhE0Wa08nc2XgWrgaDOYg-1.png"/><figcaption class="wp-element-caption">Generalised backpropagation through time. Equation generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">Where <em><strong>J</strong></em> is an arbitrary weight matrix in the RNN, which will be either <em><strong>U, W</strong></em> or <em><strong>V.</strong></em></p>
+
+
+
+<p class="wp-block-paragraph">The total error (loss) of an RNN is the sum of the errors, _<strong>E_t</strong>_, at every time stamp:</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="286" height="106" src="../Images/27e73f486b440679f06a50f7f8aee133.png" alt="Total loss for an RNN. Equation generated by author in LaTeX." class="wp-image-508193 has-transparency" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/1hAR5UmjQG3kPHGmWjpvkDw-1.png"/><figcaption class="wp-element-caption">Total loss for an RNN. Equation generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">And, that’s pretty all there is to training an RNN! However, there is one problem …</p>
+
+
+
+<h2 class="wp-block-heading">Exploding &amp; Vanishing Gradient Problem</h2>
+
+
+
+<h3 class="wp-block-heading">Overview</h3>
+
+
+
+<p class="wp-block-paragraph">One of the significant problems with RNNs is the <a href="https://contributor.insightmediagroup.io/vanishing-exploding-gradient-problem-neural-networks-101-c8f48ec6a80b">vanishing and exploding gradient problem</a>. This is because when carrying out BPTT, we are essentially unrolling the network <em><strong>T</strong></em> number of time steps. The network effectively has <em><strong>T</strong></em> layers.</p>
+
+
+
+<p class="wp-block-paragraph">There are often quite a significant number of timestamps, so the unrolled network is usually very deep. As the gradient is propagated backwards, it will either exponentially increase or decrease.</p>
+
+
+
+<p class="wp-block-paragraph">This happens because the activation functions are typically either tanh or sigmoid. These functions squeeze their input to a small output range: sigmoid is 0 to 1, and tanh is -1 to –1.</p>
+
+
+
+<p class="wp-block-paragraph">Both derivatives of these functions are small and near zero for large absolute inputs. In deep networks, like RNNs, when these derivatives are used in the chain rule, as we saw above, we multiply many small numbers together. This results in a tiny number, leading to gradients that are close to zero in the early layers.</p>
+
+
+
+<h3 class="wp-block-heading">Mathematical Reasoning</h3>
+
+
+
+<p class="wp-block-paragraph">If you refer to earlier, there are many instances where we are calculating the partial derivative of the hidden state with respect to another hidden state at the previous time step:</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="101" height="81" src="../Images/428b430c1113dfca2a2a43b9c13b4c32.png" alt="Equation generated by author in LaTeX." class="wp-image-508194 has-transparency" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/1TczCJMAFjyYH87e7NdHDUQ-1.png"/><figcaption class="wp-element-caption">Equation generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">This is then multiplied several times depending on our number of hidden states (time steps).</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="343" height="81" src="../Images/c1eec3b28b3b8103a04861db3a2f929c.png" alt="Equation generated by author in LaTeX." class="wp-image-446716 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1hkzMkVeOc108FPuyvmo-g.png 343w, https://towardsdatascience.com/wp-content/uploads/2024/06/1hkzMkVeOc108FPuyvmo-g-300x71.png 300w" sizes="auto, (max-width: 343px) 100vw, 343px" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/06/1hkzMkVeOc108FPuyvmo-g.png"/><figcaption class="wp-element-caption">Equation generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">So what happens is:</p>
+
+
+
+<figure class="wp-block-image size-large"><img data-dominant-color="000000" data-has-transparency="true" style="--dominant-color: #000000;" loading="lazy" decoding="async" width="363" height="188" src="../Images/1b943604cf42c3754e4b3df937978c05.png" alt="Equation generated by author in LaTeX." class="wp-image-197357 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/05/18Lt1MY6KJdiJ7pBECutTrA.png 363w, https://towardsdatascience.com/wp-content/uploads/2024/05/18Lt1MY6KJdiJ7pBECutTrA-300x155.png 300w" sizes="auto, (max-width: 363px) 100vw, 363px" data-original-src="https://contributor.insightmediagroup.io/wp-content/uploads/2024/05/18Lt1MY6KJdiJ7pBECutTrA.png"/><figcaption class="wp-element-caption">Equation generated by author in LaTeX.</figcaption></figure>
+
+
+
+<p class="wp-block-paragraph">You can now see why an RNN experiences vanishing and exploding gradients. This chain rule effect of multiplying the partial derivatives of the hidden states repeatedly leads to the gradient vanishing exponentially with respect to the sequence length.</p>
+
+
+
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph">In reality, the maths is a lot more complicated than I have written <a href="https://en.wikipedia.org/wiki/Vanishing_gradient_problem">here</a> and requires eigenvalue decomposition. You can read a deep mathematical explanation here if you are interested!</p>
+</blockquote>
+
+
+
+<h3 class="wp-block-heading">Problems</h3>
+
+
+
+<p class="wp-block-paragraph">If the gradient vanishes, then the RNN has really poor long-term memory and cannot learn much from the past. This is really not good, as RNNs are designed to have memory so they can work with sequence data.</p>
+
+
+
+<p class="wp-block-paragraph">It also leads to the gradient being tiny, which means the value that the weights get updated is smaller. Thus, the network takes ages to train and uses more computing resources.</p>
+
+
+
+<p class="wp-block-paragraph">Of course, many smart people have devised ways around this problem, which I will discuss in my next article!</p>
+
+
+
+<p class="wp-block-paragraph"><em>In my previous article, you can read more about the exploding and vanishing gradient problem and the tools used to overcome it.</em></p>
+
+
+
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><a href="https://contributor.insightmediagroup.io/vanishing-exploding-gradient-problem-neural-networks-101-c8f48ec6a80b"><strong>Exploding &amp; Vanishing Gradient Problem in Deep Learning</strong></a></p>
+</blockquote>
+
+
+
+<h2 class="wp-block-heading">Summary &amp; Further Thoughts</h2>
+
+
+
+<p class="wp-block-paragraph">RNNs learn using a similar algorithm to regular feedforward neural networks. Backpropagation through time is very similar to normal backpropagation, but for each error and weight matrix, we must consider all the historical times that the weight matrix was used. This can lead to unstable gradients. RNNs are often very deep, so we multiply derivatives many times, increasing or decreasing their value when they reach the early layers.</p>
+
+
+
+<h2 class="wp-block-heading">Another thing!</h2>
+
+
+
+<p class="wp-block-paragraph">I offer 1:1 coaching calls where we can chat about whatever you need — whether it’s projects, career advice, or just figuring out your next step. I’m here to help you move forward!</p>
+
+
+
+<p class="wp-block-paragraph"><a href="https://topmate.io/egorhowell/1203300"><strong>1:1 Mentoring Call with Egor Howell</strong><br/><em>Career guidance, job advice, project help, resume review</em>topmate.io</a><a href="https://topmate.io/egorhowell/1203300"/></p>
+
+
+
+<h2 class="wp-block-heading">Connect with me</h2>
+
+
+
+<ul class="wp-block-list">
+<li class="wp-block-list-item"><a href="https://www.youtube.com/@egorhowell" target="_blank" rel="noreferrer noopener"><strong>YouTube</strong></a></li>
+
+
+
+<li class="wp-block-list-item"><a href="https://www.linkedin.com/in/egorhowell/" target="_blank" rel="noreferrer noopener"><strong>LinkedIn</strong></a></li>
+
+
+
+<li class="wp-block-list-item"><a href="https://www.instagram.com/egorhowell/" target="_blank" rel="noreferrer noopener"><strong>Instagram</strong></a></li>
+
+
+
+<li class="wp-block-list-item"><a href="https://egorhowell.com/" target="_blank" rel="noreferrer noopener"><strong>Website</strong></a></li>
+</ul>
+
+
+
+<h2 class="wp-block-heading">References &amp; Further Reading</h2>
+
+
+
+<ul class="wp-block-list">
+<li class="wp-block-list-item"><em><a href="https://stanford.edu/~shervine/teaching/cs-230/cheatsheet-recurrent-neural-networks">Stanford RNN Cheatsheet</a></em></li>
+
+
+
+<li class="wp-block-list-item"><em><a href="https://www.oreilly.com/library/view/hands-on-machine-learning/9781492032632/">Hands-On Machine Learning with Scikit-Learn, Keras, and TensorFlow, 2nd Edition. Aurélien Géron. September 2019. Publisher(s): O’Reilly Media, Inc. ISBN: 9781492032649</a>.</em></li>
+</ul>
+    
+</body>
+</html>

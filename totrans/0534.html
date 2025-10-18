@@ -1,0 +1,284 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>How Should You Test Your Machine Learning Project? A Beginner’s Guide</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>How Should You Test Your Machine Learning Project? A Beginner’s Guide</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/how-should-you-test-your-machine-learning-project-a-beginners-guide-2e22da5a9bfc">https://towardsdatascience.com/how-should-you-test-your-machine-learning-project-a-beginners-guide-2e22da5a9bfc</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="214a4c" data-has-transparency="false" style="--dominant-color: #214a4c;" decoding="async" width="966" height="545" src="../Images/09f7be0e7b67a521f8bbbba62e10844f.png" alt="Code testing, image by author" class="wp-image-160228 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1BWN2styNkYD-EV7AnSJgPA.png 966w, https://towardsdatascience.com/wp-content/uploads/2024/07/1BWN2styNkYD-EV7AnSJgPA-300x169.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1BWN2styNkYD-EV7AnSJgPA-768x433.png 768w" sizes="(max-width: 966px) 100vw, 966px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1BWN2styNkYD-EV7AnSJgPA.png"/><figcaption class="wp-element-caption">Code testing, image by author</figcaption></figure>
+<h2 class="wp-block-heading"><strong>Introduction</strong></h2>
+<p class="wp-block-paragraph">Testing is a crucial component of software development, but in my experience, it is widely neglected in machine learning projects. Lots of people know they should test their code, but not many people know how to do and actually do it.</p>
+<p class="wp-block-paragraph">This guide aims to introduce you to the essentials of testing various parts of a machine learning pipeline. We’ll focus on fine-tuning BERT for text classification on the <a href="https://developer.imdb.com/non-commercial-datasets/">IMDb dataset</a> and using the industry standard libraries like <code>pytest</code> and <code>pytest-cov</code> for testing.</p>
+<p class="wp-block-paragraph">I strongly advise you to follow the code on this <a href="https://github.com/FrancoisPorcher/awesome-ai-tutorials/tree/main">Github repository</a>:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://github.com/FrancoisPorcher/awesome-ai-tutorials/tree/main"><strong>GitHub – FrancoisPorcher/awesome-ai-tutorials: The best collection of AI tutorials to make you a…</strong></a></p></blockquote>
+<h2 class="wp-block-heading">Project overview</h2>
+<p class="wp-block-paragraph">Here is a brief overview of the project.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-css">bert-text-classification/
+├── src/
+│   ├── data_loader.py
+│   ├── evaluation.py
+│   ├── main.py
+│   ├── trainer.py
+│   └── utils.py
+├── tests/
+│   ├── conftest.py
+│   ├── test_data_loader.py
+│   ├── test_evaluation.py
+│   ├── test_main.py
+│   ├── test_trainer.py
+│   └── test_utils.py
+├── models/
+│   └── imdb_bert_finetuned.pth
+├── environment.yml
+├── requirements.txt
+├── README.md
+└── setup.py</code></pre>
+<p class="wp-block-paragraph">A common practice is to split the code into several parts:</p>
+<ul class="wp-block-list">
+<li><code>src:</code> contains the main files we use to load the datasets, train and evaluate models.</li>
+<li><code>tests:</code> It contains different python scripts. Most of the time, there is one test file for each script. I personally use the following convention: if the script you want to test is called <code>XXX.py</code> then the corresponding test script is called <code>test_XXX.py</code> and located in the <code>tests</code> folder.</li>
+</ul>
+<p class="wp-block-paragraph">For example if you want to test the <code>evaluation.py</code> file, I use the <code>test_evaluation.py</code> file.</p>
+<p class="wp-block-paragraph">NB: In the tests folder, you can notice a <code>conftest.py</code> file. This file is not testing function per proper say, but it contains some configuration informations about the test, especially <code>fixtures</code>, that we will explain a bit later.</p>
+<h2 class="wp-block-heading">How to get started</h2>
+<p class="wp-block-paragraph">You can only read this article, but I strongly advise you to clone the repository and start playing with the code, as we always learn better by being active. To do so, you need to clone the github repository, create an environment, and get a model.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash"># clone github repo
+git clone https://github.com/FrancoisPorcher/awesome-ai-tutorials/tree/main
+
+# enter corresponding folder
+cd MLOps/how_to_test/
+
+# create environment
+conda env create -f environment.yml
+conda activate how_to_test</code></pre>
+<p class="wp-block-paragraph">You will also need a model to run the evaluations. To reproduce my results, you can run the main file. The training should take between 2 and 20 min (depending if you have CUDA, MPS, or a CPU).</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-css">python src/main.py</code></pre>
+<p class="wp-block-paragraph">If you do not want to fine-tune BERT (but I strongly advise you to fine tune BERT yourself), you can take a stock version of BERT, and add a linear layer to get 2 classes with the following command:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from transformers import BertForSequenceClassification
+
+model = BertForSequenceClassification.from_pretrained(
+            "bert-base-uncased", num_labels=2
+        )</code></pre>
+<p class="wp-block-paragraph">Now you are all set!</p>
+<p class="wp-block-paragraph">Let’s write some tests:</p>
+<p class="wp-block-paragraph">But first, a quick introduction to Pytest.</p>
+<h2 class="wp-block-heading">What Pytest is and how to use it?</h2>
+<p class="wp-block-paragraph"><code>pytest</code> is a standard and mature testing framework in the industry that makes it easy to write tests.</p>
+<p class="wp-block-paragraph">Something that is awesome with <code>pytest</code> is that you can test at different levels of granularity: a single function, a script, or the entire project. Let’s learn how to do the 3 options.</p>
+<h3 class="wp-block-heading">What does a test look like?</h3>
+<p class="wp-block-paragraph">A test is a function that tests the behaviour of an other function. The convention is that if you want to test the function called <code>foo</code> , you call your test function <code>test_foo</code> .</p>
+<p class="wp-block-paragraph">We then define several tests, to check whether the function we are testing is behaving as we want.</p>
+<h3 class="wp-block-heading">Let’s use an example to clarify ideas:</h3>
+<p class="wp-block-paragraph">In the <code>data_loader.py</code> script we are using a very standard function called <code>clean_text</code> , which removes capital letters and white spaces, defined as follows:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def clean_text(text: str) -&gt; str:
+    """
+    Clean the input text by converting it to lowercase and stripping whitespace.
+
+    Args:
+        text (str): The text to clean.
+
+    Returns:
+        str: The cleaned text.
+    """
+    return text.lower().strip()</code></pre>
+<p class="wp-block-paragraph">We want to make sure that this function behaves well, so in the <code>test_data_loader.py</code> file we can write a function called <code>test_clean_text</code></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from src.data_loader import clean_text
+
+def test_clean_text():
+    # test capital letters
+    assert clean_text("HeLlo, WoRlD!") == "hello, world!" 
+    # test spaces removed
+    assert clean_text("  Spaces  ") == "spaces"
+    # test empty string
+    assert clean_text("") == ""</code></pre>
+<p class="wp-block-paragraph">Note that we use the function <code>assert</code> here. If the assertion is <code>True</code>, nothing happens, if it’s <code>False</code>, <code>AssertionError</code> is raised.</p>
+<p class="wp-block-paragraph">Now let’s call the test. Run the following command in your terminal.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">pytest tests/test_data_loader.py::test_clean_text</code></pre>
+<p class="wp-block-paragraph">This terminal command means that you are using pytest to run the test, most specifically the <code>test_data_loader.py</code> script located in the <code>tests</code> folder, and you only want to run one test which is <code>test_clean_text</code> .</p>
+<p class="wp-block-paragraph">If the test passes, this is what you should get:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="222423" data-has-transparency="true" style="--dominant-color: #222423;" decoding="async" width="2342" height="282" class="wp-image-457552 has-transparency" src="../Images/688cda3d0e1e3fc6eb987871cd4ffeb5.png" alt="Pytest test passes, image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1p34OEDfO5wSxMEwYj7j_sw-1.png 2342w, https://towardsdatascience.com/wp-content/uploads/2024/07/1p34OEDfO5wSxMEwYj7j_sw-1-300x36.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1p34OEDfO5wSxMEwYj7j_sw-1-1024x123.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1p34OEDfO5wSxMEwYj7j_sw-1-768x92.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/07/1p34OEDfO5wSxMEwYj7j_sw-1-1536x185.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/07/1p34OEDfO5wSxMEwYj7j_sw-1-2048x247.png 2048w" sizes="(max-width: 2342px) 100vw, 2342px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1p34OEDfO5wSxMEwYj7j_sw-1.png"/><figcaption class="wp-element-caption">Pytest test passes, image by author</figcaption></figure>
+<p class="wp-block-paragraph">What happens when a test does not pass?</p>
+<p class="wp-block-paragraph">For the sake of this example let’s imagine I modify the <code>test_clean_text</code> function to this:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def clean_text(text: str) -&gt; str:
+    # return text.lower().strip()
+    return text.lower()</code></pre>
+<p class="wp-block-paragraph">Now the function does not remove spaces anymore and is going to fail the tests. This is what we get when running the test again:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="21201f" data-has-transparency="true" style="--dominant-color: #21201f;" loading="lazy" decoding="async" width="2378" height="798" class="wp-image-457554 has-transparency" src="../Images/664287db51c039544034f2382094642e.png" alt="Example of a failed test, image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1_t6krHmm9Q8cKTiIDFibYA-1.png 2378w, https://towardsdatascience.com/wp-content/uploads/2024/07/1_t6krHmm9Q8cKTiIDFibYA-1-300x101.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1_t6krHmm9Q8cKTiIDFibYA-1-1024x344.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1_t6krHmm9Q8cKTiIDFibYA-1-768x258.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/07/1_t6krHmm9Q8cKTiIDFibYA-1-1536x515.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/07/1_t6krHmm9Q8cKTiIDFibYA-1-2048x687.png 2048w" sizes="auto, (max-width: 2378px) 100vw, 2378px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1_t6krHmm9Q8cKTiIDFibYA-1.png"/><figcaption class="wp-element-caption">Example of a failed test, image by author</figcaption></figure>
+<p class="wp-block-paragraph">This time we know why the test failed. Great!</p>
+<h3 class="wp-block-heading">Why would we even want to test a single function?</h3>
+<p class="wp-block-paragraph">Well, testing can take a lot of time. For a small project like this one, evaluating on the whole IMDb dataset can already take several minutes. Sometimes we just want to test a single behaviour without having to retest the whole codebase each time.</p>
+<p class="wp-block-paragraph">Now let’s move to the next level of granularity: testing a script.</p>
+<h3 class="wp-block-heading">How to test a whole script?</h3>
+<p class="wp-block-paragraph">Now let’s complexify our <code>data_loader.py</code> script and add a <code>tokenize_text</code> function, which takes as input a <code>string</code>, or a <code>list of string</code>, and outputs the tokenized version of the input.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># src/data_loader.py
+import torch
+from transformers import BertTokenizer
+
+def clean_text(text: str) -&gt; str:
+    """
+    Clean the input text by converting it to lowercase and stripping whitespace.
+
+    Args:
+        text (str): The text to clean.
+
+    Returns:
+        str: The cleaned text.
+    """
+    return text.lower().strip()
+
+def tokenize_text(
+    text: str, tokenizer: BertTokenizer, max_length: int
+) -&gt; Dict[str, torch.Tensor]:
+    """
+    Tokenize a single text using the BERT tokenizer.
+
+    Args:
+        text (str): The text to tokenize.
+        tokenizer (BertTokenizer): The tokenizer to use.
+        max_length (int): The maximum length of the tokenized sequence.
+
+    Returns:
+        Dict[str, torch.Tensor]: A dictionary containing the tokenized data.
+    """
+    return tokenizer(
+        text,
+        padding="max_length",
+        truncation=True,
+        max_length=max_length,
+        return_tensors="pt",
+    )</code></pre>
+<p class="wp-block-paragraph">Just so you can understand a bit more what this function does, let’s try with an example:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from transformers import BertTokenizer
+tokenizer = BertTokenizer.from_pretrained("bert-base-uncased")
+txt = ["Hello, @! World! qwefqwef"]
+tokenize_text(txt, tokenizer=tokenizer, max_length=16)</code></pre>
+<p class="wp-block-paragraph">This will output the following result:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-lua">{'input_ids': tensor([[ 101, 7592, 1010, 1030,  999, 2088,  999, 1053, 8545, 2546, 4160, 8545,2546,  102,    0,    0]]), 
+'token_type_ids': tensor([[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]), 
+'attention_mask': tensor([[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0]])}</code></pre>
+<ul class="wp-block-list">
+<li><code>max_length</code>: is the maximum length a sequence can have. In this case we chose 16, but we can see that the sequence is of length 14, so we can see that the 2 last tokens are padded.</li>
+<li><code>input_ids</code>: Each token is converted into its associated id, which are the worlds that are part of the vocabulary. NB: token 101 is the token <code>CLS</code>, and token_id 102 is the token <code>SEP</code>. These 2 tokens mark the beginning and the end of a sentence. Read the Attention is all your need paper for more details.</li>
+<li><code>token_type_ids</code>: It’s not very important. If you feed 2 sequences as input, you will have 1 values for the second sentence.</li>
+<li><code>attention_mask</code>: This tells the model which tokens it needs to attend in the self attention mechanism. Because the sentence is padded, the attention mechanism does not need to attend the 2 last tokens, so there are 0 there.</li>
+</ul>
+<p class="wp-block-paragraph">Now let’s write our <code>test_tokenize_text</code> function that will check that the <code>tokenize_text</code> function behaves properly:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def test_tokenize_text():
+    """
+    Test the tokenize_text function to ensure it correctly tokenizes text using BERT tokenizer.
+    """
+    tokenizer = BertTokenizer.from_pretrained("bert-base-uncased")
+
+    # Example input texts
+    txt = ["Hello, @! World!", 
+           "Spaces    "]
+
+    # Tokenize the text
+    max_length = 128
+    res = tokenize_text(text=txt, tokenizer=tokenizer, max_length=max_length)
+
+    # let's test that the output is a dictionary and that the keys are correct
+    assert all(key in res for key in ["input_ids", "token_type_ids", "attention_mask"]), "Missing keys in the output dictionary."
+
+    # let's check the dimensions of the output tensors
+    assert res["input_ids"].shape[0] == len(txt), "Incorrect number of input_ids."
+    assert res['input_ids'].shape[1] == max_length, "Incorrect number of tokens."
+
+    # let's check that all the associated tensors are pytorch tensors
+    assert all(isinstance(res[key], torch.Tensor) for key in res), "Not all values are PyTorch tensors."</code></pre>
+<p class="wp-block-paragraph">Now let’s run the full test for the <code>test_data_loader</code>.py file, that now has 2 functions:</p>
+<ul class="wp-block-list">
+<li><code>test_tokenize_text</code></li>
+<li><code>test_clean_text</code></li>
+</ul>
+<p class="wp-block-paragraph">You can run the full test using this command from terminal</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">pytest tests/test_data_loader.py</code></pre>
+<p class="wp-block-paragraph">And you should get this result:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="222423" data-has-transparency="true" style="--dominant-color: #222423;" loading="lazy" decoding="async" width="2382" height="280" class="wp-image-457558 has-transparency" src="../Images/7591b734eb43a048dcb57ece87bc2a4a.png" alt="Successful test for the test_data_loader.py script, image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1intbpZXd6tJY038s_K43qw-1.png 2382w, https://towardsdatascience.com/wp-content/uploads/2024/07/1intbpZXd6tJY038s_K43qw-1-300x35.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1intbpZXd6tJY038s_K43qw-1-1024x120.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1intbpZXd6tJY038s_K43qw-1-768x90.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/07/1intbpZXd6tJY038s_K43qw-1-1536x181.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/07/1intbpZXd6tJY038s_K43qw-1-2048x241.png 2048w" sizes="auto, (max-width: 2382px) 100vw, 2382px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1intbpZXd6tJY038s_K43qw-1.png"/><figcaption class="wp-element-caption">Successful test for the test_data_loader.py script, image by author</figcaption></figure>
+<p class="wp-block-paragraph">Congrats! You now know how to test a whole script. Let’s move on to final leve, testing the full codebase.</p>
+<h3 class="wp-block-heading">How to test a whole codebase?</h3>
+<p class="wp-block-paragraph">Continuing the same reasoning, we can write other tests for each script, and you should have a similar structure:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-typescript">├── tests/
+│   ├── conftest.py
+│   ├── test_data_loader.py
+│   ├── test_evaluation.py
+│   ├── test_main.py
+│   ├── test_trainer.py
+│   └── test_utils.py</code></pre>
+<p class="wp-block-paragraph">Now notice that in all these test functions, some variables are constant. For example the <code>tokenizer</code> we use is the same across all scripts. <code>Pytest</code> has a nice way to handle this with <code>Fixtures.</code></p>
+<p class="wp-block-paragraph">Fixtures are a way to set up some context or state before running tests and to clean up afterward. They provide a mechanism to manage test dependencies and inject reusable code into tests.</p>
+<p class="wp-block-paragraph">Fixtures are defined using the <code>@pytest.fixture</code> decorator.</p>
+<p class="wp-block-paragraph">The tokenizer is a good example of fixture we can use. For that, let’s add it to the<code>conftest.py</code> file located in the <code>tests</code> folder:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import pytest
+from transformers import BertTokenizer
+
+@pytest.fixture()
+def bert_tokenizer():
+    """Fixture to initialize the BERT tokenizer."""
+    return BertTokenizer.from_pretrained("bert-base-uncased")</code></pre>
+<p class="wp-block-paragraph">And now in the <code>test_data_loader.py</code> file, we can call the fixture <code>bert_tokenizer</code> in the argument of <code>test_tokenize_text.</code></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def test_tokenize_text(bert_tokenizer):
+    """
+    Test the tokenize_text function to ensure it correctly tokenizes text using BERT tokenizer.
+    """
+    tokenizer = bert_tokenizer
+
+    # Example input texts
+    txt = ["Hello, @! World!", 
+           "Spaces    "]
+
+    # Tokenize the text
+    max_length = 128
+    res = tokenize_text(text=txt, tokenizer=tokenizer, max_length=max_length)
+
+    # let's test that the output is a dictionary and that the keys are correct
+    assert all(key in res for key in ["input_ids", "token_type_ids", "attention_mask"]), "Missing keys in the output dictionary."
+
+    # let's check the dimensions of the output tensors
+    assert res["input_ids"].shape[0] == len(txt), "Incorrect number of input_ids."
+    assert res['input_ids'].shape[1] == max_length, "Incorrect number of tokens."
+
+    # let's check that all the associated tensors are pytorch tensors
+    assert all(isinstance(res[key], torch.Tensor) for key in res), "Not all values are PyTorch tensors."</code></pre>
+<p class="wp-block-paragraph">Fixtures are a very powerful and versatile tool. If you want to learn more about them, the official <a href="https://docs.pytest.org/en/6.2.x/fixture.html">doc</a> is your go-to resource. But at least now, you have the tools at your disposal to cover most ML testing.</p>
+<p class="wp-block-paragraph">Let’s run the whole codebase with the following command from the terminal:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">pytest tests</code></pre>
+<p class="wp-block-paragraph">And you should get the following message:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="212121" data-has-transparency="false" style="--dominant-color: #212121;" loading="lazy" decoding="async" width="2360" height="312" class="wp-image-457559 not-transparent" src="../Images/b9c688bbf259a52fc097c376b8a43501.png" alt="testing the whole codebase with Pytest, image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1QyLDD1QcWoVxbGTd5thuQg-1.png 2360w, https://towardsdatascience.com/wp-content/uploads/2024/07/1QyLDD1QcWoVxbGTd5thuQg-1-300x40.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1QyLDD1QcWoVxbGTd5thuQg-1-1024x135.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1QyLDD1QcWoVxbGTd5thuQg-1-768x102.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/07/1QyLDD1QcWoVxbGTd5thuQg-1-1536x203.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/07/1QyLDD1QcWoVxbGTd5thuQg-1-2048x271.png 2048w" sizes="auto, (max-width: 2360px) 100vw, 2360px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1QyLDD1QcWoVxbGTd5thuQg-1.png"/><figcaption class="wp-element-caption">testing the whole codebase with Pytest, image by author</figcaption></figure>
+<p class="wp-block-paragraph">Congratulations!</p>
+<h2 class="wp-block-heading">How to measure test coverage with Pytest-cov?</h2>
+<p class="wp-block-paragraph">In the previous sections we have learned how to test code. In large projects, it is important to measure the <code>coverage</code> of your tests. In other words, how much of your code is tested.</p>
+<p class="wp-block-paragraph"><code>pytest-cov</code> is a plugin for <code>pytest</code> that generates test coverage reports.</p>
+<p class="wp-block-paragraph">That being said, do not get fooled by the coverage percentage. It is not because you have 100% coverage that your code is bug-free. It is just a tool for you to identify which parts of your code need more testing.</p>
+<p class="wp-block-paragraph">You can run the following command to generate a coverage report from terminal:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-lua">pytest --cov=src --cov-report=html tests/</code></pre>
+<p class="wp-block-paragraph">And you should get this:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="242424" data-has-transparency="false" style="--dominant-color: #242424;" loading="lazy" decoding="async" width="676" height="375" class="wp-image-457560 not-transparent" src="../Images/94622d48080822312058745ebbbb267d.png" alt="Coverage with pytest-cov, image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1LdKgd0e1-E_FyT4rmGmKhA-1.png 676w, https://towardsdatascience.com/wp-content/uploads/2024/07/1LdKgd0e1-E_FyT4rmGmKhA-1-300x166.png 300w" sizes="auto, (max-width: 676px) 100vw, 676px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1LdKgd0e1-E_FyT4rmGmKhA-1.png"/><figcaption class="wp-element-caption">Coverage with pytest-cov, image by author</figcaption></figure>
+<p class="wp-block-paragraph">Let’s look at how to read it:</p>
+<ol class="wp-block-list">
+<li><strong>Statements</strong>: total number of executable statements in the code. It counts all the lines of code that can be executed, including conditionals, loops, and function calls.</li>
+<li><strong>Missing</strong>: This indicates the number of statements that were not executed during the test run. These are the lines of code that were not covered by any test.</li>
+<li><strong>Coverage</strong>: percentage of the total statements that were executed during the tests. It is calculated by dividing the number of executed statements by the total number of statements.</li>
+<li><strong>Excluded</strong>: This refers to the lines of code that have been explicitly excluded from coverage measurement. This is useful for ignoring code that is not relevant for test coverage, such as debugging statements.</li>
+</ol>
+<p class="wp-block-paragraph">We can see that the coverage for the <code>main.py</code> file is 0%, it’s normal, we did not write a <code>test_main.py</code> file.</p>
+<p class="wp-block-paragraph">We can also see that there is only 19% of the <code>evaluation</code> code being tested, and it gives us an idea on where we should focus first.</p>
+<p class="wp-block-paragraph">Congratulations, you’ve made it!</p>
+<p class="wp-block-paragraph">Thanks for reading! Before you go:</p>
+<p class="wp-block-paragraph">For more awesome tutorials, check my <a href="https://github.com/FrancoisPorcher/awesome-ai-tutorials">compilation of AI tutorials</a> on Github</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://github.com/FrancoisPorcher/awesome-ai-tutorials/tree/main"><strong>GitHub – FrancoisPorcher/awesome-ai-tutorials: The best collection of AI tutorials to make you a…</strong></a></p></blockquote>
+<p class="wp-block-paragraph">Y<em>ou should get my articles in your inbox. <strong><a href="https://medium.com/@francoisporcher/subscribe">Subscribe here.</a></strong></em></p>
+<p class="wp-block-paragraph"><em>If you want to have access to premium articles on Medium, you only need a membership for $5 a month. If you sign up <strong><a href="https://medium.com/@francoisporcher/membership">with my link</a></strong>, you support me with a part of your fee without additional costs.</em></p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>If you found this article insightful and beneficial, please consider following me and leaving a clap for more in-depth content! Your support helps me continue producing content that aids our collective understanding.</p></blockquote>
+<h2 class="wp-block-heading">References</h2>
+<ul class="wp-block-list">
+<li><a href="https://docs.pytest.org/en/8.2.x/">https://docs.pytest.org/en/8.2.x/</a></li>
+<li><a href="https://pypi.org/project/pytest-cov/">https://pypi.org/project/pytest-cov/</a></li>
+</ul>    
+</body>
+</html>

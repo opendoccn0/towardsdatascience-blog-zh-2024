@@ -1,0 +1,841 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Paper Walkthrough: Attention Is All You Need</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Paper Walkthrough: Attention Is All You Need</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/paper-walkthrough-attention-is-all-you-need-80399cdc59e1">https://towardsdatascience.com/paper-walkthrough-attention-is-all-you-need-80399cdc59e1</a></blockquote>
+<h2 class="wp-block-heading">Introduction</h2>
+<p class="wp-block-paragraph">As the title suggests, in this article I am going to implement the Transformer architecture from scratch with PyTorch – yes, literally from scratch. Before we get into it, let me provide a brief overview of the architecture. Transformer was first introduced in a paper titled "<em>Attention Is All You Need</em>" written by Vaswani et al. back in 2017 [1]. This neural network model is designed to perform <em>seq2seq</em> (Sequence-to-Sequence) tasks, where it accepts a sequence as the input and is expected to return another sequence for the output such as machine translation and question answering.</p>
+<p class="wp-block-paragraph">Before Transformer was introduced, we usually used RNN-based models like LSTM or GRU to accomplish <em>seq2seq</em> tasks. These models are indeed capable of capturing context, yet they do so in a sequential manner. This approach makes it challenging to capture long-range dependencies, especially when the important context is very far behind the current timestep. In contrast, Transformer can freely attend any parts of the sequence that it considers important without being constrained by sequential processing.</p>
+<h3 class="wp-block-heading">Transformer Components</h3>
+<p class="wp-block-paragraph">The main Transformer architecture can be seen in the Figure 1 below. It might look a bit intimidating at first, but don’t worry – I am going to explain the entire implementation as complete as possible.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e3e2e0" data-has-transparency="true" style="--dominant-color: #e3e2e0;" decoding="async" width="569" height="803" src="../Images/6ae269b1bffbb8e8b994b1dbed4405d1.png" alt="Figure 1. The Transformer architecture [1]." class="wp-image-185822 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1M7KV0q4V9h3xSJgFhqErcA.png 569w, https://towardsdatascience.com/wp-content/uploads/2024/11/1M7KV0q4V9h3xSJgFhqErcA-213x300.png 213w" sizes="(max-width: 569px) 100vw, 569px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1M7KV0q4V9h3xSJgFhqErcA.png"/><figcaption class="wp-element-caption">Figure 1. The Transformer architecture [1].</figcaption></figure>
+<p class="wp-block-paragraph">You can see in the figure that Transformer comprises of many components. The large block on the left is called <em><strong>Encoder</strong></em>, while the one on the right is called <em><strong>Decoder</strong></em>. In the case of machine translation, for example, the Encoder is responsible for capturing the pattern of the original sentence, whereas the Decoder is employed to generate the corresponding translation.</p>
+<p class="wp-block-paragraph">The ability of the Transformer to freely attend to specific words is due to the presence of the <em><strong>Multihead Attention</strong></em> block, in which it works by comparing each word with every other word within the sequence. It is important to note that the three Multihead Attention blocks (highlighted in orange) are not exactly the same despite their similar purpose. Nevertheless, while the attention mechanism captures the relationships between words, it does not account for the sequence of the words itself, which is actually very crucial in NLP. Thus, to retain sequence information, we employ the so-called <em><strong>Positional Encoding</strong></em>.</p>
+<p class="wp-block-paragraph">I think the remaining components of the network are pretty straighforward: <em><strong>Add &amp; Norm</strong></em> block (colored in yellow) is basically an addition followed by normalization operation, <em><strong>Feed Forward</strong></em> (blue) is just a linear layer, <em><strong>Input &amp; Output Embedding</strong></em> (red) are used to convert input words into vectors, <em><strong>Linear</strong></em> block after the Decoder (purple) is another standard linear layer, and <em><strong>Softmax</strong></em> (green) is the layer responsible for generating a probability distribution over the vocabulary to predict the next word.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Imports and Configurations</h2>
+<p class="wp-block-paragraph">Now let’s actually start coding by importing the required modules: the base <code>torch</code> module for basic functionalities, the <code>nn</code> submodule for initializing neural network layers, and the <code>summary()</code> function from <code>torchinfo</code> which I will use to display the details of the entire deep learning model.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 1
+import torch
+import torch.nn as nn
+from torchinfo import summary</code></pre>
+<p class="wp-block-paragraph">Afterwards, I am going to initialize the parameters for the Transformer model. The first parameter is <code>SEQ_LENGTH</code> which the value is set to 200 (marked with <code>#(1)</code> in Codeblock 2 below). This is essentially done because we want the model to capture a sequence of exactly 200 tokens. If the sequence is longer, it will be truncated. Meanwhile, if it has fewer than 200 tokens, padding will be applied. By the way the term <em>token</em> itself does not necessarily correspond to a single word, as each word can actually be broken down into several tokens. However, we will not talk about these kinds of preprocessing details here, as the main goal of this article is to implement the architectural design. In this particular case we assume that the sequence has already been preprocessed and is ready to be fed into the network. The subsequent parameters are <code>VOCAB_SIZE_SRC</code> (<code>#(2)</code>) and <code>VOCAB_SIZE_DST</code> (<code>#(3)</code>), in which the former denotes the number of unique tokens possible to appear in the original sequence, while the latter is the same thing but for the translated sequence. It is worth noting that the numbers for these parameters are chosen arbitrarily. In practice, sequence lengths can range from a few hundred to several thousand tokens, while the vocabulary size typically range from tens of thousands to a few hundred thousand tokens.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 2
+SEQ_LENGTH     = 200    #(1)
+VOCAB_SIZE_SRC = 100    #(2)
+VOCAB_SIZE_DST = 120    #(3)
+
+BATCH_SIZE = 1     #(4)
+D_MODEL    = 512   #(5)
+NUM_HEADS  = 8     #(6)
+HEAD_DIM   = D_MODEL//NUM_HEADS    # 512 // 8 = 64    #(7)
+HIDDEN_DIM = 2048  #(8)
+N          = 6     #(9)
+DROP_PROB  = 0.1   #(10)</code></pre>
+<p class="wp-block-paragraph">Still with Codeblock 2, here I set the <code>BATCH_SIZE</code> to 1 (<code>#(4)</code>). You can actually use any number for the batch size since it does not affect the model architecture at all. The <code>D_MODEL</code> and <code>NUM_HEADS</code> parameters on the other hand, are something that you cannot choose arbitrarily, in a sense that <code>D_MODEL</code> (<code>#(5)</code>) needs to be divisible by <code>NUM_HEADS</code> (<code>#(6)</code>). The <code>D_MODEL</code> itself corresponds to the model dimension, which is actually also equivalent to the <em><strong>embedding dimension</strong></em>. This notion implies that every single token is going to be represented as a vector of size 512. Meanwhile, <code>NUM_HEADS=8</code> means that there will be 8 heads inside a Multihead Attention layer. Later on, the 512 features of each token will be spread evenly into these 8 attention heads, so every single head will be responsible for handling 64 features (<code>HEAD_DIM</code>) as marked at line <code>#(7)</code>. The <code>HIDDEN_DIM</code> parameter, which the value is set to 2048 (<code>#(8)</code>), denotes the number of neurons in the hidden layer inside the Feed Forward blocks. Next, if you go back to Figure 1, you will notice that there is a symbol <em>N×</em> next to the Encoder and the Decoder which essentially means that we can stack them <em>N</em> times. In this case, we set it to 6 as marked at line <code>#(9)</code>. Lastly, we can also control the rate of the dropout layers through the <code>DROP_PROB</code> parameter (<code>#(10)</code>).</p>
+<p class="wp-block-paragraph">In fact, all the parameter values I set above are taken from the <em>base</em> configuration of the Transformer model shown in the figure below.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f4f2" data-has-transparency="true" style="--dominant-color: #f3f4f2;" decoding="async" width="1488" height="947" src="../Images/a8df085a7e1cad5876ef8ad84a9961aa.png" alt="Figure 2. The Transformer configuration we will implement (highlighted in green) [1]." class="wp-image-185823 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1XfwsvrmxJmbxlxN1RXymAw.png 1488w, https://towardsdatascience.com/wp-content/uploads/2024/11/1XfwsvrmxJmbxlxN1RXymAw-300x191.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1XfwsvrmxJmbxlxN1RXymAw-1024x652.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1XfwsvrmxJmbxlxN1RXymAw-768x489.png 768w" sizes="(max-width: 1488px) 100vw, 1488px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1XfwsvrmxJmbxlxN1RXymAw.png"/><figcaption class="wp-element-caption">Figure 2. The Transformer configuration we will implement (highlighted in green) [1].</figcaption></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Input &amp; Output Embedding</h2>
+<p class="wp-block-paragraph">As all parameters have been initialized, we will jump into the first component: the Input and Output Embedding. The purpose of the two are basically the same, namely to convert each token in the sequence into its corresponding 512 (<code>D_MODEL</code>)-dimensional vector representation. What makes them different is that Input Embedding processes the tokens from the original sentence, whereas Output Embedding does the same thing for the translated sentence. The Codeblock 3 below shows how I implement them.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 3
+class InputEmbedding(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.embedding = nn.Embedding(num_embeddings=VOCAB_SIZE_SRC,  #(1) 
+                                      embedding_dim=D_MODEL)
+
+    def forward(self, x):
+        print(f"originalt: {x.shape}")
+
+        x = self.embedding(x)  #(2)
+        print(f"after embeddingt: {x.shape}")
+
+        return x
+
+class OutputEmbedding(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.embedding = nn.Embedding(num_embeddings=VOCAB_SIZE_DST,  #(3)
+                                      embedding_dim=D_MODEL)
+
+    def forward(self, x):
+        print(f"originalt: {x.shape}")
+
+        x = self.embedding(x)  #(4)
+        print(f"after embeddingt: {x.shape}")
+
+        return x</code></pre>
+<p class="wp-block-paragraph">The <code>InputEmbedding()</code> and <code>OutputEmbedding()</code> classes above appear to be identical. However, if you take a closer look at the <code>nn.Embedding()</code> layer from the two classes (at the line marked with <code>#(1)</code> and <code>#(3)</code>), you will see that in <code>InputEmbedding()</code> I set the <code>num_embeddings</code> parameter to <code>VOCAB_SIZE_SRC</code> (100), while in <code>OutputEmbedding()</code> we set it to <code>VOCAB_SIZE_DST</code> (120). This approach allows us to handle two languages that have different vocabulary sizes, where in this case we assume that the source language and the destination language have the number of unique tokens of 100 and 120, respectively. Next, the <code>forward()</code> method of the two classes is completely the same, in which it works by accepting a sequence of tokens and return the result produced by the <code>self.embedding()</code> layer (<code>#(2)</code> and <code>#(4)</code>). Here I also print out the dimension of the tensor before and after processing so you can better understand how the tensors are actually processed.</p>
+<p class="wp-block-paragraph">To check whether our code is working properly, we can test it by passing a dummy tensor through the network. In the Codeblock 4 below, we first initialize the <code>InputEmbedding()</code> layer (<code>#(1)</code>) followed by a batch of single-dimensional array (<code>#(2)</code>). This array is generated using <code>torch.randint()</code>, which I configure to produce a sequence of random integers ranging from 0 to <code>VOCAB_SIZE_SRC</code> (100) with the length of <code>SEQ_LENGTH</code> (200). Afterwards, we can just pass the <code>x_src</code> tensor through the <code>input_embedding</code> layer (<code>#(3)</code>).</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 4
+input_embedding = InputEmbedding()  #(1)
+
+x_src = torch.randint(0, VOCAB_SIZE_SRC, (BATCH_SIZE, SEQ_LENGTH))  #(2)
+x_src = input_embedding(x_src)  #(3)</code></pre>
+<p class="wp-block-paragraph">You can see in the output that the sequence which initially has the length of 200 now becomes 200×512. This indicates that our <code>InputEmbedding()</code> class successfully converted a sequence of 200 tokens into a sequence of 200 vectors with 512 dimensions each.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-"># Codeblock 4 output
+original        : torch.Size([1, 200])
+after embedding : torch.Size([1, 200, 512])</code></pre>
+<p class="wp-block-paragraph">We can also test our <code>OutputEmbedding()</code> class in the exact same way as shown in Codeblock 5.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 5
+output_embedding = OutputEmbedding()
+
+x_dst = torch.randint(0, VOCAB_SIZE_DST, (BATCH_SIZE, SEQ_LENGTH))
+x_dst = output_embedding(x_dst)</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-"># Codeblock 5 output
+original        : torch.Size([1, 200])
+after embedding : torch.Size([1, 200, 512])</code></pre>
+<p class="wp-block-paragraph">In addition to the Output Embedding layer, you can see back in Figure 1 that it accepts the <em><strong>shifted right outputs</strong></em> as its input. This basically means that the current token in the original sentence corresponds to the next token in the translated sentence (i.e., the token at the subsequent timestep). This shifting is necessary to be done because the first position in the translated sentence is reserved for the so-called <em>start token</em>, which signals to the network that it is the beginning of the sentence to generate. However – as I have mentioned earlier, we are not going to get deeper into such a preprocessing step. Here we assume that the <code>x_dst</code> tensor passed through the <code>output_embedding</code> layer in the Codeblock 5 above already includes the <em>start token</em>. See the Figure 3 below to better understand this idea. In this example, the sequence on the left is a sentence in English, and the sequence on the right is the corresponding shifted-right output in Indonesian.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="false" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="670" height="604" src="../Images/5f89572b42c16aa8863618921d449ca3.png" alt="Figure 3. An illustration of the shifted-right output sequence [2]." class="wp-image-185824 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1SDiBlOPAiyHNKjBp0HeiPg.jpeg 670w, https://towardsdatascience.com/wp-content/uploads/2024/11/1SDiBlOPAiyHNKjBp0HeiPg-300x270.jpeg 300w" sizes="auto, (max-width: 670px) 100vw, 670px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1SDiBlOPAiyHNKjBp0HeiPg.jpeg"/><figcaption class="wp-element-caption">Figure 3. An illustration of the shifted-right output sequence [2].</figcaption></figure>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Positional Encoding</h2>
+<p class="wp-block-paragraph">As raw token sequence has been processed with Input and Output Embedding layers, we are going to inject positional encoding into them. The <em>plus</em> symbol in the architecture indicates that the operation is done by performing element-wise addition between the positional encoding values and the tensor produced by Input and Output Embedding. See the zoomed-in version of the Transformer model in Figure 4 below.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efeded" data-has-transparency="true" style="--dominant-color: #efeded;" loading="lazy" decoding="async" width="759" height="292" src="../Images/0e23f2a05acb0fe10b11ee7e691d0f95.png" alt="Figure 4. Positional encoding is injected to the Input and Output Embedding by element-wise addition [1]." class="wp-image-185825 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1kvwn_P_UIUWnK8xYgZk4xg.png 759w, https://towardsdatascience.com/wp-content/uploads/2024/11/1kvwn_P_UIUWnK8xYgZk4xg-300x115.png 300w" sizes="auto, (max-width: 759px) 100vw, 759px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1kvwn_P_UIUWnK8xYgZk4xg.png"/><figcaption class="wp-element-caption">Figure 4. Positional encoding is injected to the Input and Output Embedding by element-wise addition [1].</figcaption></figure>
+<p class="wp-block-paragraph">According to the original paper, positional encoding is defined by the following equation, where <em>pos</em> is the current position in the sequence axis and <em>i</em> is the index of the element in the 512 (<code>D_MODEL</code>)-dimensional token vector.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f2f2f2" data-has-transparency="false" style="--dominant-color: #f2f2f2;" loading="lazy" decoding="async" width="645" height="103" src="../Images/c058dbf65fc10b3b514a7c0dd9570080.png" alt="Figure 5. The equation to create positional encoding [1]." class="wp-image-185826 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1j-cqsqpnWU1DueRQ7-uFqg.png 645w, https://towardsdatascience.com/wp-content/uploads/2024/11/1j-cqsqpnWU1DueRQ7-uFqg-300x48.png 300w" sizes="auto, (max-width: 645px) 100vw, 645px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1j-cqsqpnWU1DueRQ7-uFqg.png"/><figcaption class="wp-element-caption">Figure 5. The equation to create positional encoding [1].</figcaption></figure>
+<p class="wp-block-paragraph">The above equation looks scary at glance, but the idea is actually pretty simple. For each embedding dimension (the <code>D_MODEL</code>-dimensional vector), we create a sequence of numbers ranging from -1 to 1, following a sine and cosine wave patterns along the sequence axis. The illustration for this is shown in Figure 6 below.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f3ee" data-has-transparency="true" style="--dominant-color: #f1f3ee;" loading="lazy" decoding="async" width="1818" height="1653" src="../Images/a109c20516823626cccd2d3fd2c97eb3.png" alt="Figure 6. Positional encoding Illustration [2]." class="wp-image-185827 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1w49BgsIFupCypck6fRIaPQ.png 1818w, https://towardsdatascience.com/wp-content/uploads/2024/11/1w49BgsIFupCypck6fRIaPQ-300x273.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1w49BgsIFupCypck6fRIaPQ-1024x931.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1w49BgsIFupCypck6fRIaPQ-768x698.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1w49BgsIFupCypck6fRIaPQ-1536x1397.png 1536w" sizes="auto, (max-width: 1818px) 100vw, 1818px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1w49BgsIFupCypck6fRIaPQ.png"/><figcaption class="wp-element-caption">Figure 6. Positional encoding Illustration [2].</figcaption></figure>
+<p class="wp-block-paragraph">The lines drawn in orange indicate sine waves, while the ones in green are cosine waves. The wave value that lies at a token in a specific embedding dimension is going to be taken and summed up with the corresponding embedding tensor value. Furthermore, notice that the <em>embed dim</em> of even numbers (0, 2, 4, …) as well as the <em>embed dim</em> of odd numbers (1, 3, 5, …) are using sine and cosine patterns alternately with a decreasing frequency as we move from left to right across the embedding dimensions. By doing all these things, we allow the model to preserve information regarding the position of all tokens.</p>
+<p class="wp-block-paragraph">The implementation of this concept is done in the <code>PositionalEncoding()</code> class which you can see in Codeblock 6.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 6
+class PositionalEncoding(nn.Module):
+
+    def forward(self):
+        pos = torch.arange(SEQ_LENGTH).reshape(SEQ_LENGTH, 1)  #(1)
+        print(f"postt: {pos.shape}")
+
+        i = torch.arange(0, D_MODEL, 2)  #(2)
+        denominator = torch.pow(10000, i/D_MODEL)  #(3)
+        print(f"denominatort: {denominator.shape}")
+
+        even_pos_embed = torch.sin(pos/denominator)  #(4)
+        odd_pos_embed  = torch.cos(pos/denominator)  #(5)
+        print(f"even_pos_embedt: {even_pos_embed.shape}")
+
+        stacked = torch.stack([even_pos_embed, odd_pos_embed], dim=2)  #(6)
+        print(f"stackedtt: {stacked.shape}")
+
+        pos_embed = torch.flatten(stacked, start_dim=1, end_dim=2)  #(7)
+        print(f"pos_embedt: {pos_embed.shape}")
+
+        return pos_embed</code></pre>
+<p class="wp-block-paragraph">The above code might seem somewhat unusual since I directly go with the <code>forward()</code> method – omitting the <code>__init__()</code> method, which is typically included when working with Python classes. This is essentially done because there is no neural network layer need to be instantiated when a <code>PositionalEncoding()</code> object is initialized. The configuration parameters to be used themselves are defined as global variables (i.e., <code>SEQ_LENGTH</code> and <code>D_MODEL</code>), thus can directly be used inside the <code>forward()</code> method.</p>
+<p class="wp-block-paragraph">All processes done in the forward pass encapsulates the equation shown in Figure 5. The <code>pos</code> variable I create at line <code>#(1)</code> corresponds to the same thing in the equation, in which it is essentially just a sequence of numbers from 0 to <code>SEQ_LENGTH</code> (200). I want these numbers to span along the <code>SEQ_LENGTH</code> axis in the embedding tensor, so I add a new axis using the <code>reshape()</code> method. Next, at line <code>#(2)</code> I initialize the <code>i</code> array with values ranging from 0 to <code>D_MODEL</code> (512) with the step of 2. Hence, there will only be 256 numbers generated. The reason that I do this is because in the subsequent step I want to use the <code>i</code> array twice: one for the even embedding dimension and another one for the odd embedding dimension. However, the <code>i</code> array itself is not going to be used for the two directly, rather, we will employ it to compute the entire denominator in the equation (<code>#(3)</code>) before eventually being used for creating the sine (<code>#(4)</code>) and cosine waves (<code>#(5)</code>). At this point we have already had two positional embedding tensors: <code>even_pos_embed</code> and <code>odd_pos_embed</code>. What we are going to do next is to combine them such that the resulting tensor will have alternating sine and cosine pattern as shown back in Figure 6. This can be achieved using a little trick that I do at line <code>#(6)</code> and <code>#(7)</code>.</p>
+<p class="wp-block-paragraph">Next, we will run the following code to test if our <code>PositionalEncoding()</code> class works properly.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 7
+positional_encoding = PositionalEncoding()
+
+positional_embedding = positional_encoding()</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-"># Codeblock 7 output
+pos            : torch.Size([200, 1])
+denominator    : torch.Size([256])
+even_pos_embed : torch.Size([200, 256])    #(1)
+odd_pos_embed  : torch.Size([200, 256])    #(2)
+stacked        : torch.Size([200, 256, 2])
+pos_embed      : torch.Size([200, 512])    #(3)</code></pre>
+<p class="wp-block-paragraph">Here I print out every single step in the <code>forward()</code> function so that you can see what is actually going on under the hood. The main idea of this process is that, once you get the <code>even_pos_embed</code> (<code>#(1)</code>) and <code>odd_pos_embed</code> (<code>#(2)</code>) tensors, what you need to do afterwards is to merge them such that the resulting dimension becomes 200×512 as shown at line <code>#(3)</code> in the Codeblock 7 output. This dimension exactly matches with the size of the embedding tensor we discussed in the previous section (<code>SEQ_LENGTH</code>×<code>D_MODEL</code>), allowing element-wise addition to be performed.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">The Attention Mechanism</h2>
+<p class="wp-block-paragraph">The three Multihead Attention blocks highlighted in orange in Figure 1 shares the same basic concept, hence they all have the same structure. The following figure shows what the components inside a single Multihead Attention block look like.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="dcdcdf" data-has-transparency="true" style="--dominant-color: #dcdcdf;" loading="lazy" decoding="async" width="395" height="509" src="../Images/1f2fb9451cc3466154a72c0537c2c55c.png" alt="Figure 7. The components inside a Multi-Head Attention block [1]." class="wp-image-185828 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1W3Eesl7LZsGBzN_3nt146g.png 395w, https://towardsdatascience.com/wp-content/uploads/2024/11/1W3Eesl7LZsGBzN_3nt146g-233x300.png 233w" sizes="auto, (max-width: 395px) 100vw, 395px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1W3Eesl7LZsGBzN_3nt146g.png"/><figcaption class="wp-element-caption">Figure 7. The components inside a Multi-Head Attention block [1].</figcaption></figure>
+<p class="wp-block-paragraph">The Scaled Dot-Product Attention block (purple) in the above figure itself also comprises of several other components which you can see in the illustration below.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="d8d6d7" data-has-transparency="true" style="--dominant-color: #d8d6d7;" loading="lazy" decoding="async" width="230" height="405" src="../Images/63004171e666703db346cde46f333864.png" alt="Figure 8. The Scaled Dot-Product Attention block [1]." class="wp-image-185829 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1YXJHFMezW7l7xPcTECAkkw.png 230w, https://towardsdatascience.com/wp-content/uploads/2024/11/1YXJHFMezW7l7xPcTECAkkw-170x300.png 170w" sizes="auto, (max-width: 230px) 100vw, 230px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1YXJHFMezW7l7xPcTECAkkw.png"/><figcaption class="wp-element-caption">Figure 8. The Scaled Dot-Product Attention block [1].</figcaption></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="f1f1f1" data-has-transparency="false" style="--dominant-color: #f1f1f1;" loading="lazy" decoding="async" width="499" height="83" src="../Images/520c0debce22ecceba7fbe7bf451feef.png" alt="Figure 9. The formal mathematical expression of the operations in Figure 8 [1]." class="wp-image-185830 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1N6rflU_sE8DwT7LhwXwYFA.png 499w, https://towardsdatascience.com/wp-content/uploads/2024/11/1N6rflU_sE8DwT7LhwXwYFA-300x50.png 300w" sizes="auto, (max-width: 499px) 100vw, 499px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1N6rflU_sE8DwT7LhwXwYFA.png"/><figcaption class="wp-element-caption">Figure 9. The formal mathematical expression of the operations in Figure 8 [1].</figcaption></figure>
+<p class="wp-block-paragraph">Let’s now break all these things down one by one.</p>
+<h3 class="wp-block-heading">Scaled Dot-Product Attention</h3>
+<p class="wp-block-paragraph">I am going to start with the Scaled Dot-Product Attention block first. In Codeblock 8 implement it inside the <code>Attention()</code> class.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"> # Codeblock 8
+class Attention(nn.Module):
+
+    def create_mask(self):  #(1)
+        mask = torch.tril(torch.ones((SEQ_LENGTH, SEQ_LENGTH)))  #(2)
+        mask[mask == 0] = -float('inf')
+        mask[mask == 1] = 0
+        return mask.clone().detach()
+
+    def forward(self, q, k, v, look_ahead_mask=False):  #(3)
+        print(f"qttt: {q.shape}")
+        print(f"kttt: {k.shape}")
+        print(f"vttt: {v.shape}")
+
+        multiplied = torch.matmul(q, k.transpose(-1,-2))  #(4)
+        print(f"multipliedtt: {multiplied.shape}")
+
+        scaled = multiplied / torch.sqrt(torch.tensor(HEAD_DIM))  #(5)
+        print(f"scaledttt: {scaled.shape}")
+
+        if look_ahead_mask == True:  #(6)
+            mask = self.create_mask()
+            print(f"maskttt: {mask.shape}")
+            scaled += mask  #(7)
+
+        attn_output_weights = torch.softmax(scaled, dim=-1)  #(8)
+        print(f"attn_output_weightst: {attn_output_weights.shape}")
+
+        attn_output = torch.matmul(attn_output_weights, v)  #(9)
+        print(f"attn_outputtt: {attn_output.shape}")
+
+        return attn_output, attn_output_weights  #(10)</code></pre>
+<p class="wp-block-paragraph">Similar to the <code>PositionalEncoding()</code> class in the previous section, here I also omit the <code>__init__()</code> method since there are no neural network layers to be implemented. If you take a look at Figure 8, you will see that this block only comprises standard mathematical operations.</p>
+<p class="wp-block-paragraph">The <code>Attention()</code> class initially works by capturing four inputs: <em>query</em> (<code>q</code>), <em>key</em> (<code>k</code>), <em>value</em> (<code>v</code>), and a boolean parameter of <code>look_ahead_mask</code> as written at line <code>#(3)</code>. The <em>query</em>, <em>key</em> and <em>value</em> are basically three different tensors yet having the exact same shape. In this case, their dimensions are all 200×64, where 200 is the sequence length while 64 is the head dimension. Remember that the value of 64 for the <code>HEAD_DIM</code> is obtained by dividing <code>D_MODEL</code> (512) by <code>NUM_HEADS</code> (8). Based on this notion, now you know that the <code>Attention()</code> class implemented here basically contains the operations done within every single of the 8 attention heads.</p>
+<p class="wp-block-paragraph">The first process to be done inside the Scaled Dot-Product Attention block is matrix multiplication between <em>query</em> and <em>key</em> (<code>#(4)</code>). Remember that we need to transpose the <em>key</em> matrix so that its dimension becomes 64×200, allowing it to be multiplied with the <em>query</em> which the dimension is 200×64. The idea behind this multiplication is to compute the relationship between each token and all other tokens. The output of this multiplication operation is commonly known as <em><strong>unnormalized attention scores</strong></em> or <em><strong>attention logits</strong></em>, where the variance of the elements inside this tensor is still high. To scale these values, we divide the tensor by the square root of the head dimension (√64), resulting in the <em><strong>scaled attention scores</strong></em> (<code>#(5)</code>). The actual <em><strong>attention weights</strong></em> tensor is then obtained after we pass it through a softmax function (<code>#(8)</code>). Lastly, this <em>attention weights</em> tensor is then multiplied with <em>value</em> (<code>#(9)</code>). – And here is where the magic happens: the <code>v</code> tensor, which is initially just a sequence of 64-dimensional token vectors, now becomes context-aware. This essentially means that each token vector is now enriched with information about the relationships between tokens, leading to a better understanding of the entire sentence. Finally, this <code>forward()</code> method will return both the context-aware token sequence (<code>attn_output</code>) and the attention weights (<code>attn_output_weights</code>) as written at line <code>#(10)</code>.</p>
+<h3 class="wp-block-heading">Look-Ahead Mask</h3>
+<p class="wp-block-paragraph">One thing that I haven’t explained regarding the Codeblock 8 above is the <code>create_mask()</code> function (<code>#(1)</code>). The purpose of this function is to generate the so-called <em><strong>look-ahead mask</strong></em>, which is used such that the model won’t be able to attend the subsequent words – hence the name <em>look-ahead</em>. This mask will later be implemented inside the first Multihead Attention block in the Decoder (the <em><strong>Masked Multi-Head Attention</strong></em> block, see Figure 1). The <em>look-ahead</em> mask itself is basically a square matrix with the height and width of <code>SEQ_LENGTH</code> (200) as written at line <code>#(2)</code>. Since it is not feasible to draw a 200×200 matrix, here I give you an illustration of the same thing for a sequence of 7 tokens only.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="false" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="1316" height="692" src="../Images/f806c562cf56f59594a415d77dd1875c.png" alt="Figure 10. An illustration of a look-ahead mask for a sentence with the sequence length of 7 [2]." class="wp-image-185831 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1Vet0wMU6xttoyrXS5w1xgQ.png 1316w, https://towardsdatascience.com/wp-content/uploads/2024/11/1Vet0wMU6xttoyrXS5w1xgQ-300x158.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1Vet0wMU6xttoyrXS5w1xgQ-1024x538.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1Vet0wMU6xttoyrXS5w1xgQ-768x404.png 768w" sizes="auto, (max-width: 1316px) 100vw, 1316px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1Vet0wMU6xttoyrXS5w1xgQ.png"/><figcaption class="wp-element-caption">Figure 10. An illustration of a look-ahead mask for a sentence with the sequence length of 7 [2].</figcaption></figure>
+<p class="wp-block-paragraph">As you can see the above figure, the <em>look-ahead mask</em> is essentially a triangular matrix, in which its lower part is filled with zeros, while the upper part is filled with <em>-inf</em> (negative infinity). At this point you need to remember the property of a softmax function: a very small value passed through it will be mapped to 0. Based on this fact, we can think of these <em>-inf</em> values as a mask which won’t allow any information to get passed through since it will eventually cause the weight matrix to pay zero attention to the corresponding token. By using this matrix, we essentially force a token to only pay attention to itself and to the previous tokens. For example, token 3 (from the Query axis) can only pay attention to token 3, 2, 1 and 0 (from the Key axis). This technique is very effective to be used during the training phase to ensure that the Decoder doesn’t rely on future tokens as they are unavailable during the inference phase (since tokens will be generated one by one).</p>
+<p class="wp-block-paragraph">Talking about the implementation, the <code>create_mask()</code> function will only be called whenever the <code>look_ahead_mask</code> parameter is set to <code>True</code> (<code>#(6)</code> in Codeblock 8). Afterwards, the resulting mask is applied to the <em>scaled attention scores</em> tensor (<code>scaled</code>) by element-wise addition (<code>#(7)</code>). With this operation, any numbers in the <code>scaled</code> tensor summed with 0 will remain unchanged, whereas the numbers masked with <em>-inf</em> will also become <em>-inf</em>, causing the output after being softmax-ed to be 0.</p>
+<p class="wp-block-paragraph">As always, to check whether our Scaled Dot-Product Attention mechanism and the masking process are working properly, we can run the following codeblock.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 9
+attention = Attention()
+
+q = torch.randn(BATCH_SIZE, SEQ_LENGTH, HEAD_DIM)
+k = torch.randn(BATCH_SIZE, SEQ_LENGTH, HEAD_DIM)
+v = torch.randn(BATCH_SIZE, SEQ_LENGTH, HEAD_DIM)
+
+attn_output, attn_output_weights = attention(q, k, v, look_ahead_mask=True)</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-"># Codeblock 9 output
+q                    : torch.Size([1, 200, 64])
+k                    : torch.Size([1, 200, 64])
+v                    : torch.Size([1, 200, 64])
+multiplied           : torch.Size([1, 200, 200])  #(1)
+scaled               : torch.Size([1, 200, 200])
+mask                 : torch.Size([200, 200])
+attn_output_weights  : torch.Size([1, 200, 200])
+attn_output          : torch.Size([1, 200, 64])   #(2)</code></pre>
+<p class="wp-block-paragraph">In the Codeblock 9 output above, we can see that the multiplication between <code>q</code> (200×64) and transposed <code>k</code> (64×200) results in a tensor of size 200×200 (<code>#(1)</code>). The scaling operation, mask application, and the processing with softmax function do not alter this dimension. The tensor eventually changes back to the original <code>q</code>, <code>k</code>, and <code>v</code> size (200×64) after we perform matrix multiplication between <code>attn_output_weights</code> (200×200) and <code>v</code> (200×64), with the result now stored in <code>attn_output</code> variable (<code>#(2)</code>).</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Multihead Self-Attention</h3>
+<p class="wp-block-paragraph">The Scaled Dot-Product Attention mechanism we just discussed is actually the core of a Multihead Attention layer. In this section, we are going to discuss how to implement it inside the so-called Multihead <em>Self</em>-Attention Layer. The reason that it is named <em>self</em> is essentially because the <em>query</em>, <em>key</em> and <em>value</em> to be fed into are all derived from the same sequence. The two Attention blocks in the Transformer architecture that implement the Self-Attention mechanism can be seen in Figure 11. We can see here that the three arrows coming into both blocks are from the same source.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="cec8bd" data-has-transparency="true" style="--dominant-color: #cec8bd;" loading="lazy" decoding="async" width="720" height="278" src="../Images/0ac115a1f800a1df398f1030a318e8b9.png" alt="Figure 11. The Multihead Self-Attention block in the Encoder (left) and the Masked Multihead Self-Attention block in the Decoder (right) [1]." class="wp-image-185832 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1vPzzE288ScdgHiSoysLocA.png 720w, https://towardsdatascience.com/wp-content/uploads/2024/11/1vPzzE288ScdgHiSoysLocA-300x116.png 300w" sizes="auto, (max-width: 720px) 100vw, 720px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1vPzzE288ScdgHiSoysLocA.png"/><figcaption class="wp-element-caption">Figure 11. The Multihead Self-Attention block in the Encoder (left) and the Masked Multihead Self-Attention block in the Decoder (right) [1].</figcaption></figure>
+<p class="wp-block-paragraph">Generally speaking, the objective of a Self-Attention layer is to capture the context (relationship between words) from the same sequence. In the case of machine translation, Self-Attention block in the Encoder (left) is responsible to do so for the sentence in the original language, whereas the one in the Decoder (right) is for the sentence in the destination language. Previously I’ve mentioned that we need to implement <em>look-ahead</em> mask to the first Attention block in the Decoder. This is essentially because later in the inference phase, the Decoder will work by returning a single word at a time. Hence, during the training phase, the mask will prevent the model from attending to subsequent words. In contrast, the Encoder accepts the entire sequence at once both in the training and inference phase. Thus, we should not apply the <em>look-ahead</em> mask here since we want the model to capture the context based on the entire sentence, not only based on the previous and current tokens.</p>
+<p class="wp-block-paragraph">Look at the Codeblock 10 below to see how I implement the Self-Attention block. Remember that it is actually created based on the diagram in Figure 7.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 10
+class SelfAttention(nn.Module):
+
+    def __init__(self, look_ahead_mask=False):  #(1)
+        super().__init__()
+        self.look_ahead_mask = look_ahead_mask
+
+        self.qkv_linear = nn.Linear(D_MODEL, 3*D_MODEL)  #(2)
+        self.attention = Attention()  #(3)
+        self.linear = nn.Linear(D_MODEL, D_MODEL)  #(4)</code></pre>
+<p class="wp-block-paragraph">I want the <code>SelfAttention()</code> class above to be flexible, so that we can use it either with or without a mask. To do so, I define the <code>look_ahead_mask</code> parameter which by default is set to False (<code>#(1)</code>). Next, there will be two linear layers in this class. The first one is going to be placed before the Scaled Dot-Product Attention operation (<code>#(2)</code>), and the second one is placed after it (<code>#(4)</code>). Notice that the first linear layer (<code>self.qkv_linear</code>) is set to accept an input tensor of size <code>D_MODEL</code> (512) and return another tensor having the size of 3 times larger than the input (3 × 512 = 1536). This essentially means that every single token which is initially represented as 512-dimensional vector, now becomes 1536-dimensional. The idea behind this operation is that we want to allocate 512-dimensional vectors for each of the <code>query</code>, <code>key</code> and <code>value</code> later in the Scaled Dot-Product Attention operation (<code>#(3)</code>). Meanwhile, the second linear layer (<code>self.linear</code>) is configured to accept a token sequence where the dimensionality of each token is 512 (<code>D_MODEL</code>), and return another sequence with the exact same size. This layer will later be employed to combine the information from all attention heads.</p>
+<p class="wp-block-paragraph">Now let’s move on to the <code>forward()</code> method of the <code>SelfAttention()</code> class. Below is what it looks like.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 11
+    def forward(self, x):
+        print(f"originaltt: {x.shape}")
+
+        x = self.qkv_linear(x)  #(1)
+        print(f"after qkv_lineart: {x.shape}")
+
+        x = x.reshape(BATCH_SIZE, SEQ_LENGTH, NUM_HEADS, 3*HEAD_DIM)  #(2)
+        print(f"after reshapett: {x.shape}")
+
+        x = x.permute(0, 2, 1, 3)  #(3)
+        print(f"after permutett: {x.shape}")
+
+        q, k, v = x.chunk(3, dim=-1)  #(4)
+        print(f"qttt: {q.shape}")
+        print(f"kttt: {k.shape}")
+        print(f"vttt: {v.shape}")
+
+        attn_output, attn_output_weights = self.attention(q, k, v, 
+                                                          look_ahead_mask=self.look_ahead_mask) #(5)
+        print(f"attn_outputtt: {attn_output.shape}")
+        print(f"attn_output_weightst: {attn_output_weights.shape}")
+
+        x = attn_output.permute(0, 2, 1, 3)  #(6)
+        print(f"after permutett: {x.shape}")
+
+        x = x.reshape(BATCH_SIZE, SEQ_LENGTH, NUM_HEADS*HEAD_DIM)  #(7)
+        print(f"after reshapett: {x.shape}")
+
+        x = self.linear(x)  #(8)
+        print(f"after lineartt: {x.shape}")
+
+        return x</code></pre>
+<p class="wp-block-paragraph">Here we can see that the input tensor <code>x</code> is directly processed with the <code>self.qkv_linear</code> layer (<code>#(1)</code>). The resulting tensor is then reshaped to <code>BATCH_SIZE</code> × <code>SEQ_LENGTH</code> × <code>NUM_HEADS</code> × <code>3*HEAD_DIM</code> as demonstrated at line <code>#(2)</code>. Next, the <code>permute()</code> method is used to swap the <code>SEQ_LENGTH</code> and <code>NUM_HEADS</code> axes (<code>#(3)</code>). Such a reshaping and permutation process is actually a trick to distribute the 1536-dimensional token vectors into 8 attention heads, allowing them to be processed in parallel without needing to be separated into different tensors. Next, we use the <code>chunk()</code> method to divide the tensor into 3 parts, which will correspond to <code>q</code>, <code>k</code> and <code>v</code> (<code>#(4)</code>). One thing to keep in mind is that the division will operate on the last (token embedding) dimension, leaving the sequence length axis unchanged.</p>
+<p class="wp-block-paragraph">With the <em>query,</em> <em>key,</em> and <em>value</em> ready, we can now pass them all together through the Scaled Dot-Product Attention block (<code>#(5)</code>). Although the attention mechanism returns two tensors, in this case we will only bring <code>attn_output</code> to the next process since it is the one that actually contains the context-aware token sequence (recall that <code>attn_output_weights</code> is just a matrix containing the relationships between tokens). The next step to be done is to swap back the <code>HEAD_DIM</code> and the <code>SEQ_LENGTH</code> axes (<code>#(6)</code>) before eventually reshaping it back to the original dimension (<code>#(7)</code>). If you take a closer look at this line, you will see that <code>NUM_HEADS</code> is directly multiplied with <code>HEAD_DIM</code>. This operation effectively flattens the embeddings from the 8 attention heads back into a single dimension, which is conceptually similar to concatenating the output of each head together, as illustrated in Figure 7. Lastly, to actually combine the information from these 8 heads, we need to pass the tensor through another linear layer we discussed earlier (<code>#(8)</code>). We can think of the operation done in this linear layer as an approach to let the attention heads interacting with each other, which results in a better context understanding.</p>
+<p class="wp-block-paragraph">Let’s test the code by running the codeblock below. – By the way, here I re-run all previous codeblocks with the <code>print()</code> function commented out since I only want to focus on the flow of the <code>SelfAttention()</code> class we just created.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 12
+self_attention = SelfAttention()
+
+x = torch.randn(BATCH_SIZE, SEQ_LENGTH, D_MODEL)
+x = self_attention(x)</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-"># Codeblock 12 output
+original            : torch.Size([1, 200, 512])      #(1)
+after qkv_linear    : torch.Size([1, 200, 1536])     #(2)
+after reshape       : torch.Size([1, 200, 8, 192])   #(3)
+after permute       : torch.Size([1, 8, 200, 192])   #(4)
+q                   : torch.Size([1, 8, 200, 64])    #(5)
+k                   : torch.Size([1, 8, 200, 64])    #(6)
+v                   : torch.Size([1, 8, 200, 64])    #(7)
+attn_output         : torch.Size([1, 8, 200, 64])    #(8)
+attn_output_weights : torch.Size([1, 8, 200, 200])
+after permute       : torch.Size([1, 200, 8, 64])    #(9)
+after reshape       : torch.Size([1, 200, 512])      #(10)
+after linear        : torch.Size([1, 200, 512])      #(11)</code></pre>
+<p class="wp-block-paragraph">Based on the output above, we can see that our tensor successfully flows through all the layers. The input tensor, which initially has the size of 200×512 (<code>#(1)</code>), becomes 200×1536 thanks to the expansion done by the first linear layer (<code>#(2)</code>). The last dimension of the tensor is then distributed evenly into 8 attention heads, resulting in each head processing 192-dimensional token vectors (<code>#(3)</code>). The permutation done to swap the 8-attention head axis with the 200-sequence length axis is essentially just a method that allows PyTorch to do the computation for each head in parallel (<code>#(4)</code>). Next, at line <code>#(5)</code> to <code>#(7)</code> you can see that each of the <code>q</code>, <code>k</code>, and <code>v</code> tensors has the dimension of 200×64 for each head, which matches our discussion for Codeblock 9. After being processed with <code>Attention()</code> layer, we got the <code>attn_output</code> tensor which is then permuted (<code>#(9)</code>) and reshaped (<code>#(10)</code>) to the original input tensor dimension. – It is important to note that the permutation and reshaping operations need to be performed in this exact order because we initially changed its dimension by reshaping followed by a permutation. Technically, you could revert to the original dimension without permuting, but that would mess up your tensor elements. So, you really need to keep this in mind. – Finally, the last step to be done is to pass the tensor through the second linear layer in the <code>SelfAttention()</code> block, which does not change the tensor dimension at all (<code>#(11)</code>).</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Multihead Cross-Attention</h3>
+<p class="wp-block-paragraph">If the Self-Attention layer is used to capture the relationships between all tokens within the same sequence, the Cross-Attention layer captures relationships between tokens in two different sequences, i.e., between the translated sentence and the original sentence. By doing so, the model can obtain context from the original language for each token in the translated language. You can find this mechanism in the second Multihead Attention layer in the Decoder. Below is what it actually looks like.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="c8c1b4" data-has-transparency="true" style="--dominant-color: #c8c1b4;" loading="lazy" decoding="async" width="340" height="220" src="../Images/a0aa09808ed803c45c5cdcac6e6a8585.png" alt="Figure 12. The Multihead Cross-Attention block in the Decoder [1]." class="wp-image-185833 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1Xbg9UOgwdMva9mW4cFAb7g.png 340w, https://towardsdatascience.com/wp-content/uploads/2024/11/1Xbg9UOgwdMva9mW4cFAb7g-300x194.png 300w" sizes="auto, (max-width: 340px) 100vw, 340px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1Xbg9UOgwdMva9mW4cFAb7g.png"/><figcaption class="wp-element-caption">Figure 12. The Multihead Cross-Attention block in the Decoder [1].</figcaption></figure>
+<p class="wp-block-paragraph">You can see in Figure 12 above that the arrows coming into the attention layer are from different sources. The arrow on the left and middle are <em>key</em> and <em>value</em> coming from the Encoder, while the arrow on the right is the <em>query</em> from the Decoder itself. We can think of this mechanism as the Decoder querying information from the Encoder. Furthermore, remember that since the Encoder accepts and reads the entire sequence at once, hence we don’t need to implement <em>look-ahead</em> mask to this attention block so that it can access the full context from the original sequence even during the inference phase.</p>
+<p class="wp-block-paragraph">The implementation of a Cross-Attention layer is a little bit different from Self-Attention. As you can see in Codeblock 13 below, there are three linear layers to be implemented. The first one is <code>self.kv_linear</code> which is responsible to double the token embedding dimension of the tensor coming from the Encoder (<code>#(1)</code>). As you probably have guessed, the resulting tensor will later be divided into two, each representing <em>key</em> and <em>value</em>. The second linear layer is named <code>self.q_linear</code>, which the output tensor will act as the <em>query</em> (<code>#(2)</code>). Lastly, the role of the <code>self.linear</code> layer is the same as the one in Self-Attention, i.e., to combine the information from all attention heads without changing its dimension (<code>#(3)</code>).</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 13
+class CrossAttention(nn.Module):
+
+    def __init__(self):
+        super().__init__()
+
+        self.kv_linear = nn.Linear(D_MODEL, 2*D_MODEL)  #(1)
+        self.q_linear = nn.Linear(D_MODEL, D_MODEL)  #(2)
+        self.attention = Attention()
+        self.linear = nn.Linear(D_MODEL, D_MODEL)  #(3)</code></pre>
+<p class="wp-block-paragraph">The <code>forward()</code> method of the <code>CrossAttention()</code> class accepts two inputs: <code>x_enc</code> and <code>x_dec</code> as shown at line <code>#(1)</code> in Codeblock 14, where the former input denotes the tensor coming from the Encoder, while the latter represents the one from the Decoder.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 14
+    def forward(self, x_enc, x_dec):  #(1)
+        print(f"x_enc originaltt: {x_enc.shape}")
+        print(f"x_dec originaltt: {x_dec.shape}")
+
+        x_enc = self.kv_linear(x_enc)  #(2)
+        print(f"nafter kv_lineartt: {x_enc.shape}")
+
+        x_enc = x_enc.reshape(BATCH_SIZE, SEQ_LENGTH, NUM_HEADS, 2*HEAD_DIM)  #(3)
+        print(f"after reshapett: {x_enc.shape}")
+
+        x_enc = x_enc.permute(0, 2, 1, 3)  #(4)
+        print(f"after permutett: {x_enc.shape}")
+
+        k, v = x_enc.chunk(2, dim=-1)  #(5)
+        print(f"kttt: {k.shape}")
+        print(f"vttt: {v.shape}")
+
+        x_dec = self.q_linear(x_dec)  #(6)
+        print(f"nafter q_lineartt: {x_dec.shape}")
+
+        x_dec = x_dec.reshape(BATCH_SIZE, SEQ_LENGTH, NUM_HEADS, HEAD_DIM)  #(7)
+        print(f"after reshapett: {x_dec.shape}")
+
+        q = x_dec.permute(0, 2, 1, 3)  #(8)
+        print(f"after permute (q)t: {q.shape}")
+
+        attn_output, attn_output_weights = self.attention(q, k, v) #(9)
+        print(f"nattn_outputtt: {attn_output.shape}")
+        print(f"attn_output_weightst: {attn_output_weights.shape}")
+
+        x = attn_output.permute(0, 2, 1, 3)
+        print(f"after permutett: {x.shape}")
+
+        x = x.reshape(BATCH_SIZE, SEQ_LENGTH, NUM_HEADS*HEAD_DIM)
+        print(f"after reshapett: {x.shape}")
+
+        x = self.linear(x)
+        print(f"after lineartt: {x.shape}")
+
+        return x</code></pre>
+<p class="wp-block-paragraph">The <code>x_enc</code> and <code>x_dec</code> tensors are processed separately using similar steps to those in the Self-Attention layer, i.e., processing with linear layer, reshaping, and permuting. Notice that the processes done for these two input tensors are essentially the same. For example, line <code>#(2)</code> is equivalent to line <code>#(6)</code>, line <code>#(3)</code> corresponds to line <code>#(7)</code>, and line <code>#(4)</code> matches line <code>#(8)</code>. We apply the <code>chunk()</code> method to split the <code>x_enc</code> tensor into <em>key</em> and <em>value</em> (<code>#(5)</code>), whereas in the case of <code>x_dec</code>, we don’t need to do so as it will directly serve as the <em>query</em> tensor. Next, we feed <code>q</code>, <code>k</code>, and <code>v</code> into the Scaled Dot-Product Attention layer (<code>#(9)</code>). This is actually the step where the information from the Encoder is queried by the Decoder. Additionally, keep in mind that here we should not pass the <em>look-ahead</em> mask parameter since we want to leave the attention weights unmasked. Next, I don’t think I need to explain the remaining steps because these are all exactly the same as the one in the Multihead Self-Attention mechanism, which we already discussed in the previous section.</p>
+<p class="wp-block-paragraph">Now let’s test our <code>CrossAttention()</code> class by passing dummy <code>x_enc</code> and <code>x_dec</code> tensors. See Codeblock 15 and the output below for the details.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 15
+cross_attention = CrossAttention()
+
+x_enc = torch.randn(BATCH_SIZE, SEQ_LENGTH, D_MODEL)
+x_dec = torch.randn(BATCH_SIZE, SEQ_LENGTH, D_MODEL)
+
+x = cross_attention(x_enc, x_dec)</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-"># Codeblock 15 output
+x_enc original      : torch.Size([1, 200, 512])     #(1)
+x_dec original      : torch.Size([1, 200, 512])     #(2)
+
+after kv_linear     : torch.Size([1, 200, 1024])    #(3)
+after reshape       : torch.Size([1, 200, 8, 128])
+after permute       : torch.Size([1, 8, 200, 128])
+k                   : torch.Size([1, 8, 200, 64])   #(4)
+v                   : torch.Size([1, 8, 200, 64])   #(5)
+
+after q_linear      : torch.Size([1, 200, 512])
+after reshape       : torch.Size([1, 200, 8, 64])
+after permute (q)   : torch.Size([1, 8, 200, 64])   #(6)
+
+attn_output         : torch.Size([1, 8, 200, 64])   #(7)
+attn_output_weights : torch.Size([1, 8, 200, 200])
+after permute       : torch.Size([1, 200, 8, 64])
+after reshape       : torch.Size([1, 200, 512])     #(8)
+after linear        : torch.Size([1, 200, 512])     #(9)</code></pre>
+<p class="wp-block-paragraph">Initially, both <code>x_enc</code> and <code>x_dec</code> tensors have the exact same dimensions, as shown at line <code>#(1)</code> and <code>#(2)</code> in the above output. After being passed through the <code>self.kv_linear</code> layer, the embedding dimension of <code>x_enc</code> expands from 512 to 1024 (<code>#(3)</code>). This means that each token is now represented by a 1024-dimensional vector. This tensor is then reshaped, permuted, and chunked, so that it becomes <code>k</code> and <code>v</code>. At this point the embedding dimensions of these two tensors are already split into 8 attention heads, ready to be used as the input for the Scaled Dot-Product Attention layer (<code>#(4)</code> and <code>#(5)</code>). We do also apply the reshaping and permuting steps to <code>x_dec</code>, yet we omit the chunking process since this entire tensor will act as the <code>q</code> (<code>#(6)</code>). As the process is done, now that the <code>q</code>, <code>k</code>, and <code>v</code> tensors are having the exact same dimensions, which is the same as what we have earlier in the <code>SelfAttention()</code> block. Processing with the <code>self.attention</code> layer results in <code>attn_output</code> tensor (<code>#(7)</code>) which will later be permuted and reshaped back to the initial tensor dimension (<code>#(8)</code>). Finally, after being processed with <code>self.linear</code> layer (<code>#(9)</code>), our tensor is now containing the translated language which already has the contextual information from the original language.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Feed Forward Blocks</h2>
+<p class="wp-block-paragraph">Our previous discussion about attention mechanism was quite intense, especially for those who have never heard about this before – well, at least for me when I first tried to understand this idea. – To give our brain a little bit of rest, let’s shift our focus to the simplest component of Transformer: the Feed Forward block.</p>
+<p class="wp-block-paragraph">In the Transformer architecture, you will find two identical Feed Forward blocks – one in the Encoder and another one in the Decoder. Take a look at Figure 13 below to see where they are located. By implementing Feed Forward blocks like this, the depth of the network will increase, and so does the number of learnable parameters. This allows the network to capture more complex patterns in the data so that it does not rely solely on the information extracted by the attention blocks.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="d2d5d2" data-has-transparency="true" style="--dominant-color: #d2d5d2;" loading="lazy" decoding="async" width="618" height="360" src="../Images/8d763b1367f0dae2f4a993fa48ee945e.png" alt="Figure 13. The Feed Forward blocks (highlighted in blue) in the Encoder (left) and Decoder (right) [1]." class="wp-image-185834 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1k_0j-c5RchDjINLMU2Fhyw.png 618w, https://towardsdatascience.com/wp-content/uploads/2024/11/1k_0j-c5RchDjINLMU2Fhyw-300x175.png 300w" sizes="auto, (max-width: 618px) 100vw, 618px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1k_0j-c5RchDjINLMU2Fhyw.png"/><figcaption class="wp-element-caption">Figure 13. The Feed Forward blocks (highlighted in blue) in the Encoder (left) and Decoder (right) [1].</figcaption></figure>
+<p class="wp-block-paragraph">Each of the two Feed Forward blocks above consists of a stack of two linear layers with a ReLU activation function and a dropout layer in between. The implementation of this structure is very easy, as you can just stack these layers one after another like what I do in Codeblock 16 below.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 16
+class FeedForward(nn.Module):
+
+    def __init__(self):
+        super().__init__()
+
+        self.linear_0 = nn.Linear(D_MODEL, HIDDEN_DIM)  #(1)
+        self.relu = nn.ReLU()
+        self.dropout = nn.Dropout(p=DROP_PROB)  #(2)
+        self.linear_1 = nn.Linear(HIDDEN_DIM, D_MODEL)  #(3)
+
+    def forward(self, x):
+        print(f"originalt: {x.shape}")
+
+        x = self.linear_0(x)
+        print(f"after linear_0t: {x.shape}")
+
+        x = self.relu(x)
+        print(f"after relut: {x.shape}")
+
+        x = self.dropout(x)
+        print(f"after dropoutt: {x.shape}")
+
+        x = self.linear_1(x)
+        print(f"after linear_1t: {x.shape}")
+
+        return x</code></pre>
+<p class="wp-block-paragraph">There are several things I want to emphasize in the above codeblock. First the <code>self.linear_0</code> layer is configured to accept a tensor of size <code>D_MODEL</code> (512) and expands it to <code>HIDDEN_DIM</code> (2048) as shown at line <code>#(1)</code>. As I’ve mentioned earlier, we do this so that the model can extract more information from the dataset. This tensor dimension will eventually be shrunk back down to 512 by the <code>self.linear_1</code> layer (<code>#(3)</code>), which helps keep the input and output dimensions consistent throughout the network. Next, here we set the rate of our dropout layer to <code>DROP_PROB</code> (0.1) (<code>#(2)</code>) according to the configuration table provided in Figure 2. As for the <code>forward()</code> method, I won’t go into the details as it simply connects the layers we initialized in the <code>__init__()</code> method.</p>
+<p class="wp-block-paragraph">As usual, here I test the <code>FeedForward()</code> class by passing through a tensor of size <code>BATCH_SIZE</code>×<code>SEQ_LENGTH</code>×<code>D_MODEL</code> as shown in Codeblock 17.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 17
+feed_forward = FeedForward()
+
+x = torch.randn(BATCH_SIZE, SEQ_LENGTH, D_MODEL)
+x = feed_forward(x)</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-"># Codeblock 17 output
+original       : torch.Size([1, 200, 512])
+after linear_0 : torch.Size([1, 200, 2048])  #(1)
+after relu     : torch.Size([1, 200, 2048])
+after dropout  : torch.Size([1, 200, 2048])
+after linear_1 : torch.Size([1, 200, 512])   #(2)</code></pre>
+<p class="wp-block-paragraph">We can see in the output above that the dimensionality of each token, which is initially 512, becomes 2048 thanks to the <code>self.linear_0</code> layer (<code>#(1)</code>). This tensor size remains unchanged until the dropout layer before eventually squeezed back to 512 by the <code>self.linear_1</code> layer (<code>#(2)</code>).</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Layer Normalization</h2>
+<p class="wp-block-paragraph">The last Transformer component I want to talk about is the one that you can see throughout the entire Encoder and Decoder, namely the Add &amp; Norm block (colored in yellow in Figure 14).</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="d1d0ca" data-has-transparency="true" style="--dominant-color: #d1d0ca;" loading="lazy" decoding="async" width="609" height="611" src="../Images/62178ff9bcf0e9ba3a0eac76b9c4e87b.png" alt="Figure 14. The Encoder contains two Add &amp; Norm blocks, while the Decoder has three [1]." class="wp-image-185835 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1TjCj_eeCYjEwm18UP1_URw.png 609w, https://towardsdatascience.com/wp-content/uploads/2024/11/1TjCj_eeCYjEwm18UP1_URw-300x300.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1TjCj_eeCYjEwm18UP1_URw-150x150.png 150w" sizes="auto, (max-width: 609px) 100vw, 609px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1TjCj_eeCYjEwm18UP1_URw.png"/><figcaption class="wp-element-caption">Figure 14. The Encoder contains two Add &amp; Norm blocks, while the Decoder has three [1].</figcaption></figure>
+<p class="wp-block-paragraph">As the name suggests, this block essentially comprises an element-wise addition and a layer normalization operation. However, for the sake of simplicity, in this section I will only focus on the normalization process. The element-wise addition will later be discussed when we assemble the entire Transformer architecture.</p>
+<p class="wp-block-paragraph">The purpose of implementing layer normalization in this case is to normalize the tensor right after being processed by the preceding block. Keep in mind that what we use here is <em>layer</em> normalization, not <em>batch</em> normalization. In case you’re not yet familiar with Layer Norm, it essentially performs normalization where the statistics (i.e., mean and variance) are computed across the features (embedding dimensions) for each individual token. This is essentially the reason that in Figure 15 the color that I use for all embedding dimensions is the same for each token. On the other hand, in Batch Norm, the cells that have the same color spans across its batch and sequence dimension, indicating that the mean and variance are computed based on these axes.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="a99b84" data-has-transparency="true" style="--dominant-color: #a99b84;" loading="lazy" decoding="async" width="3603" height="1083" src="../Images/a0e779afc050b1f6e1eec57f94abef6a.png" alt="Figure 15. An illustration of how Batch Normalization and Layer Normalization work on a batch of four sequences, each consisting of 8 tokens represented as 6-dimensional embedding vectors [2][3]." class="wp-image-185836 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1J443fPAhjB5pKIsnMXitww.png 3603w, https://towardsdatascience.com/wp-content/uploads/2024/11/1J443fPAhjB5pKIsnMXitww-300x90.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1J443fPAhjB5pKIsnMXitww-1024x308.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1J443fPAhjB5pKIsnMXitww-768x231.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1J443fPAhjB5pKIsnMXitww-1536x462.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/1J443fPAhjB5pKIsnMXitww-2048x616.png 2048w" sizes="auto, (max-width: 3603px) 100vw, 3603px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1J443fPAhjB5pKIsnMXitww.png"/><figcaption class="wp-element-caption">Figure 15. An illustration of how Batch Normalization and Layer Normalization work on a batch of four sequences, each consisting of 8 tokens represented as 6-dimensional embedding vectors [2][3].</figcaption></figure>
+<p class="wp-block-paragraph">You can see the implementation of a layer normalization mechanism in Codeblock 18. There are several variables that I need to initialize within the <code>__init__()</code> method of the <code>LayerNorm()</code> class. First, there is a small number called <em>epsilon</em> (<code>#(1)</code>), which we need to define to prevent a division-by-zero error that potentially occur at line <code>#(8)</code>. Next, we also need to initialize <em>gamma</em> (<code>#(2)</code>) and <em>beta</em> (<code>#(3)</code>). These two variables can be thought of as weight and bias in linear regression, where the <em>gamma</em> is responsible to scale the normalized output, whereas <em>beta</em> is for shifting it. By understanding this property, if we set <em>gamma</em> to be fixed to 1 and the <em>beta</em> to 0, then the normalized output values won’t change. However, although we indeed use these two numbers for the initial <em>gamma</em> and <em>beta</em>, yet I set the <code>requires_grad</code> parameter to <code>True</code> so that they will get updated as the training goes.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 18
+class LayerNorm(nn.Module):
+    def __init__(self, eps=1e-5):
+        super().__init__()
+        self.eps = eps  #(1)
+        self.gamma = nn.Parameter(torch.ones(D_MODEL), requires_grad=True)  #(2)
+        self.beta = nn.Parameter(torch.zeros(D_MODEL), requires_grad=True)  #(3)
+
+    def forward(self, x):  #(4)
+        print(f"originalt: {x.shape}")
+
+        mean = x.mean(dim=[-1], keepdim=True)  #(5)
+        print(f"meantt: {mean.shape}")
+
+        var = ((x - mean) ** 2).mean(dim=[-1], keepdim=True)  #(6)
+        print(f"vartt: {var.shape}")
+
+        stddev = (var + self.eps).sqrt()  #(7)
+        print(f"stddevtt: {stddev.shape}")
+
+        x = (x - mean) / stddev  #(8)
+        print(f"normalizedt: {x.shape}")
+
+        x = (self.gamma * x) + self.beta  #(9)
+        print(f"after scaling and shiftingt: {x.shape}")
+
+        return x</code></pre>
+<p class="wp-block-paragraph">To the <code>forward()</code> method, it initially works by accepting tensor <code>x</code> (<code>#(4)</code>). Afterwards, we calculate the mean (<code>#(5)</code>) and variance (<code>#(6)</code>) from it. Remember that because we want to compute these statistics from each row, hence we need to use <code>dim=[-1]</code> (since the embedding dimension is the last axis of the tensor). Next, we calculate the standard deviation (<code>#(7)</code>) so that the normalized tensor can be obtained (<code>#(8)</code>). Lastly, this normalized tensor will be rescaled using <code>self.gamma</code> and <code>self.beta</code> as shown at line <code>#(9)</code>.</p>
+<p class="wp-block-paragraph">As the <code>LayerNorm()</code> class has successfully been constructed, now that we will run the following codeblock to check if our implementation is correct.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 19
+layer_norm = LayerNorm()
+
+x = torch.randn(BATCH_SIZE, SEQ_LENGTH, D_MODEL)
+x = layer_norm(x)</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-"># Codeblock 19 output
+original    : torch.Size([1, 200, 512])
+mean        : torch.Size([1, 200, 1])
+var     : torch.Size([1, 200, 1])
+stddev      : torch.Size([1, 200, 1])
+normalized  : torch.Size([1, 200, 512])
+after scaling and shifting  : torch.Size([1, 200, 512])</code></pre>
+<p class="wp-block-paragraph">We can see in the output above that all processes done inside the <code>LayerNorm()</code> class do not alter the tensor dimension at all. The <code>mean</code>, <code>var</code>, and <code>stddev</code> are just the statistics that we compute for each row (token), hence the embedding dimension collapses to 1 for these tensors. By the way, in case you’re wondering why we use <code>keepdim=True</code>, it is because setting it to <code>False</code> would result in <code>mean</code>, <code>var</code>, and <code>stddev</code> having the dimension of 1×200 rather than 1×200×1, which causes these tensors to be incompatible for the subsequent operations.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">The Entire Transformer Architecture</h2>
+<p class="wp-block-paragraph">At this point we have successfully created all components for the Transformer architecture, so they are now ready to be assembled. We will start by assembling the Encoder, followed by the Decoder, and finally, I will connect the two as well as the other remaining components.</p>
+<h3 class="wp-block-heading">Encoder</h3>
+<p class="wp-block-paragraph">There are four blocks required to be placed sequentially in the Encoder, namely the Multihead Self-Attention, Layer Norm, Feed Forward, and another Layer Norm. Additionally, there are also two residual connections that skip over the Multihead Self-Attention block and the Feed Forward block. See the detailed structure in Figure 16 below.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="c6c7c1" data-has-transparency="true" style="--dominant-color: #c6c7c1;" loading="lazy" decoding="async" width="287" height="413" src="../Images/78ccca6f8a4b3a1f3a4382042ccbdae0.png" alt="Figure 16. The Encoder block [1]." class="wp-image-185837 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/12CZVzbliO3W_VJagdbe-hQ.png 287w, https://towardsdatascience.com/wp-content/uploads/2024/11/12CZVzbliO3W_VJagdbe-hQ-208x300.png 208w" sizes="auto, (max-width: 287px) 100vw, 287px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/12CZVzbliO3W_VJagdbe-hQ.png"/><figcaption class="wp-element-caption">Figure 16. The Encoder block [1].</figcaption></figure>
+<p class="wp-block-paragraph">Now let’s discuss the implementation in the following codeblock.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 20
+class Encoder(nn.Module):
+
+    def __init__(self):
+        super().__init__()
+
+        self.self_attention = SelfAttention(look_ahead_mask=False)  #(1)
+        self.dropout_0 = nn.Dropout(DROP_PROB)  #(2)
+        self.layer_norm_0 = LayerNorm()         #(3)
+        self.feed_forward = FeedForward()
+        self.dropout_1 = nn.Dropout(DROP_PROB)  #(4)
+        self.layer_norm_1 = LayerNorm()         #(5)
+
+    def forward(self, x):
+        residual = x
+        print(f"original &amp;amp; residualt: {x.shape}")
+
+        x = self.self_attention(x)  #(6)
+        print(f"after self attentiont: {x.shape}")
+
+        x = self.dropout_0(x)  #(7)
+        print(f"after dropouttt: {x.shape}")
+
+        x = self.layer_norm_0(x + residual)  #(8)
+        print(f"after layer normt: {x.shape}")
+
+        residual = x
+        print(f"nx &amp;amp; residualtt: {x.shape}")
+
+        x = self.feed_forward(x)  #(9)
+        print(f"after feed forwardt: {x.shape}")
+
+        x = self.dropout_1(x)
+        print(f"after dropouttt: {x.shape}")
+
+        x = self.layer_norm_1(x + residual)
+        print(f"after layer normt: {x.shape}")
+
+        return x</code></pre>
+<p class="wp-block-paragraph">I initialize the four blocks mentioned earlier in the <code>__init__()</code> method of the <code>Encoder()</code> class. Remember that since the Encoder reads the entire input sequence at once, hence we need to set the <code>look_ahead_mask</code> parameter to <code>False</code> so that every single token can attend to all other tokens (<code>#(1)</code>). Next, the two Layer Norm blocks are initialized separately, which I name them <code>self.layer_norm_0</code> and <code>self.layer_norm_1</code> as shown at line <code>#(3)</code> and <code>#(5)</code>. Here I also initialize two dropout layers at line <code>#(2)</code> and <code>#(4)</code> which will later be placed just before each normalization block.</p>
+<p class="wp-block-paragraph">In the <code>forward()</code> method, we first copy the <code>x</code> tensor to the <code>residual</code> variable, so that we can process <code>x</code> with the Multihead Self-Attention layer (<code>#(6)</code>) without affecting the original tensor. Next, we pass the resulting output through the first dropout layer (<code>#(7)</code>). Note that the Layer Norm block doesn’t just use the output tensor from the dropout layer. Instead, we also need to inject the <code>residual</code> tensor to <code>x</code> by element-wise addition before applying the normalization step (<code>#(8)</code>). Afterwards, we repeat the same processes, except that this time we replace the Multihead Self-Attention block with the Feed Forward network (<code>#(9)</code>).</p>
+<p class="wp-block-paragraph">If you remember the classes I created earlier, you will notice that all of them, – specifically the ones intended to be placed inside the Encoder and Decoder, – have the exact same input and output dimension. We can check this by passing a tensor through the entire Encoder architecture as shown in Codeblock 21 below. You will see in the output that the tensor size at each process is exactly the same.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 21
+encoder = Encoder()
+
+x = torch.randn(BATCH_SIZE, SEQ_LENGTH, D_MODEL)
+x = encoder(x)</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-"># Codeblock 21 output
+original &amp;amp; residual   : torch.Size([1, 200, 512])
+after self attention  : torch.Size([1, 200, 512])
+after dropout         : torch.Size([1, 200, 512])
+after layer norm      : torch.Size([1, 200, 512])
+
+x &amp;amp; residual          : torch.Size([1, 200, 512])
+after feed forward    : torch.Size([1, 200, 512])
+after dropout         : torch.Size([1, 200, 512])
+after layer norm      : torch.Size([1, 200, 512])</code></pre>
+<h3 class="wp-block-heading">Decoder</h3>
+<p class="wp-block-paragraph">The Decoder architecture, which you can see in Figure 17, is a little bit longer than the Encoder. Initially, the tensor passed into it will be processed with a Masked Multihead Self-Attention layer. Next, we send the resulting tensor as the <em>query</em> input for the subsequent Multihead Cross-Attention layer. The <em>key</em> and <em>value</em> input for this layer will be obtained from the Encoder output. Lastly, we propagate the tensor through the Feed Forward block. Remember that here we will also implement the layer normalization operations as well as the residual connections.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="c8c6bd" data-has-transparency="true" style="--dominant-color: #c8c6bd;" loading="lazy" decoding="async" width="299" height="610" src="../Images/79a3bd4dbc67879007dbcbb8a042a6ee.png" alt="Figure 17. The Decoder block [1]." class="wp-image-185838 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1_4ea5cQ9tujj9jnUgFNzpA.png 299w, https://towardsdatascience.com/wp-content/uploads/2024/11/1_4ea5cQ9tujj9jnUgFNzpA-147x300.png 147w" sizes="auto, (max-width: 299px) 100vw, 299px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1_4ea5cQ9tujj9jnUgFNzpA.png"/><figcaption class="wp-element-caption">Figure 17. The Decoder block [1].</figcaption></figure>
+<p class="wp-block-paragraph">Talking about the implementation in Codeblock 22, we need to initialize two attention blocks inside the <code>__init__()</code> method. The first one is <code>SelfAttention()</code> with <code>look_ahead_mask=True</code> (<code>#(1)</code>), and the second one is <code>CrossAttention()</code> (<code>#(3)</code>). Here I will also apply the dropout layers which I initialize at line <code>#(2)</code>, <code>#(4)</code> and <code>#(5)</code>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 22
+class Decoder(nn.Module):
+    def __init__(self):
+        super().__init__()
+
+        self.self_attention = SelfAttention(look_ahead_mask=True)  #(1)
+        self.dropout_0 = nn.Dropout(DROP_PROB)  #(2)
+        self.layer_norm_0 = LayerNorm()
+
+        self.cross_attention = CrossAttention()  #(3)
+        self.dropout_1 = nn.Dropout(DROP_PROB)  #(4)
+        self.layer_norm_1 = LayerNorm()
+
+        self.feed_forward = FeedForward()
+        self.dropout_2 = nn.Dropout(DROP_PROB)  #(5)
+        self.layer_norm_2 = LayerNorm()
+
+    def forward(self, x_enc, x_dec):  #(6)
+        residual = x_dec
+        print(f"x_dec &amp;amp; residualt: {x_dec.shape}")
+
+        x_dec = self.self_attention(x_dec)  #(7)
+        print(f"after self attentiont: {x_dec.shape}")
+
+        x_dec = self.dropout_0(x_dec)
+        print(f"after dropouttt: {x_dec.shape}")
+
+        x_dec = self.layer_norm_0(x_dec + residual)  #(8)
+        print(f"after layer normt: {x_dec.shape}")
+
+        residual = x_dec
+        print(f"nx_dec &amp;amp; residualt: {x_dec.shape}")
+
+        x_dec = self.cross_attention(x_enc, x_dec)  #(9)
+        print(f"after cross attentiont: {x_dec.shape}")
+
+        x_dec = self.dropout_1(x_dec)
+        print(f"after dropouttt: {x_dec.shape}")
+
+        x_dec = self.layer_norm_1(x_dec + residual)
+        print(f"after layer normt: {x_dec.shape}")
+
+        residual = x_dec
+        print(f"nx_dec &amp;amp; residualt: {x_dec.shape}")
+
+        x_dec = self.feed_forward(x_dec)  #(10)
+        print(f"after feed forwardt: {x_dec.shape}")
+
+        x_dec = self.dropout_2(x_dec)
+        print(f"after dropouttt: {x_dec.shape}")
+
+        x_dec = self.layer_norm_2(x_dec + residual)
+        print(f"after layer normt: {x_dec.shape}")
+
+        return x_dec</code></pre>
+<p class="wp-block-paragraph">Meanwhile, the <code>forward()</code> method, even though it is basically just a stack of layers placed one after another, but there are several things I need to highlight. First, this method accepts two input parameters: <code>x_enc</code> and <code>x_dec</code> (<code>#(6)</code>). As the name suggests, the former is the tensor coming from the Encoder, while the latter is the one we obtain from the previous layer in the Decoder. We initially only work with the <code>x_dec</code> tensor, which is processed using the first attention (<code>#(7)</code>) and layer normalization (<code>#(8)</code>) blocks. As this process is done, we now use <code>x_enc</code> alongside the processed <code>x_dec</code> as the input for the <code>cross_attention</code> layer (<code>#(9)</code>), which is where our model fuses information from the Encoder and the Decoder. Lastly, the resulting output will be fed into the Feed Forward block (<code>#(10)</code>).</p>
+<p class="wp-block-paragraph">We do the testing by passing two tensors of the same dimensions to simulate the actual <code>x_enc</code> and <code>x_dec</code>. Based on the output of the following codeblock, we can see that these two tensors successfully pass through the entire processes, indicating that we have constructed the Decoder correctly.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 23
+decoder = Decoder()
+
+x_enc = torch.randn(BATCH_SIZE, SEQ_LENGTH, D_MODEL)
+x_dec = torch.randn(BATCH_SIZE, SEQ_LENGTH, D_MODEL)
+
+x = decoder(x_enc, x_dec)</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-"># Codeblock 23 output
+x_dec &amp;amp; residual      : torch.Size([1, 200, 512])
+after self attention  : torch.Size([1, 200, 512])
+after dropout         : torch.Size([1, 200, 512])
+after layer norm      : torch.Size([1, 200, 512])
+
+x_dec &amp;amp; residual      : torch.Size([1, 200, 512])
+after cross attention : torch.Size([1, 200, 512])
+after dropout         : torch.Size([1, 200, 512])
+after layer norm      : torch.Size([1, 200, 512])
+
+x_dec &amp;amp; residual      : torch.Size([1, 200, 512])
+after feed forward    : torch.Size([1, 200, 512])
+after dropout         : torch.Size([1, 200, 512])
+after layer norm      : torch.Size([1, 200, 512])</code></pre>
+<h3 class="wp-block-heading">Combining Encoder and Decoder</h3>
+<p class="wp-block-paragraph">As we have successfully created the <code>Encoder()</code> and <code>Decoder()</code> class, we can now get into the very last part of this writing: connecting the Encoder to the Decoder along with the other components that interact with them. Here I provide you a figure showing the entire Transformer architecture for reference, so you don’t need to scroll all the way to Figure 1 just to verify our implementation in Codeblock 24 and 25.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e3e2e0" data-has-transparency="true" style="--dominant-color: #e3e2e0;" loading="lazy" decoding="async" width="569" height="803" src="../Images/6ae269b1bffbb8e8b994b1dbed4405d1.png" alt="Figure 18. The Transformer architecture (copied from Figure 1) [1]." class="wp-image-185822 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1M7KV0q4V9h3xSJgFhqErcA.png 569w, https://towardsdatascience.com/wp-content/uploads/2024/11/1M7KV0q4V9h3xSJgFhqErcA-213x300.png 213w" sizes="auto, (max-width: 569px) 100vw, 569px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1M7KV0q4V9h3xSJgFhqErcA.png"/><figcaption class="wp-element-caption">Figure 18. The Transformer architecture (copied from Figure 1) [1].</figcaption></figure>
+<p class="wp-block-paragraph">In the codeblock below, I implement the architecture inside the <code>Transformer()</code> class. In the <code>__init__()</code> method, we initialize the input and output embedding layers (<code>#(1)</code> and <code>#(2)</code>). These two layers are responsible for converting tokens into their corresponding 512-dimensional vector representations. Next, we initialize a single <code>positional_encoding</code> layer which will be used twice: one for the embedded input tokens, and another one for the embedded output tokens. Meanwhile, the initialization of the Encoder (<code>#(4)</code>) and the Decoder (<code>#(5)</code>) blocks is a little bit different, where in this case we utilize <code>nn.ModuleList()</code>. We can think of this like a list of modules which we will connect sequentially later in the forward pass, and in this case each is repeated <code>N</code> (6) times. In fact, this is essentially why I name them <code>self.encoders</code> and <code>self.decoders</code> (with <em>s</em>). The last thing we need to do in the <code>__init__()</code> method is to initialize the <code>self.linear</code> layer (<code>#(6)</code>), in which it will be responsible to map the 512-dimensional token embeddings to all possible tokens in the destination language. We can perceive this like a classification task, where the model will choose one token at a time as the prediction result based on their probability scores.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 24
+class Transformer(nn.Module):
+    def __init__(self):
+        super().__init__()
+
+        self.input_embedding = InputEmbedding()  #(1)
+        self.output_embedding = OutputEmbedding()  #(2)
+
+        self.positional_encoding = PositionalEncoding()  #(3)
+
+        self.encoders = nn.ModuleList([Encoder() for _ in range(N)])  #(4)
+        self.decoders = nn.ModuleList([Decoder() for _ in range(N)])  #(5)
+
+        self.linear = nn.Linear(D_MODEL, VOCAB_SIZE_DST)  #(6)</code></pre>
+<p class="wp-block-paragraph">The way our <code>forward()</code> method works is a little bit unusual. Remember that the entire Transformer accepts two inputs: a sequence from the original language, and the <em>shifted-right</em> sequence from the translated language. Hence, in Codeblock 25 below, you will see that this method accepts two sequences: <code>x_enc_raw</code> and <code>x_dec_raw</code> (<code>#(1)</code>). The <code>_raw</code> suffix I use indicates that it is a raw token sequence, i.e., a sequence of integers, not the tokens that have been converted into 512-dimensional vectors. This conversion will then be done at line <code>#(2)</code> and <code>#(5)</code>. Afterwards, we will inject positional encoding to the resulting tensors by element-wise addition, which is done at line <code>#(3)</code> for the sequence to be fed into the Encoder, and <code>#(6)</code> for the one to be passed through the Decoder. Next, we use a loop to feed the output of an Encoder block into the subsequent one sequentially (<code>#(4)</code>). We also do the similar thing to the Decoder blocks, except that each of these accepts both <code>x_enc</code> and <code>x_dec</code> (<code>#(7)</code>). What you need to notice at this point is that the <code>x_enc</code> to be fed into the Decoder block is only the one coming out from the last Encoder block. Meanwhile, the <code>x_dec</code> tensor to be fed into the next Decoder is always the one produced by the previous Decoder block. – You can verify this by taking a closer look at line <code>#(7)</code>, where <code>x_dec</code> is updated at each iteration while <code>x_enc</code> is not. – Lastly, once the Decoder loop is completed, we will pass the resulting tensor to the linear layer (<code>#(8)</code>). If you take a look at Figure 18, you will notice that there is a softmax layer placed after this linear layer. However, we won’t implement it here because in PyTorch it is already included in the loss function.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 25
+    def forward(self, x_enc_raw, x_dec_raw):  #(1)
+        print(f"x_enc_rawtt: {x_enc_raw.shape}")
+        print(f"x_dec_rawtt: {x_dec_raw.shape}")
+
+        # Encoder
+        x_enc = self.input_embedding(x_enc_raw)  #(2)
+        print(f"nafter input embeddingt: {x_enc.shape}")
+
+        x_enc = x_enc + self.positional_encoding()  #(3)
+        print(f"after pos encodingt: {x_enc.shape}")
+
+        for i, encoder in enumerate(self.encoders):
+            x_enc = encoder(x_enc)  #(4)
+            print(f"after encoder #{i}t: {x_enc.shape}")
+
+        # Decoder
+        x_dec = self.output_embedding(x_dec_raw)  #(5)
+        print(f"nafter output embeddingt: {x_dec.shape}")
+
+        x_dec = x_dec + self.positional_encoding()  #(6)
+        print(f"after pos encodingt: {x_dec.shape}")
+
+        for i, decoder in enumerate(self.decoders):
+            x_dec = decoder(x_enc, x_dec)  #(7)
+            print(f"after decoder #{i}t: {x_dec.shape}")
+
+        x = self.linear(x_dec)  #(8)
+        print(f"nafter lineartt: {x.shape}")
+
+        return x</code></pre>
+<p class="wp-block-paragraph">As the <code>Transformer()</code> class is completed, now that we can test it with the following codeblock. You can see in the resulting output that our <code>x_enc_raw</code> and <code>x_dec_raw</code> successfully passed through the entire Transformer architecture, which essentially means that our network is finally ready to be trained for <em>seq2seq</em> tasks.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 26
+transformer = Transformer()
+
+x_enc_raw = torch.randint(0, VOCAB_SIZE_SRC, (BATCH_SIZE, SEQ_LENGTH))
+x_dec_raw = torch.randint(0, VOCAB_SIZE_DST, (BATCH_SIZE, SEQ_LENGTH))
+
+y = transformer(x_enc_raw, x_dec_raw).shape</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-"># Codeblock 26 output
+x_enc_raw              : torch.Size([1, 200])
+x_dec_raw              : torch.Size([1, 200])
+
+after input embedding  : torch.Size([1, 200, 512])
+after pos encoding     : torch.Size([1, 200, 512])
+after encoder #0       : torch.Size([1, 200, 512])
+after encoder #1       : torch.Size([1, 200, 512])
+after encoder #2       : torch.Size([1, 200, 512])
+after encoder #3       : torch.Size([1, 200, 512])
+after encoder #4       : torch.Size([1, 200, 512])
+after encoder #5       : torch.Size([1, 200, 512])
+
+after output embedding : torch.Size([1, 200, 512])
+after pos encoding     : torch.Size([1, 200, 512])
+after decoder #0       : torch.Size([1, 200, 512])
+after decoder #1       : torch.Size([1, 200, 512])
+after decoder #2       : torch.Size([1, 200, 512])
+after decoder #3       : torch.Size([1, 200, 512])
+after decoder #4       : torch.Size([1, 200, 512])
+after decoder #5       : torch.Size([1, 200, 512])
+
+after linear           : torch.Size([1, 200, 120])</code></pre>
+<p class="wp-block-paragraph">Talking more specifically about the flow, you can see here that the tensor dimensions throughout the entire Encoder and Decoder blocks are consistent. This kind of property allows us to scale the model easily. So, for example, if we want to increase the model complexity to improve its ability in understanding larger dataset, we can simply stack more Encoders and Decoders. Or, if you want the model to be more efficient, you can just decrease the number of these blocks. – In fact, not only the number of Encoders and Decoders, but you can basically change the value of all parameters defined in Codeblock 2 according to your needs.</p>
+<p class="wp-block-paragraph">The following code is an optional step, but in case you’re wondering what the overall structure of the Transformer architecture looks like, you can just run it.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Codeblock 27
+transformer = Transformer()
+summary(transformer, input_data=(x_enc_raw, x_dec_raw))</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">==========================================================================================
+Layer (type:depth-idx)                   Output Shape              Param #
+==========================================================================================
+Transformer                              [1, 200, 120]             --
+├─InputEmbedding: 1-1                    [1, 200, 512]             --
+│    └─Embedding: 2-1                    [1, 200, 512]             51,200
+├─PositionalEncoding: 1-2                [200, 512]                --
+├─ModuleList: 1-3                        --                        --
+│    └─Encoder: 2-2                      [1, 200, 512]             --
+│    │    └─SelfAttention: 3-1           [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-2                 [1, 200, 512]             --
+│    │    └─LayerNorm: 3-3               [1, 200, 512]             1,024
+│    │    └─FeedForward: 3-4             [1, 200, 512]             2,099,712
+│    │    └─Dropout: 3-5                 [1, 200, 512]             --
+│    │    └─LayerNorm: 3-6               [1, 200, 512]             1,024
+│    └─Encoder: 2-3                      [1, 200, 512]             --
+│    │    └─SelfAttention: 3-7           [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-8                 [1, 200, 512]             --
+│    │    └─LayerNorm: 3-9               [1, 200, 512]             1,024
+│    │    └─FeedForward: 3-10            [1, 200, 512]             2,099,712
+│    │    └─Dropout: 3-11                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-12              [1, 200, 512]             1,024
+│    └─Encoder: 2-4                      [1, 200, 512]             --
+│    │    └─SelfAttention: 3-13          [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-14                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-15              [1, 200, 512]             1,024
+│    │    └─FeedForward: 3-16            [1, 200, 512]             2,099,712
+│    │    └─Dropout: 3-17                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-18              [1, 200, 512]             1,024
+│    └─Encoder: 2-5                      [1, 200, 512]             --
+│    │    └─SelfAttention: 3-19          [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-20                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-21              [1, 200, 512]             1,024
+│    │    └─FeedForward: 3-22            [1, 200, 512]             2,099,712
+│    │    └─Dropout: 3-23                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-24              [1, 200, 512]             1,024
+│    └─Encoder: 2-6                      [1, 200, 512]             --
+│    │    └─SelfAttention: 3-25          [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-26                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-27              [1, 200, 512]             1,024
+│    │    └─FeedForward: 3-28            [1, 200, 512]             2,099,712
+│    │    └─Dropout: 3-29                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-30              [1, 200, 512]             1,024
+│    └─Encoder: 2-7                      [1, 200, 512]             --
+│    │    └─SelfAttention: 3-31          [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-32                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-33              [1, 200, 512]             1,024
+│    │    └─FeedForward: 3-34            [1, 200, 512]             2,099,712
+│    │    └─Dropout: 3-35                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-36              [1, 200, 512]             1,024
+├─OutputEmbedding: 1-4                   [1, 200, 512]             --
+│    └─Embedding: 2-8                    [1, 200, 512]             61,440
+├─PositionalEncoding: 1-5                [200, 512]                --
+├─ModuleList: 1-6                        --                        --
+│    └─Decoder: 2-9                      [1, 200, 512]             --
+│    │    └─SelfAttention: 3-37          [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-38                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-39              [1, 200, 512]             1,024
+│    │    └─CrossAttention: 3-40         [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-41                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-42              [1, 200, 512]             1,024
+│    │    └─FeedForward: 3-43            [1, 200, 512]             2,099,712
+│    │    └─Dropout: 3-44                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-45              [1, 200, 512]             1,024
+│    └─Decoder: 2-10                     [1, 200, 512]             --
+│    │    └─SelfAttention: 3-46          [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-47                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-48              [1, 200, 512]             1,024
+│    │    └─CrossAttention: 3-49         [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-50                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-51              [1, 200, 512]             1,024
+│    │    └─FeedForward: 3-52            [1, 200, 512]             2,099,712
+│    │    └─Dropout: 3-53                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-54              [1, 200, 512]             1,024
+│    └─Decoder: 2-11                     [1, 200, 512]             --
+│    │    └─SelfAttention: 3-55          [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-56                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-57              [1, 200, 512]             1,024
+│    │    └─CrossAttention: 3-58         [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-59                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-60              [1, 200, 512]             1,024
+│    │    └─FeedForward: 3-61            [1, 200, 512]             2,099,712
+│    │    └─Dropout: 3-62                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-63              [1, 200, 512]             1,024
+│    └─Decoder: 2-12                     [1, 200, 512]             --
+│    │    └─SelfAttention: 3-64          [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-65                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-66              [1, 200, 512]             1,024
+│    │    └─CrossAttention: 3-67         [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-68                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-69              [1, 200, 512]             1,024
+│    │    └─FeedForward: 3-70            [1, 200, 512]             2,099,712
+│    │    └─Dropout: 3-71                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-72              [1, 200, 512]             1,024
+│    └─Decoder: 2-13                     [1, 200, 512]             --
+│    │    └─SelfAttention: 3-73          [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-74                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-75              [1, 200, 512]             1,024
+│    │    └─CrossAttention: 3-76         [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-77                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-78              [1, 200, 512]             1,024
+│    │    └─FeedForward: 3-79            [1, 200, 512]             2,099,712
+│    │    └─Dropout: 3-80                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-81              [1, 200, 512]             1,024
+│    └─Decoder: 2-14                     [1, 200, 512]             --
+│    │    └─SelfAttention: 3-82          [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-83                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-84              [1, 200, 512]             1,024
+│    │    └─CrossAttention: 3-85         [1, 200, 512]             1,050,624
+│    │    └─Dropout: 3-86                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-87              [1, 200, 512]             1,024
+│    │    └─FeedForward: 3-88            [1, 200, 512]             2,099,712
+│    │    └─Dropout: 3-89                [1, 200, 512]             --
+│    │    └─LayerNorm: 3-90              [1, 200, 512]             1,024
+├─Linear: 1-7                            [1, 200, 120]             61,560
+==========================================================================================
+Total params: 44,312,696
+Trainable params: 44,312,696
+Non-trainable params: 0
+Total mult-adds (Units.MEGABYTES): 44.28
+==========================================================================================
+Input size (MB): 0.00
+Forward/backward pass size (MB): 134.54
+Params size (MB): 177.25
+Estimated Total Size (MB): 311.79
+==========================================================================================</code></pre>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Ending</h2>
+<p class="wp-block-paragraph">And that’s all for today’s tutorial about Transformer and its PyTorch implementation. I would like to congratulate those who followed through all the discussions above, as you’ve spent more than 40 minutes to read this article! By the way, feel free to comment if you spot any mistake in my explanation or the code.</p>
+<p class="wp-block-paragraph">I hope you find this article useful. Thanks for reading, and see ya in the next one!</p>
+<p class="wp-block-paragraph">_P.S. Here’s the link to <a href="https://github.com/MuhammadArdiPutra/medium_articles/blob/main/Paper%20Walkthrough%20-%20Transformer.ipynb">the GitHub repository</a>._</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">References</h2>
+<p class="wp-block-paragraph">[1] Ashish Vaswani et al. Attention Is All You Need. Arxiv. <a href="https://arxiv.org/pdf/1706.03762">https://arxiv.org/pdf/1706.03762</a> [Accessed September 29, 2024].</p>
+<p class="wp-block-paragraph">[2] Image created originally by author.</p>
+<p class="wp-block-paragraph">[3] Sheng Shen et al. PowerNorm: Rethinking Batch Normalization in Transformers. Arxiv. <a href="https://arxiv.org/pdf/2003.07845">https://arxiv.org/abs/2003.07845</a> [Accessed October 3, 2024].</p>    
+</body>
+</html>

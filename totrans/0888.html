@@ -1,0 +1,397 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Porting Twitter’s Anomaly Detection Algorithm To Swift</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Porting Twitter’s Anomaly Detection Algorithm To Swift</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/porting-twitters-anomaly-detection-algorithm-to-swift-c65dc602e809">https://towardsdatascience.com/porting-twitters-anomaly-detection-algorithm-to-swift-c65dc602e809</a></blockquote>
+<p class="wp-block-paragraph">Twitter (now X), back in 2015 <a href="https://blog.x.com/engineering/en_us/a/2015/introducing-practical-and-robust-anomaly-detection-in-a-time-series">made an Anomaly Detection Algorithm for use in tracking trends among their millions of users.</a></p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://github.com/twitter/AnomalyDetection"><strong>GitHub – twitter/AnomalyDetection: Anomaly Detection with R</strong></a></p></blockquote>
+<p class="wp-block-paragraph">This package, made entirely in R, is still very usable. <a href="https://anomaly.io/anomaly-detection-twitter-r/index.html">It was designed to be able to detect global and local anomalies</a>, and it is able to successfully detect a wide variety of anomalies. For a complete list of what it can and can’t detect please check out <a href="https://anomaly.io/anomaly-detection-twitter-r/index.html">Anomaly.io’s test of the original algorithm</a>, as it is very comprehensive.</p>
+<h2 class="wp-block-heading"><strong>Why Port it to Swift?</strong></h2>
+<p class="wp-block-paragraph">Why not 🤷‍♂️? I was bored.</p>
+<h2 class="wp-block-heading"><strong>Understanding Twitter’s Anomaly Detection Algorithm</strong></h2>
+<p class="wp-block-paragraph">Twitter’s Anomaly Detection Algorithm is a statistical framework designed for detecting anomalies, or outliers, in a time-series dataset.</p>
+<p class="wp-block-paragraph">There are two main core components to the algorithm.</p>
+<ul class="wp-block-list">
+<li><strong>Seasonal Decomposition</strong>: The algorithm decomposes the time-series data into three components consisting of: trend, seasonality, and residuals, using STL (Seasonal-Trend decomposition using LOESS).</li>
+<li><strong>Extreme Studentized Deviate (ESD) Test</strong>: After decomposition, it applies the ESD test to the residuals (i.e., the noise or error component), This identifies data points that deviate from expected behavior aka anomalies.</li>
+</ul>
+<p class="wp-block-paragraph">Twitter’s algorithm combines both these into what they call <a href="https://github.com/twitter/AnomalyDetection">Seasonal Hybrid ESD (S-H-ESD)</a>.</p>
+<p class="wp-block-paragraph"><a href="https://arxiv.org/abs/1704.07706">The full article where this algorithm was developed can be found here</a>, but to break it into parts:</p>
+<h3 class="wp-block-heading">Step 1: Seasonal Decomposition</h3>
+<p class="wp-block-paragraph">The first step is to decompose the time series into three components: trend, seasonal, and residuals.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fdfdfd" data-has-transparency="false" style="--dominant-color: #fdfdfd;" decoding="async" width="1332" height="130" src="../Images/e4ad0da68e46f7e64db3d23049962c34.png" alt="Seasonal Decomposition" class="wp-image-183543 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/11F9Gxxo8WZAdiz5PkSspSg.png 1332w, https://towardsdatascience.com/wp-content/uploads/2024/11/11F9Gxxo8WZAdiz5PkSspSg-300x29.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/11F9Gxxo8WZAdiz5PkSspSg-1024x100.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/11F9Gxxo8WZAdiz5PkSspSg-768x75.png 768w" sizes="(max-width: 1332px) 100vw, 1332px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/11F9Gxxo8WZAdiz5PkSspSg.png"/><figcaption class="wp-element-caption">Seasonal Decomposition</figcaption></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="false" style="--dominant-color: #f7f7f7;" decoding="async" width="1484" height="306" src="../Images/c45e73057ec010c6890e1b565736dbba.png" alt="" class="wp-image-183545 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1I1gNz-wz8uxTWPjtW8KpOQ.png 1484w, https://towardsdatascience.com/wp-content/uploads/2024/11/1I1gNz-wz8uxTWPjtW8KpOQ-300x62.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1I1gNz-wz8uxTWPjtW8KpOQ-1024x211.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1I1gNz-wz8uxTWPjtW8KpOQ-768x158.png 768w" sizes="(max-width: 1484px) 100vw, 1484px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1I1gNz-wz8uxTWPjtW8KpOQ.png"/></figure>
+<h3 class="wp-block-heading">Step 2: Extreme Studentized Deviate (ESD) Test</h3>
+<p class="wp-block-paragraph">After decomposition, the <a href="https://en.wikipedia.org/wiki/Grubbs's_test">Extreme Studentized Deviate (ESD)</a> test is applied to the residual component R<em>t</em>​. The ESD test is used to identify potential outliers by comparing the values of the residuals to the expected distribution of residuals under the assumption that they are normally distributed. Through this it is able to identify outliers or anomalies.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="fcfcfc" data-has-transparency="false" style="--dominant-color: #fcfcfc;" loading="lazy" decoding="async" width="1372" height="176" src="../Images/711af9aadd3b5ac81f4f002d141b3fcb.png" alt="Test Statistic For The ESD" class="wp-image-183547 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1B3YHwmOUPcKdsvQQmqG4og.png 1372w, https://towardsdatascience.com/wp-content/uploads/2024/11/1B3YHwmOUPcKdsvQQmqG4og-300x38.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1B3YHwmOUPcKdsvQQmqG4og-1024x131.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1B3YHwmOUPcKdsvQQmqG4og-768x99.png 768w" sizes="auto, (max-width: 1372px) 100vw, 1372px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1B3YHwmOUPcKdsvQQmqG4og.png"/><figcaption class="wp-element-caption">Test Statistic For The ESD</figcaption></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f8f8" data-has-transparency="false" style="--dominant-color: #f8f8f8;" loading="lazy" decoding="async" width="1422" height="218" src="../Images/f39636d0fe58256d7179e343671eed2a.png" alt="" class="wp-image-183549 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1PnirxZexJB_vrxNCgaUqVw.png 1422w, https://towardsdatascience.com/wp-content/uploads/2024/11/1PnirxZexJB_vrxNCgaUqVw-300x46.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1PnirxZexJB_vrxNCgaUqVw-1024x157.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1PnirxZexJB_vrxNCgaUqVw-768x118.png 768w" sizes="auto, (max-width: 1422px) 100vw, 1422px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1PnirxZexJB_vrxNCgaUqVw.png"/></figure>
+<p class="wp-block-paragraph">If the ESD value exceeds a predefined threshold, that value is considered an outlier aka an anomaly.</p>
+<h3 class="wp-block-heading">What is the hybrid part of the process?</h3>
+<p class="wp-block-paragraph">The "hybrid" part of S-H-ESD is used to reference applying the ESD test iteratively in a seasonal context. Instead of just using ESD on the raw time series. <a href="https://arxiv.org/pdf/1704.07706">This is more computationally expensive than its relative S-ESD, but more accurate.</a></p>
+<h2 class="wp-block-heading"><strong>Porting the Code to Swift</strong></h2>
+<p class="wp-block-paragraph">To port it to Swift, I used a <a href="https://github.com/ankane/AnomalyDetection.rs">Rust port of the algorithm made by Andrew Kane</a>. Swift is more similar to Rust than R, so it was easier to make the adaptation.</p>
+<p class="wp-block-paragraph">An example to show the similarity between Rust and Swift is,</p>
+<p class="wp-block-paragraph"><strong><a href="https://github.com/ankane/stl-rust/blob/master/src/stl_result.rs#L15">Rust Example From Here</a></strong>:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-rust">pub(crate) fn strength(component: &amp;amp;[f32], remainder: &amp;amp;[f32]) -&gt; f32 {
+    let sr = component
+        .iter()
+        .zip(remainder)
+        .map(|(a, b)| a + b)
+        .collect::&lt;Vec&lt;f32&gt;&gt;();
+    (1.0 - var(remainder) / var(&amp;amp;sr)).max(0.0)
+}</code></pre>
+<p class="wp-block-paragraph"><strong><a href="https://github.com/ambeckley/Seasonal-Trends-Decomposition-STL-Swift/blob/dec98db36a04e5f9210ec80009705b336f7a29c3/Sources/SeasonalTrendsDecomp/stl_result.swift#L23">Swift Example From Here</a></strong>:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-swift">public func strength(component: Array&lt;Double&gt;, remainder: Array&lt;Double&gt;) -&gt; Double {
+    let combined = zip(component, remainder)
+    let sr = combined.map { (a, b) in a + b }
+    return (1.0 - variation(series: remainder) / max(variation(series: sr), 0.0))
+}</code></pre>
+<p class="wp-block-paragraph">To make the port I created three packages:</p>
+<ul class="wp-block-list">
+<li><strong><a href="https://github.com/ambeckley/Seasonal-Trends-Decomposition-STL-Swift">Seasonal Trends Decomposition</a></strong></li>
+<li><strong><a href="https://github.com/ambeckley/Normal-and-Student-T-distributions-Swift">Student T distributions</a></strong></li>
+<li><strong><a href="https://github.com/ambeckley/AnomalyDetection-Swift">Anomaly Detection Swift</a></strong></li>
+</ul>
+<p class="wp-block-paragraph">I couldn’t find a Swift package that performs Seasonal Trends Decomposition, or Student T Distributions, so I had to create those.</p>
+<p class="wp-block-paragraph">The Anomaly Detection Package performs the actual <a href="https://github.com/ambeckley/AnomalyDetection-Swift/blob/main/Sources/AnomalyDetection/AnomalyDetection.swift#L77">S-H-ESD Algorithm with this function</a>:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-swift">func detect_anoms(data: [Double], num_obs_per_period: user_size_t, k: Double, alpha: Double, one_tail: Bool, upper_tail: Bool, verbose: Bool) throws  -&gt; [user_size_t] {
+
+    // Set default value for k if it's not provided
+    var k = k
+    if k &lt;= 0.0 {
+        k = 0.1
+    }
+
+    let n = data.count
+
+    // Ensure the data is long enough for at least two periods (for seasonal decomposition)
+    guard !(n &lt; num_obs_per_period * 2) else {
+        print("Series has less than two periods")
+        throw codeError.errorFromFit
+    }
+
+    // Ensure the data does not contain NaNs
+    guard !data.contains(Double.nan) else {
+        print("Series contains NaNs")
+        throw codeError.errorFromFit
+    }
+
+    // Perform seasonal decomposition using STL (Seasonal-Trend decomposition using LOESS)
+    // This decomposes the time series into trend, seasonal, and residual components.
+    let data_decomp: StlResult
+    var decomp = StlParams(ns: user_size_t(data.count * 10) + 1, robust: true)
+
+    do {
+        // Fit STL decomposition to the data
+        data_decomp = try decomp.fit(series: data, period: num_obs_per_period)
+    } catch {
+        print("Could not resolve seasonal decomposition")
+        throw codeError.errorFromFit
+    }
+
+    // Extract seasonal component of the decomposition
+    let seasonal = data_decomp.seasonal
+
+    // Copy the original data to modify it for anomaly detection
+    var data = data
+
+    // Compute the median of the original data (used for center alignment)
+    let med = median(data: data)
+
+    // Adjust the data by removing seasonal component and adding the global median
+    // This step ensures we remove the seasonal effects from the data before anomaly detection
+    for i in 0..&lt;n {
+        data[i] -= seasonal[i] + med
+    }
+
+    // Initialize counters and variables for anomaly detection
+    var num_anoms: user_size_t = 0
+    let max_outliers = Double(n) * k  // The maximum number of outliers to detect
+    var anomalies = [user_size_t]()   // List to store indices of detected anomalies
+
+    // Prepare an array of indices (sorted by data values)
+    var indexes = Array(0..&lt;n)
+    indexes = indexes.sorted(by: { data[$0] &lt; data[$1] })
+
+    // Sort the data to facilitate outlier detection
+    data.sort(by: &lt;)
+
+    // Iterate to find anomalies, removing the most extreme outliers in each iteration
+    for i in 1...user_size_t(max_outliers) {
+        if verbose {
+            print("(i) / (Int(max_outliers)) completed")
+        }
+
+        // Calculate the median of the current data (residuals)
+        let ma = median(data: data)
+
+        // Array to store the absolute deviations of data points from the median
+        var ares = [Double]()
+
+        // Calculate deviations depending on whether it's a one-tailed or two-tailed test
+        if one_tail {
+            if upper_tail {
+                // Upper-tail test: deviations are measured as data point - median
+                for i in data.indices {
+                    ares.append(data[i] - ma)
+                }
+            } else {
+                // Lower-tail test: deviations are measured as median - data point
+                for i in data.indices {
+                    ares.append(ma - data[i])
+                }
+            }
+        } else {
+            // Two-tailed test: deviations are the absolute value of data point - median
+            for i in data.indices {
+                ares.append(abs(data[i] - ma))
+            }
+        }
+
+        // Calculate the median absolute deviation (MAD) of the data
+        let data_sigma = mad(data: data, med: ma)
+
+        // Skip if MAD is zero (this means all points are the same)
+        if data_sigma == 0.0 {
+            break
+        }
+
+        // Find the most extreme data point (outlier) by comparing deviations
+        var r0 = Double()
+        var idx = Int()
+        if ares[0] &gt; ares[ares.count - 1] {
+            r0 = ares[0]
+            idx = 0
+        } else {
+            r0 = ares[ares.count - 1]
+            idx = ares.count - 1
+        }
+
+        // Compute the Studentized deviate (r) for the current most extreme point
+        let r = r0 / data_sigma
+
+        // Store the index of the detected anomaly
+        anomalies.append(user_size_t(indexes[idx]))
+
+        // Remove the detected outlier from the data and indexes
+        data.remove(at: idx)
+        indexes.remove(at: idx)
+
+        // Calculate the significance level (p-value) for the current iteration
+        let p = if one_tail {
+            1.0 - Double(alpha) / (Double(n) - Double(i) + 1.0)
+        } else {
+            1.0 - Double(alpha) / (2.0 * (Double(n) - Double(i) + 1.0))
+        }
+
+        // Calculate the critical value from the Student's t-distribution (using the percentile function)
+        let t = Double(StudentsT().ppf(p: Double(p), n: Double(Double(n) - Double(i) - 1.0)))
+
+        // Calculate the threshold (lam) using the Studentized deviate formula
+        let lam = Double(Double(t) * (Double(n) - Double(i)))/sqrt(((Double(n)-Double(i)-1.0) + t * t) * (Double(n) - Double(i) + 1.0))
+
+        // If the deviate exceeds the threshold, we consider it an anomaly
+        if r &gt; lam {
+            num_anoms = user_size_t(i)
+        }
+    }
+
+    // Prepare the final list of anomaly indices
+    var anomaliesReal = [user_size_t]()
+    for i in 0..&lt;num_anoms {
+        anomaliesReal.append(anomalies[Int(i)])
+    }
+
+    // Sort the list of anomalies by index
+    anomaliesReal.sort(by: &lt;)
+
+    // Return the final list of detected anomalies (by their indices)
+    return anomaliesReal
+}</code></pre>
+<h3 class="wp-block-heading">Step 1: Input Validation:</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-swift">var k = k
+if k &lt;= 0.0 {
+    k = 0.1
+}
+
+let n = data.count
+
+guard !(n &lt; num_obs_per_period * 2) else {
+    print("Series has less than two periods")
+    throw codeError.errorFromFit
+}
+guard !data.contains(Double.nan) else {
+    print("Series contains NaNs")
+    throw codeError.errorFromFit
+}</code></pre>
+<p class="wp-block-paragraph">First thing is ensuring the inputs are valid.</p>
+<ul class="wp-block-list">
+<li><strong><code>k</code></strong> is a parameter that determines the maximum number of outliers to detect. If <code>k</code> is less than or equal to 0, it is set to a default of <code>0.1</code>.</li>
+<li><strong><code>n</code></strong> is the length of the data. The code checks if the data length is large enough to accommodate at least two full periods of seasonal data by doing <code>n &gt;= num_obs_per_period * 2</code>.</li>
+<li>Lastly the code checks if any <code>NaN</code> values appear in the dataset.</li>
+</ul>
+<h3 class="wp-block-heading">Step 2: <strong>Seasonal Decomposition (STL)</strong></h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-swift">let data_decomp: StlResult
+var decomp = StlParams(ns: user_size_t(data.count * 10) + 1, robust: true)
+
+do {
+    data_decomp = try decomp.fit(series: data, period: num_obs_per_period)
+} catch {
+    print("Could not resolve seasonal decomposition")
+    throw codeError.errorFromFit
+}
+
+let seasonal = data_decomp.seasonal</code></pre>
+<p class="wp-block-paragraph">The next thing is handling the <strong>seasonal decomposition</strong> of the time series data. The <strong>S</strong> in <strong>S</strong>-H-ESD.</p>
+<ul class="wp-block-list">
+<li><strong>STL</strong> is applied to decompose the data into its trend, seasonal, and residual components.</li>
+<li><strong><code>decomp.fit(series: data, period: num_obs_per_period)</code></strong>is the method that fits the STL decomposition to the time series <code>data</code> with the period <code>num_obs_per_period</code>.</li>
+<li><strong><code>seasonal</code></strong>is the seasonal component of the decomposition and it is extracted from the result, and this represents the periodic fluctuations of the data.</li>
+</ul>
+<p class="wp-block-paragraph">The seasonal component (<strong><code>seasonal</code></strong> ) will later be subtracted from the original data to remove seasonality and focus on the anomalies/outliers in the residuals.</p>
+<h3 class="wp-block-heading">Step 3: <strong>Data Adjustment (Detrending and Deseasonalization)</strong></h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-swift">var data = data
+let med = median(data: data)
+
+for i in 0..&lt;n {
+    data[i] -= seasonal[i] + med
+}</code></pre>
+<p class="wp-block-paragraph">Step 3 adjusts the data by removing the seasonal component and trend, ensuring that the remaining data is centered around the median.</p>
+<ul class="wp-block-list">
+<li><strong><code>median(data: data)</code></strong>: This calculates the global median of the data. The median is used here as a robust measure of central tendency.</li>
+<li>The <code>data</code> array is then adjusted by subtracting the corresponding seasonal component (<code>seasonal[i]</code>) for each point, then adding the global median (<code>med</code>). This ensures that the data becomes <strong>detrended</strong> and <strong>deseasonalized</strong>, which makes it easier to detect anomalies that deviate from the expected pattern which is crucial to the detection.</li>
+</ul>
+<h3 class="wp-block-heading">Step 4: <strong>Iterative Anomaly Detection</strong></h3>
+<p class="wp-block-paragraph">The "<strong>hybrid</strong>" part of S-<strong>H</strong>-ESD is its iterative process, and this is crucial to the algorithm.</p>
+<h3 class="wp-block-heading">Initialization</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-swift">var num_anoms: user_size_t = 0
+let max_outliers = Double(n) * k
+var anomalies = [user_size_t]()
+
+var indexes = Array(0..&lt;n)
+indexes = indexes.sorted(by: { data[$0] &lt; data[$1] })
+
+data.sort(by: &lt;)</code></pre>
+<p class="wp-block-paragraph">First we must Initialize variables and sort the data.</p>
+<ul class="wp-block-list">
+<li><strong><code>max_outliers</code></strong> is the maximum number of outliers to detect, and it is set to <code>k * n</code>, where <code>n</code> is the number of data points and <code>k</code> is choosen by the user. This sets an upper bound for the number of anomalies detected, and when it reaches this point it won’t detect anymore outliers.</li>
+<li><strong><code>indexes</code></strong> array holds the indices of the data points and is sorted by the data values. Sorting helps in comparing which data points are the most extreme in terms of deviation.</li>
+<li><strong><code>data.sort(by: &lt;)</code></strong> we sort the data to ensure that we can find the most extreme values aka outliers easily.</li>
+</ul>
+<h3 class="wp-block-heading">Detecting the Outliers Iteratively</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-swift">for i in 1...user_size_t(max_outliers) {
+    if verbose {
+        print("(i) / (Int(max_outliers)) completed")
+    }
+
+    let ma = median(data: data)
+    var ares = [Double]()
+
+    if one_tail {
+        if upper_tail {
+            for i in data.indices {
+                ares.append(data[i] - ma)
+            }
+        } else {
+            for i in data.indices {
+                ares.append(ma - data[i])
+            }
+        }
+    } else {
+        for i in data.indices {
+            ares.append(abs(data[i] - ma))
+        }
+    }</code></pre>
+<p class="wp-block-paragraph">This loop iterates to detect anomalies by measuring the deviation of each data point from the median. This is the part that makes it more computationally expensive than just S-ESD, because it has a complexity of O(n² log n), where n is the size of the data in the array.</p>
+<ul class="wp-block-list">
+<li><strong>The Median of the residuals</strong> (<code>ma</code>) is recalculated at each step.</li>
+<li><strong>The deviations from the median</strong> (<code>ares</code>) are calculated for each data point:</li>
+<li><strong>One-tailed tests</strong> are if <code>one_tail</code> is <code>true</code>, and the deviations are calculated based on whether we are detecting anomalies in the upper or lower tail (<code>upper_tail</code>).</li>
+<li><strong>Two-tailed tests</strong> are if <code>one_tail</code> is <code>false</code>, and deviations are the absolute difference between each data point and the median.</li>
+</ul>
+<h3 class="wp-block-heading">Calculating the MAD (Median Absolute Deviation)</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-swift">    let data_sigma = mad(data: data, med: ma)
+
+    if data_sigma == 0.0 {
+        break
+    }</code></pre>
+<p class="wp-block-paragraph">The <strong>Median Absolute Deviation (MAD)</strong> is computed to scale the deviations.</p>
+<ul class="wp-block-list">
+<li><strong><code>mad(data: data, med: ma)</code></strong>: This function calculates the MAD, which is a measure of spread / variability in the data. It measures how much the data point deviates from the median.</li>
+<li>If the MAD is 0, which means all data points are identical, the loop breaks, as no further outliers can be detected.</li>
+</ul>
+<h3 class="wp-block-heading">Studentized Deviate and Anomaly Detection</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-swift">    var r0 = Double()
+    var idx = Int()
+    if ares[0] &gt; ares[ares.count - 1] {
+        r0 = ares[0]
+        idx = 0
+    } else {
+        r0 = ares[ares.count - 1]
+        idx = ares.count - 1
+    }
+
+    let r = r0 / data_sigma
+    anomalies.append(user_size_t(indexes[idx]))
+    data.remove(at: idx)
+    indexes.remove(at: idx)</code></pre>
+<p class="wp-block-paragraph">Next we must compute the <strong>Studentized deviate</strong> and detect the most extreme outlier or anomaly.</p>
+<ul class="wp-block-list">
+<li><strong><code>r0</code></strong> is the largest deviation from the median in the series is selected, and we find its index (<code>idx</code>).</li>
+<li><strong><code>r</code></strong> is the <strong>Studentized deviate</strong> and we **** compute it by dividing the deviation (<code>r0</code>) by the MAD (<code>data_sigma</code>). This gives a standardized measure of how extreme the data point is compared to the rest of the data.</li>
+<li>If this deviate is large, the data point is considered an outlier/anomaly.</li>
+<li>The detected outlier’s index is added to the <code>anomalies</code> list, and the data point is removed from the data, ensuring that future iterations are based on the remaining dataset.</li>
+</ul>
+<h3 class="wp-block-heading">Statistical Significance (Threshold Calculation)</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-swift">    let p = if one_tail {
+        1.0 - Double(alpha) / (Double(n) - Double(i) + 1.0)
+    } else {
+        1.0 - Double(alpha) / (2.0 * (Double(n) - Double(i) + 1.0))
+    }
+
+    let t = Double(StudentsT().ppf(p: Double(p), n: Double(Double(n) - Double(i) - 1.0)))
+
+    let lam = Double(Double(t) * (Double(n) - Double(i)))/sqrt(((Double(n)-Double(i)-1.0) + t * t) * (Double(n) - Double(i) + 1.0))
+
+    if r &gt; lam {
+        num_anoms = user_size_t(i)
+    }
+}</code></pre>
+<p class="wp-block-paragraph">Lastly we must determine whether the detected deviate is statistically significant.</p>
+<ul class="wp-block-list">
+<li><strong><code>p</code></strong> aka the <strong>p-value</strong> for statistical significance, is computed based on whether it’s a one-tailed or two-tailed test from earlier.</li>
+<li><strong><code>StudentsT().ppf(p: p)</code></strong>is the percentile of the <strong>Student’s t-distribution</strong> and it is calculated for the given <strong>p-value</strong> and degrees of freedom. Based on the number of data points and current iteration.</li>
+<li><strong><code>lam</code></strong> is the critical threshold and it is calculated using the Studentized deviate formula. If the deviate <code>r</code> exceeds this threshold, the data point is considered a significant outlier or an anomaly.</li>
+</ul>
+<h3 class="wp-block-heading">Step 5: <strong>Finalizing and Returning Results</strong></h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-swift">var anomaliesReal = [user_size_t]()
+for i in 0..&lt;num_anoms {
+    anomaliesReal.append(anomalies[Int(i)])
+}
+
+anomaliesReal.sort(by: &lt;)
+return anomaliesReal</code></pre>
+<p class="wp-block-paragraph">After we finish the loop, the indices for detected anomalies are sorted and returned.</p>
+<ul class="wp-block-list">
+<li><strong><code>anomaliesReal</code></strong> is an array that holds the indices of the detected anomalies.</li>
+<li>The anomaly indices are <strong>sorted</strong> in ascending order to return the anomalies in the order of their appearance in the data.</li>
+<li>The function returns the sorted list of anomaly indices. (Note it does not return the anomalies, but the locations in the data where there are anomalies)</li>
+</ul>
+<h2 class="wp-block-heading">Testing and Validation</h2>
+<p class="wp-block-paragraph">To test the results and make sure everything was working properly I created a test application to use the Anomaly detection package and visualize the results.</p>
+<p class="wp-block-paragraph"><a href="https://github.com/ambeckley/Anomaly-Detection-App-Ios?tab=readme-ov-file">The code can be found here.</a></p>
+<figure class="wp-block-image size-large"><img data-dominant-color="282a2c" data-has-transparency="true" style="--dominant-color: #282a2c;" loading="lazy" decoding="async" width="2046" height="1814" src="../Images/be9483d3e107b12a3f9984cb9a5a4e86.png" alt="Before Applying Alpha Value (Not Detecting) Image created by my ADS App" class="wp-image-183551 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/11jYBNwRdWKKz4Ut0jPAYBA.png 2046w, https://towardsdatascience.com/wp-content/uploads/2024/11/11jYBNwRdWKKz4Ut0jPAYBA-300x266.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/11jYBNwRdWKKz4Ut0jPAYBA-1024x908.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/11jYBNwRdWKKz4Ut0jPAYBA-768x681.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/11jYBNwRdWKKz4Ut0jPAYBA-1536x1362.png 1536w" sizes="auto, (max-width: 2046px) 100vw, 2046px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/11jYBNwRdWKKz4Ut0jPAYBA.png"/><figcaption class="wp-element-caption">Before Applying Alpha Value (Not Detecting) Image created by my ADS App</figcaption></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="28292b" data-has-transparency="true" style="--dominant-color: #28292b;" loading="lazy" decoding="async" width="2038" height="1814" src="../Images/8086ee9ace005f2e197358e92d382939.png" alt="After Applying Alpha Value (Detecting) Image created by my ADS App" class="wp-image-183553 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1Do7Pm0WUgAvTghcTWS0DQA.png 2038w, https://towardsdatascience.com/wp-content/uploads/2024/11/1Do7Pm0WUgAvTghcTWS0DQA-300x267.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1Do7Pm0WUgAvTghcTWS0DQA-1024x911.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1Do7Pm0WUgAvTghcTWS0DQA-768x684.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1Do7Pm0WUgAvTghcTWS0DQA-1536x1367.png 1536w" sizes="auto, (max-width: 2038px) 100vw, 2038px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1Do7Pm0WUgAvTghcTWS0DQA.png"/><figcaption class="wp-element-caption">After Applying Alpha Value (Detecting) Image created by my ADS App</figcaption></figure>
+<h2 class="wp-block-heading"><strong>Looking Forward: Expanding on the Swift Anomaly Detection Framework</strong></h2>
+<p class="wp-block-paragraph">Converting this project to Swift got me down a whole rabbit of different Anomaly detection systems. I hope to expand more on them if I have free time, but if you have any thoughts on what other anomaly detection algorithms I should look at, or creative ideas on how this could be used in projects let me know.</p>
+<p class="wp-block-paragraph">Thanks for reading!</p>
+<p class="wp-block-paragraph">Aaron Beckley</p>    
+</body>
+</html>

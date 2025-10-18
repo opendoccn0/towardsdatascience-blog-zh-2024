@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Isochrones in Python</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Isochrones in Python</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/isochrones-in-python-fe21814e5cb1">https://towardsdatascience.com/isochrones-in-python-fe21814e5cb1</a></blockquote>
+<p class="wp-block-paragraph">In geospatial sciences and location intelligence, isochrones represent geographical areas that can be reached within a certain amount of time from a specific point. For instance, in the context of walking distances, isochrones are helpful tools in the tool of professionals like urban planners aiming to understand accessibility and connectivity within a given area.</p>
+<p class="wp-block-paragraph">By visualizing isochrones, data science can provide a quick and easy-to-use tool to help gaining insights into the level of connectivity and walking accessibility of neighborhoods, help to identify areas that are well-connected, and pinpoint potential areas of infrastructural improvements.</p>
+<p class="wp-block-paragraph">Further, in this article, we will provide an overview of how to generate walking distance isochrones using the Python packages <a href="https://networkx.org">NetworkX</a> (designed for graph analytics) and <a href="https://osmnx.readthedocs.io/en/stable/">OSMNnx</a> (combining OpenStreetMap and NetworkX) while using a randomly selected district of Budapest, District 12, as an example. First, we download the road network of the area, then pick a random node (a random intersection) in it, and then draw the 5, 10, 20 and 30 minutes walking isochrones around it.</p>
+<p class="wp-block-paragraph"><em>All images were created by the author.</em></p>
+<h2 class="wp-block-heading">Data acquisition</h2>
+<p class="wp-block-paragraph">First, let’s import OSMnx, and use it to download the administrative boundaries of the target area. In this example, we use District 12 of Budapest. However, this can be replaced by any place name you prefer, which you can easily browse on OpenStreetMap. Then, we further use OSMnx to download the road network of the target area and output the size of this node network in terms of the number of road intersections and segments. Additionally, we need to specify the <em>type of network</em>, which is now set to ‘walk’ to get only the walkable parts of the road network.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Importing osmnx
+import osmnx as ox  
+
+# Define the polygon for the 1st district of Budapest
+admin_district = ox.geocode_to_gdf('12th district, Budapest')
+admin_district.plot()
+admin_poly = admin_district.geometry.values[0]
+
+# Load the graph from OSMnx
+G = ox.graph_from_polygon(admin_poly, network_type='walk')
+
+print('Number of intersections: ', G.number_of_nodes())
+print('Number of road segments:',  G.number_of_edges())</code></pre>
+<p class="wp-block-paragraph">The output:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="d9e6f0" data-has-transparency="true" style="--dominant-color: #d9e6f0;" decoding="async" width="788" height="381" src="../Images/d5e0847010c3481d1a4b8239c9b63293.png" alt="" class="wp-image-192251 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1ilkf9edYZnlIDb1tpwyqNA.png 788w, https://towardsdatascience.com/wp-content/uploads/2024/07/1ilkf9edYZnlIDb1tpwyqNA-300x145.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1ilkf9edYZnlIDb1tpwyqNA-768x371.png 768w" sizes="(max-width: 788px) 100vw, 788px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1ilkf9edYZnlIDb1tpwyqNA.png"/></figure>
+<h2 class="wp-block-heading">Reachability polygons</h2>
+<p class="wp-block-paragraph">Now, let’s build the walkability isochrone polygons. For this, first, we assume an average walking speed of 5 km/h (1.39 m/s), and use this walking speed to attach a walking time to each edge of the road network. Then, we pick a random node to start from, and define the list of walkability ranges: 5, 10, 20, and 30 minutes.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Define the walking speed (5 km/h -&gt; 1.39 m/s)
+walking_speed = 1.39  # in meters per second
+
+# Calculate travel time for each edge
+for u, v, data in G.edges(data=True):
+    # Calculate travel time in seconds
+    data['travel_time'] = data['length'] / walking_speed
+
+# Pick a center node
+center_node = list(G.nodes())[30]  # starting point
+
+# Generate isochrones
+isochrone_times = [5, 10, 20, 30]  # isochrones in minutes</code></pre>
+<p class="wp-block-paragraph">To create the reachability polygons, first we use use the built-in function of NetworkX called _ego<em>graph</em> which returns a particular subgraph of the original road network which contains all nodes within a given radius, according to any distance metrics of our choosing. If we pick _travel<em>time</em>, we can already return the subgraph reachable within a given amount oftime and store this as an edge attribute we call _travel<em>time</em>.</p>
+<p class="wp-block-paragraph">Then, we need to extract all the node coordinates of this subgraph, which we will store in the list _node<em>points</em>. As a final step, we turn these into a polygon, plot it, and save it for the next section.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Library imports
+import networkx as nx 
+from shapely.geometry import Point, Polygon  
+import geopandas as gpd 
+
+isochrone_polys = []
+
+for time in isochrone_times:
+    subgraph = nx.ego_graph(G, 
+                            center_node, 
+                            radius=time*60, 
+                            distance='travel_time')
+
+    node_points = [Point((data['x'], data['y'])) 
+                   for node, data in subgraph.nodes(data=True)]
+
+    polygon = Polygon(gpd.GeoSeries(node_points).unary_union.convex_hull)
+    gpd.GeoDataFrame([polygon], columns = ['geometry']).plot()
+    isochrone_polys.append(gpd.GeoSeries([polygon]))</code></pre>
+<p class="wp-block-paragraph">The output – all the walkability isochrone polygons, for 5, 10, 20, and 30 minutes, respectively:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e9f1f7" data-has-transparency="true" style="--dominant-color: #e9f1f7;" decoding="async" width="1229" height="679" src="../Images/57a484462786761f589a0724399fb718.png" alt="" class="wp-image-192252 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1h7ao8YgovNx5GK0FGJDS7A.png 1229w, https://towardsdatascience.com/wp-content/uploads/2024/07/1h7ao8YgovNx5GK0FGJDS7A-300x166.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1h7ao8YgovNx5GK0FGJDS7A-1024x566.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1h7ao8YgovNx5GK0FGJDS7A-768x424.png 768w" sizes="(max-width: 1229px) 100vw, 1229px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1h7ao8YgovNx5GK0FGJDS7A.png"/></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="d5e4f0" data-has-transparency="true" style="--dominant-color: #d5e4f0;" loading="lazy" decoding="async" width="1207" height="637" src="../Images/4fb21deaf35e36bfd00fd11b3d6cbf2e.png" alt="" class="wp-image-192253 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1wXFYYmGrog54JkUknTER2Q.png 1207w, https://towardsdatascience.com/wp-content/uploads/2024/07/1wXFYYmGrog54JkUknTER2Q-300x158.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1wXFYYmGrog54JkUknTER2Q-1024x540.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1wXFYYmGrog54JkUknTER2Q-768x405.png 768w" sizes="auto, (max-width: 1207px) 100vw, 1207px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1wXFYYmGrog54JkUknTER2Q.png"/></figure>
+<p class="wp-block-paragraph"><strong>Visualizing the isochrones</strong></p>
+<p class="wp-block-paragraph">Finally, let’s use Matplotlib and red-to-green coloring to plot and visualize the isochrones above the road network.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># import plotting libs
+import matplotlib.pyplot as plt
+import matplotlib.patches as mpatches
+
+# Create visuals
+fig, ax = plt.subplots(figsize=(8, 8))
+
+# Define the colors of the isochrones
+colors = ['red', 'orange', 'yellow', 'green']
+
+# Plot the isochrones
+for idx, (polygon, time) in 
+    enumerate(reversed(list(zip(isochrone_polys, isochrone_times)))):
+    polygon.plot(ax=ax, color=colors[idx], alpha=0.4, label=f'{time} min')
+    polygon.plot(ax=ax, color = 'none', edgecolor = colors[idx], linewidth = 3)
+
+# Manually create legend handles
+handles = [
+    mpatches.Patch(color=colors[idx], alpha=0.6, label=f'{time} min')
+    for idx, time in enumerate(reversed(isochrone_times))
+]
+
+# Plot the network
+ox.plot_graph(G, ax=ax, node_size=0, edge_linewidth=0.7, show=False)
+
+# Add the legend to the plot and set the title
+ax.set_title('Isochrones in Budapest District 12', fontsize=16)
+legend = plt.legend(handles=handles)
+legend.get_frame().set_linewidth(0)  # Remove the legend box's frame
+
+# Show the plot
+plt.show()</code></pre>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">In this article, we reviewed how to generate so-called walkability isochrones – polygon areas which highlight the area reachable from a starting location within a given amount of time. While this concept is a really intersting use of spatial networks, it is of even higher importance in urban planning, when computing the range of attraction of critical public services or quantifying the accessiblity of amenities within areas.</p>
+<p class="wp-block-paragraph">In case you would like to read more on spatial networks and further advance your geospatial Python skills, check out my brand new book, <strong><a href="https://www.amazon.com/dp/B0DJ2HBWJY">Geospatial Data Science Essentials – 101 Practical Python Tips and Tricks!</a></strong></p>    
+</body>
+</html>

@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Rasterizing Vector Data in Python</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Rasterizing Vector Data in Python</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/rasterizing-vector-data-in-python-84d97f4b3fa6">https://towardsdatascience.com/rasterizing-vector-data-in-python-84d97f4b3fa6</a></blockquote>
+<ul class="wp-block-list">
+<li>A Lego map</li>
+</ul>
+<p class="wp-block-paragraph">Vector and raster data are the two main types of spatial data structures. Vector data is great for storing exact locations and shapes, such as points, lines, and polygons. In contrast, raster data models spatial features using a grid of pixels, each storing particular values. Different data sources and applications yield different data structures; however, when conducting advanced spatial analytics, we often need to make these two different types meet. In this article, I will give an example of that – how to turn vector data, in this case, elevation lines, into a raster of grid cells. Additionally, I show how this can be visualized by matching each raster grid cell to a small Lego brick.</p>
+<p class="wp-block-paragraph"><em>All images created by the author.</em></p>
+<h2 class="wp-block-heading">Data</h2>
+<p class="wp-block-paragraph">As a data source, I used the open data provided by the <a href="https://atlo.team/boda/">Budapest Open Data Atlas</a> containing the elevation layers of the city. After downloading the spatial data file, let’s have a look at it using GeoPandas:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import geopandas as gpd
+
+gdf = gpd.read_file('bpelev.json')
+
+print(len(gdf))
+gdf.head(5)</code></pre>
+<p class="wp-block-paragraph">The output of this cell:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e9e9e9" data-has-transparency="false" style="--dominant-color: #e9e9e9;" decoding="async" width="591" height="269" src="../Images/d2ffc772043ec086daf5ed05fb66d217.png" alt="" class="wp-image-185650 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1bEmfhZi9XkRzkUPbkmokoA.png 591w, https://towardsdatascience.com/wp-content/uploads/2024/11/1bEmfhZi9XkRzkUPbkmokoA-300x137.png 300w" sizes="(max-width: 591px) 100vw, 591px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1bEmfhZi9XkRzkUPbkmokoA.png"/></figure>
+<p class="wp-block-paragraph">Now, let’s also take a visual look at what these polygons look like. To make an appropriate map from this data, let’s use the ‘terrain’ colormap of Matplotlib.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import matplotlib.pyplot as plt
+
+f, ax = plt.subplots(1,1,figsize = (8,8))
+gdf.plot(column = 'DN', ax=ax, cmap = 'terrain')</code></pre>
+<p class="wp-block-paragraph">The resulting visual:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="9ac4e3" data-has-transparency="true" style="--dominant-color: #9ac4e3;" decoding="async" width="1103" height="938" src="../Images/e0f71f2470fe62bd9159a0399f28dc77.png" alt="" class="wp-image-185651 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/10wxRG8bEBx-1iv5AHWbRgg.png 1103w, https://towardsdatascience.com/wp-content/uploads/2024/11/10wxRG8bEBx-1iv5AHWbRgg-300x255.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/10wxRG8bEBx-1iv5AHWbRgg-1024x871.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/10wxRG8bEBx-1iv5AHWbRgg-768x653.png 768w" sizes="(max-width: 1103px) 100vw, 1103px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/10wxRG8bEBx-1iv5AHWbRgg.png"/></figure>
+<h2 class="wp-block-heading">Create a square grid</h2>
+<p class="wp-block-paragraph">Now that we had a quick look at the vector data part let’s move towards rasterizing it. First, let’s get a plain map of the administrative boundaries of Budapest from OSM using the OSMnx library:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">#Import all the libraries we use
+import osmnx as ox  
+
+# Download the administrative boundary of Budapest
+admin_city = ox.geocode_to_gdf('Budapest')
+admin_city.plot()</code></pre>
+<p class="wp-block-paragraph">The result of this code block:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="9dc2dc" data-has-transparency="true" style="--dominant-color: #9dc2dc;" loading="lazy" decoding="async" width="694" height="631" src="../Images/da862d54dcda844d2f534b6bb5713cde.png" alt="" class="wp-image-185652 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1ua60ibUI_fLb886WrnUVYA.png 694w, https://towardsdatascience.com/wp-content/uploads/2024/11/1ua60ibUI_fLb886WrnUVYA-300x273.png 300w" sizes="auto, (max-width: 694px) 100vw, 694px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1ua60ibUI_fLb886WrnUVYA.png"/></figure>
+<p class="wp-block-paragraph">And now, let’s create a function that splits this polygon into a grid with a given number of cells. Then, also visualize the result with an example splitting resolution:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Import GeoPandas for geospatial data handling
+from shapely.geometry import box 
+
+# Create the grid polygons
+def create_grid(minx, miny, maxx, maxy, num_cells_x, num_cells_y):
+    grid_polygons = []
+    cell_width = (maxx - minx) / num_cells_x
+    cell_height = (maxy - miny) / num_cells_y
+
+    for i in range(num_cells_x):
+        for j in range(num_cells_y):
+            x = minx + i * cell_width
+            y = miny + j * cell_height
+            grid_polygons.append(box(x, y, x + cell_width, y + cell_height))
+
+    return grid_polygons
+
+# Extract the bounding box of Germany from the GeoDataFrame
+gdf_example = admin_city
+gdf_example.crs = 4326
+bounds = gdf_example.bounds
+
+minx = bounds.minx.values[0]
+miny = bounds.miny.values[0]
+maxx = bounds.maxx.values[0]
+maxy = bounds.maxy.values[0]
+
+# Create a 10x10 grid within the bounding box of Germany
+grid_polygons = create_grid(minx, miny, maxx, maxy, 22, 22)
+gdf_grid = gpd.GeoDataFrame(grid_polygons, columns=['geometry'])
+gdf_grid.crs = 4326
+
+# Visualize the grid overlaid on the map of Germany
+f, ax = plt.subplots(1, 1, figsize=(8, 8))
+gdf_example.plot(ax=ax, color='none', edgecolor='k', linewidth=3)
+gdf_grid.plot(ax=ax, edgecolor='w', alpha=0.5)
+ax.axis('off')
+plt.show()</code></pre>
+<p class="wp-block-paragraph">The map of Budapest and a 22×22 grid mapped onto it:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="95bdd9" data-has-transparency="true" style="--dominant-color: #95bdd9;" loading="lazy" decoding="async" width="859" height="820" src="../Images/6af36f705911ee5e4a76efeeb4a7f11d.png" alt="" class="wp-image-185653 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1xwod8BmSewK0Ma5599MDng.png 859w, https://towardsdatascience.com/wp-content/uploads/2024/11/1xwod8BmSewK0Ma5599MDng-300x286.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1xwod8BmSewK0Ma5599MDng-768x733.png 768w" sizes="auto, (max-width: 859px) 100vw, 859px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1xwod8BmSewK0Ma5599MDng.png"/></figure>
+<h2 class="wp-block-heading">Map the elevation values into the grid</h2>
+<p class="wp-block-paragraph">Now we have both the vector and the raster part – it’s time to make these two meet! First, using spatial join, I determine the overlaps between the polygons of the raster grid cells and the elevation lines e the overlaps between the two. This will result in a square grid polygon where each grid cell has one single value – the mean value of corresponding elevation levels.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Perform spatial join to find grid cells that contain the polygons
+joined = gpd.sjoin(gdf, gdf_grid, how="left", op="within")
+
+# Aggregate the DN values by the grid cell index
+aggregated = joined.groupby('index_right').agg({'DN': 'mean'}).reset_index()
+
+# Merge the aggregated DN values back to the grid cells
+gdf_grid['DN'] = gdf_grid.index.to_series().map(aggregated.set_index('index_right')['DN'])
+gdf_grid.head()</code></pre>
+<p class="wp-block-paragraph">As my final goal is not just to visualize the elevation map but to do that with Lego bricks, I had to do some scaling to make sure that I have a certain number of discreet elevation levels that I can match with Lego bricks of different colors. While for spatial analytics projects, this step might not be necessary, depending on the final use case, for a fun exercise, this is great.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-lua">import numpy as np
+import math
+
+gdf_grid['log'] = [math.log(x+1) for x in gdf_grid.DN.to_list()]
+values = gdf_grid.log.to_list()
+val_min = gdf_grid.log.min()
+values = [round(24*((v / val_min)-1))  if not np.isnan(v) else v for v in values]
+gdf_grid['height_level'] = values #[v if v&lt;8 else 7 for v in values]
+gdf_grid['height_level'] = gdf_grid['height_level'].replace(8, 7)
+gdf_grid['height_level'] = gdf_grid['height_level'].replace(7, 6)
+
+print(gdf_grid.height_level.min())
+print(gdf_grid.height_level.max())</code></pre>
+<p class="wp-block-paragraph">After scaling, all I had left was to discrete elevation grid:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Visualize the grid overlaid on the map of Germany
+f, ax = plt.subplots(1, 1, figsize=(12, 8))
+
+gdf_grid.plot(ax=ax, color = 'w', edgecolor='grey', alpha=0.5)
+
+gdf_grid.plot(ax=ax, column = 'height_level', edgecolor='w', cmap = 'terrain', alpha=0.95, legend = True)
+
+ax.axis('off')
+plt.show()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="aad3d8" data-has-transparency="true" style="--dominant-color: #aad3d8;" loading="lazy" decoding="async" width="1145" height="964" src="../Images/01b09f9c78e53eb9f34e140a7f7eb567.png" alt="" class="wp-image-185654 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1TDPQ34rHHukMOGQDQC1zdg.png 1145w, https://towardsdatascience.com/wp-content/uploads/2024/11/1TDPQ34rHHukMOGQDQC1zdg-300x253.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1TDPQ34rHHukMOGQDQC1zdg-1024x862.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1TDPQ34rHHukMOGQDQC1zdg-768x647.png 768w" sizes="auto, (max-width: 1145px) 100vw, 1145px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1TDPQ34rHHukMOGQDQC1zdg.png"/></figure>
+<h2 class="wp-block-heading">Building it from Lego</h2>
+<p class="wp-block-paragraph">As I now had a discrete 3D grid of elevation values, all I had left to build this from Lego:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="7f6b58" data-has-transparency="false" style="--dominant-color: #7f6b58;" loading="lazy" decoding="async" width="600" height="528" src="../Images/a3af0d45ab446d1bec0046fe0b92d2e4.png" alt="" class="wp-image-185655 not-transparent" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1k6kl7X4TTnM2ZgvvQiFgMw.gif"/></figure>
+<p class="wp-block-paragraph">This article briefly shows how to convert from vector to raster data – how to exchange information between the two primary geospatial data structures, relying on the core spatial analytics library in Python, GeoPandas.</p>    
+</body>
+</html>

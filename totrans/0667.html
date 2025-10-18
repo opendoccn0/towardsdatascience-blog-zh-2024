@@ -1,0 +1,258 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Improving RAG Performance Using Rerankers</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Improving RAG Performance Using Rerankers</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/improving-rag-performance-using-rerankers-6adda61b966d">https://towardsdatascience.com/improving-rag-performance-using-rerankers-6adda61b966d</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="696265" data-has-transparency="false" style="--dominant-color: #696265;" decoding="async" width="2560" height="1707" src="../Images/d29b5eb0a75119c7afd627f7ef1724e4.png" alt="Created by author using Stable Diffusion XL" class="wp-image-151072 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1zhRLAE4r2r95GhNyh_TNHw-scaled.jpeg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/06/1zhRLAE4r2r95GhNyh_TNHw-300x200.jpeg 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1zhRLAE4r2r95GhNyh_TNHw-1024x683.jpeg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1zhRLAE4r2r95GhNyh_TNHw-768x512.jpeg 768w, https://towardsdatascience.com/wp-content/uploads/2024/06/1zhRLAE4r2r95GhNyh_TNHw-1536x1024.jpeg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/06/1zhRLAE4r2r95GhNyh_TNHw-2048x1365.jpeg 2048w" sizes="(max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1zhRLAE4r2r95GhNyh_TNHw-scaled.jpeg"/><figcaption class="wp-element-caption">Created by author using Stable Diffusion XL</figcaption></figure>
+<h3 class="wp-block-heading">Introduction</h3>
+<p class="wp-block-paragraph">RAG is one of the first tools an engineer will try out when building an LLM application. It’s easy enough to understand and simple to use. The primary motive when using vector search is to gather enough relevant context so that the output of the LLM is of higher quality.</p>
+<p class="wp-block-paragraph">Although vector search can perform quite well out of the box, there are still many cases where the results don’t hit the mark. For example, with vector embedding the <code>top k</code> results might not contain all the relevant information. To compensate for this, <code>top k</code> can be set to a larger value. However, this comes with a new set of problems.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="cecdd9" data-has-transparency="false" style="--dominant-color: #cecdd9;" decoding="async" width="1059" height="943" class="wp-image-460241 not-transparent" src="../Images/d22ca27694acc0df4132c9d5e8f6752e.png" alt="The number of documents exceeds the size of the LLM context window" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1vIP-vMOxHP3yNvRHXsj0yg-1.jpeg 1059w, https://towardsdatascience.com/wp-content/uploads/2024/06/1vIP-vMOxHP3yNvRHXsj0yg-1-300x267.jpeg 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1vIP-vMOxHP3yNvRHXsj0yg-1-1024x912.jpeg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1vIP-vMOxHP3yNvRHXsj0yg-1-768x684.jpeg 768w" sizes="(max-width: 1059px) 100vw, 1059px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1vIP-vMOxHP3yNvRHXsj0yg-1.jpeg"/><figcaption class="wp-element-caption">The number of documents exceeds the size of the LLM context window</figcaption></figure>
+<p class="wp-block-paragraph">Even though LLMs support larger context windows, there is only so much information you can fit. The higher the <code>top k</code> value, the more difficult it becomes to fit everything into the context. Although the embeddings are sorted by cosine similarity, this doesn’t guarantee that the most pertinent content will be at the top. This is partly because vector search typically relies on pre-computed embeddings, which may not fully capture the query-specific relevance.</p>
+<p class="wp-block-paragraph">These limitations highlight the need for a method to further refine and re-order the retrieved results based on their relevance to the specific query at hand. This is where more sophisticated ranking techniques come into play.</p>
+<h3 class="wp-block-heading">Purpose of rerankers</h3>
+<p class="wp-block-paragraph">To address the limitations of vector search, rerankers can be incorporated as an additional data filter in your RAG pipeline. At its core, a reranker is a cross-encoder model designed to compute the similarity between two pieces of text with high precision. Rerankers are trained on pairs of text with ranking-specific loss functions that directly optimize for ranking performance.</p>
+<p class="wp-block-paragraph">Rerankers output a <strong>score</strong> that represents the similarity between texts. This score is calculated by directly comparing the pieces of text, so it tends to be more accurate than computing semantic similarity between vectors. Rerankers can consider factors like semantic meaning, context, and even subtle implications that might be missed by vector embeddings alone.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="bacdcf" data-has-transparency="false" style="--dominant-color: #bacdcf;" loading="lazy" decoding="async" width="1137" height="878" class="wp-image-460242 not-transparent" src="../Images/b6f0a7092742d0b0c410b1c65594be8d.png" alt="Rerankers compute the score between two pieces of text" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1YqZ5AEaM7oZ203J703ap1g-1.jpeg 1137w, https://towardsdatascience.com/wp-content/uploads/2024/06/1YqZ5AEaM7oZ203J703ap1g-1-300x232.jpeg 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1YqZ5AEaM7oZ203J703ap1g-1-1024x791.jpeg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1YqZ5AEaM7oZ203J703ap1g-1-768x593.jpeg 768w" sizes="auto, (max-width: 1137px) 100vw, 1137px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1YqZ5AEaM7oZ203J703ap1g-1.jpeg"/><figcaption class="wp-element-caption">Rerankers compute the score between two pieces of text</figcaption></figure>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>So if rerankers are so good, why even use vector embeddings in the first place?</p></blockquote>
+<p class="wp-block-paragraph">Rerankers, while more accurate, are significantly slower than vector similarity calculations. For this reason, rerankers are often used as a second pass after the vector similarity has been computed. This two-stage approach combines the speed of vector search with the precision of rerankers. Here is what the flow would look like:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e6e6e6" data-has-transparency="false" style="--dominant-color: #e6e6e6;" loading="lazy" decoding="async" width="1133" height="882" class="wp-image-460243 not-transparent" src="../Images/5bb057abf9666a5514b3c44a46dfbd87.png" alt="The first stage is semantic similarity and the second is using the reranker" srcset="https://towardsdatascience.com/wp-content/uploads/2024/06/1UEz0N48PvkuBH9Irf4XQfQ-1.jpeg 1133w, https://towardsdatascience.com/wp-content/uploads/2024/06/1UEz0N48PvkuBH9Irf4XQfQ-1-300x234.jpeg 300w, https://towardsdatascience.com/wp-content/uploads/2024/06/1UEz0N48PvkuBH9Irf4XQfQ-1-1024x797.jpeg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/06/1UEz0N48PvkuBH9Irf4XQfQ-1-768x598.jpeg 768w" sizes="auto, (max-width: 1133px) 100vw, 1133px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/06/1UEz0N48PvkuBH9Irf4XQfQ-1.jpeg"/><figcaption class="wp-element-caption">The first stage is semantic similarity and the second is using the reranker</figcaption></figure>
+<h2 class="wp-block-heading">Using rerankers in practice</h2>
+<p class="wp-block-paragraph">In this section, I’ll show how to use an open-source reranker (<a href="https://huggingface.co/BAAI/bge-reranker-large">BGE Reranker Large</a>) on some documents, in this case, <a href="https://www.gutenberg.org/cache/epub/13725/pg13725-images.html">stories from the Odyssey</a>. We’ll do the following steps:</p>
+<ol class="wp-block-list">
+<li>Extract text from the document and break it into multiple chunks</li>
+<li>Create vector embeddings for each chunk of text</li>
+<li>Retrieve similar embeddings to the input query</li>
+<li>Rerank the embeddings to get the most relevant content</li>
+</ol>
+<h3 class="wp-block-heading"><strong>Installing and import python requirements</strong></h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">pip install PyMuPDF
+pip install pytesseract
+pip install langchain</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import fitz
+from PIL import Image
+import pytesseract
+from langchain.text_splitter import RecursiveCharacterTextSplitter
+from transformers import AutoTokenizer, AutoModel
+import torch</code></pre>
+<p class="wp-block-paragraph">For this tutorial, we’ll be using the pytesseract python package to perform OCR on the text. Then we’ll use langchain’s text splitter to create chunks of text.</p>
+<h3 class="wp-block-heading">Document parsing and chunking</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def parse_document(document_path: str):
+  texts = []
+  text_splitter = RecursiveCharacterTextSplitter(chunk_size=400, chunk_overlap=40)
+
+  pdf_document = fitz.open(document_path)
+  page_numbers = list(range(1, 39))
+  for page_number in page_numbers:
+    page = pdf_document.load_page(page_number)
+    pix = page.get_pixmap(dpi=300)
+    img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+    text = pytesseract.image_to_string(img)
+    chunked_texts = text_splitter.split_text(text)
+    texts.extend(chunked_texts)
+  return texts</code></pre>
+<p class="wp-block-paragraph">What’s happening here:</p>
+<ul class="wp-block-list">
+<li>We create an empty list called <code>texts</code> which will hold our chunked text. We also instantiate a <code>RecursiveCharacterTextSplitter</code> from langchain to make chunking easier.</li>
+<li>Next, using fitz we can open up any PDF file.</li>
+<li>Then, we process the PDF page by page. Here pytesseract is used to extract the text from each image.</li>
+<li>Lastly, the extracted text is chunked using the Langchain text splitter.</li>
+</ul>
+<h3 class="wp-block-heading">Setting up the embedding model</h3>
+<p class="wp-block-paragraph">An embedding model helps to quickly find the most similar pieces of text to a query. Open-source embedding models such as <a href="https://huggingface.co/BAAI/bge-large-en-v1.5">BGE large</a> can provide great results.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def setup_embedding_model():
+  tokenizer = AutoTokenizer.from_pretrained('BAAI/bge-large-en-v1.5')
+  model = AutoModel.from_pretrained('BAAI/bge-large-en-v1.5')
+  model.eval()
+  model.to("cuda")
+  return tokenizer, model
+
+def create_embedding(texts, tokenizer, model):
+  encoded_input = tokenizer(texts, padding=True, truncation=True, return_tensors='pt').to("cuda")
+  with torch.no_grad():
+    model_output = model(**encoded_input)
+    sentence_embeddings = model_output[0][:, 0]
+    sentence_embeddings = torch.nn.functional.normalize(sentence_embeddings, p=2, dim=1)
+    return sentence_embeddings.tolist()</code></pre>
+<p class="wp-block-paragraph">What’s happening:</p>
+<ul class="wp-block-list">
+<li>The <code>setup_embedding_model</code> function downloads the bge-large-en-v1.5 model and tokenizer from hugging face and loads it into GPU memory.</li>
+<li>The <code>create_embedding</code> takes a list of texts as input and outputs a list of vector embeddings by passing it through the model.</li>
+</ul>
+<h3 class="wp-block-heading">Testing the output with just embeddings</h3>
+<p class="wp-block-paragraph">Before we implement the reranker portion, let’s see what results we get with just embeddings. This will serve as a baseline and will allow us to compare the results with the reranker.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">chunked_texts = parse_document("./odyssey_stories.pdf")
+embedding_tokenizer, embedding_model = setup_embedding_model()
+embeddings = create_embedding(chunked_texts, embedding_tokenizer, embedding_model)</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">query = "Why was Odysseus stuck with Calypso?"
+query_embedding = create_embedding([query], embedding_tokenizer, embedding_model)</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import numpy as np
+from sklearn.metrics.pairwise import cosine_similarity
+
+similarity = cosine_similarity(query_embedding, embeddings)
+similarity = similarity[0]
+
+indexed_numbers = list(enumerate(similarity))
+sorted_indexed_numbers = sorted(indexed_numbers, key=lambda x: x[1], reverse=True)
+sorted_indices = [index for index, number in sorted_indexed_numbers]
+
+top_k = 10
+print(f"Original query: {query} n")
+for i in sorted_indices[:top_k]:
+  print(texts[i])
+  print("n")</code></pre>
+<p class="wp-block-paragraph">What’s happening:</p>
+<ul class="wp-block-list">
+<li>Using the functions defined in the previous steps we chunk the text and create a vector embedding for each chunk.</li>
+<li>The input query, <em>Why was Odysseus stuck with Calypso?</em> also gets converted to an embedding so that we can check the semantic similarity with the rest of the chunks.</li>
+<li>Using cosine similarity the top k closest vectors to the input query are printed out.</li>
+</ul>
+<p class="wp-block-paragraph">Here is the output from running the code above:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-plaintext">Original query: Why was Odysseus stuck with Calypso?
+
+Calypso of the braided tresses was a goddess feared by
+all men. It was to her island that the piece of wreckage to
+which Odysseus clung drifted on the ninth dark night after his
+ship was wrecked.
+
+At night the island looked black and gloomy, but at
+morning light, when Odysseus felt life and strength coming
+back to him, he saw that it was a beautiful place.
+
+When he had reached the island of Calypso, he walked
+through the meadows of violets to the cave. But Odysseus was
+not there. Down by the rocky shore he sat, looking wistfully
+over the wide sea, while the tears rolled down his face and
+dripped on the sand. Calypso was in the cave, weaving with
+her golden shuttle, and singing a sweet song. Food and wine
+
+Odysseus knew that Calypso was a goddess that all
+men feared, but he soon found that he had nothing to fear from
+her, save that she should keep him in her island for evermore.
+She tended him gently and lovingly until his weariness and
+weakness were gone and he was as strong as ever.
+
+For nine days and nights he was tossed by the waves.
+On the night of the ninth day the mast drifted to the shores of
+an island, and Odysseus, little life left in him, crawled on to
+the dry land.
+
+Then Odysseus told her of his imprisonment in the
+island of Calypso, of his escape, of the terrible storm that
+shattered his raft, and of how at length he reached the shore
+and met with Nausicaa.
+
+"It was wrong of my daughter not to bring thee to the
+palace when she came with her maids," said the king.
+
+But Odysseus told him why it was that Nausicaa had
+bade him stay behind.
+
+But although he lived by the meadows where the
+violets and wild parsley grew, and had lovely Calypso to give
+him all that he wished, Odysseus had a sad and heavy heart.
+
+"Stay with me, and thou shalt never grow old and never
+die," said Calypso.</code></pre>
+<p class="wp-block-paragraph">While all of the chunks are about Odysseus and Calypso, the top 5 chunks don’t really contain the information required to answer the question. Vector search can help find the most similar content which is not necessarily the most <em>relevant</em> content. When embeddings are created, there is some information in the original text that gets lost. Because of this, there is a chance that the top k vectors don’t contain all of the relevant information.</p>
+<h3 class="wp-block-heading">Adding the second stage: rerankers</h3>
+<p class="wp-block-paragraph">To solve the relevancy issue, we can increase top k to a larger number. But now, there would be too much information and it may not fit inside the context window of an LLM.</p>
+<p class="wp-block-paragraph">To filter out the most relevant content from the top k chunks, we can use rerankers. To work nicely with the embedding model, BAAI has also created a reranker model <a href="https://huggingface.co/BAAI/bge-reranker-large">BAAI/bge-reranker-large</a>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def setup_reranker():
+  tokenizer = AutoTokenizer.from_pretrained('BAAI/bge-reranker-large')
+  model = AutoModelForSequenceClassification.from_pretrained('BAAI/bge-reranker-large')
+  model.eval()
+  model.to("cuda")
+  return tokenizer, model
+
+def run_reraker(text_pairs, tokenizer, model):
+  with torch.no_grad():
+      inputs = tokenizer(text_pairs, padding=True, truncation=True, return_tensors='pt', max_length=512).to("cuda")
+      scores = model(**inputs, return_dict=True).logits.view(-1, ).float()
+      return scores.tolist()</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">reranker_tokenize, reranker_model = setup_reranker()</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">pairs = []
+for index in sorted_indices[:top_k]:
+  pairs.append([query, texts[index]])
+
+scores = run_reraker(pairs, reranker_tokenize, reranker_model)
+paired_list = list(zip(sorted_indices[:top_k], scores))
+sorted_paired_list = sorted(paired_list, key=lambda x: x[1], reverse=True)
+reranked_indices = [index for index, value in sorted_paired_list]
+reranked_values = [value for index, value in sorted_paired_list]
+
+print(f"Original query: {query} n")
+
+for i in reranked_indices:
+  print(texts[i])
+  print("n")</code></pre>
+<p class="wp-block-paragraph">What’s happening:</p>
+<ul class="wp-block-list">
+<li>Similar to how the embedding model was set up, the reranker is also instantiated.</li>
+<li>The reranker expects pairs of text as input. <code>pairs</code> is a list with each element containing the input query text and text from the top k chunks.</li>
+<li>This reranker outputs a list of scores that represents the relevancy between the input query and the chunk of text. The scores and text chunks are zipped together and sorted so that the most relevant chunks are at the top of the list.</li>
+</ul>
+<p class="wp-block-paragraph">Here is the output after reranking:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-plaintext">Original query: Why was Odysseus stuck with Calypso? 
+
+But a great homesickness was breaking the heart of
+Odysseus. He would rather have had one more glimpse of his
+rocky little kingdom across the sea, and then have died, than
+have lived for ever and for ever young in the beautiful,
+flowery island.
+
+"Stay with me, and thou shalt never grow old and never
+die," said Calypso.
+
+Day after day he would go down to the shore and stare
+with longing eyes across the water. But eight years came and
+went, and he seemed no nearer escape.
+
+Then the god of the sea stirred up against him a wave
+more terrible than any that had gone before, and with it smote
+the raft. Like chaff scattered by a great wind, so were the
+planks and beams of the raft scattered hither and thither. But
+Odysseus laid hold on a plank and bestrode it, as he might
+have ridden a horse. He stript off his wet clothes and wound
+
+Calypso of the braided tresses was a goddess feared by
+all men. It was to her island that the piece of wreckage to
+which Odysseus clung drifted on the ninth dark night after his
+ship was wrecked.
+
+At night the island looked black and gloomy, but at
+morning light, when Odysseus felt life and strength coming
+back to him, he saw that it was a beautiful place.
+
+Odysseus knew that Calypso was a goddess that all
+men feared, but he soon found that he had nothing to fear from
+her, save that she should keep him in her island for evermore.
+She tended him gently and lovingly until his weariness and
+weakness were gone and he was as strong as ever.
+
+But although he lived by the meadows where the
+violets and wild parsley grew, and had lovely Calypso to give
+him all that he wished, Odysseus had a sad and heavy heart.</code></pre>
+<p class="wp-block-paragraph">After using the reranker, we have mostly the same chunks that we got from doing semantic search. However, the position of each chunk has changed. The top 5 reranked chunks are much more relevant to the input query than the results from the semantic search earlier.</p>
+<h3 class="wp-block-heading">Conclusion</h3>
+<p class="wp-block-paragraph">Going back to the big picture, the main reason to use RAG is to improve the output quality of the LLM. Using vector embeddings with semantic similarity is a quick and effective way to boost RAG performance. However, when working at scale with millions of documents, vector search can often fall short, and gathering the relevant context becomes difficult.</p>
+<p class="wp-block-paragraph">To further improve the performance of the RAG pipeline, rerankers can be easily integrated to ensure the most relevant content is fed to the LLM. Rerankers give you improved accuracy but come at the cost of additional latency. For this reason, the two-stage RAG pipeline efficiently uses both semantic search and rerankers to get a good balance of both speed and accuracy.</p>
+<p class="wp-block-paragraph">That’s it for now, peace out.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Enjoyed This Story?</h3>
+<p class="wp-block-paragraph"><em>Consider <a href="https://medium.com/@het.trivedi05/subscribe">subscribing</a> for free.</em></p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://medium.com/@het.trivedi05/subscribe"><strong>Get an email whenever Het Trivedi publishes.</strong></a></p></blockquote>
+<h3 class="wp-block-heading">Images</h3>
+<p class="wp-block-paragraph">If not otherwise stated, all images are created by the author.</p>
+<h3 class="wp-block-heading">Works Cited</h3>
+<ul class="wp-block-list">
+<li>Stories From The Odyssey: <a href="https://www.gutenberg.org/cache/epub/13725/pg13725-images.html">https://www.gutenberg.org/cache/epub/13725/pg13725-images.html</a> (Project Gutenberg License)</li>
+</ul>    
+</body>
+</html>

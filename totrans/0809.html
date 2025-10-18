@@ -1,0 +1,561 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>MultiChoice Question Answering In HuggingFace</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>MultiChoice Question Answering In HuggingFace</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/multichoice-question-answering-in-huggingface-96f61eb88d18">https://towardsdatascience.com/multichoice-question-answering-in-huggingface-96f61eb88d18</a></blockquote><figure class="wp-block-image size-large"><img data-dominant-color="427ba6" data-has-transparency="true" style="--dominant-color: #427ba6;" decoding="async" width="1996" height="1056" src="../Images/b9585d4972759e558c2c2be9be0478a1.png" alt="Image from unsplash.com" class="wp-image-131401 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1OXRUdGRKruCzUEhL-yufDA.png 1996w, https://towardsdatascience.com/wp-content/uploads/2024/02/1OXRUdGRKruCzUEhL-yufDA-300x159.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1OXRUdGRKruCzUEhL-yufDA-1024x542.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1OXRUdGRKruCzUEhL-yufDA-768x406.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/1OXRUdGRKruCzUEhL-yufDA-1536x813.png 1536w" sizes="(max-width: 1996px) 100vw, 1996px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1OXRUdGRKruCzUEhL-yufDA.png"/><figcaption class="wp-element-caption">Image from unsplash.com</figcaption></figure>
+<p class="wp-block-paragraph">Natural language processing techniques are demonstrating immense capability on <strong>question answering (QA) tasks</strong>. In this post, we leverage the HuggingFace library to tackle a multiple choice question answering challenge.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>Specifically, <strong>we fine-tune a pre-trained BERT model on a multi-choice question dataset using the Trainer API</strong>. This allows adapting the powerful bidirectional representations from pre-trained BERT to our target task. By adding a <strong>classification head</strong>, the model learns textual patterns that help determine the correct choice out of a set of answer options per question. <strong>We then evaluate performance using accuracy across the held-out test set</strong>.</p></blockquote>
+<p class="wp-block-paragraph">The Transformer framework allows quickly experimenting with different model architectures, tokenizer options, and training approaches. In this analysis, we demonstrate a step by step recipe for achieving competitive performance on multiple choice QA through HuggingFace Transformers.</p>
+<h2 class="wp-block-heading">First step: Install and Import libraries</h2>
+<p class="wp-block-paragraph">The first step is to install and import the libraries. To install the libraries use <code>pip install</code> command as following:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-css">!pip install datasets transformers[torch] --quiet</code></pre>
+<p class="wp-block-paragraph">and then import the necessary libraries:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import numpy as np
+import pandas as pd
+import os
+import json
+import torch
+import torch.nn as nn
+from torch.utils.data import Dataset, DataLoader
+
+from transformers.modeling_outputs import SequenceClassifierOutput
+from transformers import (
+    AutoTokenizer,
+    Trainer,
+    TrainingArguments,
+    set_seed,
+    DataCollatorWithPadding,
+    DefaultDataCollator
+)
+from datasets import load_dataset, load_metric
+from dataclasses import dataclass, field
+from typing import Optional, Union</code></pre>
+<h2 class="wp-block-heading">Second step: Load the dataset</h2>
+<p class="wp-block-paragraph">In the second step, we load the train and test dataset. We use <a href="https://huggingface.co/datasets/codah">codah dataset</a> which is available for commercial use and is licensed by "odc-by"[1]</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-java">from datasets import load_dataset
+
+codah = load_dataset("codah", "codah")</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f8f8" data-has-transparency="false" style="--dominant-color: #f8f8f8;" decoding="async" width="1754" height="224" class="wp-image-524969 not-transparent" src="../Images/348ad77fc28fab464d285b1b1cfb18dc.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1mwB6X5Y7a3OlptgAypfDhQ.png 1754w, https://towardsdatascience.com/wp-content/uploads/2024/02/1mwB6X5Y7a3OlptgAypfDhQ-300x38.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1mwB6X5Y7a3OlptgAypfDhQ-1024x131.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1mwB6X5Y7a3OlptgAypfDhQ-768x98.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/1mwB6X5Y7a3OlptgAypfDhQ-1536x196.png 1536w" sizes="(max-width: 1754px) 100vw, 1754px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1mwB6X5Y7a3OlptgAypfDhQ.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def update_columns(example):
+    example['question'] = example['question_propmt']
+    example['answer'] = example['candidate_answers'][example['correct_answer_idx']]
+    example['choice_list'] = example['candidate_answers']
+    example['label'] = example['correct_answer_idx']
+    return example
+
+codah_processed = codah['train'].map(update_columns)
+codah_processed = codah_processed.remove_columns(['id','question_category','question_propmt','candidate_answers', 'correct_answer_idx'])</code></pre>
+<p class="wp-block-paragraph">We process the dataset in above code snippet so that it has four columns only: question, answer, choice_list, and label.</p>
+<p class="wp-block-paragraph">Let’s look at first row of the train data:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-rust">{'question': 'I am always very hungry before I go to bed. I am',
+ 'answer': 'tempted to snack when I feel this way.',
+ 'choice_list': ['concerned that this is an illness.',
+  'glad that I do not have a kitchen.',
+  'fearful that there are monsters under my bed.',
+  'tempted to snack when I feel this way.'],
+ 'label': 3}</code></pre>
+<p class="wp-block-paragraph">As we see in the image above, the train data has the following columns:</p>
+<ol class="wp-block-list">
+<li>question: this is the question.</li>
+<li>answer: this is the choice that is the answer to the question.</li>
+<li>choice_list: this is a list of distractors and answer.</li>
+<li>label: this is the index of the answer in the choice_list</li>
+</ol>
+<p class="wp-block-paragraph">Let’s take 10% of the data for test dataset:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ini">codah_split = codah_processed.train_test_split(test_size=0.1)</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="false" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="1172" height="346" class="wp-image-524970 not-transparent" src="../Images/0143f1846f5f480adf8ce2e6e571f396.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1GpOrSvpGl9J6EkhHtFIQ2g.png 1172w, https://towardsdatascience.com/wp-content/uploads/2024/02/1GpOrSvpGl9J6EkhHtFIQ2g-300x89.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1GpOrSvpGl9J6EkhHtFIQ2g-1024x302.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1GpOrSvpGl9J6EkhHtFIQ2g-768x227.png 768w" sizes="auto, (max-width: 1172px) 100vw, 1172px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1GpOrSvpGl9J6EkhHtFIQ2g.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<p class="wp-block-paragraph">We will use test dataset later to <strong>predict</strong> the correct choice.</p>
+<h3 class="wp-block-heading">Creating train-validation split:</h3>
+<p class="wp-block-paragraph">Let’s split the training data to create some validation dataset. We split the training data into 90% train and 10% validation. To do so, we use the <code>train-test-split</code> function and pass a split ratio.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">
+dataset = codah_split['train'].train_test_split(test_size=0.1)
+train_dataset = dataset['train']
+validation_dataset = dataset['test']
+test_dataset = codah_split['test']</code></pre>
+<h2 class="wp-block-heading">Third Step: Setting Parameters</h2>
+<p class="wp-block-paragraph">When fine-tuning models in HuggingFace, there are 3 main classes of arguments we need to set up:</p>
+<ol class="wp-block-list">
+<li><strong>Model Arguments</strong>: These configure the model architecture itself. For example:</li>
+</ol>
+<ul class="wp-block-list">
+<li>model_name_or_path – pretrained model name from the Hub</li>
+<li>num_labels – number of output labels</li>
+<li>cache_dir – where to cache pre-trained models</li>
+</ul>
+<p class="wp-block-paragraph"><strong>2. Data Arguments</strong>: These configure the input data and how it is processed. For example:</p>
+<ul class="wp-block-list">
+<li>train_file/validation_file/test_file – filenames for splits</li>
+<li>max_seq_length – truncate input sequences</li>
+<li>pad_to_max_length – pad token sequences</li>
+</ul>
+<p class="wp-block-paragraph"><strong>3. Training Arguments</strong>: These determine training behavior. For example:</p>
+<ul class="wp-block-list">
+<li>output_dir – where to save model checkpoints</li>
+<li>num_train_epochs – number of training epochs</li>
+<li>per_device_train_batch_size – training batch size</li>
+</ul>
+<p class="wp-block-paragraph">Properly configuring arguments from these 3 classes is crucial for effectively training HuggingFace models.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">@dataclass
+class ModelArguments:
+    """
+    Arguments pertaining to which model/config/tokenizer we are going to fine-tune from.
+    """
+
+    model_name_or_path: str = field(
+        metadata={"help": "Path to pretrained model or model identifier from huggingface.co/models"}
+    )
+    config_name: Optional[str] = field(
+        default=None, metadata={"help": "Pretrained config name or path if not the same as model_name"}
+    )
+    tokenizer_name: Optional[str] = field(
+        default=None, metadata={"help": "Pretrained tokenizer name or path if not the same as model_name"}
+    )
+    cache_dir: Optional[str] = field(
+        default=None,
+        metadata={"help": "Where do you want to store the pretrained models downloaded from huggingface.co"},
+    )
+    use_fast_tokenizer: bool = field(
+        default=True,
+        metadata={"help": "Whether to use one of the fast tokenizer (backed by the tokenizers library) or not."},
+    )
+    model_revision: str = field(
+        default="main",
+        metadata={"help": "The specific model version to use (can be a branch name, tag name or commit id)."},
+    )
+    token: str = field(
+        default=None,
+        metadata={
+            "help": (
+                "The token to use as HTTP bearer authorization for remote files. If not specified, will use the token "
+                "generated when running `huggingface-cli login` (stored in `~/.huggingface`)."
+            )
+        },
+    )
+    use_auth_token: bool = field(
+        default=None,
+        metadata={
+            "help": "The `use_auth_token` argument is deprecated and will be removed in v4.34. Please use `token` instead."
+        },
+    )
+    trust_remote_code: bool = field(
+        default=False,
+        metadata={
+            "help": (
+                "Whether or not to allow for custom models defined on the Hub in their own modeling files. This option"
+                "should only be set to `True` for repositories you trust and in which you have read the code, as it will "
+                "execute code present on the Hub on your local machine."
+            )
+        },
+    )</code></pre>
+<p class="wp-block-paragraph">Let’s instantiate from the above class:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ini">model_args = ModelArguments(model_name_or_path='bert-base-uncased', tokenizer_name='bert-base-uncased', cache_dir='./', use_fast_tokenizer=True)</code></pre>
+<p class="wp-block-paragraph">Next, we load DataTrainingArguments; Arguments pertaining to what data we are going to input our model for training and eval.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">@dataclass
+class DataTrainingArguments:
+    """
+    Arguments pertaining to what data we are going to input our model for training and eval.
+    """
+
+    train_file: Optional[str] = field(default=None, metadata={"help": "The input training data file (a text file)."})
+
+    validation_file: Optional[str] = field(
+        default=None,
+        metadata={"help": "An optional input evaluation data file to evaluate the perplexity on (a text file)."},
+    )
+    overwrite_cache: bool = field(
+        default=False, metadata={"help": "Overwrite the cached training and evaluation sets"}
+    )
+    preprocessing_num_workers: Optional[int] = field(
+        default=None,
+        metadata={"help": "The number of processes to use for the preprocessing."},
+    )
+    max_seq_length: Optional[int] = field(
+        default=None,
+        metadata={
+            "help": (
+                "The maximum total input sequence length after tokenization. If passed, sequences longer "
+                "than this will be truncated, sequences shorter will be padded."
+            )
+        },
+    )
+    pad_to_max_length: bool = field(
+        default=False,
+        metadata={
+            "help": (
+                "Whether to pad all samples to the maximum sentence length. "
+                "If False, will pad the samples dynamically when batching to the maximum length in the batch. More "
+                "efficient on GPU but very bad for TPU."
+            )
+        },
+    )
+    max_train_samples: Optional[int] = field(
+        default=None,
+        metadata={
+            "help": (
+                "For debugging purposes or quicker training, truncate the number of training examples to this "
+                "value if set."
+            )
+        },
+    )
+    max_eval_samples: Optional[int] = field(
+        default=None,
+        metadata={
+            "help": (
+                "For debugging purposes or quicker training, truncate the number of evaluation examples to this "
+                "value if set."
+            )
+        },
+    )</code></pre>
+<p class="wp-block-paragraph">and we instantiate from this class too:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ini">data_args = DataTrainingArguments(train_file=train_dataset, validation_file=validation_dataset,
+                      max_train_samples=len(train_dataset), max_eval_samples = len(validation_dataset))</code></pre>
+<p class="wp-block-paragraph">Next, we instantiate TrainingArguments class from HuggingFace. We don’t need to define this class as it already exists in HuggingFace.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">model_name = model_args.model_name_or_path.split("/")[-1]
+
+training_args = TrainingArguments(
+    f"{model_name}-finetuned-demo",
+    evaluation_strategy = "epoch",
+    learning_rate=5e-5,
+    per_device_train_batch_size=4,
+    per_device_eval_batch_size=4,
+    num_train_epochs=1,
+    weight_decay=0.01,
+    do_train = True,
+    do_eval = True,
+    do_predict = True
+)</code></pre>
+<h2 class="wp-block-heading">Fourth Step: Loading tokenizer</h2>
+<p class="wp-block-paragraph">We load a pre-trained tokenizer from <code>AutoTokenizer.from_pretrained</code> function to encode our datasets.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from transformers import AutoTokenizer
+
+tokenizer = AutoTokenizer.from_pretrained(model_args.tokenizer_name, use_fast=model_args.use_fast_tokenizer)
+
+print(tokenizer)</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">BertTokenizerFast(name_or_path='bert-base-uncased', vocab_size=30522, model_max_length=512, is_fast=True, padding_side='right', truncation_side='right', special_tokens={'unk_token': '[UNK]', 'sep_token': '[SEP]', 'pad_token': '[PAD]', 'cls_token': '[CLS]', 'mask_token': '[MASK]'}, clean_up_tokenization_spaces=True),  added_tokens_decoder={
+ 0: AddedToken("[PAD]", rstrip=False, lstrip=False, single_word=False, normalized=False, special=True),
+ 100: AddedToken("[UNK]", rstrip=False, lstrip=False, single_word=False, normalized=False, special=True),
+ 101: AddedToken("[CLS]", rstrip=False, lstrip=False, single_word=False, normalized=False, special=True),
+ 102: AddedToken("[SEP]", rstrip=False, lstrip=False, single_word=False, normalized=False, special=True),
+ 103: AddedToken("[MASK]", rstrip=False, lstrip=False, single_word=False, normalized=False, special=True),
+}</code></pre>
+<p class="wp-block-paragraph">Once we print the tokenizer, we see the specification and features of the tokenizer such as size of the vocabulary, the maximum context length etc.</p>
+<h3 class="wp-block-heading">Now, let’s tokenize the data</h3>
+<p class="wp-block-paragraph">Note that every example consists of a question which is a string, and a <code>choice_list</code> which is a list. Tokenizer can only receive string objects not list. Let’s look at few examples of the data:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-lua">c = 0
+for row in train_df[['question','choice_list']].values:
+  c += 1
+  print(row[0])
+  for i, choice in enumerate(row[1]):
+    print(str(i+1)+") "+choice)
+  print("------------------------------------------")
+  if c &gt; 3:
+    break</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">Mr. and Mrs. Mustard have six daughters and each daughter has one brother. But there are only 9 people in the family, how is that possible?
+1) Some daughters get married and have their own family.
+2) Each daughter shares the same brother.
+3) Some brothers were not loved by family and moved away.
+4) None of above.
+------------------------------------------
+The six daughters of Mr. and Mrs. Mustard each have one brother. However, the family only consists of nine people; how is that possible?
+1) Some brothers were not loved by family and moved away.
+2) Some daughters get married and have their own family.
+3) Each daughter shares the same brother.
+4) None of above.
+------------------------------------------
+A chess team has five players, and each player has one coach. But there are only six participants in the team. How is that possible?
+1) Each player shares the same coach.
+2) Some players are backups and not allowed to play.
+3) Some coaches get a raise.
+4) None of above.
+------------------------------------------
+A woman shoots her husband. Then she holds him underwater for over 5 minutes. Finally, she hangs him. But 5 minutes later, they both go out and enjoy a wonderful dinner together. How can this be?
+1) The woman gets arrested for murder after dinner.
+2) The woman gets a new partner.
+3) The woman was a photographer. She shot a picture of her husband, developed it, and hung it up to dry.
+4) None of above.
+------------------------------------------</code></pre>
+<p class="wp-block-paragraph">To tokenize each example, we have to replicate the question 4 times and send it along with each choice to the tokenizer. For start, let’s tokenize one question and one choice:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash"># To just tokenize one question and one choice:
+
+print(validation_dataset[0]['question'])
+print(validation_dataset[0]['choice_list'])
+
+tokenizer(validation_dataset[0]['question'], validation_dataset[0]['choice_list'][0])</code></pre>
+<p class="wp-block-paragraph">and we will get the following:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-">Some months' names contain eight letters, while others only contain five. Which month has three?
+['August.', 'They all do.', 'June.', 'None of above.']
+{'input_ids': [101, 2070, 2706, 1005, 3415, 5383, 2809, 4144, 1010, 2096, 2500, 2069, 5383, 2274, 1012, 2029, 3204, 2038, 2093, 1029, 102, 2257, 1012, 102], 'token_type_ids': [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1], 'attention_mask': [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}</code></pre>
+<p class="wp-block-paragraph">Now, let’s tokenize one question and all its four choices. We have to replicate the question 4 times since there are four choices for the question. We pass the question in a list containing the question four times, and we pass the choices in a list of length four as well.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># To tokenize one question and all its choices:
+
+repeated_question = [validation_dataset[0]['question']]*4
+tokenizer(repeated_question, validation_dataset[0]['choice_list'])</code></pre>
+<p class="wp-block-paragraph">We get the following:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-yaml">{'input_ids': [[101, 2070, 2706, 1005, 3415, 5383, 2809, 4144, 1010, 2096, 2500, 2069, 5383, 2274, 1012, 2029, 3204, 2038, 2093, 1029, 102, 2257, 1012, 102], [101, 2070, 2706, 1005, 3415, 5383, 2809, 4144, 1010, 2096, 2500, 2069, 5383, 2274, 1012, 2029, 3204, 2038, 2093, 1029, 102, 2027, 2035, 2079, 1012, 102], [101, 2070, 2706, 1005, 3415, 5383, 2809, 4144, 1010, 2096, 2500, 2069, 5383, 2274, 1012, 2029, 3204, 2038, 2093, 1029, 102, 2238, 1012, 102], [101, 2070, 2706, 1005, 3415, 5383, 2809, 4144, 1010, 2096, 2500, 2069, 5383, 2274, 1012, 2029, 3204, 2038, 2093, 1029, 102, 3904, 1997, 2682, 1012, 102]], 'token_type_ids': [[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1]], 'attention_mask': [[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]]}</code></pre>
+<p class="wp-block-paragraph">Now, we are going to replicate it for all examples in the dataset. We create two lists:</p>
+<ol class="wp-block-list">
+<li>first_sentences: contains questions each one repeated four times.</li>
+<li>second_sentences: contains choices of all questions</li>
+</ol>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># repeat each question four times, add it to first_sentences list
+examples = validation_dataset
+first_sentences = []
+for example in examples:
+  for i in range(4):
+    first_sentences.append(example['question'])
+
+# add choices to second_sentences list
+second_sentences = []
+for example in validation_dataset:
+  for choice in example['choice_list']:
+    second_sentences.append(choice)</code></pre>
+<p class="wp-block-paragraph">As a sanity check, we check to ensure first_sentences and second_sentences have same length:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">print(len(first_sentences), len(second_sentences))
+# prints 204, 204 -&gt; this makes sense since validation data was 51 rows.</code></pre>
+<p class="wp-block-paragraph">Now we pass them to the tokenizer:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Tokenize
+max_seq_length = tokenizer.model_max_length
+
+tokenized_examples = tokenizer(first_sentences, second_sentences, truncation=True, max_length=max_seq_length)</code></pre>
+<p class="wp-block-paragraph"><code>tokenized_examples</code> have the following keys:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-css">dict_keys(['input_ids', 'token_type_ids', 'attention_mask'])</code></pre>
+<p class="wp-block-paragraph">The <code>tokenized_examples['input_ids']</code> is a list of lists i.e. [[],[],[],[],[],….,[]]. The reason is we passed the data as <code>first_sentences, second_sentences</code> . Every sentence in <code>first_sentences[i], second_sentences[i]</code> is tokenized into a list of input_ids for example <code>[101, 2070, 2706, 1005, 3415, 5383, 2809, 4144, 1010, ...]</code> . We have lost the structure of which list of input_ids belonged to one question. To bring back the structure, we need to unflatten the list of input_ids to a list of list. This way we bring it back to multiple choices belonging to one question. To summarize, we are changing it from input_ids = [ [],[],[],[],[],[],…[] ] to input_ids = [ [ [],[],[],[] ], [ [],[],[],[] ], ….].</p>
+<p class="wp-block-paragraph">To unflatten, we do the following:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-go">dic = {'input_ids':[], 'token_type_ids':[], 'attention_mask':[]}
+
+for k, v in tokenized_examples.items():
+    for i in range(0, len(v), 4):
+        dic[k].append(v[i:i+4])</code></pre>
+<h3 class="wp-block-heading">Putting it all together for Tokenizer</h3>
+<p class="wp-block-paragraph">We put all the code we discussed above into a function called <code>preprocess_function</code> and then call it on train, validation and test data.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">max_seq_length = tokenizer.model_max_length
+
+def preprocess_function(examples):
+    # replicating first sentences 4 times
+    first_sentences = []
+    for q in examples['question']:
+      for i in range(4):
+        first_sentences.append(q)
+
+    # putting all choices in a list
+    second_sentences = []
+    for choice_list in examples['choice_list']:
+      for choice in choice_list:
+        second_sentences.append(choice)
+
+    # Tokenize
+    tokenized_examples = tokenizer(first_sentences, second_sentences, truncation=True, max_length=max_seq_length)
+
+    # Un-flatten
+    dic = {'input_ids':[], 'token_type_ids':[], 'attention_mask':[]}
+
+    for k, v in tokenized_examples.items():
+        for i in range(0, len(v), 4):
+            dic[k].append(v[i:i+4])
+
+    return dic
+
+encoded_train = train_dataset.map(preprocess_function, batched=True, remove_columns=['id', 'question', 'answer', 'choice_list'])
+encoded_validation = validation_dataset.map(preprocess_function, batched=True, remove_columns=['id', 'question', 'answer', 'choice_list'])
+encoded_test = test_dataset.map(preprocess_function, batched=True, remove_columns=['question', 'choice_list'])</code></pre>
+<p class="wp-block-paragraph">And the encoded dataset for train looks as following:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f8f8" data-has-transparency="false" style="--dominant-color: #f8f8f8;" loading="lazy" decoding="async" width="1262" height="270" class="wp-image-524971 not-transparent" src="../Images/9bf13c28752c3bc76622babdc4f48714.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/19fneQFfK7Akp4G9kPcjHfQ.png 1262w, https://towardsdatascience.com/wp-content/uploads/2024/02/19fneQFfK7Akp4G9kPcjHfQ-300x64.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/19fneQFfK7Akp4G9kPcjHfQ-1024x219.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/19fneQFfK7Akp4G9kPcjHfQ-768x164.png 768w" sizes="auto, (max-width: 1262px) 100vw, 1262px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/19fneQFfK7Akp4G9kPcjHfQ.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<p class="wp-block-paragraph">Let’s take a look at input_ids for few example in validation data:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-css">for item in encoded_validation[0]['input_ids']:
+  print(len(item))</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-typescript">24
+26
+24
+26</code></pre>
+<p class="wp-block-paragraph">As we see the length of input_ids are not the same, some are 24, some are 25 and some are 26. We need data collator to pad them.</p>
+<h2 class="wp-block-heading">Fifth Step: Padding data via Data collator</h2>
+<p class="wp-block-paragraph">Take an example of one input item in encoded_train dataset. It is as following:</p>
+<p class="wp-block-paragraph">{ label:1, input_ids:[ [],[],[],[] ], attention_mask:[ [],[],[],[] ] }.</p>
+<p class="wp-block-paragraph"><em>This is a list of lists. But data collator works with a list of items</em>. <em>Similar to how in tokenizer every item has to be a string, in data collator every item has to be a list.</em> So we have to <strong>flatten</strong> the input to the following format:</p>
+<p class="wp-block-paragraph">{input_ids: [], attention_mask:[]},</p>
+<p class="wp-block-paragraph">{input_ids: [], attention_mask:[]},</p>
+<p class="wp-block-paragraph">{input_ids: [], attention_mask:[]},</p>
+<p class="wp-block-paragraph">{input_ids: [], attention_mask:[]}</p>
+<p class="wp-block-paragraph">So we will flatten, then pad and then unflatten to bring the multi-choice structure back to the data. We will demonstrate it on validation dataset:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">## flatten: convert  {input_ids: [[],[],[],[]], attention_mask:[[],[],[],[]]} to
+## {input_ids: [], attention_mask:[]}, {input_ids: [], attention_mask:[]}, {input_ids: [], attention_mask:[]}, {input_ids: [], attention_mask:[]}
+
+features = encoded_validation
+
+accepted_keys = ["input_ids", "attention_mask", "label", "token_type_ids"]
+features = [{k: v for k, v in encoded_validation[i].items() if k in accepted_keys} for i in range(len(features))]
+labels = [feature.pop('label') for feature in features]
+
+## to flatten:
+flattened_features = []
+for feature in features:
+    for i in range(4):
+        dic = {}
+        for k,v in feature.items():
+            dic[k] =v[i]
+        flattened_features.append(dic)</code></pre>
+<p class="wp-block-paragraph">Now <code>flatten_features</code> is a list of dictionaries where each dictionary is {input_ids: [], attention_mask:[] }. We then pad the sequence.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">'''
+max_length=None mean that the sequences will not be truncated at all.
+The sequences will only be padded to match the longest sequence in the batch, but not truncated to a fixed length.
+'''
+
+batch = tokenizer.pad(
+            encoded_inputs=flattened_features,
+            padding=True,
+            max_length=None,
+            pad_to_multiple_of=None,
+            return_tensors="pt",
+        )</code></pre>
+<p class="wp-block-paragraph">The flatten batch has the following shape:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f8f7f7" data-has-transparency="false" style="--dominant-color: #f8f7f7;" loading="lazy" decoding="async" width="1466" height="154" class="wp-image-524972 not-transparent" src="../Images/307f7f661e5c9b7699995ae7c983d0c2.png" alt="flatten batch - image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1Xfw63Qh6Tcx6dgZzI243Pw.png 1466w, https://towardsdatascience.com/wp-content/uploads/2024/02/1Xfw63Qh6Tcx6dgZzI243Pw-300x32.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1Xfw63Qh6Tcx6dgZzI243Pw-1024x108.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1Xfw63Qh6Tcx6dgZzI243Pw-768x81.png 768w" sizes="auto, (max-width: 1466px) 100vw, 1466px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1Xfw63Qh6Tcx6dgZzI243Pw.png"/><figcaption class="wp-element-caption">flatten batch – image by author</figcaption></figure>
+<p class="wp-block-paragraph">Now that we have formed the padded batch, we unflatten it to the original shape:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ini"># Un-flatten
+batch_size = len(encoded_validation)
+num_choices = 4
+batch = {k: v.view(batch_size, num_choices, -1) for k, v in batch.items()}</code></pre>
+<p class="wp-block-paragraph">This result in the new shape:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f7f7f7" data-has-transparency="true" style="--dominant-color: #f7f7f7;" loading="lazy" decoding="async" width="1770" height="192" class="wp-image-524973 has-transparency" src="../Images/d83ae4990ac0667970ad15f22fae934b.png" alt="unflatten batch - Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/18ww9CRZGMprkLd_ghHVKkQ.png 1770w, https://towardsdatascience.com/wp-content/uploads/2024/02/18ww9CRZGMprkLd_ghHVKkQ-300x33.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/18ww9CRZGMprkLd_ghHVKkQ-1024x111.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/18ww9CRZGMprkLd_ghHVKkQ-768x83.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/18ww9CRZGMprkLd_ghHVKkQ-1536x167.png 1536w" sizes="auto, (max-width: 1770px) 100vw, 1770px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/18ww9CRZGMprkLd_ghHVKkQ.png"/><figcaption class="wp-element-caption">unflatten batch – Image by author</figcaption></figure>
+<h3 class="wp-block-heading">Putting it together for Data Collator</h3>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from dataclasses import dataclass
+from transformers.tokenization_utils_base import PreTrainedTokenizerBase, PaddingStrategy
+from typing import Optional, Union
+import torch
+
+@dataclass
+class DataCollatorForMultipleChoice:
+    """
+    Data collator that will dynamically pad the inputs for multiple choice received.
+    """
+
+    tokenizer: PreTrainedTokenizerBase
+
+    '''
+    Union indicates that the padding parameter accepts multiple different types. Union combines several types into one.
+    This is a list of allowable types for the padding parameter. It can be a boolean, string, or an instance of PaddingStrategy.
+    The default parameter is set to True
+    '''
+    padding: Union[bool, str, PaddingStrategy] = True
+
+    max_length: Optional[int] = None
+    pad_to_multiple_of: Optional[int] = None
+
+    def __call__(self, features):
+        flag = False
+        if 'label' in features[0].keys():
+          flag = True
+          labels = [feature.pop("label") for feature in features]
+
+        batch_size = len(features)
+        num_choices = len(features[0]["input_ids"])
+
+        flattened_features = [[{k: v[i] for k, v in feature.items()} for i in range(num_choices)] for feature in features]
+
+        flattened_features = sum(flattened_features, [])
+
+        batch = self.tokenizer.pad(
+            flattened_features,
+            padding=self.padding,
+            max_length=self.max_length,
+            pad_to_multiple_of=self.pad_to_multiple_of,
+            return_tensors="pt",
+        )
+
+        # Un-flatten
+        batch = {k: v.view(batch_size, num_choices, -1) for k, v in batch.items()}
+        # Add back labels
+        if flag:
+          batch["labels"] = torch.tensor(labels, dtype=torch.int64)
+        return batch</code></pre>
+<h2 class="wp-block-heading">Sixth step: Model and Training</h2>
+<p class="wp-block-paragraph">Let’s load the model via <code>AutoModelForMultipleChoice</code> [2].</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-java">from transformers import AutoModelForMultipleChoice, TrainingArguments, Trainer
+
+model = AutoModelForMultipleChoice.from_pretrained(model_args.model_name_or_path)</code></pre>
+<p class="wp-block-paragraph">Then we compute the accuracy metric:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-css">import numpy as np
+
+def compute_metrics(eval_predictions):
+    predictions, label_ids = eval_predictions
+    preds = np.argmax(predictions, axis=1)
+    return {"accuracy": (preds == label_ids).astype(np.float32).mean().item()}</code></pre>
+<p class="wp-block-paragraph">We then initialize the trainer object:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-makefile">trainer = Trainer(
+    model=model,
+    args=training_args,
+    train_dataset=encoded_train,
+    eval_dataset=encoded_validation,
+    tokenizer=tokenizer,
+    data_collator=DataCollatorForMultipleChoice(tokenizer),
+    compute_metrics=compute_metrics,
+)</code></pre>
+<p class="wp-block-paragraph">and call the training:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Training
+
+train_result = trainer.train()
+trainer.save_model() # Saves the tokenizer too for easy upload
+
+metrics = train_result.metrics
+
+max_train_samples = (
+            data_args.max_train_samples if data_args.max_train_samples is not None else len(train_dataset)
+        )
+metrics["train_samples"] = min(max_train_samples, len(train_dataset))
+
+trainer.log_metrics("train", metrics)
+trainer.save_metrics("train", metrics)
+trainer.save_state()</code></pre>
+<p class="wp-block-paragraph">This is the performance we get after training for one epoch:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f4f6" data-has-transparency="false" style="--dominant-color: #f3f4f6;" loading="lazy" decoding="async" width="1068" height="386" class="wp-image-524974 not-transparent" src="../Images/7fd957bfc1409bf95578b67ca7802431.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1k5v5WZC2hS1gzYoCqFmtkg.png 1068w, https://towardsdatascience.com/wp-content/uploads/2024/02/1k5v5WZC2hS1gzYoCqFmtkg-300x108.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1k5v5WZC2hS1gzYoCqFmtkg-1024x370.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1k5v5WZC2hS1gzYoCqFmtkg-768x278.png 768w" sizes="auto, (max-width: 1068px) 100vw, 1068px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1k5v5WZC2hS1gzYoCqFmtkg.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<p class="wp-block-paragraph">and <code>train_result</code> is as following:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">TrainOutput(global_step=114, training_loss=0.7121551245973822, metrics={'train_runtime': 30.786, 'train_samples_per_second': 14.812, 'train_steps_per_second': 3.703, 'total_flos': 84326336103936.0, 'train_loss': 0.7121551245973822, 'epoch': 1.0, 'train_samples': 456})</code></pre>
+<h3 class="wp-block-heading">Evaluation on validation dataset:</h3>
+<p class="wp-block-paragraph">Next let’s evaluate our model on the validation dataset.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Evaluation
+if training_args.do_eval:
+
+    metrics = trainer.evaluate()
+    max_eval_samples = data_args.max_eval_samples if data_args.max_eval_samples is not None else len(encoded_validation)
+    metrics["eval_samples"] = min(max_eval_samples, len(encoded_validation))
+
+    trainer.log_metrics("eval", metrics)
+    trainer.save_metrics("eval", metrics)</code></pre>
+<p class="wp-block-paragraph">And the result is as following:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f0f2f5" data-has-transparency="false" style="--dominant-color: #f0f2f5;" loading="lazy" decoding="async" width="1076" height="336" class="wp-image-524975 not-transparent" src="../Images/8fd555fcb5242cd0cc9d91c97438ff98.png" alt="Evaluation result - Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1vIRNVxrS-gVEyyFvP70Bsg.png 1076w, https://towardsdatascience.com/wp-content/uploads/2024/02/1vIRNVxrS-gVEyyFvP70Bsg-300x94.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1vIRNVxrS-gVEyyFvP70Bsg-1024x320.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1vIRNVxrS-gVEyyFvP70Bsg-768x240.png 768w" sizes="auto, (max-width: 1076px) 100vw, 1076px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1vIRNVxrS-gVEyyFvP70Bsg.png"/><figcaption class="wp-element-caption">Evaluation result – Image by author</figcaption></figure>
+<p class="wp-block-paragraph">We see that evaluation accuracy is 96% and the loss is 0.2646. Next let’s predict the label on test data set.</p>
+<h3 class="wp-block-heading">Prediction on test dataset:</h3>
+<p class="wp-block-paragraph">Remember that we have had our test data in a <code>test_df</code> dataframe and we encoded it using our tokenizer. We will use the <code>encoded_test</code> dataset to predict the labels.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-ini">test_results = trainer.predict(encoded_test)
+
+argmax_idxs = np.argmax(test_results[0], axis=1)</code></pre>
+<p class="wp-block-paragraph"><code>argmax_idxs</code> contains the index of the predicted choice for all questions:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f6f6f6" data-has-transparency="false" style="--dominant-color: #f6f6f6;" loading="lazy" decoding="async" width="1602" height="322" class="wp-image-524977 not-transparent" src="../Images/9eb5613dde2bb3d2a042356e53e25642.png" alt="Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1rjE5vLhlB7f1hzDBpkOq-A.png 1602w, https://towardsdatascience.com/wp-content/uploads/2024/02/1rjE5vLhlB7f1hzDBpkOq-A-300x60.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1rjE5vLhlB7f1hzDBpkOq-A-1024x206.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1rjE5vLhlB7f1hzDBpkOq-A-768x154.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/1rjE5vLhlB7f1hzDBpkOq-A-1536x309.png 1536w" sizes="auto, (max-width: 1602px) 100vw, 1602px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1rjE5vLhlB7f1hzDBpkOq-A.png"/><figcaption class="wp-element-caption">Image by author</figcaption></figure>
+<p class="wp-block-paragraph">Let’s pick the right choice based on the predicted index:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">test_df['predicted_index'] = argmax_idxs
+
+def get_answer(choice_list, predicted_index):
+  return choice_list[predicted_index]
+
+test_df['predicted_answer'] = test_df.apply(lambda row: get_answer(row['choice_list'], row['predicted_index']), axis=1 )</code></pre>
+<p class="wp-block-paragraph">Therefore the <code>test_df</code> looks as following:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="efefef" data-has-transparency="false" style="--dominant-color: #efefef;" loading="lazy" decoding="async" width="2454" height="818" class="wp-image-524980 not-transparent" src="../Images/fb53d27a2339ccf3974c41965b18d288.png" alt="predicted choice for test dataset - Image by author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1YMUgq6doJ0C3qAp9YwMseg.png 2454w, https://towardsdatascience.com/wp-content/uploads/2024/02/1YMUgq6doJ0C3qAp9YwMseg-300x100.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1YMUgq6doJ0C3qAp9YwMseg-1024x341.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1YMUgq6doJ0C3qAp9YwMseg-768x256.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/1YMUgq6doJ0C3qAp9YwMseg-1536x512.png 1536w, https://towardsdatascience.com/wp-content/uploads/2024/02/1YMUgq6doJ0C3qAp9YwMseg-2048x683.png 2048w" sizes="auto, (max-width: 2454px) 100vw, 2454px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1YMUgq6doJ0C3qAp9YwMseg.png"/><figcaption class="wp-element-caption">predicted choice for test dataset – Image by author</figcaption></figure>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">In this post, we looked at multi-choice question answering in HuggingFace. We tokenized a dataset and passed it through tokenizer and data collator. We reviewed the data format for each module. We then used the trainer API to train a model and evaluated it using validation data. Finally we predicted the right choice for test data using the trained model.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">If you have any questions or suggestions, feel free to reach out to me:
+Email: <a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="74191d1a155a131c15071c15191d341319151d185a171b19">[email protected]</a>
+LinkedIn: <a href="https://www.linkedin.com/in/minaghashami/">https://www.linkedin.com/in/minaghashami/</a></p>
+<h2 class="wp-block-heading">References</h2>
+<ol class="wp-block-list">
+<li>Codah dataset: <a href="https://huggingface.co/datasets/codah">https://huggingface.co/datasets/codah</a></li>
+<li>HuggingFace multiple choice: <a href="https://huggingface.co/docs/transformers/tasks/multiple_choice">https://huggingface.co/docs/transformers/tasks/multiple_choice</a></li>
+</ol>    
+</body>
+</html>

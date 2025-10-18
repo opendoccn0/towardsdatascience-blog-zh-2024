@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Addressing Missing Data</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Addressing Missing Data</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/addressing-missing-data-f6f7920bcc55">https://towardsdatascience.com/addressing-missing-data-f6f7920bcc55</a></blockquote><p class="wp-block-paragraph">In an ideal world, we would like to work with datasets that are clean, complete and accurate. However, real-world data rarely meets our expectation. We often encounter datasets with noise, inconsistencies, outliers and missingness, which requires careful handling to get effective results. Especially, missing data is an unavoidable challenge, and how we address it has a significant impact on the output of our predictive models or analysis.</p>
+<p class="wp-block-paragraph">Why?</p>
+<p class="wp-block-paragraph">The reason is hidden in the definition. <strong>Missing data</strong> are the unobserved values <strong>that would be meaningful</strong> for analysis <strong>if observed</strong>.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="337888" data-has-transparency="false" style="--dominant-color: #337888;" decoding="async" width="2560" height="1724" src="../Images/545c7c42927fba0e8a1d582e62d9db68.png" alt="Photo by Tanja Tepavac on Unsplash" class="wp-image-182290 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/02azp79om7UNFWEGR-scaled.jpg 2560w, https://towardsdatascience.com/wp-content/uploads/2024/11/02azp79om7UNFWEGR-300x202.jpg 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/02azp79om7UNFWEGR-1024x689.jpg 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/02azp79om7UNFWEGR-768x517.jpg 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/02azp79om7UNFWEGR-1536x1034.jpg 1536w, https://towardsdatascience.com/wp-content/uploads/2024/11/02azp79om7UNFWEGR-2048x1379.jpg 2048w" sizes="(max-width: 2560px) 100vw, 2560px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/02azp79om7UNFWEGR-scaled.jpg"/><figcaption class="wp-element-caption">Photo by <a href="https://unsplash.com/@ttepavac?utm_source=medium&amp;utm_medium=referral">Tanja Tepavac</a> on <a href="https://unsplash.com?utm_source=medium&amp;utm_medium=referral">Unsplash</a></figcaption></figure>
+<p class="wp-block-paragraph">In the literature, we can find several methods to address missing data, but according to the nature of the missingness, choosing the right technique is highly critical. Simple methods such as dropping rows with missing values can cause biases or the loss of important insights. Imputing wrong values can also result in distortions that influence the final results. Thus, it is essential to understand the nature of missingness in the data before deciding on the correction action.</p>
+<p class="wp-block-paragraph">The nature of missingness can simply be classified into three:</p>
+<ul class="wp-block-list">
+<li><strong>Missing Completely at Random (MCAR)</strong> where the missingness do not has a relationship to the missing data itself.</li>
+<li><strong>Missing at Random (MAR)</strong> where the missingness is related to observed data but not to the missing data itself.</li>
+<li><strong>Missing Not at Random (MNAR)</strong> where the missingness is related to the unobserved data. That is why it is more complex to address.</li>
+</ul>
+<p class="wp-block-paragraph">These terms and definitions initially seem confusing, but hopefully they will become clearer after reading this article. In the upcoming sections, there are explanations about different types of missingness with some examples, also analysis and visualization of the data using the <em>missingno</em> library.</p>
+<p class="wp-block-paragraph">To show the different missingness types, <em><strong>National Health and Nutrition Examination Survey (NHANES)</strong></em> data between <em><strong>August 2021 – August 2023 for Diabetes</strong></em> is used in this article [1]. It is an open source data which is available and can be downloaded through this <a href="https://wwwn.cdc.gov/nchs/nhanes/search/datapage.aspx?Component=Questionnaire&amp;Cycle=2021-2023">link</a>.</p>
+<p class="wp-block-paragraph">The survey data can be downloaded as .xpt file. We can convert it into a pandas DataFrame to work on:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import pandas as pd
+# Path to the XPT file
+file_path = 'DIQ_L.xpt'
+# Read the XPT file into a DataFrame
+df = pd.read_sas(file_path, format='xport', encoding='utf-8')</code></pre>
+<p class="wp-block-paragraph">In this dataset, <strong>SEQN</strong> shows the respondents’ sequence number. All the other columns corresponds to a question in the survey. Short descriptions of each question are as follows:</p>
+<ul class="wp-block-list">
+<li><strong>DIQ010:</strong> Doctor told you have diabetes?</li>
+<li><strong>DID040:</strong> Age when first told you had diabetes?</li>
+<li><strong>DIQ160:</strong> Ever told you have prediabetes?</li>
+<li><strong>DIQ180:</strong> Had blood tested past three years?</li>
+<li><strong>DIQ050:</strong> Are you now taking insulin?</li>
+<li><strong>DID060:</strong> How long taking insulin?</li>
+<li><strong>DIQ060U:</strong> Unit of measure</li>
+<li><strong>DIQ070:</strong> Take diabetic pills to lower blood sugar?</li>
+</ul>
+<p class="wp-block-paragraph">If you would like to read more about the questions and answer options in the survey, you can read from this <a href="https://wwwn.cdc.gov/Nchs/Nhanes/2021-2022/DIQ_L.htm">link.</a></p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading"><strong>Exploring Missing Values</strong></h3>
+<p class="wp-block-paragraph">In order to understand the nature of the missing values, we should understand the patterns and distribution of the missing data.</p>
+<p class="wp-block-paragraph">Let’s firstly discuss how we can basically see whether our data has missing and/or null values.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Display the first few rows of df
+df.head()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="27282b" data-has-transparency="true" style="--dominant-color: #27282b;" decoding="async" width="799" height="174" src="../Images/f1bde17f47b8f8299a2439a63e1c0b23.png" alt="First few rows of the DataFrame" class="wp-image-183813 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1CnVE2JvW_Z_gooipnX9N1A.png 799w, https://towardsdatascience.com/wp-content/uploads/2024/11/1CnVE2JvW_Z_gooipnX9N1A-300x65.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1CnVE2JvW_Z_gooipnX9N1A-768x167.png 768w" sizes="(max-width: 799px) 100vw, 799px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1CnVE2JvW_Z_gooipnX9N1A.png"/><figcaption class="wp-element-caption">First few rows of the DataFrame</figcaption></figure>
+<p class="wp-block-paragraph">For this case, we can see even from the first rows, there are many null values in the data. The code below could be used to see there are how many missing values in each variable.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">#shows how many null values in each column
+df.isna().sum()
+# Missingno bar chart
+msno.bar(df, figsize=(4,4))</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="e8e8e8" data-has-transparency="false" style="--dominant-color: #e8e8e8;" loading="lazy" decoding="async" width="1704" height="926" src="../Images/a4d3e7473d1b833017e18fad302e7561.png" alt="Missingno Bar Chart: Visual representaton of the missing values in each column" class="wp-image-183814 not-transparent" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1mYPRCwjByQasaaxR29k7sg.png 1704w, https://towardsdatascience.com/wp-content/uploads/2024/11/1mYPRCwjByQasaaxR29k7sg-300x163.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1mYPRCwjByQasaaxR29k7sg-1024x556.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1mYPRCwjByQasaaxR29k7sg-768x417.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1mYPRCwjByQasaaxR29k7sg-1536x835.png 1536w" sizes="auto, (max-width: 1704px) 100vw, 1704px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1mYPRCwjByQasaaxR29k7sg.png"/><figcaption class="wp-element-caption">Missingno Bar Chart: Visual representaton of the missing values in each column</figcaption></figure>
+<p class="wp-block-paragraph">Now, more significant question is:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>_🧠 W_hat we can do to understand the nature of the missingness?</p></blockquote>
+<p class="wp-block-paragraph">Creating a heatmap using a missingness map and the original data could be helpful for the first look.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def create_missingness_map(mis_data):
+    columns=mis_data.columns
+    print(columns)
+    mis_map=pd.DataFrame(data=np.zeros(mis_data.shape), columns=mis_data.columns, dtype=int)
+    for col in columns:
+        col_mis_index=mis_data[mis_data[col].isnull()].index
+        mis_map.loc[col_mis_index,col]=1    
+    return mis_map
+
+mis_map = create_missingness_map(df)
+mis_map</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Compute correlations between missingness and original data
+correlation_matrix = pd.DataFrame(index=mis_map.columns, columns=df.columns)</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">for mis_col in mis_map.columns:
+    for col in df.columns:
+        if mis_col != col:
+            # Compute Spearman correlation (ignoring NaNs)
+            correlation = mis_map[mis_col].corr(df[col].apply(lambda x: np.nan if pd.isnull(x) else x), method='spearman')
+            correlation_matrix.loc[mis_col, col] = correlation
+
+correlation_matrix = correlation_matrix.astype(float)
+
+# Plot the heatmap
+plt.figure(figsize=(10, 8))
+sns.heatmap(correlation_matrix, annot=True, fmt=".2f", cmap="coolwarm", cbar=True)
+plt.title("Correlation Heatmap: Missingness Patterns")
+plt.xlabel("Original Data Columns")
+plt.ylabel("Missingness Indicators")
+plt.tight_layout()
+plt.show()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="ebe1e8" data-has-transparency="true" style="--dominant-color: #ebe1e8;" loading="lazy" decoding="async" width="1756" height="932" src="../Images/0dac9166bba7589df51d9eb95bfb1859.png" alt="Missingness Correlation Heatmap" class="wp-image-183815 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/1GyqH3NPULCVuMYa9_kVfMQ.png 1756w, https://towardsdatascience.com/wp-content/uploads/2024/11/1GyqH3NPULCVuMYa9_kVfMQ-300x159.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/1GyqH3NPULCVuMYa9_kVfMQ-1024x543.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/1GyqH3NPULCVuMYa9_kVfMQ-768x408.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/1GyqH3NPULCVuMYa9_kVfMQ-1536x815.png 1536w" sizes="auto, (max-width: 1756px) 100vw, 1756px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/1GyqH3NPULCVuMYa9_kVfMQ.png"/><figcaption class="wp-element-caption">Missingness Correlation Heatmap</figcaption></figure>
+<p class="wp-block-paragraph">In this heatmap, the red shades indicate that the missingness of the column is positively correlated on the value of the corresponding column, which indicates that the missingness is not at random. We can see there is a correlation between the missingness of DID060, DIQ060U, DIQ050 variables.</p>
+<p class="wp-block-paragraph">Dark blues show the negative correlation which means the presence of the data decreases the likelihood of missingness in the corresponding columns, like we see between DIQ070 and DIQ180. The white or gray shades indicate no dependency.</p>
+<p class="wp-block-paragraph">Let’s discuss more on the nature of the missingness.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Missing Completely at Random (MCAR)</h3>
+<p class="wp-block-paragraph">Missingness of data points are completely independent of the value of any variable in the dataset including itself.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>_🤔 W_hat is that even mean?</p></blockquote>
+<p class="wp-block-paragraph">It means that we shouldn’t see;</p>
+<ul class="wp-block-list">
+<li>A certain value of a variable is always missing by looking at its distribution.</li>
+<li>The units of a variable is always missing when another variable has a certain value.</li>
+<li>Two or more variables always be missing or observed together.</li>
+</ul>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><em>🤨</em> How can we know whether our missingness type is MCAR?</p></blockquote>
+<ul class="wp-block-list">
+<li>Apply t-test for differences in means of other variables for those having missing data and those having observed data</li>
+<li>Apply chi-squared test to check frequencies of the values</li>
+</ul>
+<p class="wp-block-paragraph">We can visually interpret whether the missingness of variable is dependent on any other variable or completely at random using missingno matrix. Let’s look for the missingness of question DIQ160 (i.e. Ever told you have prediabetes?):</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">df.sort_values(by=['DIQ160'], inplace = True)
+msno.matrix(df, figsize=(4,4))
+plt.show()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="c7c6c6" data-has-transparency="true" style="--dominant-color: #c7c6c6;" loading="lazy" decoding="async" width="1727" height="893" src="../Images/7f8b67e1766a4fcfac131243dd04dcb4.png" alt="Msno Matrix showing the missingness of DIQ160 is completely at random" class="wp-image-183816 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/16rM6237wAcflSrCP2O7PIw.png 1727w, https://towardsdatascience.com/wp-content/uploads/2024/11/16rM6237wAcflSrCP2O7PIw-300x155.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/16rM6237wAcflSrCP2O7PIw-1024x529.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/16rM6237wAcflSrCP2O7PIw-768x397.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/16rM6237wAcflSrCP2O7PIw-1536x794.png 1536w" sizes="auto, (max-width: 1727px) 100vw, 1727px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/16rM6237wAcflSrCP2O7PIw.png"/><figcaption class="wp-element-caption">Msno Matrix showing the missingness of DIQ160 is completely at random</figcaption></figure>
+<p class="wp-block-paragraph">From the graph it looks like the missingness of DIQ160 is completely at random. However, we should test it to be sure. We can use the missingness map we previously created, then apply chi-square test and calculate the p-value to accept or reject the hypothesis: <em>"Missingness of DIQ160 is independent of other variables."</em></p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from scipy.stats import chi2_contingency
+
+# List of columns for which to test missingness against DIQ160
+columns_to_test = ["DIQ010", "DID040", "DIQ180", "DIQ050", "DID060", "DIQ060U", "DIQ070"]
+
+# Loop through each column and run the chi-squared test
+for column in columns_to_test:
+    # Create a crosstab between DIQ160 and the missingness of the current column
+    tab1 = pd.crosstab(df["DIQ160"], mis_map[column])
+
+    # Perform the chi-squared test
+    chi2, p, dof, ex = chi2_contingency(tab1)
+
+    # Print results
+    print(f"nTesting column: {column}")
+    print("p-value: {:.4f}".format(p))
+    if p &lt; 0.05:
+        print(f"Reject null hypothesis &gt;&gt; Missingness of DIQ160 is not independent of {column}")
+    else:
+        print(f"Fail to reject null hypothesis &gt;&gt; Missingness of DIQ160 is independent of {column}")</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="232427" data-has-transparency="true" style="--dominant-color: #232427;" loading="lazy" decoding="async" width="854" height="777" src="../Images/0bd2c076e8090c345c8d9f3faccba851.png" alt="Chi-square test result" class="wp-image-183817 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/19nO5MuxQ7teih9K9xrR0ew.png 854w, https://towardsdatascience.com/wp-content/uploads/2024/11/19nO5MuxQ7teih9K9xrR0ew-300x273.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/19nO5MuxQ7teih9K9xrR0ew-768x699.png 768w" sizes="auto, (max-width: 854px) 100vw, 854px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/19nO5MuxQ7teih9K9xrR0ew.png"/><figcaption class="wp-element-caption">Chi-square test result</figcaption></figure>
+<p class="wp-block-paragraph">As you see although it is not easy to understand from the visualization, there is a dependency between the missingness of DIQ160 and value of DIQ070 variables. If this wasn’t the case we could conclude as the missingness of DIQ160 is MCAR.</p>
+<h3 class="wp-block-heading">Missing at Random (MAR)</h3>
+<p class="wp-block-paragraph">Missingness of a variable depends on the value of any other variable but not on the value of the missing variable itself. The definition initially could be a bit confusing because we are saying it is "at random" although it is not actually at random, but related to other variables.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p>_🤔 W_hat is that mean?</p></blockquote>
+<p class="wp-block-paragraph">It again means that we shouldn’t see a certain value of a variable is always missing by looking at its own distribution. However this time;</p>
+<ul class="wp-block-list">
+<li>The units of a variable could always be missing when another variable has a certain value,</li>
+</ul>
+<p class="wp-block-paragraph">Or</p>
+<ul class="wp-block-list">
+<li>Two or more variables can be missing or observed together.</li>
+</ul>
+<p class="wp-block-paragraph">In our diabetes survey data, we can guess that the missingness of variable DIQ060U (i.e. how long have you been taking insulin?) is dependent on variable DID060 (i.e. unit of measure -months, years-), because if the respondent is not taking insulin then they probably did not give a duration to that.</p>
+<p class="wp-block-paragraph">We can draw msno matrix to visually examine this guess.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">df.sort_values(by=['DIQ060U'], inplace = True)
+msno.matrix(df, figsize=(4,4))
+plt.show()
+
+#or vice versa
+
+df.sort_values(by=['DID060'], inplace = True)
+msno.matrix(df, figsize=(4,4))
+plt.show()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="c5c4c4" data-has-transparency="true" style="--dominant-color: #c5c4c4;" loading="lazy" decoding="async" width="1686" height="896" src="../Images/80ab55b708da0fa33ea390873b18673e.png" alt="Msno Matrix showing the correlation between missingness of DID060 and DIQ060U variables" class="wp-image-183818 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/10tDdIeRt7FvzExNCjBt0Cg.png 1686w, https://towardsdatascience.com/wp-content/uploads/2024/11/10tDdIeRt7FvzExNCjBt0Cg-300x159.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/10tDdIeRt7FvzExNCjBt0Cg-1024x544.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/10tDdIeRt7FvzExNCjBt0Cg-768x408.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/10tDdIeRt7FvzExNCjBt0Cg-1536x816.png 1536w" sizes="auto, (max-width: 1686px) 100vw, 1686px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/10tDdIeRt7FvzExNCjBt0Cg.png"/><figcaption class="wp-element-caption">Msno Matrix showing the correlation between missingness of DID060 and DIQ060U variables</figcaption></figure>
+<p class="wp-block-paragraph">As it can obviously be seen in the matrix graph, when the answer to DIQ060U missing, DID060 is also missing. The missingness of this variable is dependent on another variable’s missingness.</p>
+<p class="wp-block-paragraph">How about the missingness of the DID040 variable (i.e Age when first told you had diabetes?), which could be both MCAR or MAR.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">df.sort_values(by=['DID040'], inplace = True)
+msno.matrix(df, figsize=(4,4))
+plt.show()</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="c4c2c2" data-has-transparency="true" style="--dominant-color: #c4c2c2;" loading="lazy" decoding="async" width="1666" height="884" src="../Images/b3319caad5dd031e31b6157f70822e3f.png" alt="Msno Matrix showing the dependency between missingness of DID040 and other highlighted variables" class="wp-image-183819 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/11/13LMOxH4vINOcRXorYl0CyA.png 1666w, https://towardsdatascience.com/wp-content/uploads/2024/11/13LMOxH4vINOcRXorYl0CyA-300x159.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/11/13LMOxH4vINOcRXorYl0CyA-1024x543.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/11/13LMOxH4vINOcRXorYl0CyA-768x408.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/11/13LMOxH4vINOcRXorYl0CyA-1536x815.png 1536w" sizes="auto, (max-width: 1666px) 100vw, 1666px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/11/13LMOxH4vINOcRXorYl0CyA.png"/><figcaption class="wp-element-caption">Msno Matrix showing the dependency between missingness of DID040 and other highlighted variables</figcaption></figure>
+<p class="wp-block-paragraph">Again, the graph clearly shows us that the missingness of DID040 is correlated with the missingness of other variables, so we can conclude that the missingness type is MAR.</p>
+<h3 class="wp-block-heading">Missing not at Random (MNAR)</h3>
+<p class="wp-block-paragraph">Missingness of the variable depends on itself. In this situation the missingness cannot be ignored during modeling process. Each case should be analyzed carefully.</p>
+<p class="wp-block-paragraph">The difficulty is understanding the MNAR at first place. Generally, it is hard to notice that something is missing if you are not an expert on the domain. Therefore, it is highly important to analyze the data with an expert before starting modeling process.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<p class="wp-block-paragraph">We are generally tend to jump into the modelling before spending more time on preprocessing. However, it is worth to remember the way we handle missing data could break our model’s performance.</p>
+<p class="wp-block-paragraph">In this article, we discussed the ways to understand the nature of the missing data using the visualizations of missingno library and hypothesis tests. After identifying the missingness nature, we can choose appropriate strategies to adress them. In my next article, I will provide more information on what these strategies are. We will discuss more on different imputation techniques. Please stay tuned!</p>
+<p class="wp-block-paragraph">[1] National Health and Nutrition Examination Survey (NHANES) data (August 2021 – August 2023), wwwn.cdc.gov</p>    
+</body>
+</html>

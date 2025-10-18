@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Don’t Crash Your App: Load Records from the Database in Batches for Better Performance</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Don’t Crash Your App: Load Records from the Database in Batches for Better Performance</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/dont-crash-your-app-load-records-from-the-databse-in-batches-for-better-performance-ab09f3598d96">https://towardsdatascience.com/dont-crash-your-app-load-records-from-the-databse-in-batches-for-better-performance-ab09f3598d96</a></blockquote>
+<p class="wp-block-paragraph">This article is about optimizing the communication between your Python app and a database so that your app runs smoothly and your database server doesn’t melt. This article addresses a common <strong>inefficiency: the habit of loading all data from a query at once.</strong></p>
+<p class="wp-block-paragraph">When faced with queries that returns a lot of records it’s <strong>often impractical or even impossible to load all returned records.</strong> Instead of loading <em>all</em> results in memory and then processing row-by-row, in this article we’ll find out how to <strong>load many small chunks</strong>. Instead of loading 1 million records and processing we’ll load a 400 batches of 2.500 records each! This way your app doesn’t have to load all results in memory which has clear benefits:</p>
+<ul class="wp-block-list">
+<li>Enhanced memory usage</li>
+<li>Better perceived response times</li>
+<li>Reduces database stress</li>
+</ul>
+<p class="wp-block-paragraph">We will also take a look under the hood and dive into the technical details of this technique, showing you exactly how it works behind the scenes. Let’s code!</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Why use fetchmany</h2>
+<p class="wp-block-paragraph">The <code>fetchmany</code> method of SQLAlchemy (or similar methods in other libraries), allows you to fetch the same result in batches. In many cases this approach can be better than fetching all rows at once (<code>fetchall</code>) or one at a time (<code>fetchone</code>). In some cases retrieving many small batches can be the better choice over fetching all records for several reasons:</p>
+<p class="wp-block-paragraph"><strong>1. Memory Efficiency</strong>In many cases batching through the dataset is much more <strong>memory-efficient</strong> since it prevents you from having to load all data in memory. This is essential when your dataset is t<strong>oo large to fit in memory.</strong></p>
+<p class="wp-block-paragraph"><strong>2. Perceived response times</strong>
+Batching leads to a better <strong>perceived</strong> <strong>response time</strong> since we can start processing the first batch after a small wait instead of waiting for the entire result set to be fetched.</p>
+<p class="wp-block-paragraph">This can lead to a better <em>perceived</em> response time in user-facing apps where responsiveness is required to maintain a smooth user experience. As an example think about loading the first 25 articles and loading the next batch when we’re all scrolled down on the page.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/what-is-the-difference-between-union-and-join-in-sql-c7cff3975ff4"><strong>What is the difference between UNION and JOIN in SQL?</strong></a></p></blockquote>
+<p class="wp-block-paragraph"><strong>3. Reduces database load</strong>Retrieving data in batches helps spread the load on the database out over time. This staggered approach r<strong>educes the load on our database.</strong> Additionally it helps maintain a better overall performance of the database server. Retrieving large amounts of data puts a significant load on the server that might impact the performance of other applications using the same database.</p>
+<p class="wp-block-paragraph"><strong>4. More efficient use of database connections</strong>Maintaining an open database connection while processing a large result set can be inefficient and can limit the scalability of your application.By fetching and processing data in batches you can reduce the duration that each connection needs to remain open, making m<strong>ore efficient use of available database connections.</strong> This approach allows the database to manage more concurrent connections efficiently.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/sql-delete-into-another-table-b5b946a42299"><strong>SQL – DELETE INTO another table</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Analogy</h2>
+<p class="wp-block-paragraph">Let’s think of an analogy: imagine a truck full of bricks arrives at the build site. We have a few brick layers that need the bricks to build a wall. Instead of trying to transport a whole pallet full of bricks from the truck to the build site it’s a better idea to walk back and forth a few time with a wheelbarrow full of bricks. This is useful for a number of reasons:</p>
+<ul class="wp-block-list">
+<li>Transporting the whole pallet on your own will take a very long time because. Additionally the bricklayers have no room to store all the bricks.</li>
+<li>The bricklayers can already start working after you deliver the first wheelbarrow. Meanwhile you can walk back and forth for the second batch.</li>
+<li>It’s much less busy at the truck; you only block the entrance for a short time while loading up your wheelbarrow. This way other workers can retrieve bricks for other teams of bricklayers.</li>
+</ul>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/python-args-kwargs-and-all-other-ways-to-pass-arguments-to-your-function-bd2acdce72b5"><strong>Python args, kwargs, and All Other Ways to Pass Arguments to Your Function</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Practical Example</h2>
+<p class="wp-block-paragraph">To demonstrate how <code>fetchmany</code> works solve a very simple problem. Let’s imagine we’re a web shop and we want to send a personalized email to all of our clients.</p>
+<p class="wp-block-paragraph">For this purpose we have a table that contains <strong>2 million clients</strong> (our shop is <em>very</em> successful). The table is called <code>clients</code> and looks like this:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-markdown">| id | name  | email                    |
+| -- | ----- | -------------------------|
+| 1  | oscar | <a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="59362a3a382b192a3c2a38343c2a2d2b3c3c2d773a3634">[email protected]</a>   |
+| 2  | bert  | <a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="1e7c7b6c6a5e6d7b6d7f737b6d6a6c7b7b6a307d7173">[email protected]</a>    |
+| 3  | ernie | <a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="e085928e8985a0938593818d85939492858594ce838f8d">[email protected]</a>  |</code></pre>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/python-init-is-not-a-constructor-a-deep-dive-in-python-object-creation-9134d971e334"><strong>Python: <strong>init</strong> is NOT a constructor: a deep dive in Python object creation</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">The straightforward Approach</h3>
+<p class="wp-block-paragraph">The most straightforward approach is to just query all records and send them all to the function that sends personalized client emails:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">stmt_select = "SELECT * FROM clients" </code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">with session_maker() as con:
+    all_records = con.execute(stmt_select).fetchall()</code></pre>
+<pre class="wp-block-prismatic-blocks"><code class="language-">    # Process the found records
+    found_clients = [r.Client for r in all_records]   
+    send_email_to_clients(list_of_clients=found_clients)</code></pre>
+<p class="wp-block-paragraph">The benefit of this approach is that it’s pretty easy. The downsides are pretty clear too: we have to load 2 million clients into memory and pass them to the <code>send_email_to_clients</code> function.</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Using fetchmany</h3>
+<p class="wp-block-paragraph">Let’s be nice to our app and database and retrieve chunks. We can do this with an sqlalchemy method called <code>fecthmany</code>. This is what that looks like:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">stmt_select = "SELECT * FROM clients"
+with session_maker() as con:
+    result = con.execute(stmt_select)
+    while found_rows := result.fetchmany(size=1000):
+        # Process the found records
+        found_clients = [r.Client for r in found_rows]
+        send_email_to_clients(list_of_clients=found_clients)</code></pre>
+<p class="wp-block-paragraph">It’s a pretty easy change; we just replace <code>result.fecthall()</code> by <code>result.fatchmany()</code>. This method returns sequences of rows until there are no more, at which point it returns an empty sequence.</p>
+<p class="wp-block-paragraph">Next we use the rare <a href="https://mikehuls.medium.com/actual-practical-uses-for-the-walrus-operator-in-python-examples-b13ea7baaa6b">walrus operator</a> to store the rows in a variable called <code>found_rows</code> until there are no more. This is a batch of 1000 record, as specified by the <code>size</code> parameter. We can use this batch exactly like in the previous part and send the batch to the <code>send_email_to_clients</code> function.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/a-complete-guide-to-using-environment-variables-and-files-with-docker-and-compose-4549c21dc6af"><strong>A complete guide to using environment variables and files with Docker and Compose</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">What happens under the Hood: how fetchmany works</h2>
+<p class="wp-block-paragraph">Let’s take another look at the query and see that it consists of two parts: <strong>executing the query</strong> and <strong>fetching the results</strong>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">result = con.execute(stmt_select)                          # &lt;-- execute
+    while found_rows := result.fetchmany(size=1000):       # &lt;-- fetch
+        print(f"Found a batch with {len(found_rows)} rows")</code></pre>
+<p class="wp-block-paragraph">Let’s break this down:</p>
+<h3 class="wp-block-heading">1. Execute the Query</h3>
+<p class="wp-block-paragraph">The <code>con.execute</code> method sends the SQL (defined in <code>stmt_select</code>) to the database, which executes it and prepares a result set. At this point all data that matches the query is identified but has not necessarily been transferred.</p>
+<h3 class="wp-block-heading">2. Fetching Results</h3>
+<p class="wp-block-paragraph">Fetching means actually transferring the data from the database to our Python app. This is where the <code>result</code>methods come into play:</p>
+<ul class="wp-block-list">
+<li><code>result.fetchall()</code> moves <em>all</em> the records from the database to our app</li>
+<li><code>result.fetchmany()</code> fetches results in batches</li>
+</ul>
+<p class="wp-block-paragraph">The clear upside is that we don’t have to send <em>all</em> records with the latter method. This is essential when the result set is too large to fit in our Python app’s memory. Transferring smaller objects is faster and takes less memory to process.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/applying-python-multiprocessing-in-2-lines-of-code-3ced521bac8f"><strong>Applying Python multiprocessing in 2 lines of code</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Implementation Consideration</h2>
+<p class="wp-block-paragraph">When using <code>fetchmany</code>, it’s important to choose an appropriate batch size. Too small a batch size can lead to inefficiency due to the overhead of making many small fetches, while too large a batch size can negate the benefits of using <code>fetchmany</code> in the first place. The optimal batch size depends on the specific application and the size of the rows being fetched.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/the-easiest-way-to-upsert-with-sqlalchemy-9dae87a75c35"><strong>The easiest way to UPSERT with SQLAlchemy</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Use cases</h2>
+<p class="wp-block-paragraph">Many use cases have to do with maintaining high performance without melting your machine. We manage resource utilization effectively by spreading out the work over time. This principal knows many use cases:</p>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h3 class="wp-block-heading">Use case 1: Batch Data Migration/Processing</h3>
+<p class="wp-block-paragraph">When migrating large amounts of data between databases, <code>fetchmany</code> can be used to fetch and insert data in batches. This reduces the risk of overwhelming either the source or target database and allows for progress tracking and potentially resuming the migration if it is interrupted.</p>
+<p class="wp-block-paragraph">In the same way you can use <code>fetchmany</code> to stream data from a <strong>database to a file</strong> without running into memory limitations. In machine learning workflows, <code>fetchmany</code> can be used to <strong>load training data in batches</strong>. This approach can help in optimizing the training process, especially when dealing with large datasets.</p>
+<h3 class="wp-block-heading">Use case 2: Web Pagination</h3>
+<p class="wp-block-paragraph">For web applications that display large sets of database records (like search results or log entries), <code>fetchmany</code> can be used to implement server-side pagination. In stead of having your webpage wait for the API that is loading and sending the entire dataset, it’s more efficient to fetch only the subset of records needed for the current page. This improves the response time of the application.</p>
+<h3 class="wp-block-heading">Use case 3: Data Feeds and Integrations</h3>
+<p class="wp-block-paragraph">Sending data in manageable chunks can be useful for systems with rate limits or where network bandwidth is a concern.</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://towardsdatascience.com/simple-trick-to-work-with-relative-paths-in-python-c072cdc9acb9"><strong>Simple trick to work with relative paths in Python</strong></a></p></blockquote>
+<hr class="wp-block-separator has-alpha-channel-opacity"/>
+<h2 class="wp-block-heading">Conclusion</h2>
+<p class="wp-block-paragraph">In this article I’ve hoped to demonstrate that you can easily upgrade the behavior of your database connections to retrieve results in batches instead. Not only is this approach more manageable for your app, using less memory, user also perceive it as being faster since they only have to await the first, small batch before processing can begin.</p>
+<p class="wp-block-paragraph">I hope this article was as clear as I hope it to be but if this is not the case please let me know what I can do to clarify further. In the meantime, check out my <strong><a href="http://mikehuls.com">other articles</a></strong> on all kinds of programming-related topics like these:</p>
+<ul class="wp-block-list">
+<li><a href="https://mikehuls.medium.com/git-for-absolute-beginners-understanding-git-with-the-help-of-a-video-game-88826054459a">Git for absolute beginners: understanding Git with the help of a video game</a></li>
+<li><a href="https://mikehuls.medium.com/create-and-publish-your-own-python-package-ea45bee41cdc">Create and publish your own Python package</a></li>
+<li><a href="https://mikehuls.medium.com/create-a-fast-auto-documented-maintainable-and-easy-to-use-python-api-in-5-lines-of-code-with-4e574c00f70e">Create a fast auto-documented, maintainable, and easy-to-use Python API in 5 lines of code with FastAPI</a></li>
+</ul>
+<p class="wp-block-paragraph">Happy coding!</p>
+<p class="wp-block-paragraph">— Mike</p>
+<p class="wp-block-paragraph"><em>P.S: like what I’m doing? <a href="https://mikehuls.medium.com/">Follow me</a>!</em></p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow"><p><a href="https://mikehuls.medium.com"><strong>Mike Huls – Medium</strong></a></p></blockquote>    
+</body>
+</html>

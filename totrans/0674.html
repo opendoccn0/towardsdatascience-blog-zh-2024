@@ -1,0 +1,337 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Integrating an External API with a Chatbot Application using LangChain and Chainlit</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Integrating an External API with a Chatbot Application using LangChain and Chainlit</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/integrating-an-external-api-with-a-chatbot-application-using-langchain-and-chainlit-b687bb1efe58">https://towardsdatascience.com/integrating-an-external-api-with-a-chatbot-application-using-langchain-and-chainlit-b687bb1efe58</a></blockquote><p class="wp-block-paragraph">In this tutorial, we will see how we can integrate an external API with a custom chatbot application. In my previous articles on building a custom chatbot application, we’ve covered the basics of creating a chatbot with specific functionalities using <a href="https://www.langchain.com">LangChain</a> and <a href="https://openai.com">OpenAI</a>, and how to build the web application for our chatbot using <a href="https://docs.chainlit.io/get-started/overview">Chainlit</a>.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="b8cdc4" data-has-transparency="true" style="--dominant-color: #b8cdc4;" decoding="async" width="1149" height="1022" src="../Images/939e7713bebcf18135d76be98934a7e6.png" alt="Workflow of an API-Integrated Chatbot - Image by author" class="wp-image-117602 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1g7hi11JAXb2vLm7m5izkKA.png 1149w, https://towardsdatascience.com/wp-content/uploads/2024/02/1g7hi11JAXb2vLm7m5izkKA-300x267.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1g7hi11JAXb2vLm7m5izkKA-1024x911.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1g7hi11JAXb2vLm7m5izkKA-768x683.png 768w" sizes="(max-width: 1149px) 100vw, 1149px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1g7hi11JAXb2vLm7m5izkKA.png"/><figcaption class="wp-element-caption">Workflow of an API-Integrated Chatbot – Image by author</figcaption></figure>
+<p class="wp-block-paragraph">If you’re new to this series, I recommend checking out my previous articles for a detailed step-by-step guide:</p>
+<blockquote class="wp-block-quote is-layout-flow wp-block-quote-is-layout-flow">
+<p class="wp-block-paragraph"><a href="https://medium.com/@tahreemrasul/building-a-chatbot-application-with-chainlit-and-langchain-3e86da0099a6"><strong>Building a Chatbot Application with Chainlit and LangChain</strong></a></p>
+<p class="wp-block-paragraph"><a href="https://medium.com/@tahreemrasul/how-to-build-your-own-chatbot-with-langchain-and-openai-f092822b6ba6"><strong>How to Build Your Own Chatbot with LangChain and OpenAI</strong></a></p>
+</blockquote>
+<p class="wp-block-paragraph">This tutorial will focus on enhancing our chatbot, <strong>Scoopsie</strong>, an ice-cream assistant, by connecting it to an external API. You can think of an API as an accessible way to extract and share data within and across programs. Users can make requests to an API to fetch or send data, and the API responds back with some information. We’ll connect <strong>Scoopsie</strong> to an API to fetch information from a fictional ice-cream store and use those responses to provide information. For most chatbot applications, linking your custom chatbot to an external API can be incredibly useful and, in some cases, even necessary.</p>
+<p class="wp-block-paragraph">Here’s a quick recap of where we left off: currently our <code>chatbot.py</code> uses the LLMChain to query OpenAI’s GPT-3.5 model to answer a user’s ice-cream related queries:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import chainlit as cl
+from langchain_openai import OpenAI
+from langchain.chains import LLMChain
+from prompts import ice_cream_assistant_prompt_template
+from langchain.memory.buffer import ConversationBufferMemory
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+@cl.on_chat_start
+def query_llm():
+    llm = OpenAI(model='gpt-3.5-turbo-instruct',
+                 temperature=0)
+    conversation_memory = ConversationBufferMemory(memory_key="chat_history",
+                                                   max_len=50,
+                                                   return_messages=True,
+                                                   )
+    llm_chain = LLMChain(llm=llm, 
+             prompt=ice_cream_assistant_prompt_template, 
+             memory=conversation_memory)
+    cl.user_session.set("llm_chain", llm_chain)
+
+@cl.on_message
+async def query_llm(message: cl.Message):
+    llm_chain = cl.user_session.get("llm_chain")
+    response = await llm_chain.acall(message.content,
+                                     callbacks=[
+                                         cl.AsyncLangchainCallbackHandler()])
+
+    await cl.Message(response["text"]).send()</code></pre>
+<h2 class="wp-block-heading">Environment Setup</h2>
+<p class="wp-block-paragraph">If you haven’t set up a <code>conda</code> environment for the project yet, you can go ahead and create one. Remember that Chainlit requires <code>python&gt;=3.8</code>.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">conda create --name chatbot_langchain python=3.10</code></pre>
+<p class="wp-block-paragraph">Activate your environment with:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">conda activate chatbot_langchain</code></pre>
+<p class="wp-block-paragraph">To install all dependencies, run:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">pip install -r requirements.txt</code></pre>
+<h2 class="wp-block-heading">Creating a Fictional Store API</h2>
+<p class="wp-block-paragraph">We will begin by creating an API to connect to Scoopsie. This API represents a fictional ice-cream store to allow users to retrieve the store’s menu, along with other information such as customizations, user reviews and special offers. We’ll utilize Flask, a Python framework for web development, to encode the above information in different API endpoints. These include:</p>
+<ol class="wp-block-list">
+<li><code>/menu</code>: a<strong><code>GET</code></strong> endpoint to retrieve the menu of flavors and toppings.</li>
+<li><code>/customizations</code>: a<strong><code>GET</code></strong> endpoint to retrieve the customizations</li>
+<li><code>/special-offers</code>: a<strong><code>GET</code></strong> endpoint to retrieve the special offers.</li>
+<li><code>/user-reviews</code>: a<strong><code>GET</code></strong> endpoint to retrieve the user reviews.</li>
+</ol>
+<p class="wp-block-paragraph">To keep <strong>Scoopsie</strong> focused on providing information rather than handling transactions or processing orders, we’ll limit our current scope to these informational endpoints. However, you can expand this API to include other endpoints, such as a POST endpoint to allow the user to submit an order, or other GET endpoints.</p>
+<h3 class="wp-block-heading">Step 1</h3>
+<p class="wp-block-paragraph">Let’s create a Python script named <code>data_store.py</code> to store static data like the menu, special offers, customer reviews, and customization options. Here’s how we can structure it:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Example menu, special offers, customer reviews, and customizations
+menu = {
+    "flavors": [
+        {"flavorName": "Strawberry", "count": 50},
+        {"flavorName": "Chocolate", "count": 75}
+    ],
+    "toppings": [
+        {"toppingName": "Hot Fudge", "count": 50},
+        {"toppingName": "Sprinkles", "count": 2000},
+        {"toppingName": "Whipped Cream", "count": 50}
+    ]
+}
+special_offers = {
+    "offers": [
+        {"offerName": "Two for Tuesday", "details": "Buy one get one free on all ice cream flavors every Tuesday."},
+        {"offerName": "Winter Wonderland Discount", "details": "25% off on all orders above $20 during the winter season."}
+    ]
+}
+customer_reviews = {
+    "reviews": [
+        {"userName": "andrew_1", "rating": 5, "comment": "Loved the chocolate flavor!"},
+        {"userName": "john", "rating": 4, "comment": "Great place, but always crowded."},
+        {"userName": "allison", "rating": 5, "comment": "Love the ice-creams and Scoopsie is super helpful!"}
+    ]
+}
+customizations = {
+    "options": [
+        {"customizationName": "Sugar-Free", "details": "Available for most flavors."},
+        {"customizationName": "Extra Toppings", "details": "Choose as many toppings as you want for an extra $5!"}
+    ]
+}</code></pre>
+<p class="wp-block-paragraph">You can adjust the above script to better fit your specific needs. These examples show possible attributes for each category. In practical applications, storing this data in a database for dynamic retrieval is more suitable.</p>
+<h3 class="wp-block-heading">Step 2</h3>
+<p class="wp-block-paragraph">Let’s set up our Flask application in a file named <code>ice_cream_store_app.py</code>, where we’ll import the data from <code>data_store.py</code>. We can start by importing the required libraries and initializing the Flask application:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-javascript">from flask import Flask, jsonify
+from data_store import menu, special_offers, customer_reviews, customizations
+
+app = Flask(__name__)</code></pre>
+<h3 class="wp-block-heading">Step 3</h3>
+<p class="wp-block-paragraph">Now, let’s configure the API endpoints functions. In Flask, these functions respond directly to web requests without needing explicit arguments, thanks to Flask’s routing mechanism. These functions are designed to:</p>
+<ul class="wp-block-list">
+<li>automatically handle requests without direct argument passing, except for the implicit <code>self</code> for class-based views, which we’re not using here.</li>
+<li>return a <code>tuple</code> with two elements:</li>
+<li>a <code>dict</code> converted to JSON format via <code>jsonify()</code> </li>
+<li>an HTTP status code, typically <code>200</code> to indicate success.</li>
+</ul>
+<p class="wp-block-paragraph">Below are the endpoint functions:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">@app.route('/menu', methods=['GET'])
+def get_menu():
+    """
+    Retrieves the menu data.
+    Returns:
+        A tuple containing the menu data as JSON and the HTTP status code.
+    """
+    return jsonify(menu), 200
+
+@app.route('/special-offers', methods=['GET'])
+def get_special_offers():
+    """
+    Retrieves the special offers data.
+    Returns:
+        A tuple containing the special offers data as JSON and the HTTP status code.
+    """
+    return jsonify(special_offers), 200
+
+@app.route('/customer-reviews', methods=['GET'])
+def get_customer_reviews():
+    """
+    Retrieves customer reviews data.
+    Returns:
+        A tuple containing the customer reviews data as JSON and the HTTP status code.
+    """
+    return jsonify(customer_reviews), 200
+
+@app.route('/customizations', methods=['GET'])
+def get_customizations():
+    """
+    Retrieves the customizations data.
+    Returns:
+        A tuple containing the customizations data as JSON and the HTTP status code.
+    """
+    return jsonify(customizations), 200</code></pre>
+<p class="wp-block-paragraph">For each function above, <code>jsonify()</code> is used to turn Python dictionaries into JSON format, which is then returned with a <code>200</code> status code for successful queries.</p>
+<h3 class="wp-block-heading">Step 4</h3>
+<p class="wp-block-paragraph">Finally, let’s add the following code to our <code>ice_cream_store_app.py</code> script:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">if __name__ == '__main__':
+    app.run(debug=True)</code></pre>
+<p class="wp-block-paragraph">The API can be started by running the following command in terminal:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">python ice_cream_store_app.py</code></pre>
+<figure class="wp-block-image size-large"><img data-dominant-color="1d1d1d" data-has-transparency="true" style="--dominant-color: #1d1d1d;" decoding="async" width="1600" height="508" class="wp-image-520292 has-transparency" src="../Images/592c831982158b7a3eebd33aec804ccb.png" alt="Starting the Flask Server for the Ice-Cream Shop API - Image by Author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1NKHWi2E1KOAFiZpmCQWWtA.png 1600w, https://towardsdatascience.com/wp-content/uploads/2024/02/1NKHWi2E1KOAFiZpmCQWWtA-300x95.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/02/1NKHWi2E1KOAFiZpmCQWWtA-1024x325.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/02/1NKHWi2E1KOAFiZpmCQWWtA-768x244.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/1NKHWi2E1KOAFiZpmCQWWtA-1536x488.png 1536w" sizes="(max-width: 1600px) 100vw, 1600px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1NKHWi2E1KOAFiZpmCQWWtA.png"/><figcaption class="wp-element-caption">Starting the Flask Server for the Ice-Cream Shop API – Image by Author</figcaption></figure>
+<p class="wp-block-paragraph">Once the application is running, Scoopsie’s custom API will be accessible at <strong><code>http://127.0.0.1:5000/</code></strong>. To check out the various endpoints, you can use tools like Postman or use a web browser to view a particular endpoint: <strong><code>http://127.0.0.1:5000/{endpoint_name}</code></strong>.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="e5e7eb" data-has-transparency="true" style="--dominant-color: #e5e7eb;" loading="lazy" decoding="async" width="1332" height="1538" class="wp-image-520293 has-transparency" src="../Images/dd7f328051b1fb71dcdd415b79949f06.png" alt="Ice-Cream Shop API Endpoints - Image by Author" srcset="https://towardsdatascience.com/wp-content/uploads/2024/02/1CeAyDfbbkmkSF39jcLmoVw.png 1332w, https://towardsdatascience.com/wp-content/uploads/2024/02/1CeAyDfbbkmkSF39jcLmoVw-260x300.png 260w, https://towardsdatascience.com/wp-content/uploads/2024/02/1CeAyDfbbkmkSF39jcLmoVw-887x1024.png 887w, https://towardsdatascience.com/wp-content/uploads/2024/02/1CeAyDfbbkmkSF39jcLmoVw-768x887.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/02/1CeAyDfbbkmkSF39jcLmoVw-1330x1536.png 1330w" sizes="auto, (max-width: 1332px) 100vw, 1332px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1CeAyDfbbkmkSF39jcLmoVw.png"/><figcaption class="wp-element-caption">Ice-Cream Shop API Endpoints – Image by Author</figcaption></figure>
+<figure class="wp-block-image size-large"><img data-dominant-color="d6d6d5" data-has-transparency="false" style="--dominant-color: #d6d6d5;" loading="lazy" decoding="async" width="1024" height="640" class="wp-image-520294 not-transparent" src="../Images/049ddec3c19af258088f90f8ef851ae2.png" alt="Ice-Cream Shop API Endpoints in Action - by Author" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1lAt39d87Qa1lD4MWhtCRIw.gif"/><figcaption class="wp-element-caption">Ice-Cream Shop API Endpoints in Action – by Author</figcaption></figure>
+<h2 class="wp-block-heading">LangChain’s APIChain Explained</h2>
+<p class="wp-block-paragraph">Chains in LangChain simplify complex tasks by executing them as a sequence of simpler, connected operations. These chains typically incorporate elements like LLMs, PromptTemplates, output parsers, or external third-party APIs, which we’ll be focusing on in this tutorial. I dive into LangChain’s Chain functionality in greater detail in my first article on the series, that you can access <a href="https://medium.com/@tahreemrasul/how-to-build-your-own-chatbot-with-langchain-and-openai-f092822b6ba6">here</a>.</p>
+<p class="wp-block-paragraph">Previously, we utilized LangChain’s LLMChain for direct interactions with the LLM. Now, to extend <strong>Scoopsie’s</strong> capabilities to interact with external APIs, we’ll use the APIChain. The APIChain is a LangChain module designed to format user inputs into API requests. This will enable our chatbot to send requests to and receive responses from an external API, broadening its functionality.</p>
+<p class="wp-block-paragraph">The APIChain can be configured to handle different HTTP methods (GET, POST, PUT, DELETE, etc.), set request headers, and manage the body of the request. It also supports JSON payloads, which are commonly used in RESTful API communications.</p>
+<h2 class="wp-block-heading">Setting up the API Chain from LangChain</h2>
+<h3 class="wp-block-heading">Step 1</h3>
+<p class="wp-block-paragraph">Let’s first import LangChain’s APIChain module, alongwith the other required modules, in our <code>chatbot.py</code> file. This script will host all our application logic. You can set up the necessary environment variables, such as the <code>OPENAI_API_KEY</code> in a <code>.env</code> script, which can be accessed by the <code>dotenv</code> python library.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import chainlit as cl
+from langchain_openai import OpenAI
+from langchain.chains import LLMChain, APIChain
+from langchain.memory.buffer import ConversationBufferMemory
+from dotenv import load_dotenv
+
+load_dotenv()</code></pre>
+<h3 class="wp-block-heading">Step 2</h3>
+<p class="wp-block-paragraph">For the APIChain class, we need the external API’s documentation in string format to access endpoint details. This documentation should outline the API’s endpoints, methods, parameters, and expected responses. This aids the LLM in formulating API requests and parsing the responses. It’s helpful to define this information as a dictionary and then convert it in to a string for later usage.</p>
+<p class="wp-block-paragraph">Let’s create a new python script called <code>api_docs.py</code> and add the docs for our fictional store’s API:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import json
+
+scoopsie_api_docs = {
+    "base_url": "&lt;http://127.0.0.1:5000/&gt;",
+    "endpoints": {
+        "/menu": {
+            "method": "GET",
+            "description": "Retrieve the menu of flavors and customizations.",
+            "parameters": None,
+            "response": {
+                "description": "A JSON object containing available flavors 
+                                and toppings along with their counts.",
+                "content_type": "application/json"
+            }
+        },
+        "/special-offers": {
+            "method": "GET",
+            "description": "Retrieve current special offers and discounts.",
+            "parameters": None,
+            "response": {
+                "description": "A JSON object listing the current special 
+                                offers and discounts.",
+                "content_type": "application/json"
+            }
+        },
+        "/customer-reviews": {
+            "method": "GET",
+            "description": "Retrieve customer reviews for the ice cream store.",
+            "parameters": None,
+            "response": {
+                "description": "A JSON object containing customer 
+                                reviews, ratings, and comments.",
+                "content_type": "application/json"
+            }
+        },
+        "/customizations": {
+            "method": "GET",
+            "description": "Retrieve available ice cream customizations.",
+            "parameters": None,
+            "response": {
+                "description": "A JSON object listing available 
+                                customizations like toppings and sugar-free 
+                                options.",
+                "content_type": "application/json"
+            }
+        }
+    }
+}
+
+# Convert the dictionary to a JSON string
+scoopsie_api_docs = json.dumps(scoopsie_api_docs, indent=2)</code></pre>
+<p class="wp-block-paragraph">I’ve formatted our custom API’s documentation into a Python dictionary called <code>scoopsie_api_docs</code>. This dictionary includes the API’s base URL and details our four endpoints under the <code>endpoints</code> key. Each endpoint lists its HTTP method (all <code>GET</code> for us), a concise description, accepted parameters (none for these endpoints), and the expected response format—a JSON object with relevant data. The dictionary is then turned into a JSON string using <code>json.dumps</code>, indented by 2 spaces for readability.</p>
+<p class="wp-block-paragraph">Let’s import this API documentation in our <code>chatbot.py</code> script:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from api_docs import scoopsie_api_docs</code></pre>
+<h3 class="wp-block-heading">Step 3</h3>
+<p class="wp-block-paragraph">The APIChain requires two prompts: one for selecting the right API endpoint and another to create a concise reply to the user query based on that endpoint. These prompts have default values, however, we will be creating our own prompts to ensure a personalized interaction. We can add the following new prompts in our <code>prompts.py</code> file:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">api_url_template = """
+Given the following API Documentation for Scoopsie's official 
+ice cream store API: {api_docs}
+Your task is to construct the most efficient API URL to answer 
+the user's question, ensuring the 
+call is optimized to include only necessary information.
+Question: {question}
+API URL:
+"""
+api_url_prompt = PromptTemplate(input_variables=['api_docs', 'question'],
+                                template=api_url_template)
+
+api_response_template = """"
+With the API Documentation for Scoopsie's official API: {api_docs} 
+and the specific user question: {question} in mind,
+and given this API URL: {api_url} for querying, here is the 
+response from Scoopsie's API: {api_response}. 
+Please provide a summary that directly addresses the user's question, 
+omitting technical details like response format, and 
+focusing on delivering the answer with clarity and conciseness, 
+as if Scoopsie itself is providing this information.
+Summary:
+"""
+api_response_prompt = PromptTemplate(input_variables=['api_docs', 
+                                                      'question', 
+                                                      'api_url',
+                                                      'api_response'],
+                                     template=api_response_template)</code></pre>
+<p class="wp-block-paragraph">Here, the <code>api_url_prompt</code> generates the exact API URL for queries using the provided API documentation (<code>api_docs</code>). After identifying the correct endpoint with <code>api_url_prompt</code>, the APIChain uses the <code>api_response_prompt</code> to summarize the API’s response to answer the user’s query. Let’s import these prompts in our <code>chatbot.py</code> script:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">from prompts import api_response_prompt, api_url_prompt</code></pre>
+<h3 class="wp-block-heading">Step 4</h3>
+<p class="wp-block-paragraph">Let’s set up the APIChain to connect with our previously created fictional ice-cream store’s API. The APIChain module from LangChain provides the <code>from_llm_and_api_docs()</code> method, that lets us load a chain from just an LLM and the api docs defined previously. We’ll continue using the <code>gpt-3.5-turbo-instruct</code> model from OpenAI for our LLM.</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># Initialize your LLM
+llm = OpenAI(model='gpt-3.5-turbo-instruct',
+             temperature=0)
+
+api_chain = APIChain.from_llm_and_api_docs(
+        llm=llm,
+        api_docs=scoopsie_api_docs,
+        api_url_prompt=api_url_prompt,
+        api_response_prompt=api_response_prompt,
+        verbose=True,
+        limit_to_domains=["&lt;http://127.0.0.1:5000/&gt;"]
+    )</code></pre>
+<p class="wp-block-paragraph">The parameter <code>limit_to_domains</code> in the code above limits the domains that can be accessed by the APIChain. According to the official LangChain documentation, the default value is an empty tuple. This means that no domains are allowed by default. By design this will raise an error on instantiation. You can pass <code>None</code> if you want to allow all domains by default. However, this is not recommended for security reasons, as it would allow malicious users to make requests to arbitrary URLs including internal APIs accessible from the server. To allow our store’s API, we can specify its URL; this would ensure that our chain operates within a controlled environment.</p>
+<h3 class="wp-block-heading">Step 5</h3>
+<p class="wp-block-paragraph">In the previous tutorials, we set up an LLMChain to handle general ice-cream related queries. We would still want to retain this functionality, since Scoopsie is a helpful conversational buddy, while also incorporating access to our fictional store’s menu and customization options via the APIChain. To combine these capabilities, we’ll use the <code>llm_chain</code> for general queries and the <code>api_chain</code> for accessing the store’s API. This requires adjusting our Chainlit setup to support multiple chains from the start of a user session. Here’s how we can adapt the <code>@cl.on_chat_start</code> decorator:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">@cl.on_chat_start
+def setup_multiple_chains():
+    llm = OpenAI(model='gpt-3.5-turbo-instruct',
+                 temperature=0)
+    conversation_memory = ConversationBufferMemory(memory_key="chat_history",
+                                                   max_len=200,
+                                                   return_messages=True,
+                                                   )
+    llm_chain = LLMChain(llm=llm, prompt=ice_cream_assistant_prompt, 
+                                                 memory=conversation_memory)
+    cl.user_session.set("llm_chain", llm_chain)
+
+    api_chain = APIChain.from_llm_and_api_docs(
+            llm=llm,
+            api_docs=scoopsie_api_docs,
+            api_url_prompt=api_url_prompt,
+            api_response_prompt=api_response_prompt,
+            verbose=True,
+            limit_to_domains=["&lt;http://127.0.0.1:5000/&gt;"]
+        )
+    cl.user_session.set("api_chain", api_chain)</code></pre>
+<p class="wp-block-paragraph">Upon initiating a new user session, this setup instantiates both <code>llm_chain</code> and <code>api_chain</code>, ensuring <strong>Scoopsie</strong> is equipped to handle a broad range of queries. Each chain is stored in the user session for easy retrieval. For information on setting up the <code>llm_chain</code>, you can view my <a href="https://medium.com/@tahreemrasul/building-a-chatbot-application-with-chainlit-and-langchain-3e86da0099a6">previous article.</a></p>
+<h3 class="wp-block-heading">Step 6</h3>
+<p class="wp-block-paragraph">Let’s now define the wrapper function around the <code>@cl.on_message</code> decorator:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">@cl.on_message
+async def handle_message(message: cl.Message):
+    user_message = message.content.lower()
+    llm_chain = cl.user_session.get("llm_chain")
+    api_chain = cl.user_session.get("api_chain")
+
+    if any(keyword in user_message for keyword in ["menu", "customization",
+                                                   "offer", "review"]):
+        # If any of the keywords are in the user_message, use api_chain
+        response = await api_chain.acall(user_message, 
+                                         callbacks=[cl.AsyncLangchainCallbackHandler()])
+    else:
+        # Default to llm_chain for handling general queries
+        response = await llm_chain.acall(user_message, 
+                                         callbacks=[cl.AsyncLangchainCallbackHandler()])
+    response_key = "output" if "output" in response else "text"
+    await cl.Message(response.get(response_key, "")).send()</code></pre>
+<p class="wp-block-paragraph">In this setup, we retrieve both the <code>llm_chain</code> and <code>api_chain</code> objects. If the user message includes a keyword reflective of an endpoint of our fictional store’s API, the application will trigger the APIChain. If not, we assume it is a general ice-cream related query, and trigger the LLMChain. This is a simple use-case, but for more complex use-cases, you might need to write more elaborate logic to ensure the correct chain is triggered. For further details on Chainlit’s decorators and how to effectively utilize them, refer back to my <a href="https://medium.com/@tahreemrasul/building-a-chatbot-application-with-chainlit-and-langchain-3e86da0099a6">previous article</a> where I delve into these topics extensively.</p>
+<h3 class="wp-block-heading">Step 7</h3>
+<p class="wp-block-paragraph">Now that our application code is ready, we can launch our chatbot. Open a terminal in your project directory and run the following command:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">chainlit run chatbot.py -w --port 8000</code></pre>
+<p class="wp-block-paragraph">You can access the chatbot by navigating to <strong><a href="http://localhost:8000/">http://localhost:8000</a></strong> in your web browser.</p>
+<h2 class="wp-block-heading">Demo</h2>
+<p class="wp-block-paragraph"><strong>Scoopsie’s</strong> application interface **** is now ready! Here is a demo showcasing the chatbot in action:</p>
+<figure class="wp-block-image size-large"><img loading="lazy" decoding="async" width="1024" height="640" class="wp-image-520295" src="../Images/620a5a11b20e74233c8d15826dc2fceb.png" alt="Scoopsie Chatbot Demo: Interactive Ice-Cream Assistant in Action - by Author" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/02/1aR8vYUP4FyZyHi92QrxFUg.gif"/><figcaption class="wp-element-caption">Scoopsie Chatbot Demo: Interactive Ice-Cream Assistant in Action – by Author</figcaption></figure>
+<h2 class="wp-block-heading">Wrapping Up</h2>
+<p class="wp-block-paragraph">We’ve successfully built an API for a fictional ice-cream store, and integrated it with our chatbot. As demonstrated above, you can access the web application of your chatbot using Chainlit, where both general queries and the fictional store’s API endpoints can be accessed.</p>
+<p class="wp-block-paragraph">You can find the code for this tutorial in this <a href="https://github.com/tahreemrasul/simple_chatbot_langchain/tree/main">GitHub</a> repo. The <a href="https://github.com/tahreemrasul/simple_chatbot_langchain/tree/313bd9a887af6df6789d2aa6e8fc25a86bc632a8">GitHub checkpoint</a> for this tutorial will contain all developed code up until this point.</p>
+<p class="wp-block-paragraph">You can <a href="/@tahreemrasul">follow along</a> as I share working demos, explanations and cool side projects on things in the AI space. Come say hi on <a href="https://www.linkedin.com/in/tahreem-r-20b7b8218/">LinkedIn</a> and <a href="https://twitter.com/tahreemrasul1">X</a>! 👋</p>    
+</body>
+</html>

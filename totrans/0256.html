@@ -1,0 +1,229 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+  "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Continual Learning – A Deep Dive Into Elastic Weight Consolidation Loss</title>
+<link href="../Styles/Style.css" type="text/css" rel="stylesheet"/>
+</head>
+<body>
+<h1>Continual Learning – A Deep Dive Into Elastic Weight Consolidation Loss</h1>
+<blockquote>原文：<a href="https://towardsdatascience.com/continual-learning-a-deep-dive-into-elastic-weight-consolidation-loss-7cda4a2d058c">https://towardsdatascience.com/continual-learning-a-deep-dive-into-elastic-weight-consolidation-loss-7cda4a2d058c</a></blockquote><h2 class="wp-block-heading">Introduction</h2>
+<p class="wp-block-paragraph">One of the most significant challenges in training artificial neural networks is catastrophic forgetting. This problem arises when a neural network trained on one task (Task A) subsequently learns a new task (Task B) and, in the process, forgets how to perform the original task. In this article, we will explore a method to address this issue known as Elastic Weight Consolidation (EWC). EWC offers a promising approach to mitigate catastrophic forgetting enabling neural networks to retain knowledge of previously learned tasks while acquiring new skills.</p>
+<p class="wp-block-paragraph"><em>All figures in this article are by author unless otherwise specified</em></p>
+<h2 class="wp-block-heading">Intuition</h2>
+<figure class="wp-block-image size-large"><img data-dominant-color="eaeae8" data-has-transparency="true" style="--dominant-color: #eaeae8;" decoding="async" width="601" height="326" src="../Images/a299a9f94f5b24030968e7cda2250253.png" alt="Figure 1: intuition on EWC, figure from the paper" class="wp-image-144531 has-transparency" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/13Ntzj-T3qKXwITawF3vAIA.png 601w, https://towardsdatascience.com/wp-content/uploads/2024/07/13Ntzj-T3qKXwITawF3vAIA-300x163.png 300w" sizes="(max-width: 601px) 100vw, 601px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/13Ntzj-T3qKXwITawF3vAIA.png"/><figcaption class="wp-element-caption">Figure 1: intuition on EWC, figure from the <a href="https://arxiv.org/pdf/1612.00796">paper</a></figcaption></figure>
+<p class="wp-block-paragraph">It has been shown that there exist many configurations of optimal parameters with a desired low error on a task – gray and yellow regions for tasks A and B respectively in the above figure. Assuming we found one such configuration <em>θꭺ*</em> for task A, when continuing to train the model from such configuration to a new task B we have three different scenarios:</p>
+<ol class="wp-block-list">
+<li>Simply continuing to train on task B with no penalty we will end up in low level region for task B but performing below the desired accuracy on task A – blue arrow.</li>
+<li>Using the L2 constraint of weights of task A might be too strong making the model do well on task A but underfit on task B – green arrow.</li>
+<li>EWC is the solution proposed that will find the parameters in the region where the model performs well on both tasks (intersection between the two regions) – red arrow.</li>
+</ol>
+<p class="wp-block-paragraph">Next, we will explain how this is done.</p>
+<h2 class="wp-block-heading">Theory</h2>
+<h3 class="wp-block-heading">Fisher Information Matrix (FIM)</h3>
+<p class="wp-block-paragraph">Let’s first understand FIM which the EWC method is based on.
+FIM is a statistical measure that quantifies the amount of information a given data provides about an unknown parameter <em>θ</em> we aim to estimate. In the context of continual learning FIM will help to identify neural network parameters that hold less information about data from previous tasks. By updating these parameters, the network can learn new tasks without erasing important information stored in parameters that are highly informative about the previously learned tasks.</p>
+<p class="wp-block-paragraph">To be more formal, suppose <em>X</em> is a random variable with a probability density function <em>f(x|θ)</em> parameterized by <em>θ</em>. The likelihood function for a sample <em>x</em>, which is the function of parameters only with data held fixed is:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ededec" data-has-transparency="true" style="--dominant-color: #ededec;" decoding="async" width="162" height="32" class="wp-image-482155 has-transparency" src="../Images/f41c793fbba09b91a19ca3ad9c062bf0.png" alt="Figure 2: likelihood function FIM" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1OiMR9jqTCqov1FuqUAzEHw-1.png"/><figcaption class="wp-element-caption">Figure 2: likelihood function FIM</figcaption></figure>
+<p class="wp-block-paragraph">and log-likelihood:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="ededec" data-has-transparency="true" style="--dominant-color: #ededec;" loading="lazy" decoding="async" width="350" height="34" class="wp-image-482156 has-transparency" src="../Images/a31d63c770f34197c1475b22fe8530dd.png" alt="Figure 3: log-likelihood function FIM" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1URSD93HdSdUJuiFdk8OFKA-1.png 350w, https://towardsdatascience.com/wp-content/uploads/2024/07/1URSD93HdSdUJuiFdk8OFKA-1-300x29.png 300w" sizes="auto, (max-width: 350px) 100vw, 350px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1URSD93HdSdUJuiFdk8OFKA-1.png"/><figcaption class="wp-element-caption">Figure 3: log-likelihood function FIM</figcaption></figure>
+<p class="wp-block-paragraph">We can now define FIM as:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f0f0ef" data-has-transparency="true" style="--dominant-color: #f0f0ef;" loading="lazy" decoding="async" width="231" height="62" class="wp-image-482158 has-transparency" src="../Images/28a7d6c5bda92226a9d5530dbeea165c.png" alt="Figure 4: definition (a) of FIM" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1vWuUbYqrGmh6BTKu4tMjtQ-1.png"/><figcaption class="wp-element-caption">Figure 4: definition (a) of FIM</figcaption></figure>
+<p class="wp-block-paragraph">which indicates how sensitive is the log-likelihood function to a small change in the parameter. An equivalent definition that will be useful later is that we can see FIM as the negative expectation of the second derivative of the likelihood function:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="true" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="198" height="63" class="wp-image-482159 has-transparency" src="../Images/b3e77418e1abd3d4521a4a0f8d3ff439.png" alt="Figure 5: definition (b) of FIM" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1VBk1HSGMsC-iEgKI-TJgA.png"/><figcaption class="wp-element-caption">Figure 5: definition (b) of FIM</figcaption></figure>
+<p class="wp-block-paragraph">As we take the second derivative, we are basically looking at the curvature of the likelihood function.</p>
+<p class="wp-block-paragraph">To illustrate, consider the graph below with two plotted likelihood functions. The <em><strong>blue curve</strong></em> represents a distribution that is very narrow around its peak, indicating that our data is much more likely around <em>θ</em> and decreases rapidly as we move away from it. In contrast, the <em><strong>black curve</strong></em> represents a broader distribution where the data maintains a similar likelihood even when we move further from <em>θ</em>. FIM quantifies this concept – how tightly constrained our data is to a certain value of <em>θ.</em> Large FIM (as seen with the blue curve) implies that a small variation in the parameter value will lead to a significant drop in the data’s likelihood under those parameters. Conversely, a small FIM (as seen with the black curve) means that a small variation in the parameter value will result in a minor reduction in the likelihood.</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f6f8" data-has-transparency="true" style="--dominant-color: #f4f6f8;" loading="lazy" decoding="async" width="630" height="337" class="wp-image-482160 has-transparency" src="../Images/ab0ad3663dc5cbc9a775a44f3734135e.png" alt="Figure 6: visual illustration of FIM" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1iTOOkAq7iP3ZbOI7Q5cErg-1.png 630w, https://towardsdatascience.com/wp-content/uploads/2024/07/1iTOOkAq7iP3ZbOI7Q5cErg-1-300x160.png 300w" sizes="auto, (max-width: 630px) 100vw, 630px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1iTOOkAq7iP3ZbOI7Q5cErg-1.png"/><figcaption class="wp-element-caption">Figure 6: visual illustration of FIM</figcaption></figure>
+<p class="wp-block-paragraph">It turns out that the Fisher Information Matrix is inversely proportional to the variance (or covariance in the multivariate case) of the data. In the graph above, if we assume the curves represent two Gaussian distributions with mean _θ_₀​ and variances σ²ᵦₗᵤₑ​ and σ²ᵦₗₐ꜀ₖ respectively, where σ²ᵦₗᵤₑ​ &lt; σ²ᵦₗₐ꜀ₖ​ <strong>FIM is equal to 1/σ²</strong> with hence the blue curve containing more information.</p>
+<h3 class="wp-block-heading">Elastic Weight Consolidation</h3>
+<p class="wp-block-paragraph">Given the data <em>D</em> and a neural network with parameters <em>θ</em>, our goal is to maximize the probability of the parameters given the data <em>p(θ|D)</em>. From Bayes rule we have:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="true" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="416" height="110" class="wp-image-482161 has-transparency" src="../Images/42737e17f4a4c2e60d0c9f4c5e015ec5.png" alt="Figure 7: maximization objective" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1x5Z7-GYo6ullB2RnVrUifw-1.png 416w, https://towardsdatascience.com/wp-content/uploads/2024/07/1x5Z7-GYo6ullB2RnVrUifw-1-300x79.png 300w" sizes="auto, (max-width: 416px) 100vw, 416px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1x5Z7-GYo6ullB2RnVrUifw-1.png"/><figcaption class="wp-element-caption">Figure 7: maximization objective</figcaption></figure>
+<p class="wp-block-paragraph">Applying the logarithm to both sides does not change the maximization objective because the logarithm is a monotonic transformation. Therefore, our objective becomes:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f3f3" data-has-transparency="true" style="--dominant-color: #f4f3f3;" loading="lazy" decoding="async" width="838" height="105" class="wp-image-482162 has-transparency" src="../Images/c2dd674df2d571e323a41fa4b2f79335.png" alt="Figure 8: log maximization objective" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1pHQiThH64xD12zsi5f5yaQ-1.png 838w, https://towardsdatascience.com/wp-content/uploads/2024/07/1pHQiThH64xD12zsi5f5yaQ-1-300x38.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1pHQiThH64xD12zsi5f5yaQ-1-768x96.png 768w" sizes="auto, (max-width: 838px) 100vw, 838px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1pHQiThH64xD12zsi5f5yaQ-1.png"/><figcaption class="wp-element-caption">Figure 8: log maximization objective</figcaption></figure>
+<p class="wp-block-paragraph">Assuming two independent tasks <em>D = {A, B}</em> we have:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f3f3f3" data-has-transparency="true" style="--dominant-color: #f3f3f3;" loading="lazy" decoding="async" width="1602" height="100" class="wp-image-482163 has-transparency" src="../Images/9ee426278584dc5bae18bdf2ab997a3d.png" alt="Figure 9: log maximization objective with two tasks" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1Gl1jqqm8bGNr4Bs-hXXFFA-1.png 1602w, https://towardsdatascience.com/wp-content/uploads/2024/07/1Gl1jqqm8bGNr4Bs-hXXFFA-1-300x19.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1Gl1jqqm8bGNr4Bs-hXXFFA-1-1024x64.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1Gl1jqqm8bGNr4Bs-hXXFFA-1-768x48.png 768w, https://towardsdatascience.com/wp-content/uploads/2024/07/1Gl1jqqm8bGNr4Bs-hXXFFA-1-1536x96.png 1536w" sizes="auto, (max-width: 1602px) 100vw, 1602px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1Gl1jqqm8bGNr4Bs-hXXFFA-1.png"/><figcaption class="wp-element-caption">Figure 9: log maximization objective with two tasks</figcaption></figure>
+<p class="wp-block-paragraph">The last follows from A and B independent. Here <em>log(p(B|θ))</em> is the loss for task B, <em>log(p(B))</em> is the likelihood of B which can be treated as a constant for our optimization as it doesn’t depend on <em>θ</em> and <em>log(p(θ|A))</em> is the posterior distribution for task A containing all the information about which parameters were important for the task A.</p>
+<p class="wp-block-paragraph">Estimating <em>log(p(θ|A))</em> is intractable as computing it would involve integrating a high-dimensional function over the entire parameter space. Thus, it is approximated with a Normal distribution that has as a mean the optimal parameters for task A – <em>θꭺ*</em> and as the variance the Fisher Information Matrix. Such approximation makes sense as we can assume that the new parameters <em>θ</em> for both A and B tasks will be not far from the optimal parameters for task A. Furthermore, among all the parameters of <em>θꭺ*</em> there will be some parameters that are more important for a good performance on task A and we will not want them to change a lot, which is where the FIM comes in whose values, as previously discussed, indicate how changing a certain parameter will affect the loss on task A in this case, so that change of parameters with higher values in FIM are penalized more.</p>
+<p class="wp-block-paragraph">Now, let’s perform the Taylor expansion up to the second term around the optimal weights for task A:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f4" data-has-transparency="true" style="--dominant-color: #f4f4f4;" loading="lazy" decoding="async" width="1203" height="91" class="wp-image-482164 has-transparency" src="../Images/f6462b42ab241837b12b904212cdea44.png" alt="Figure 10: Taylor expansion around optimal parameters for A" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1SGXs4ns52xyP68GWaTmYVA-1.png 1203w, https://towardsdatascience.com/wp-content/uploads/2024/07/1SGXs4ns52xyP68GWaTmYVA-1-300x23.png 300w, https://towardsdatascience.com/wp-content/uploads/2024/07/1SGXs4ns52xyP68GWaTmYVA-1-1024x77.png 1024w, https://towardsdatascience.com/wp-content/uploads/2024/07/1SGXs4ns52xyP68GWaTmYVA-1-768x58.png 768w" sizes="auto, (max-width: 1203px) 100vw, 1203px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1SGXs4ns52xyP68GWaTmYVA-1.png"/><figcaption class="wp-element-caption">Figure 10: Taylor expansion around optimal parameters for A</figcaption></figure>
+<p class="wp-block-paragraph">with <em>log(p(θꭺ*|A))</em> being a constant that we can ignore in the optimization.
+We can also ignore the second term as at the optimal <em>θꭺ*</em> the gradient is zero.
+Now that we found the expression for <em>log(p(θ|A))</em> let’s plug it back into our original formula in Figure 8:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f3f3" data-has-transparency="true" style="--dominant-color: #f4f3f3;" loading="lazy" decoding="async" width="755" height="76" class="wp-image-482165 has-transparency" src="../Images/e78051bb5e2190c7e7e26e6e692bb414.png" alt="Figure 11: expanded log maximization objective with two tasks" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1UQ-FNi5hPuo4_RfXV5Tx6g-1.png 755w, https://towardsdatascience.com/wp-content/uploads/2024/07/1UQ-FNi5hPuo4_RfXV5Tx6g-1-300x30.png 300w" sizes="auto, (max-width: 755px) 100vw, 755px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1UQ-FNi5hPuo4_RfXV5Tx6g-1.png"/><figcaption class="wp-element-caption">Figure 11: expanded log maximization objective with two tasks</figcaption></figure>
+<p class="wp-block-paragraph">Where the second derivative in the second term is the Hessian that can be approximated with the Fisher information matrix according to the definition in Figure 5. <em>log(p(B|θ))</em> is the loss for the new task B, for example, cross-entropy, that we denote Lᵦ(<em>θ</em>)​</p>
+<p class="wp-block-paragraph">Conveniently, we don’t need to perform the second order derivative and can approximate FIM using first order derivative only according to the definition in Figure 4 which is equivalent to the one in Figure 5, i.e the outer product of the gradient of the log-likelihood:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f5f5f4" data-has-transparency="true" style="--dominant-color: #f5f5f4;" loading="lazy" decoding="async" width="385" height="74" class="wp-image-482166 has-transparency" src="../Images/ddd17dce774145437c7c960eaa0b94f9.png" alt="Figure 12: Fisher defined as a vector product between gradients" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1RRTvRTQyN1GgO_4GF7_19A-1.png 385w, https://towardsdatascience.com/wp-content/uploads/2024/07/1RRTvRTQyN1GgO_4GF7_19A-1-300x58.png 300w" sizes="auto, (max-width: 385px) 100vw, 385px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1RRTvRTQyN1GgO_4GF7_19A-1.png"/><figcaption class="wp-element-caption">Figure 12: Fisher defined as a vector product between gradients</figcaption></figure>
+<p class="wp-block-paragraph">Finally, the overall loss to optimize <em>L(θ)</em> becomes:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f9f9f9" data-has-transparency="true" style="--dominant-color: #f9f9f9;" loading="lazy" decoding="async" width="349" height="68" class="wp-image-482167 has-transparency" src="../Images/a395c9431f928ef467ca6c1d988d86e5.png" alt="Figure 13: Final loss" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1A1LdTL-YETSHNVifwjM0KA-1.png 349w, https://towardsdatascience.com/wp-content/uploads/2024/07/1A1LdTL-YETSHNVifwjM0KA-1-300x58.png 300w" sizes="auto, (max-width: 349px) 100vw, 349px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1A1LdTL-YETSHNVifwjM0KA-1.png"/><figcaption class="wp-element-caption">Figure 13: Final loss</figcaption></figure>
+<p class="wp-block-paragraph">with λ being a hyperparameter indicating the importance of maintaining the accuracy on the previous task A.</p>
+<p class="wp-block-paragraph">Side note: the definition above involving the outer product of the gradient vectors captures the covariance structure of the gradients. However, often the <strong>diagonal</strong> approximation of the FIM is used given by the square of the gradients which only computes the variances of the parameters but is computationally less expensive and sufficient for the task:</p>
+<figure class="wp-block-image size-large"><img data-dominant-color="f4f4f4" data-has-transparency="true" style="--dominant-color: #f4f4f4;" loading="lazy" decoding="async" width="400" height="103" class="wp-image-482169 has-transparency" src="../Images/de63a85c89449489bcac89752510c8c6.png" alt="Figure 14: Fisher approximation" srcset="https://towardsdatascience.com/wp-content/uploads/2024/07/1dh05thaC5wt3p0DWhYl7_g-1.png 400w, https://towardsdatascience.com/wp-content/uploads/2024/07/1dh05thaC5wt3p0DWhYl7_g-1-300x77.png 300w" sizes="auto, (max-width: 400px) 100vw, 400px" data-original-src="https://towardsdatascience.com/wp-content/uploads/2024/07/1dh05thaC5wt3p0DWhYl7_g-1.png"/><figcaption class="wp-element-caption">Figure 14: Fisher approximation</figcaption></figure>
+<h2 class="wp-block-heading">Implementation</h2>
+<p class="wp-block-paragraph">Let’s first import some libraries and the MNIST (<a href="https://github.com/sharmaroshan/MNIST-Dataset/blob/master/LICENSE">[license](https://github.com/zalandoresearch/fashion-mnist/blob/master/LICENSE)</a> for commercial use) and Fashion MNIST (license for commercial use) datasets representing tasks A and B respectively. We also define a simple neural network:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import torch.optim as optim
+from torch import autograd
+import numpy as np
+from torch.utils.data import DataLoader
+
+from torch.utils.data import Dataset, DataLoader
+from torchvision import datasets, transforms
+from tqdm import tqdm
+
+def get_accuracy(model, dataloader):
+    model = model.eval()
+    acc = 0
+    for input, target in dataloader:
+        o = model(input.to(device))
+        acc += (o.argmax(dim=1).long() == target.to(device)).float().mean()
+    return acc / len(dataloader)
+
+class LinearLayer(nn.Module):
+    # from https://github.com/shivamsaboo17/Overcoming-Catastrophic-forgetting-in-Neural-Networks/blob/master/elastic_weight_consolidation.py
+    def __init__(self, input_dim, output_dim, act='relu', use_bn=False):
+        super(LinearLayer, self).__init__()
+        self.use_bn = use_bn
+        self.lin = nn.Linear(input_dim, output_dim)
+        self.act = nn.ReLU() if act == 'relu' else act
+        if use_bn:
+            self.bn = nn.BatchNorm1d(output_dim)
+    def forward(self, x):
+        if self.use_bn:
+            return self.bn(self.act(self.lin(x)))
+        return self.act(self.lin(x))
+
+class Flatten(nn.Module):
+
+    def forward(self, x):
+        return x.view(x.shape[0], -1)
+
+class Model(nn.Module):
+
+    def __init__(self, num_inputs, num_hidden, num_outputs):
+        super(Model, self).__init__()
+        self.f1 = Flatten()
+        self.lin1 = LinearLayer(num_inputs, num_hidden, use_bn=True)
+        self.lin2 = LinearLayer(num_hidden, num_hidden, use_bn=True)
+        self.lin3 = nn.Linear(num_hidden, num_outputs)
+
+    def forward(self, x):
+        return self.lin3(self.lin2(self.lin1(self.f1(x))))
+
+# Load MNIST dataset, representint task A
+mnist_train = datasets.MNIST("../data", train=True, download=True, transform=transforms.ToTensor())
+mnist_test = datasets.MNIST("../data", train=False, download=True, transform=transforms.ToTensor())
+train_loader = DataLoader(mnist_train, batch_size = 100, shuffle=True)
+test_loader = DataLoader(mnist_test, batch_size = 100, shuffle=False)
+
+# FashiomMNIST is task B
+f_mnist_train = datasets.FashionMNIST("../data", train=True, download=True, transform=transforms.ToTensor())
+f_mnist_test = datasets.FashionMNIST("../data", train=False, download=True, transform=transforms.ToTensor())
+f_train_loader = DataLoader(f_mnist_train, batch_size = 100, shuffle=True)
+f_test_loader = DataLoader(f_mnist_test, batch_size = 100, shuffle=False)</code></pre>
+<p class="wp-block-paragraph">Let’s now train the model on the MNIST task:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># parameters
+EPOCHS = 4
+lr=0.001
+weight=100000 
+accuracies = {}
+
+device = 'cuda:1'
+
+criterion = nn.CrossEntropyLoss()
+
+# train model on task A 
+model = Model(28 * 28, 100, 10).to(device)
+optimizer = optim.Adam(model.parameters(), lr)
+
+for _ in range(EPOCHS):
+    for input, target in tqdm(train_loader):
+        output = model(input.to(device))
+        loss = criterion(output, target.to(device))
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+
+accuracies['mnist_initial'] = get_accuracy(model, test_loader)</code></pre>
+<p class="wp-block-paragraph">Now we define the functions to estimate the FIM and the previous parameters used in the EWC loss:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python">def ewc_loss(model, weight, estimated_fishers, estimated_means):
+    losses = []
+    for param_name, param in model.named_parameters():
+        estimated_mean = estimated_means[param_name]
+        estimated_fisher = estimated_fishers[param_name]
+        losses.append((estimated_fisher * (param - estimated_mean) ** 2).sum())
+
+    return (weight / 2) * sum(losses)
+
+def estimate_ewc_params(model, train_ds, batch_size=100, num_batch=300, estimate_type='true'):
+    estimated_mean = {}
+
+    for param_name, param in model.named_parameters():
+        estimated_mean[param_name] = param.data.clone()
+
+    estimated_fisher = {}
+    dl = DataLoader(train_ds, batch_size, shuffle=True)
+
+    for n, p in model.named_parameters():
+        estimated_fisher[n] = torch.zeros_like(p)
+
+    model.eval()
+    for i, (input, target) in enumerate(dl):
+        if i &gt; num_batch:
+            break
+        model.zero_grad()
+
+        output = model(input.to(device))
+        # https://www.inference.vc/on-empirical-fisher-information/ - more on this here
+        if ESTIMATE_TYPE == 'empirical':
+            # empirical
+            label = target.to(device)
+        else:
+            # true estimate
+            label = output.max(1)[1]
+
+        loss = F.nll_loss(F.log_softmax(output, dim=1), label)
+        loss.backward()
+
+        # accumulate all the gradients
+        for n, p in model.named_parameters():
+            estimated_fisher[n].data += p.grad.data ** 2 / len(dl)
+
+    estimated_fisher = {n: p for n, p in estimated_fisher.items()}
+    return estimated_mean, estimated_fisher</code></pre>
+<p class="wp-block-paragraph">Finally, let’s continue to train the network on task B with EWC loss:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-python"># compute fisher and mean parameters for EWC loss
+estimated_mean, estimated_fisher = estimate_ewc_params(model, mnist_train)
+
+# Train task B fashion mnist
+for _ in range(EPOCHS):
+    for input, target in tqdm(f_train_loader):
+        output = model(input.to(device))
+        loss = ewc_loss(model, weight, estimated_fisher, estimated_mean) + criterion(output, target.to(device))
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+
+accuracies['mnist_EWC'] = get_accuracy(model, test_loader)
+accuracies['f_mnist_EWC'] = get_accuracy(model, f_test_loader)</code></pre>
+<p class="wp-block-paragraph">We get the following accuracies:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">{'mnist_initial': tensor(0.9772, device='cuda:1'),
+ 'mnist_AB': tensor(0.9717, device='cuda:1'),
+ 'f_mnist': tensor(0.8312, device='cuda:1')}</code></pre>
+<p class="wp-block-paragraph">We can compare these against running the model without EWC loss:</p>
+<pre class="wp-block-prismatic-blocks"><code class="language-bash">{'mnist_initial': tensor(0.9762, device='cuda:1'),
+ 'mnist_AB': tensor(0.1769, device='cuda:1'),
+ 'f_mnist': tensor(0.8672, device='cuda:1')}</code></pre>
+<p class="wp-block-paragraph">Comparing the two we can see that EWC loss helped in maintaining almost unchanged the accuracy on task A while learning task B almost to the same level of accuracy as without the EWC loss.</p>
+<h2 class="wp-block-heading">Conclusions</h2>
+<p class="wp-block-paragraph">In <a href="https://arxiv.org/abs/2302.00487">this</a> article, we saw one of the techniques that allows a neural network to preserve its knowledge previously learned while continuing to learn new tasks. There are other methods that enable the models to do continual learning such as replay-based ones that store a subset of previous data and replay it when learning new tasks to prevent forgetting, meta-learning approaches, parameter isolation methods that assign different subsets of the model’s parameters to different tasks to avoid interference and others. An interested reader can consult this survey paper for a broader discussion.</p>
+<h3 class="wp-block-heading">References</h3>
+<p class="wp-block-paragraph"><a href="https://arxiv.org/pdf/1612.00796">1612.00796 (arxiv.org)</a>
+<a href="https://www.youtube.com/watch?v=82molmnRCg0">https://www.youtube.com/watch?v=82molmnRCg0</a>
+<a href="https://abhishekaich27.github.io/data/WriteUps/EWC_nuts_and_bolts.pdf">https://abhishekaich27.github.io/data/WriteUps/EWC_nuts_and_bolts.pdf</a>
+<a href="https://github.com/shivamsaboo17/Overcoming-Catastrophic-forgetting-in-Neural-Networks/blob/master/elastic_weight_consolidation.py">https://github.com/shivamsaboo17/Overcoming-Catastrophic-forgetting-in-Neural-Networks/blob/master/elastic_weight_consolidation.py</a></p>    
+</body>
+</html>
