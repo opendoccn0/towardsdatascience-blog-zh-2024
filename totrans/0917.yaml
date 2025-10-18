@@ -1,310 +1,473 @@
 - en: Python Concurrency – A Brain-Friendly Guide for Data Professionals
+  id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
+  zh: Python 并发 – 数据专业人士的脑友好指南
 - en: 原文：[https://towardsdatascience.com/python-concurrency-a-brain-friendly-guide-for-data-professionals-a6215a3e9e26](https://towardsdatascience.com/python-concurrency-a-brain-friendly-guide-for-data-professionals-a6215a3e9e26)
+  id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 原文：[https://towardsdatascience.com/python-concurrency-a-brain-friendly-guide-for-data-professionals-a6215a3e9e26](https://towardsdatascience.com/python-concurrency-a-brain-friendly-guide-for-data-professionals-a6215a3e9e26)
 - en: Python is often criticized for being among the slowest programming languages.
     While that claim does hold some weight, it’s vital to point out that Python is
     often the first programming language newcomers learn. Hence, most of the code
     is highly unoptimized.
+  id: totrans-2
   prefs: []
   type: TYPE_NORMAL
+  zh: Python 常常被批评为最慢的编程语言之一。虽然这个说法有一定道理，但重要的是要指出，Python 往往是初学者学习的第一种编程语言。因此，大部分代码都高度未优化。
 - en: But Python does have a couple of tricks up its sleeve. Taking advantage of concurrent
     function execution is stupidly simple to implement, yet it can reduce the runtime
     of your data pipelines tenfold. **Instead of hours, it’ll take minutes**. All
     for free.
+  id: totrans-3
   prefs: []
   type: TYPE_NORMAL
+  zh: 但 Python 确实有一些小技巧。利用并发函数执行非常简单，但可以减少你的数据管道的运行时间十倍。**不再是数小时，而是数分钟**。这一切都是免费的。
 - en: Today you’ll see how concurrency works in Python, and you’ll also learn how
     to deal with exception handling, custom callbacks, and rate limiting. Let’s dig
     in!
+  id: totrans-4
   prefs: []
   type: TYPE_NORMAL
+  zh: 今天，你将了解 Python 中的并发是如何工作的，你还将学习如何处理异常处理、自定义回调和速率限制。让我们深入探讨！
 - en: '* * *'
+  id: totrans-5
   prefs: []
   type: TYPE_NORMAL
+  zh: '* * *'
 - en: JSON Placeholder – Your Data Source for the Day
+  id: totrans-6
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: JSON Placeholder – 你一天的数据源
 - en: The first order of business is configuring a data source. I wanted to avoid
     something proprietary and something that would take ages to set up. [JSON Placeholder](http://jsonplaceholder.typicode.com)
     – a free REST API service – is the perfect candidate.
+  id: totrans-7
   prefs: []
   type: TYPE_NORMAL
+  zh: 第一要务是配置数据源。我想避免使用专有技术，以及那些需要花费很长时间才能设置的技术。[JSON Placeholder](http://jsonplaceholder.typicode.com)
+    – 一个免费的 REST API 服务 – 是完美的候选人。
 - en: '![Image 1 - Available endpoints (image by author)](../Images/dd8fec8391c92b121f3253d75f1bb79e.png)'
+  id: totrans-8
   prefs: []
   type: TYPE_IMG
+  zh: '![图像 1 - 可用端点（作者图片）](../Images/dd8fec8391c92b121f3253d75f1bb79e.png)'
 - en: Image 1 – Available endpoints (image by author)
+  id: totrans-9
   prefs: []
   type: TYPE_NORMAL
+  zh: 图像 1 – 可用端点（作者图片）
 - en: 'To be more precise, you’ll use the `/posts/<post-id>` endpoint that returns
     a simple JSON object:'
+  id: totrans-10
   prefs: []
   type: TYPE_NORMAL
+  zh: 更准确地说，你将使用 `/posts/<post-id>` 端点，它返回一个简单的 JSON 对象：
 - en: '![Image 2 - Sample API response (image by author)](../Images/60868beb32232900188cdf4bda600b28.png)'
+  id: totrans-11
   prefs: []
   type: TYPE_IMG
+  zh: '![图像 2 - 样本 API 响应（作者图片）](../Images/60868beb32232900188cdf4bda600b28.png)'
 - en: Image 2 – Sample API response (image by author)
+  id: totrans-12
   prefs: []
   type: TYPE_NORMAL
+  zh: 图像 2 – 样本 API 响应（作者图片）
 - en: I hear you saying – *But making an API request will take a split second to finish!*
     That’s true, but there’s always a way to slow it down.
+  id: totrans-13
   prefs: []
   type: TYPE_NORMAL
+  zh: 我听到你在说 – *但是发起 API 请求只需一秒钟就能完成!* 这是真的，但总有办法让它慢下来。
 - en: Default Approach – Run Away and Never Look Back
+  id: totrans-14
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 默认方法 – 跑路并永不回头
 - en: 'Since a simple API call takes a split second to run, let’s make it slower to
     simulate a typical task in your data pipeline. The `get_post(id: int)` function
     will:'
+  id: totrans-15
   prefs: []
   type: TYPE_NORMAL
+  zh: '由于简单的 API 调用只需一秒钟就能运行，让我们让它变慢以模拟数据管道中的典型任务。`get_post(id: int)` 函数将：'
 - en: Check for a valid `post_id`— up to 100 is considered valid
+  id: totrans-16
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 检查有效的 `post_id` — 100 以内被认为是有效的
 - en: Sleep for a random number of seconds between 1 and 10
+  id: totrans-17
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 睡眠时间为 1 到 10 秒之间的随机秒数
 - en: Make an API request to get the post, raise an error if it occurs, or return
     the response otherwise
+  id: totrans-18
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 发起 API 请求以获取帖子，如果发生错误则引发错误，否则返回响应
 - en: 'The sleeping part makes sure the function takes a while to finish:'
+  id: totrans-19
   prefs: []
   type: TYPE_NORMAL
+  zh: 睡眠部分确保函数需要一段时间才能完成：
 - en: '[PRE0]'
+  id: totrans-20
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE0]'
 - en: '![Image 3 - Default approach fetch results (image by author)](../Images/3593f3e556f86e4260111894971af96d.png)'
+  id: totrans-21
   prefs: []
   type: TYPE_IMG
+  zh: '![图像 3 - 默认方法获取结果（作者图片）](../Images/3593f3e556f86e4260111894971af96d.png)'
 - en: Image 3 – Default approach fetch results (image by author)
+  id: totrans-22
   prefs: []
   type: TYPE_NORMAL
+  zh: 图像 3 – 默认方法获取结果（作者图片）
 - en: Time to sleep is completely random, so you’re likely to get a different result.
+  id: totrans-23
   prefs: []
   type: TYPE_NORMAL
+  zh: 睡眠时间是完全随机的，所以你很可能会得到不同的结果。
 - en: '**Things get painfully slow when you have to run this function multiple times**.
     Python newcomers often opt for a loop, similar to the example below:'
+  id: totrans-24
   prefs: []
   type: TYPE_NORMAL
+  zh: '**当你不得不多次运行此函数时，事情会变得痛苦地缓慢**。 Python 新手通常会选择一个循环，类似于下面的例子：'
 - en: '[PRE1]'
+  id: totrans-25
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE1]'
 - en: '![Image 4 - Default approach fetch results (2) (image by author)](../Images/82a9aa5b245ead7c777b11b385238e98.png)'
+  id: totrans-26
   prefs: []
   type: TYPE_IMG
+  zh: '![图像 4 - 默认方法获取结果（2）（作者图片）](../Images/82a9aa5b245ead7c777b11b385238e98.png)'
 - en: Image 4 – Default approach fetch results (2) (image by author)
+  id: totrans-27
   prefs: []
   type: TYPE_NORMAL
+  zh: 图像 4 – 默认方法获取结果（2）（作者图片）
 - en: 53 seconds! That’s the problem with sequential execution. Luckily for you, concurrency
     can help.
+  id: totrans-28
   prefs: []
   type: TYPE_NORMAL
+  zh: 53 秒！这就是顺序执行的问题。幸运的是，并发可以帮助你。
 - en: Say Hello to Your New Best Friend – ThreadPoolExecutor
+  id: totrans-29
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 向你的新最佳朋友——ThreadPoolExecutor问好
 - en: Instead of a traditional loop, you can use the `ThreadPoolExecutor` class, which
     is a high-level interface for running functions asynchronously using threads.
     If your machine has 8 cores, this class will run the function on 12 threads by
     default (number of cores + 4).
+  id: totrans-30
   prefs: []
   type: TYPE_NORMAL
+  zh: 与传统的循环不同，你可以使用`ThreadPoolExecutor`类，这是一个用于使用线程异步运行函数的高级接口。如果你的机器有8个核心，这个类默认会在12个线程上运行函数（核心数+4）。
 - en: The `ThreadPoolExecutor` class is easy to use, and it manages a pool of worker
     threads for you. No manual intervention is needed.
+  id: totrans-31
   prefs: []
   type: TYPE_NORMAL
+  zh: '`ThreadPoolExecutor`类易于使用，并且为你管理了一组工作线程。不需要手动干预。'
 - en: Let’s see how it works in practice.
+  id: totrans-32
   prefs: []
   type: TYPE_NORMAL
+  zh: 让我们看看它在实际中是如何工作的。
 - en: The Simplest Way to Run Tasks Concurrently in Python
+  id: totrans-33
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 在Python中并发运行任务的简单方法
 - en: You’ll want to import `ThreadPoolExecutor` and the `as_completed()` function.
     The custom `get_post()` function remains unchanged.
+  id: totrans-34
   prefs: []
   type: TYPE_NORMAL
+  zh: 你需要导入`ThreadPoolExecutor`和`as_completed()`函数。自定义的`get_post()`函数保持不变。
 - en: The real magic happens below.
+  id: totrans-35
   prefs: []
   type: TYPE_NORMAL
+  zh: 真正的魔法发生在下面。
 - en: Essentially, you’re creating a new `ThreadPoolExecutor` through the context
     manager syntax (the most common approach). Inside, you’re using the `submit()`
     method to add tasks to the executor. The first parameter of this method is your
     function name, followed by its parameter values. You can dynamically iterate over
     a range of values for `post_id` using Python’s list comprehension.
+  id: totrans-36
   prefs: []
   type: TYPE_NORMAL
+  zh: 实质上，你通过上下文管理器语法（最常见的方法）创建了一个新的`ThreadPoolExecutor`。在里面，你使用`submit()`方法将任务添加到执行器。此方法的第一参数是你的函数名，后面跟着其参数值。你可以使用Python的列表推导动态迭代`post_id`的值范围。
 - en: A `Future` object is returned by the `submit()` function.
+  id: totrans-37
   prefs: []
   type: TYPE_NORMAL
+  zh: '`submit()`函数返回一个`Future`对象。'
 - en: 'The `as_completed()` function will extract and print the result as individual
     threads finish with execution:'
+  id: totrans-38
   prefs: []
   type: TYPE_NORMAL
+  zh: '`as_completed()`函数会在各个线程完成执行时提取并打印结果：'
 - en: '[PRE2]'
+  id: totrans-39
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE2]'
 - en: '![Image 5 - Python concurrent execution (image by author)](../Images/ac16859e048d6dbd36cb0b043c8e5474.png)'
+  id: totrans-40
   prefs: []
   type: TYPE_IMG
+  zh: '![Image 5 - Python并发执行（作者图片）](../Images/ac16859e048d6dbd36cb0b043c8e5474.png)'
 - en: Image 5 – Python concurrent execution (image by author)
+  id: totrans-41
   prefs: []
   type: TYPE_NORMAL
+  zh: Image 5 – Python并发执行（作者图片）
 - en: We’re down to 10 seconds from 53.
+  id: totrans-42
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们从53秒减少到了10秒。
 - en: '*Why 10?* Because the longest running call to `get_post()` decided to sleep
     for 10 seconds. My machine has 12 CPU cores (16 `ThreadPoolExecutor` workers),
     meaning all tasks were submitted to the executor at the same time.'
+  id: totrans-43
   prefs: []
   type: TYPE_NORMAL
+  zh: '*为什么是10？* 因为运行时间最长的`get_post()`调用决定休眠10秒。我的机器有12个CPU核心（16个`ThreadPoolExecutor`工人），这意味着所有任务都同时提交给了执行器。'
 - en: Scaling Things Up
+  id: totrans-44
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 扩展规模
 - en: 'Let’s now see what happens if you decide to **concurrently run more tasks than
     you have workers available**. Only a single line of code was changed, as indicated
     by the comment above:'
+  id: totrans-45
   prefs: []
   type: TYPE_NORMAL
+  zh: 现在让我们看看如果你决定**同时运行比你可用的工人更多的任务**会发生什么。正如上面的注释所示，只更改了一行代码：
 - en: '[PRE3]'
+  id: totrans-46
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE3]'
 - en: '![Image 6 - Python concurrent execution (2) (image by author)](../Images/11e4caedc4f81d3b773e564a18015001.png)'
+  id: totrans-47
   prefs: []
   type: TYPE_IMG
+  zh: '![Image 6 - Python并发执行（2）（作者图片）](../Images/11e4caedc4f81d3b773e564a18015001.png)'
 - en: Image 6 – Python concurrent execution (2) (image by author)
+  id: totrans-48
   prefs: []
   type: TYPE_NORMAL
+  zh: Image 6 – Python并发执行（2）（作者图片）
 - en: Long story short, `ThreadPoolExecutor` will start by running (num cores + 4)
     tasks at the time, and proceed with others as workers become available.
+  id: totrans-49
   prefs: []
   type: TYPE_NORMAL
+  zh: 简而言之，`ThreadPoolExecutor`将首先运行（核心数+4）个任务，然后随着工人的可用性继续进行其他任务。
 - en: How to Handle Failure
+  id: totrans-50
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 如何处理失败
 - en: Sometimes, the function you want to run concurrently will fail. Inside the `for
     future in as_completed(futures):` block, you can add a `try/except` block to implement
     exception handling.
+  id: totrans-51
   prefs: []
   type: TYPE_NORMAL
+  zh: 有时候，你想并发运行的功能可能会失败。在`for future in as_completed(futures):`块内部，你可以添加一个`try/except`块来实现异常处理。
 - en: 'To demonstrate, try submitting futures for `post_id`s up to 150 – as the `get_post()`
     function will raise an error for any `post_id` above 100:'
+  id: totrans-52
   prefs: []
   type: TYPE_NORMAL
+  zh: 为了演示，尝试提交`post_id`高达150的期货——因为`get_post()`函数会对任何大于100的`post_id`引发错误：
 - en: '[PRE4]'
+  id: totrans-53
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE4]'
 - en: '![Image 7— Python concurrent execution (3) (image by author)](../Images/0ccfbe5554136917da0d120647bef8b4.png)'
+  id: totrans-54
   prefs: []
   type: TYPE_IMG
+  zh: '![Image 7— Python并发执行（3）（作者图片）](../Images/0ccfbe5554136917da0d120647bef8b4.png)'
 - en: Image 7— Python concurrent execution (3) (image by author)
+  id: totrans-55
   prefs: []
   type: TYPE_NORMAL
+  zh: Image 7— Python并发执行（3）（作者图片）
 - en: You can see that exception handling works like a charm. **The order of execution
     is random**, but that’s irrelevant.
+  id: totrans-56
   prefs: []
   type: TYPE_NORMAL
+  zh: 你可以看到异常处理工作得很好。**执行顺序是随机的**，但这并不重要。
 - en: Want to Do Custom Stuff? Add Callbacks
+  id: totrans-57
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 想要做自定义的事情？添加回调
 - en: In case you don’t want to cram a bunch of code into the `for future in as_completed(futures):`
     block, you can call `add_done_callback()` to call your custom Python function.
     This function will have access to the `Future` object.
+  id: totrans-58
   prefs: []
   type: TYPE_NORMAL
+  zh: 如果你不想在`for future in as_completed(futures):`块中塞满大量代码，你可以调用`add_done_callback()`来调用你的自定义Python函数。这个函数将能够访问`Future`对象。
 - en: 'The following code snippet calls `future_callback_fn()` when execution on an
     individual thread finishes:'
+  id: totrans-59
   prefs: []
   type: TYPE_NORMAL
+  zh: 以下代码片段在单个线程执行完成后调用`future_callback_fn()`：
 - en: '[PRE5]'
+  id: totrans-60
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE5]'
 - en: '![Image 8 - Python concurrent execution (4) (image by author)](../Images/36c86e6acb5afa262254898b0b91b74b.png)'
+  id: totrans-61
   prefs: []
   type: TYPE_IMG
+  zh: '![图8 - Python并发执行（4）（图片由作者提供）](../Images/36c86e6acb5afa262254898b0b91b74b.png)'
 - en: Image 8 – Python concurrent execution (4) (image by author)
+  id: totrans-62
   prefs: []
   type: TYPE_NORMAL
+  zh: 图8 – Python并发执行（4）（图片由作者提供）
 - en: This is a great way to keep the code inside `__main__` short and sweet.
+  id: totrans-63
   prefs: []
   type: TYPE_NORMAL
+  zh: 这是一种让`__main__`中的代码既短又简洁的绝佳方法。
 - en: Rate Limiting – How to Get Around That Pesky HTTP 429 Error
+  id: totrans-64
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 速率限制 – 如何绕过讨厌的HTTP 429错误
 - en: Every data professional works with REST APIs. While calling their endpoints
     concurrently is a good way to reduce the overall runtime, it can result in a`HTTP
     429 Too Many Request` status.
+  id: totrans-65
   prefs: []
   type: TYPE_NORMAL
+  zh: 每个数据专业人士都会使用REST API。虽然并发调用它们的端点是减少整体运行时间的好方法，但它可能导致`HTTP 429 Too Many Request`状态。
 - en: '**The reason is simple** – the API owner doesn’t want you making thousands
     of requests every second for the sake of performance. Or maybe, they’re restricting
     the traffic volume based on your subscription tear.'
+  id: totrans-66
   prefs: []
   type: TYPE_NORMAL
+  zh: '**原因很简单** – API所有者不希望你在追求性能的情况下每秒发送数千个请求。或者，他们可能根据你的订阅条款限制流量。'
 - en: Whatever the case might be, an easy way around it is to install the `requests-ratelimiter`
     library and limit how many requests can be made per day, hour, minute, or second.
+  id: totrans-67
   prefs: []
   type: TYPE_NORMAL
+  zh: 无论情况如何，一个简单的解决方案是安装`requests-ratelimiter`库，并限制每天、每小时、每分钟或每秒可以发出的请求数量。
 - en: 'The example below demonstrates how to set a limit to 2 requests per second:'
+  id: totrans-68
   prefs: []
   type: TYPE_NORMAL
+  zh: 下面的示例演示了如何将限制设置为每秒2个请求：
 - en: '[PRE6]'
+  id: totrans-69
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE6]'
 - en: '![Image 9— Python concurrent execution (5) (image by author)](../Images/a17c624da4f8871696c1a79134853e64.png)'
+  id: totrans-70
   prefs: []
   type: TYPE_IMG
+  zh: '![图9— Python并发执行（5）（图片由作者提供）](../Images/a17c624da4f8871696c1a79134853e64.png)'
 - en: Image 9— Python concurrent execution (5) (image by author)
+  id: totrans-71
   prefs: []
   type: TYPE_NORMAL
+  zh: 图9— Python并发执行（5）（图片由作者提供）
 - en: The code still works flawlessly, but might take more time to finish. Still,
     it will be miles ahead of any sequential implementation.
+  id: totrans-72
   prefs: []
   type: TYPE_NORMAL
+  zh: 代码仍然完美无缺，但可能需要更多时间来完成。尽管如此，它将远远领先于任何顺序实现。
 - en: '* * *'
+  id: totrans-73
   prefs: []
   type: TYPE_NORMAL
+  zh: '* * *'
 - en: Summing up Python Concurrency
+  id: totrans-74
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 总结Python并发
 - en: Concurrency in Python requires a couple of additional lines of code, but is
     worth it 9/10 times. If your data pipeline fetches data from multiple sources,
     and the result of one fetch isn’t used as an input to the other, concurrency is
     a guaranteed way to speed things up.
+  id: totrans-75
   prefs: []
   type: TYPE_NORMAL
+  zh: Python中的并发需要额外的几行代码，但90%的情况下都是值得的。如果你的数据处理管道从多个来源获取数据，并且一次获取的结果不作为其他获取的输入，那么并发是一个确保加快速度的可靠方法。
 - en: Just imagine if you were building a web scraper that parses multiple pages with
     identical structures. Doing so concurrently would have a massive positive impact
     on the overall runtime.
+  id: totrans-76
   prefs: []
   type: TYPE_NORMAL
+  zh: 想象一下，如果你正在构建一个解析多个具有相同结构的网页的爬虫。这样做并发将极大地提高整体运行时间。
 - en: Or if you’re downloading data from cloud object storage. Simply write a function
     to download all files in a folder, and then run it concurrently on the root folder
     contents.
+  id: totrans-77
   prefs: []
   type: TYPE_NORMAL
+  zh: 或者如果你正在从云对象存储下载数据。只需编写一个函数来下载文件夹中的所有文件，然后并发地在根文件夹内容上运行它。
 - en: The applications are endless, but it does require a bit of thinking ahead.
+  id: totrans-78
   prefs: []
   type: TYPE_NORMAL
+  zh: 应用范围广泛，但这确实需要一些前瞻性的思考。
 - en: '**Read next:**'
+  id: totrans-79
   prefs: []
   type: TYPE_NORMAL
+  zh: '**继续阅读：**'
 - en: '[**Python One Billion Row Challenge – From 10 Minutes to 4 Seconds**](https://towardsdatascience.com/python-one-billion-row-challenge-from-10-minutes-to-4-seconds-0718662b303e)'
+  id: totrans-80
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: '[**Python十亿行挑战 – 从10分钟到4秒**](https://towardsdatascience.com/python-one-billion-row-challenge-from-10-minutes-to-4-seconds-0718662b303e)'
