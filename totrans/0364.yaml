@@ -1,205 +1,315 @@
 - en: DuckDB and AWS – How to Aggregate 100 Million Rows in 1 Minute
+  id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
+  zh: DuckDB和AWS——如何在1分钟内聚合1亿行数据
 - en: 原文：[https://towardsdatascience.com/duckdb-and-aws-how-to-aggregate-100-million-rows-in-1-minute-3634eef06b79](https://towardsdatascience.com/duckdb-and-aws-how-to-aggregate-100-million-rows-in-1-minute-3634eef06b79)
+  id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 原文：[https://towardsdatascience.com/duckdb-and-aws-how-to-aggregate-100-million-rows-in-1-minute-3634eef06b79](https://towardsdatascience.com/duckdb-and-aws-how-to-aggregate-100-million-rows-in-1-minute-3634eef06b79)
 - en: When companies need a secure, performant, and scalable storage solution, they
     tend to gravitate toward the cloud. One of the most popular platforms in the game
     is AWS S3 – and for a good reason – it’s an industry-leading object storage solution
     that can serve as a data lake.
+  id: totrans-2
   prefs: []
   type: TYPE_NORMAL
+  zh: 当公司需要安全、高性能和可扩展的存储解决方案时，他们往往会倾向于云服务。游戏中最受欢迎的平台之一是AWS S3——而且有很好的理由——它是一个行业领先的对象存储解决方案，可以用作数据湖。
 - en: The question is – **Can you aggregate S3 bucket data without downloading it?
     And can you do it fast?**
+  id: totrans-3
   prefs: []
   type: TYPE_NORMAL
+  zh: 问题是——**你能否在不下载的情况下聚合S3桶中的数据？并且你能快速完成吗？**
 - en: The answer is **yes** to both questions. DuckDB allows you to connect to your
     S3 bucket directly via the `httpfs` extension. You’ll learn how to use it today
     by aggregating around 111 million rows split between 37 [Parquet](https://towardsdatascience.com/csv-files-for-storage-no-thanks-theres-a-better-option-72c78a414d1d)
     files.
+  id: totrans-4
   prefs: []
   type: TYPE_NORMAL
+  zh: 答案是**是**，对两个问题都是。DuckDB允许你通过`httpfs`扩展直接连接到你的S3桶。你将通过聚合大约1110万行数据来学习如何使用它，这些数据分布在37个[Parquet](https://towardsdatascience.com/csv-files-for-storage-no-thanks-theres-a-better-option-72c78a414d1d)文件之间。
 - en: '**Spoiler alert:** It will take you around a minute.'
+  id: totrans-5
   prefs: []
   type: TYPE_NORMAL
+  zh: '**剧透警告：** 这将花费你大约一分钟。'
 - en: '*Note:* I wrote this post because I was searching for a more performant Pandas
     alternative. My goal was to perform analysis on large datasets locally instead
     of opting for cloud solutions. I have no affiliations with DuckDB or AWS.'
+  id: totrans-6
   prefs: []
   type: TYPE_NORMAL
+  zh: '*注意：* 我写这篇帖子是因为我在寻找一个更高效的Pandas替代品。我的目标是本地对大型数据集进行分析，而不是选择云解决方案。我与DuckDB或AWS没有任何关联。'
 - en: '* * *'
+  id: totrans-7
   prefs: []
   type: TYPE_NORMAL
+  zh: '* * *'
 - en: AWS S3 Setup
+  id: totrans-8
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: AWS S3设置
 - en: First things first, you’ll need an AWS account and an S3 bucket. You’ll also
     want to create an IAM user for which you can generate an access key.
+  id: totrans-9
   prefs: []
   type: TYPE_NORMAL
+  zh: 首先，你需要一个AWS账户和一个S3桶。你还需要创建一个IAM用户，你可以为该用户生成一个访问密钥。
 - en: 'As for the data, I’ve downloaded *Yellow Taxi* data [Parquet](https://towardsdatascience.com/csv-files-for-storage-no-thanks-theres-a-better-option-72c78a414d1d)
     files from January 2021 to January 2024 from the following link:'
+  id: totrans-10
   prefs: []
   type: TYPE_NORMAL
+  zh: 关于数据，我已经从以下链接下载了从2021年1月到2024年1月的*Yellow Taxi*数据[Parquet](https://towardsdatascience.com/csv-files-for-storage-no-thanks-theres-a-better-option-72c78a414d1d)文件：
 - en: '**New York City Taxi and Limousine Commission (TLC) Trip Record Data** was
     accessed on April 18, 2024, from [https://www.[nyc.gov](https://www.nyc.gov/home/terms-of-use.page)/site/tlc/about/tlc-trip-record-data.page](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page).
     The data is free to use. License info can be found on nyc.gov.'
+  id: totrans-11
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '**纽约市出租车和豪华轿车委员会（TLC）行程记录数据**于2024年4月18日从[https://www.nyc.gov](https://www.nyc.gov/home/terms-of-use.page)/site/tlc/about/tlc-trip-record-data.page](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page)获取。数据免费使用。许可信息可在nyc.gov上找到。'
 - en: 'This is what it looks like when loaded into an S3 bucket:'
+  id: totrans-12
   prefs: []
   type: TYPE_NORMAL
+  zh: 这就是将其加载到S3桶中的样子：
 - en: '![Image 1 - Parquet files in an S3 bucket (image by author)](../Images/a529b5ada11fb29efb324cf71e061c11.png)'
+  id: totrans-13
   prefs: []
   type: TYPE_IMG
+  zh: '![图像1 - S3桶中的Parquet文件（作者提供）](../Images/a529b5ada11fb29efb324cf71e061c11.png)'
 - en: Image 1 – Parquet files in an S3 bucket (image by author)
+  id: totrans-14
   prefs: []
   type: TYPE_NORMAL
+  zh: 图像1 – S3桶中的Parquet文件（作者提供）
 - en: The bucket now contains 37 Parquet files taking 1.79 GB of space and containing
     over 111 million rows.
+  id: totrans-15
   prefs: []
   type: TYPE_NORMAL
+  zh: 现在桶中包含37个Parquet文件，占用1.79 GB的空间，包含超过1110万行。
 - en: DuckDB AWS S3 Setup
+  id: totrans-16
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: DuckDB AWS S3设置
 - en: 'Setup on the Python end requires the `duckdb` library and the `httpfs` extension
     for DuckDB. Assuming you have the library installed (simple `pip` installation),
     import it, and create a new connection:'
+  id: totrans-17
   prefs: []
   type: TYPE_NORMAL
+  zh: 在Python端设置需要`duckdb`库和DuckDB的`httpfs`扩展。假设你已经安装了库（简单的`pip`安装），导入它，并创建一个新的连接：
 - en: '[PRE0]'
+  id: totrans-18
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE0]'
 - en: DuckDB httpfs Extension
+  id: totrans-19
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: DuckDB httpfs扩展
 - en: The `httpfs` [extension](https://duckdb.org/docs/extensions/httpfs/overview.html),
     among other things, allows you to write/read files to and from a given AWS S3
     bucket.
+  id: totrans-20
   prefs: []
   type: TYPE_NORMAL
+  zh: '`httpfs` [扩展](https://duckdb.org/docs/extensions/httpfs/overview.html)，以及其他功能，允许你将文件写入/读取到指定的AWS
+    S3桶中。'
 - en: 'Install it and load it with the following Python command (run the installation
     only once):'
+  id: totrans-21
   prefs: []
   type: TYPE_NORMAL
+  zh: 使用以下Python命令安装它并加载它（只运行一次安装）：
 - en: '[PRE1]'
+  id: totrans-22
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE1]'
 - en: 'You should see a success message like this:'
+  id: totrans-23
   prefs: []
   type: TYPE_NORMAL
+  zh: 你应该会看到一个类似的成功消息：
 - en: '![Image 2 - Installing and loading httpfs extension (image by author)](../Images/fc1a447d3f8c1208c0984cc357bfeb63.png)'
+  id: totrans-24
   prefs: []
   type: TYPE_IMG
+  zh: '![图像 2 - 安装和加载 httpfs 扩展（图片由作者提供）](../Images/fc1a447d3f8c1208c0984cc357bfeb63.png)'
 - en: Image 2 – Installing and loading httpfs extension (image by author)
+  id: totrans-25
   prefs: []
   type: TYPE_NORMAL
+  zh: 图像 2 – 安装和加载 httpfs 扩展（图片由作者提供）
 - en: DuckDB S3 Configuration
+  id: totrans-26
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: DuckDB S3 配置
 - en: 'As for the S3 configuration, provide the region, access key, and secret access
     key to DuckDB:'
+  id: totrans-27
   prefs: []
   type: TYPE_NORMAL
+  zh: 至于 S3 配置，向 DuckDB 提供区域、访问密钥和秘密访问密钥：
 - en: '[PRE2]'
+  id: totrans-28
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE2]'
 - en: 'You should see a success message once again:'
+  id: totrans-29
   prefs: []
   type: TYPE_NORMAL
+  zh: 您应该再次看到成功消息：
 - en: '![Image 3 - DuckDB S3 configuration (image by author)](../Images/771a186d23a8cbe4c2c4ae9554ecf617.png)'
+  id: totrans-30
   prefs: []
   type: TYPE_IMG
+  zh: '![图像 3 - DuckDB S3 配置（图片由作者提供）](../Images/771a186d23a8cbe4c2c4ae9554ecf617.png)'
 - en: Image 3 – DuckDB S3 configuration (image by author)
+  id: totrans-31
   prefs: []
   type: TYPE_NORMAL
+  zh: 图像 3 – DuckDB S3 配置（图片由作者提供）
 - en: And that’s it! You can now query S3 data directly from DuckDB.
+  id: totrans-32
   prefs: []
   type: TYPE_NORMAL
+  zh: 就这样！现在您可以直接从 DuckDB 查询 S3 数据。
 - en: Python and DuckDB – How to Get Data From AWS
+  id: totrans-33
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: Python 和 DuckDB – 如何从 AWS 获取数据
 - en: This section will show how long it takes to run two queries – simple count and
     aggregation – from 37 Parquet files stored on S3.
+  id: totrans-34
   prefs: []
   type: TYPE_NORMAL
+  zh: 本节将展示运行两个查询——简单计数和聚合——所需的时间，这两个查询存储在 S3 上的 37 个 Parquet 文件中。
 - en: 'Query #1 – Simple Count'
+  id: totrans-35
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: '查询 #1 – 简单计数'
 - en: 'To read Parquet data from an S3 bucket, use the `parquet_scan()` function and
     provide a glob path to all Parquet files stored in the root path. Just remember
     to change the bucket name:'
+  id: totrans-36
   prefs: []
   type: TYPE_NORMAL
+  zh: 要从 S3 存储桶读取 Parquet 数据，使用 `parquet_scan()` 函数并提供存储在根路径下所有 Parquet 文件的 glob 路径。只需记住更改存储桶名称：
 - en: '[PRE3]'
+  id: totrans-37
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE3]'
 - en: 'Getting a count of over 111 million takes only 7 seconds:'
+  id: totrans-38
   prefs: []
   type: TYPE_NORMAL
+  zh: 获取超过 1.11 亿的计数只需 7 秒：
 - en: '![Image 4 - DuckDB count results (image by author)](../Images/aa2e1c7f8bb1f75a098e9ff6a48c9daf.png)'
+  id: totrans-39
   prefs: []
   type: TYPE_IMG
+  zh: '![图像 4 - DuckDB 计数结果（图片由作者提供）](../Images/aa2e1c7f8bb1f75a098e9ff6a48c9daf.png)'
 - en: Image 4 – DuckDB count results (image by author)
+  id: totrans-40
   prefs: []
   type: TYPE_NORMAL
+  zh: 图像 4 – DuckDB 计数结果（图片由作者提供）
 - en: 'Query #2 – Monthly Summary Statistics'
+  id: totrans-41
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: '查询 #2 – 按月度汇总统计'
 - en: 'And now let’s calculate summary statistics over all Parquet files. The goal
     is to get counts, sums, and averages for certain columns grouped on a monthly
     level:'
+  id: totrans-42
   prefs: []
   type: TYPE_NORMAL
+  zh: 现在，让我们计算所有 Parquet 文件的总计统计信息。目标是获取按月度分组的一定列的计数、总和和平均值：
 - en: '[PRE4]'
+  id: totrans-43
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE4]'
 - en: 'It takes just over a minute to perform this aggregation:'
+  id: totrans-44
   prefs: []
   type: TYPE_NORMAL
+  zh: 进行此聚合操作只需超过一分钟：
 - en: '![Image 5 - DuckDB aggregation results (image by author)](../Images/be0d4b2dfcc57477c225c3aef234d359.png)'
+  id: totrans-45
   prefs: []
   type: TYPE_IMG
+  zh: '![图像 5 - DuckDB 聚合结果（图片由作者提供）](../Images/be0d4b2dfcc57477c225c3aef234d359.png)'
 - en: Image 5 – DuckDB aggregation results (image by author)
+  id: totrans-46
   prefs: []
   type: TYPE_NORMAL
+  zh: 图像 5 – DuckDB 聚合结果（图片由作者提供）
 - en: As a frame of reference, the same operation took [under 2 seconds](https://medium.com/codex/this-pandas-alternative-is-350x-faster-when-processing-100-million-rows-3f6ff992182d)
     when files were saved on a local disk. Pandas took over 11 minutes for the same
     task.
+  id: totrans-47
   prefs: []
   type: TYPE_NORMAL
+  zh: 作为参考，当文件保存在本地磁盘上时，相同的操作耗时 [不到 2 秒](https://medium.com/codex/this-pandas-alternative-is-350x-faster-when-processing-100-million-rows-3f6ff992182d)。Pandas
+    完成相同任务需要超过 11 分钟。
 - en: '* * *'
+  id: totrans-48
   prefs: []
   type: TYPE_NORMAL
+  zh: '* * *'
 - en: Summing up DuckDB and AWS in Python
+  id: totrans-49
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 总结 DuckDB 和 AWS 在 Python 中的应用
 - en: Overall, if you have huge volumes of data stored on S3, DuckDB is your friend.
     You can analyze and aggregate data in no time without file downloads – which might
     not be allowed at all due to privacy and security concerns.
+  id: totrans-50
   prefs: []
   type: TYPE_NORMAL
+  zh: 总体而言，如果您在 S3 上存储了大量的数据，DuckDB 是您的朋友。您可以在不下载文件的情况下快速分析和聚合数据——这可能会由于隐私和安全问题而完全不允许。
 - en: You can also use DuckDB as an analysis and **aggregation layer between two AWS
     S3 storage layers**. Raw data goes in, aggregated data goes out – hopefully, into
     another bucket or subdirectory.
+  id: totrans-51
   prefs: []
   type: TYPE_NORMAL
+  zh: 您还可以将 DuckDB 用作两个 AWS S3 存储层之间的分析和 **聚合层**。原始数据进入，聚合数据输出——希望是进入另一个存储桶或子目录。
 - en: '**Read next:**'
+  id: totrans-52
   prefs: []
   type: TYPE_NORMAL
+  zh: '**继续阅读：**'
 - en: '[**How to Train a Decision Tree Classifier… In SQL**](https://towardsdatascience.com/how-to-train-a-decision-tree-classifier-in-sql-e29f37835f18)'
+  id: totrans-53
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: '[**如何在 SQL 中训练决策树分类器…**](https://towardsdatascience.com/how-to-train-a-decision-tree-classifier-in-sql-e29f37835f18)'
