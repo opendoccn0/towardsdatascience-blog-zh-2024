@@ -1,75 +1,109 @@
 - en: 'Line-By-Line, Let’s Reproduce GPT-2: Section 3 – Training'
+  id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
+  zh: 行程式化地重现 GPT-2：第 3 部分 – 训练
 - en: 原文：[https://towardsdatascience.com/line-by-line-lets-reproduce-gpt-2-section-3-training-f2fef87880fc](https://towardsdatascience.com/line-by-line-lets-reproduce-gpt-2-section-3-training-f2fef87880fc)
+  id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 原文：[https://towardsdatascience.com/line-by-line-lets-reproduce-gpt-2-section-3-training-f2fef87880fc](https://towardsdatascience.com/line-by-line-lets-reproduce-gpt-2-section-3-training-f2fef87880fc)
 - en: In the first blog post, we went about coding up the architecture for the Transformer.
     In the second blog post, we optimized the NVIDIA interactions. To round out our
     series, we will now pre-train the GPT-2 Model. If you haven’t already, I highly
     recommend [checking out Andrej Karpathy’s "Let’s reproduce GPT-2 (124M)" video](https://www.youtube.com/watch?v=l8pRSuU81PU),
     and the two previous entries in our series below.
+  id: totrans-2
   prefs: []
   type: TYPE_NORMAL
+  zh: 在第一篇博客文章中，我们编写了 Transformer 架构的代码。在第二篇博客文章中，我们优化了 NVIDIA 交互。为了完成我们的系列，我们现在将预训练
+    GPT-2 模型。如果你还没有看过，我强烈推荐查看 Andrej Karpathy 的 "Let’s reproduce GPT-2 (124M)" 视频（https://www.youtube.com/watch?v=l8pRSuU81PU），以及我们系列中的前两篇文章。
 - en: '[**Line By Line, Let’s Reproduce GPT-2: Section 1**](https://towardsdatascience.com/line-by-line-lets-reproduce-gpt-2-section-1-b26684f98492)'
+  id: totrans-3
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: '[**行程式化地重现 GPT-2：第 1 部分**](https://towardsdatascience.com/line-by-line-lets-reproduce-gpt-2-section-1-b26684f98492)'
 - en: ''
+  id: totrans-4
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: '[**Line-By-Line, Let’s Reproduce GPT-2: Section 2 – Hardware Optimization**](https://towardsdatascience.com/line-by-line-lets-reproduce-gpt-2-section-2-hardware-optimization-86e71c91d9bb)'
+  id: totrans-5
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: '[**行程式化地重现 GPT-2：第 2 部分 – 硬件优化**](https://towardsdatascience.com/line-by-line-lets-reproduce-gpt-2-section-2-hardware-optimization-86e71c91d9bb)'
 - en: Without further ado, let’s dive in!
+  id: totrans-6
   prefs: []
   type: TYPE_NORMAL
+  zh: 不再拖延，让我们深入探讨！
 - en: '* * *'
+  id: totrans-7
   prefs: []
   type: TYPE_NORMAL
+  zh: '* * *'
 - en: Before we start pre-training, we’ll want to make a few modifications to the
     code both for better performance and then for better visibility while we train.
     Note that we will be modifying many parts of the code multiple times, so if you’re
     following along note that you won’t be able to run the code until the very end.
+  id: totrans-8
   prefs: []
   type: TYPE_NORMAL
+  zh: 在我们开始预训练之前，我们希望对代码进行一些修改，以提高性能，并在训练过程中提高可见性。请注意，我们将多次修改代码的许多部分，所以如果你在跟随，请注意你将无法运行代码，直到最后。
 - en: AdamW Hyperparameters
+  id: totrans-9
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: AdamW 超参数
 - en: The first thing we do here is adjust our AdamW hyperparameters to follow more
     closely with the GPT-3 training. While we’ve mostly been following the GPT-2 setup,
     the GPT-2 paper does not specify its AdamW betas or epsilon, so instead we will
     follow the GPT-3 setup.
+  id: totrans-10
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们在这里做的第一件事是调整我们的 AdamW 超参数，使其更接近 GPT-3 的训练。虽然我们主要遵循 GPT-2 的设置，但 GPT-2 论文没有指定其
+    AdamW beta 或 epsilon，所以我们将遵循 GPT-3 的设置。
 - en: GPT-3 set the betas at 0.9 and 0.95 (note that the defaults in PyTorch as of
     writing were 0.9 and 0.999) along with an epsilon of 1e-8 (note that this is equal
     to the PyTorch default as of writing).
+  id: totrans-11
   prefs: []
   type: TYPE_NORMAL
+  zh: GPT-3 将 beta 设置为 0.9 和 0.95（请注意，截至写作时 PyTorch 的默认值是 0.9 和 0.999），以及一个 epsilon
+    为 1e-8（请注意，这等于截至写作时的 PyTorch 默认值）。
 - en: The AdamW Optimizer is complex, so I won’t go too far into the details here.
     For our purposes, the betas are two values we use to tell AdamW how far to look
     into the past. Beta-1 informs the decay rate of the moving average of gradients,
     and Beta-2 informs the decay rate of the moving average of squared gradients.
     The optimizer users these values (along with the learning rate) in determining
     the optimal next value to set given its current position in the loss function.
+  id: totrans-12
   prefs: []
   type: TYPE_NORMAL
+  zh: AdamW 优化器很复杂，所以在这里我不会深入细节。就我们的目的而言，beta 是两个我们用来告诉 AdamW 看多远的历史的值。Beta-1 通知梯度移动平均的衰减率，Beta-2
+    通知平方梯度的移动平均的衰减率。优化器使用这些值（以及学习率）来确定给定其在损失函数中的当前位置的最佳下一个值。
 - en: By changing the second beta from .99 to 0.95, we are telling the optimizer not
     to look as far in the past as before. Epsilon meanwhile tells the model how much
     at minimum to move weights. 1e-8 appears to be the value set based off empirical
     results.
+  id: totrans-13
   prefs: []
   type: TYPE_NORMAL
+  zh: 通过将第二个 beta 从 0.99 改为 0.95，我们告诉优化器不要像以前那样看那么远的历史。同时，epsilon 告诉模型至少要移动多少权重。1e-8
+    似乎是基于经验结果设定的值。
 - en: Gradient Clipping
+  id: totrans-14
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 梯度裁剪
 - en: Next from the GPT-3 paper, we will clip the gradients. The idea here is to hedge
     against a bad batch. If you have a bad batch, you wind up having your model overcompensate
     by adjusting more parameters than it really should. This can result in overwriting
@@ -77,66 +111,93 @@
     To avoid this overcompensation, we clip the gradient so that it has a maximum
     norm. This mathematically means that our gradients cannot be above a certain size
     (1.0 in this case).
+  id: totrans-15
   prefs: []
   type: TYPE_NORMAL
+  zh: 接下来，从 GPT-3 论文中，我们将剪辑梯度。这里的想法是规避不良批次的风险。如果你有一个不良批次，你最终会通过调整比实际应该调整的更多参数来过度补偿。这可能导致覆盖模型中的良好参数值，实际上逆转了之前的步骤。为了避免这种过度补偿，我们剪辑梯度，使其具有最大范数。这在数学上意味着我们的梯度不能超过一定的大小（在这个例子中是
+    1.0）。
 - en: '[PRE0]'
+  id: totrans-16
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE0]'
 - en: While this prevents our model from changing a lot in the beginning, it also
     prevents it from changing too much from one specific batch. As at the beginning
     it will be changing across multiple batches in a row this shouldn’t be an issue.
+  id: totrans-17
   prefs: []
   type: TYPE_NORMAL
+  zh: 虽然这防止了我们的模型在开始时改变太多，但也防止了它从一个特定的批次改变太多。因为在开始时，它将连续跨多个批次改变，这不应该是一个问题。
 - en: Note though that this is kind of a ‘band-aid’ fix to the problem of bad data
     in our training dataset. When a bad batch appears in the dataset it can have issues
     that this only mitigates. Removing it entirely and having a high quality dataset
     is best.
+  id: totrans-18
   prefs: []
   type: TYPE_NORMAL
+  zh: 然而，这更像是对我们训练数据集中不良数据问题的一种“临时修补”。当数据集中出现不良批次时，它可能存在这个问题只能减轻。完全移除它并拥有高质量的数据集才是最好的。
 - en: Learning Rate Scheduler
+  id: totrans-19
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 学习率调度器
 - en: Let’s go a little deeper about when we want the model to change its parameters.
     We use the learning rate value to tell the optimizer how much it should be changing
     the values. If there is one hyperparameter that changes behavior drastically,
     it is this one. This value determines how big of a step the optimizer takes on
     the loss function after each training step. Too big and you overcorrect, too small
     and you don’t correct enough.
+  id: totrans-20
   prefs: []
   type: TYPE_NORMAL
+  zh: 让我们更深入地探讨我们希望模型何时改变其参数。我们使用学习率值来告诉优化器它应该改变多少值。如果有一个超参数会极大地改变行为，那就是这个。这个值决定了优化器在每次训练步骤后损失函数上采取的步长有多大。太大，你会过度纠正；太小，你纠正不够。
 - en: In the past we set this at a constant value, but as we expect more changes at
     the beginning than at the end, we are going to write a scheduler to adjust the
     learning rate during training.
+  id: totrans-21
   prefs: []
   type: TYPE_NORMAL
+  zh: 在过去，我们将其设置为恒定值，但因为我们预计开始时的变化比结束时更多，我们将编写一个调度器来调整训练过程中的学习率。
 - en: Our code below starts in the warmup stage when it will use the max learning
     rate. This makes sense as most of the stored weights are random and so major changes
     to these weights are likely required.
+  id: totrans-22
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们下面的代码从预热阶段开始，那时它将使用最大学习率。这是有道理的，因为大多数存储的权重是随机的，因此对这些权重的重大变化可能是必需的。
 - en: After our warmup is done, we are in a phase where we want to lower the learning
     rate to stop changing as many of the weights and thus keep more of the weights
     the same or similar between rounds. The theory here is that as the model is training
     the weights are getting closer and closer to good values, so any major changes
     due to a high learning rate is counter productive. We are using cosine decay to
     determine how quickly we decay to the minimum learning rate.
+  id: totrans-23
   prefs: []
   type: TYPE_NORMAL
+  zh: 在预热完成之后，我们进入一个阶段，希望降低学习率，以停止改变许多权重，从而在回合之间保持更多的权重相同或相似。这里的理论是，随着模型训练，权重越来越接近良好值，因此由于高学习率导致的任何重大变化都是适得其反的。我们使用余弦衰减来确定衰减到最小学习率的速度。
 - en: '[PRE1]'
+  id: totrans-24
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE1]'
 - en: Note that in the GPT-3 paper, they had a number of steps where the learning
     rate would simply be the minimum learning rate, whereas in the above we only hit
     that at the end of our training.
+  id: totrans-25
   prefs: []
   type: TYPE_NORMAL
+  zh: 注意，在 GPT-3 论文中，他们有几个步骤，其中学习率简单地是最低学习率，而在这上面，我们只是在训练的末尾达到那个值。
 - en: '![Table 2.1 from "Language Models are Few-Shot Learners"](../Images/c6499b0eb786728c147a703723c3b4de.png)'
+  id: totrans-26
   prefs: []
   type: TYPE_IMG
+  zh: '![表 2.1 来自 "Language Models are Few-Shot Learners"](../Images/c6499b0eb786728c147a703723c3b4de.png)'
 - en: Table 2.1 from ["Language Models are Few-Shot Learners"](https://arxiv.org/pdf/2005.14165)
+  id: totrans-27
   prefs: []
   type: TYPE_NORMAL
+  zh: 表 2.1 来自 ["Language Models are Few-Shot Learners](https://arxiv.org/pdf/2005.14165)
 - en: One other thing to note here is that the learning rates tend to get smaller
     as you have larger models. The idea here is that with larger models you have more
     weights to memorize things, so it’s alright if you are not updating them as often
@@ -144,12 +205,17 @@
     as model distillation has shown that big models (such as Llama 3.1 405B) can have
     much of their performance retained in dramatically smaller models (like the Llama3.1
     70B).
+  id: totrans-28
   prefs: []
   type: TYPE_NORMAL
+  zh: 在这里还有一个需要注意的事项，那就是随着模型规模的增大，学习率往往会变小。这里的想法是，随着模型规模的增大，你需要记住更多的权重，因此在开始时不必频繁更新它们是可以接受的。在我看来，这是一个值得进一步研究的有趣地方，因为模型蒸馏已经表明，大型模型（如Llama
+    3.1 405B）的大部分性能可以在显著更小的模型（如Llama3.1 70B）中保留。
 - en: Weight Decay and Fused AdamW
+  id: totrans-29
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 权重衰减和融合AdamW
 - en: Next, we are going to setup the optimizers to have weight decay, or where we
     are putting a depreciating calculation onto our weights after each training step.
     The thinking here is to avoid overfitting. As we decay these weights, we are forcing
@@ -157,81 +223,116 @@
     makes it highly unlikely a few weights get very high values and begin to dominate.
     The default for AdamW is 0.01, which is 10x smaller than what we intend to use
     for our training.
+  id: totrans-30
   prefs: []
   type: TYPE_NORMAL
+  zh: 接下来，我们将设置优化器以具有权重衰减，或者在每个训练步骤后，我们将一个衰减计算应用到我们的权重上。这里的想法是避免过拟合。当我们衰减这些权重时，我们迫使优化器不断增加它们的值以保持它们较高。这种动态使得一些权重变得非常高并开始主导的可能性非常低。AdamW的默认值是0.01，这比我们打算用于训练的值小10倍。
 - en: In the below, we split up the parameters into categories that we want to decay
     and ones that we won’t. Our focus here is to weight decay the ones involved in
     matrix multiplication and for the embeddings. We can filter these out by selecting
     weights with dimensions greater than 1.
+  id: totrans-31
   prefs: []
   type: TYPE_NORMAL
+  zh: 在下面，我们将参数分成我们想要衰减的和不会衰减的类别。我们在这里的重点是对涉及矩阵乘法和嵌入的权重进行权重衰减。我们可以通过选择维度大于1的权重来过滤这些权重。
 - en: '[PRE2]'
+  id: totrans-32
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE2]'
 - en: Another item that Karpathy points out is the use of used kernels for AdamW.
     [Like we went over last time](https://medium.com/towards-data-science/line-by-line-lets-reproduce-gpt-2-section-2-hardware-optimization-86e71c91d9bb),
     fused kernels are a way to optimize memory movements and computational efficiency
     within the GPU so that more calculations happen while the relevant data is in
     SRAM. By using the used version of AdamW, we gain a major speedup in our code.
+  id: totrans-33
   prefs: []
   type: TYPE_NORMAL
+  zh: 另一个Karpathy指出的项目是用于AdamW的核的使用。[就像我们上次讨论的那样](https://medium.com/towards-data-science/line-by-line-lets-reproduce-gpt-2-section-2-hardware-optimization-86e71c91d9bb)，融合核是一种优化GPU内存移动和计算效率的方法，以便在相关数据位于SRAM时进行更多计算。通过使用AdamW的已使用版本，我们在代码中获得了重大的加速。
 - en: Gradient Accumulation
+  id: totrans-34
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 梯度累积
 - en: Returning to our GPT-3 table, we should note that the only variable in this
     table we have yet to hard-code is the batch size. In this paper, they used a batch
     size of 500,000 tokens. If we processed that many naively, given that our maximum
     sequence length (T) is equal to 1024, we would need to have a B value of 488 (500,000/1024
     ~= 488). Even using high-quality GPUs of today, we do not have enough memory for
     this.
+  id: totrans-35
   prefs: []
   type: TYPE_NORMAL
+  zh: 返回到我们的GPT-3表格，我们应该注意，在这个表格中，我们还没有硬编码的唯一变量是批量大小。在这篇论文中，他们使用了500,000个标记的批量大小。如果我们天真地处理这么多，考虑到我们的最大序列长度（T）等于1024，我们需要有488个B值（500,000/1024
+    ≈ 488）。即使使用今天的优质GPU，我们也没有足够的内存来处理这个问题。
 - en: '![Table 2.1 from "Language Models are Few-Shot Learners"](../Images/c380af8cb10299004716e52dd89776fe.png)'
+  id: totrans-36
   prefs: []
   type: TYPE_IMG
+  zh: '![表2.1来自"Language Models are Few-Shot Learners"](../Images/c380af8cb10299004716e52dd89776fe.png)'
 - en: Table 2.1 from ["Language Models are Few-Shot Learners"](https://arxiv.org/pdf/2005.14165)
+  id: totrans-37
   prefs: []
   type: TYPE_NORMAL
+  zh: 表2.1来自["Language Models are Few-Shot Learners](https://arxiv.org/pdf/2005.14165)
 - en: Nevertheless, we do want to use the exact batch size, so we turn to gradient
     accumulation to fix the issue. The idea here is to do many ‘micro batches’ and
     then sum up their gradients to get the equivalent result of having run one regular
     batch.
+  id: totrans-38
   prefs: []
   type: TYPE_NORMAL
+  zh: 尽管如此，我们确实希望使用确切的批量大小，因此我们转向梯度累积来解决此问题。这里的想法是进行许多“微批次”，然后将它们的梯度相加，以获得运行一个常规批次的等效结果。
 - en: Note that to avoid a mathematical disruption to our gradient calculation, we
     have to scale our loss for the number of gradient steps that we will be taking
     in total ( loss = loss / grad_accum_steps ).
+  id: totrans-39
   prefs: []
   type: TYPE_NORMAL
+  zh: 注意，为了避免对我们梯度计算的数学干扰，我们必须将我们的损失按我们将要采取的总梯度步数进行缩放（损失 = 损失 / grad_accum_steps）。
 - en: '[PRE3]'
+  id: totrans-40
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE3]'
 - en: Distributed Data Parallelization
+  id: totrans-41
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 分布式数据并行化
 - en: This is the game changer. Before we make this change, our code was running on
     only one GPU. With the Distributed Data Parallelization (ddp) we’re about to implement,
     it will now begin using all of the 8 A100s we provisioned. Naturally, this is
     also where a lot of the complexity of our code is going to arise.
+  id: totrans-42
   prefs: []
   type: TYPE_NORMAL
+  zh: 这是一个变革性的改变。在我们做出这个改变之前，我们的代码只在单个GPU上运行。通过我们即将实施的分布式数据并行化（ddp），它现在将开始使用我们配置的所有8个A100
+    GPU。自然地，这也是我们代码复杂性的大部分来源。
 - en: '*Rank vs Local Rank*'
+  id: totrans-43
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: '*Rank vs Local Rank*'
 - en: Our first major change is to set the necessary variables to use ddp. Inside
     of our os environment, there is a variable called RANK in the environment. You
     will not see this set anywhere in our code. Instead, it is set when we run our
     program via the command `torchrun - standalone - nproc_per_node=8 train_gpt2.py`.
     This command tells us that we will be running 8 processes on each node in our
     cluster.
+  id: totrans-44
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们第一次重大的改变是将必要的变量设置为使用ddp。在我们的操作系统环境中，有一个名为RANK的环境变量。你不会在我们的代码中看到它被设置。相反，它是在我们通过命令`torchrun
+    - standalone - nproc_per_node=8 train_gpt2.py`运行我们的程序时设置的。这个命令告诉我们，我们将在集群中的每个节点上运行8个进程。
 - en: '[PRE4]'
+  id: totrans-45
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE4]'
 - en: To start walking through our code, we determine if we are running on ‘ddp’ if
     our RANK is not equal to -1 (the default for when it is not set). Once we know
     we are using ddp, we tell PyTorch to use nccl (Nvidia Collective Communcations
@@ -240,80 +341,117 @@
     to us. `WORLD_SIZE` tells us how many GPUs are involved (in our case 8). `RANK`
     helps us identify each process running throughout the entire job, while `LOCAL_RANK`
     helps identify a process running on a specific node.
+  id: totrans-46
   prefs: []
   type: TYPE_NORMAL
+  zh: 要开始遍历我们的代码，我们确定我们是否在运行‘ddp’，如果我们的RANK不等于-1（未设置时的默认值）。一旦我们知道我们正在使用ddp，我们就告诉PyTorch使用nccl（Nvidia集体通信库）来处理GPU之间的连接。这有助于我们在之后同步梯度累加。然后，我们捕获与我们相关的环境变量。`WORLD_SIZE`告诉我们有多少GPU参与（在我们的情况下是8）。`RANK`帮助我们识别在整个作业中运行的每个进程，而`LOCAL_RANK`帮助我们识别在特定节点上运行的进程。
 - en: 'The example below is helpful to see the difference between `RANK` and `LOCAL_RANK`:'
+  id: totrans-47
   prefs: []
   type: TYPE_NORMAL
+  zh: 下面的例子有助于看到`RANK`和`LOCAL_RANK`之间的区别：
 - en: '![Image by Author - Rank vs Local Rank between 2 nodes](../Images/d70a6a7b726e57dbccced41f283f3d58.png)'
+  id: totrans-48
   prefs: []
   type: TYPE_IMG
+  zh: '![作者图片 - 两个节点之间的Rank与Local Rank对比](../Images/d70a6a7b726e57dbccced41f283f3d58.png)'
 - en: Image by Author – Rank vs Local Rank between 2 nodes
+  id: totrans-49
   prefs: []
   type: TYPE_NORMAL
+  zh: 作者图片 – 两个节点之间的Rank与Local Rank对比
 - en: We choose `RANK` of 0 arbitrarily to the master process which will handle all
     the accumulation and checkpointing in our training.
+  id: totrans-50
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们任意地将`RANK`设置为0分配给主进程，该进程将处理我们训练中的所有累加和检查点。
 - en: Loading in Data to the Processes
+  id: totrans-51
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 将数据加载到进程
 - en: Now that we’re running parallel processes, we need to make sure each process
     has its own distinct data to train off. To do so, we are adjusting our `next_batch()`
     function so that the `current_position` variable we use to set aside tokens for
     each batch is distinct for each process we’re running.
+  id: totrans-52
   prefs: []
   type: TYPE_NORMAL
+  zh: 现在我们正在运行并行进程，我们需要确保每个进程都有其独特的数据进行训练。为此，我们正在调整我们的`next_batch()`函数，以便我们用来为每个批次预留标记的`current_position`变量对于每个运行的进程都是独特的。
 - en: '[PRE5]'
+  id: totrans-53
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE5]'
 - en: In our training loop we need to be careful to avoid having our accumulators
     and gradients distort. We first make sure that only when we are on the last microstep
     of the batch do we run the backwards gradient.
+  id: totrans-54
   prefs: []
   type: TYPE_NORMAL
+  zh: 在我们的训练循环中，我们需要小心避免我们的累加器和梯度发生扭曲。我们首先确保只有在批次的最后一个微步时才运行反向梯度。
 - en: '[PRE6]'
+  id: totrans-55
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE6]'
 - en: Then after the batch is done, we run the below reduce to average out all of
     the loss found. This helps make sure that the processes don’t get out of sync
     and that their loss values are appropriately calculated with the other processes.
+  id: totrans-56
   prefs: []
   type: TYPE_NORMAL
+  zh: 批次完成后，我们运行以下减少操作以平均化所有找到的损失。这有助于确保进程不会失去同步，并且它们的损失值与其他进程适当地计算。
 - en: '[PRE7]'
+  id: totrans-57
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE7]'
 - en: With that, we’ve readied our code to run in parallel! A lot of the major complexity
     is handled by `nccl` , but throughout the training loop we’ll need to be careful
     not to accidentally give our calculations side effects.
+  id: totrans-58
   prefs: []
   type: TYPE_NORMAL
+  zh: 这样，我们已经准备好了我们的代码以并行运行！大部分的主要复杂性都是由`nccl`处理的，但在整个训练循环中，我们需要小心不要意外地给我们的计算带来副作用。
 - en: Training Corpus Improvements
+  id: totrans-59
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 训练语料库改进
 - en: Data Sets
+  id: totrans-60
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 数据集
 - en: 'Up until now, we’ve been training off of the Shakespeare text. If there is
     one most important truth of Machine Learning it is this: data quality is of paramount
     importance. Thus, we are going to upgrade our data set to upgrade our model.'
+  id: totrans-61
   prefs: []
   type: TYPE_NORMAL
+  zh: 到目前为止，我们一直在使用莎士比亚文本进行训练。如果机器学习有一个最重要的真理，那就是：数据质量至关重要。因此，我们将升级我们的数据集以升级我们的模型。
 - en: There are a few high quality sets that Karpathy points out. [Red Pajama](https://huggingface.co/datasets/togethercomputer/RedPajama-Data-1T)
     was created by trying to recreate the dataset Meta used to train Llama1\. It’s
     pulling from Wikipedia, Github, ArXiv, StackExchange, a cleaned version of Common
     Crawl (C4) and Common Crawl itself. There was also a major effort to deduplicate.
+  id: totrans-62
   prefs: []
   type: TYPE_NORMAL
+  zh: 卡帕西指出了几个高质量的集合。[红睡衣](https://huggingface.co/datasets/togethercomputer/RedPajama-Data-1T)是通过尝试重建Meta用于训练Llama1的数据集而创建的。它从维基百科、GitHub、ArXiv、StackExchange、清洗后的Common
+    Crawl (C4)和Common Crawl本身中抽取数据。还进行了大量的去重工作。
 - en: '[Slim Pajama](https://www.cerebras.net/blog/slimpajama-a-627b-token-cleaned-and-deduplicated-version-of-redpajama)
     takes Red Pajama and further cleans and deduplicates it, bringing down the total
     token count. While more data is generally good, the higher quality you can make
     that data the better.'
+  id: totrans-63
   prefs: []
   type: TYPE_NORMAL
+  zh: '[瘦睡衣](https://www.cerebras.net/blog/slimpajama-a-627b-token-cleaned-and-deduplicated-version-of-redpajama)对红睡衣进行了进一步的清洗和去重，从而降低了总标记数。虽然更多的数据通常是好的，但你能使数据质量越高越好。'
 - en: With that in mind, we also have [FineWeb](https://huggingface.co/spaces/HuggingFaceFW/blogpost-fineweb-v1)
     and [FineWeb Edu](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu).
     FineWeb is 15 trillion tokens long and has detailed documentation on how its authors
@@ -321,101 +459,146 @@
     educational value – while an inherently subjective determination, the authors
     still point out that FineWeb Edu outperforms its peers. We will be using FineWeb
     EDU which uses an Open Data Commons License.
+  id: totrans-64
   prefs: []
   type: TYPE_NORMAL
+  zh: 考虑到这一点，我们还有[FineWeb](https://huggingface.co/spaces/HuggingFaceFW/blogpost-fineweb-v1)和[FineWeb
+    Edu](https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu)。FineWeb有1500万亿个标记长，并且有详细的文档说明其作者是如何组装它的。FineWeb
+    Edu是将FineWeb精炼成只有高教育价值的示例——虽然这是一个主观的判断，但作者仍然指出FineWeb Edu优于其同类。我们将使用FineWeb EDU，它使用Open
+    Data Commons License。
 - en: Adding in Shards
+  id: totrans-65
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 添加分块
 - en: Even though FineWeb Edu is smaller than FineWeb, the version we’re using is
     still enormous – 10 billion tokens. Naturally, we cannot simply load that many
     tokens into memory like we could with Shakespeare.txt. Instead, we’re going to
     load the tokens in via shards.
+  id: totrans-66
   prefs: []
   type: TYPE_NORMAL
+  zh: 尽管FineWeb Edu比FineWeb小，但我们使用的版本仍然非常庞大——10亿个标记。自然地，我们无法像加载Shakespeare.txt那样简单地一次性将这么多标记加载到内存中。相反，我们将通过分块加载标记。
 - en: '[PRE8]'
+  id: totrans-67
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE8]'
 - en: A shard is a piece of a data corpus. We often hear them discussed in database
     terms, but the term applies here as we load in the tokens. For the above, we are
     making changes to the `next_batch` so that the tokens we load in are coming from
     the correct shard. Other than that, our logic about the position within that shard
     stays the same.
+  id: totrans-68
   prefs: []
   type: TYPE_NORMAL
+  zh: 分块是数据语料库的一部分。我们经常在数据库术语中听到它们的讨论，但这个术语在这里也适用，因为我们正在加载标记。对于上述内容，我们正在修改`next_batch`，以便我们加载的标记来自正确的分块。除此之外，我们在分块内的位置逻辑保持不变。
 - en: Loading in Tokens
+  id: totrans-69
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 加载标记
 - en: '[PRE9]'
+  id: totrans-70
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE9]'
 - en: Finally, we create a `load_tokens` function that will actually follow the same
     method we did for Shakespeare.txt, only we are telling `numpy` to load in the
     tokens as integer 32 so that `torch.compile()` can optimize.
+  id: totrans-71
   prefs: []
   type: TYPE_NORMAL
+  zh: 最后，我们创建了一个`load_tokens`函数，它实际上会遵循我们为Shakespeare.txt所做的方法，只是我们告诉`numpy`以整数32位加载标记，以便`torch.compile()`可以优化。
 - en: The big picture here is that we are capping the amount of memory that is needed
     to load in a shard. If we load in all at once, we would run out of memory, so
     instead we are loading in pieces at a time.
+  id: totrans-72
   prefs: []
   type: TYPE_NORMAL
+  zh: 这里的大致情况是我们正在限制加载到分块中的内存量。如果我们一次性加载所有内容，就会耗尽内存，所以我们一次只加载一部分。
 - en: We have to make sure we have our dataset before we start our training run, so
     we will run `python fineweb.py` to pull in all of the data. This took a good bit
     of time for me, but your speed may vary depending on your connection speed.
+  id: totrans-73
   prefs: []
   type: TYPE_NORMAL
+  zh: 在开始训练运行之前，我们必须确保我们有我们的数据集，因此我们将运行`python fineweb.py`来拉取所有数据。这花了我相当多的时间，但你的速度可能会根据你的连接速度而有所不同。
 - en: Validation Loop
+  id: totrans-74
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 验证循环
 - en: Like with all machine learning, we want a way to figure out how close the model’s
     performance is getting to optimal. While loss is an important measurement, without
     testing the model on data it has never seen before, we cannot know if we’re overfitting.
+  id: totrans-75
   prefs: []
   type: TYPE_NORMAL
+  zh: 就像所有机器学习一样，我们想要一种方法来了解模型性能接近最优的程度。虽然损失是一个重要的度量，但如果没有在之前未见过的数据上测试模型，我们就无法知道我们是否过拟合。
 - en: To avoid this issue, the below code will test the model on data it has not seen
     before and calculate its loss.
+  id: totrans-76
   prefs: []
   type: TYPE_NORMAL
+  zh: 为了避免这个问题，下面的代码将在之前未见过的数据上测试模型，并计算其损失。
 - en: '[PRE10]'
+  id: totrans-77
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE10]'
 - en: Here we are running 20 steps of validation and taking the average across those.
     Remember we are using a different dataset than the one for training, so we are
     doing 20 to avoid having one bad batch give us a terrible validation value.
+  id: totrans-78
   prefs: []
   type: TYPE_NORMAL
+  zh: 在这里，我们运行了20步的验证，并取其平均值。记住，我们使用的数据集与训练数据集不同，所以我们进行20次是为了避免一个糟糕的批次给我们带来糟糕的验证值。
 - en: The end result here is that we should have a sense through training of how well
     the model is generalizing.
+  id: totrans-79
   prefs: []
   type: TYPE_NORMAL
+  zh: 在这里，最终的结果是我们应该通过训练来获得模型泛化程度的感觉。
 - en: HellaSwag Evaluation
+  id: totrans-80
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: HellaSwag评估
 - en: Another way that we determine performance is by running on a particular test
     dataset. HellaSwag is one such dataset that used to be used for benchmarking.
     Recently, State-of-the-Art models are getting ~95% on the dataset, making it hard
     to really differentiate quality based off the dataset alone. Nevertheless, in
     the time of GPT-2 this was a difficult one to crack, so we’ll use it here to gauge
     performance.
+  id: totrans-81
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们确定性能的另一种方式是在特定的测试数据集上运行。HellaSwag就是这样一种数据集，它曾经被用于基准测试。最近，最先进模型在数据集上的准确率达到了~95%，这使得仅根据数据集本身很难真正区分质量。尽管如此，在GPT-2时代，这是一个难以攻克的难题，所以我们将在这里用它来衡量性能。
 - en: Evaluating off HellaSwag is not as simple as calculating the entropy loss though.
     HellaSwag asks the LLM to complete a sentence by choosing one of 4 different possibilities
     (think multiple choice). Our model cannot really do that, so instead we have to
     get creative with how the model "chooses" an option.
+  id: totrans-82
   prefs: []
   type: TYPE_NORMAL
+  zh: 尽管评估HellaSwag并不像计算熵损失那样简单。HellaSwag要求LLM从4种不同的可能性中选择一种来完成一个句子（想想多项选择）。我们的模型实际上无法做到这一点，因此我们不得不在模型“选择”选项的方式上发挥创意。
 - en: '[PRE11]'
+  id: totrans-83
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE11]'
 - en: In the above code, we have the model pull in each possible answer and then get
     the logits from each one. Whichever answer has the highest probabilities from
     the logits, that’s the one the model "picked" and we can then evaluate its performance.
+  id: totrans-84
   prefs: []
   type: TYPE_NORMAL
+  zh: 在上述代码中，模型会拉取每个可能的答案，然后从每个答案中获取logits。哪个答案的logits概率最高，那就是模型“选择”的答案，然后我们可以评估其性能。
 - en: This code works by taking advantage of the batching nature of our model’s training
     loop. We grab from each example the tokens, a mask letting us know where new tokens
     should be generated from, and a label so we know the right answer for each example.
@@ -423,28 +606,40 @@
     for each option. Our function `get_most_likely_row` will output which row is the
     "chosen" one for the model, and we can then compare this with the label to evaluate
     if the model chose correctly.
+  id: totrans-85
   prefs: []
   type: TYPE_NORMAL
+  zh: 这段代码通过利用模型训练循环的批处理特性来工作。我们从每个示例中获取标记、一个掩码，它让我们知道应该从哪里生成新的标记，以及一个标签，这样我们就可以知道每个示例的正确答案。我们从每个选项中获取logits，然后使用这些logits为每个选项获取一个概率。我们的函数`get_most_likely_row`将输出模型“选择”的行，然后我们可以将其与标签进行比较，以评估模型是否选择了正确答案。
 - en: We only do this every 250 steps arbitrarily. Obviously evaluating at every step
     is going to be expensive and only doing it at the end won’t let you see how your
     model is progressing through the training. Thus, picking a good cadence to run
     this against is hard to do.
+  id: totrans-86
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们只是任意地每250步做一次。显然，每一步都进行评估将会非常昂贵，而只在最后进行评估则不会让你看到模型在训练过程中的进展。因此，选择一个好的节奏来运行这个操作是很困难的。
 - en: '* * *'
+  id: totrans-87
   prefs: []
   type: TYPE_NORMAL
+  zh: '* * *'
 - en: Torchrun
+  id: totrans-88
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: Torchrun
 - en: 'And that is it! We are now ready to train! To make use of our data parallelization
     work, we will make use of the `torchrun` cli tool:'
+  id: totrans-89
   prefs: []
   type: TYPE_NORMAL
+  zh: 就这样！我们现在准备好训练了！为了利用我们的数据并行化工作，我们将使用`torchrun`命令行工具：
 - en: '`torchrun --standalone --nproc_per_node=8 train_gpt2.py`'
+  id: totrans-90
   prefs: []
   type: TYPE_NORMAL
+  zh: '`torchrun --standalone --nproc_per_node=8 train_gpt2.py`'
 - en: To explain this command, `standalone` signals that we are going to run the training
     process on one node. This make sense as we are only using 1 CPU rather than a
     cluster. If this was using a cluster, we would need to provide an external process
@@ -452,98 +647,152 @@
     to run per node, corresponding with the 8 GPUs we have attached, this means our
     LOCAL_RANK will run from 0 to 7 along with our RANK running at the same range.
     If we had a cluster, then these numbers would not have the same range.
+  id: totrans-91
   prefs: []
   type: TYPE_NORMAL
+  zh: 为了解释这个命令，`standalone`表示我们将在一个节点上运行训练过程。这很合理，因为我们只使用1个CPU而不是集群。如果这是在集群上运行，我们需要提供一个外部进程来协调训练。`nproc_per_node`告诉系统每个节点上有8个进程要运行，对应于我们连接的8个GPU，这意味着我们的LOCAL_RANK将从0运行到7，同时我们的RANK也在相同的范围内运行。如果我们有一个集群，那么这些数字的范围就不会相同。
 - en: Estimation of Training Time
+  id: totrans-92
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 训练时间估计
 - en: I trained the model on 8 x A100s with 40GB of memory each. Because I had less
     memory to work with, I had to reduce my batch size from the 64 used in the video
     to the 16 that would fit on my GPUs.
+  id: totrans-93
   prefs: []
   type: TYPE_NORMAL
+  zh: 我使用每个具有 40GB 内存 的 8 个 A100s 训练了模型。由于可用的内存较少，我不得不将批大小从视频中使用的 64 减少到适合我 GPU 的
+    16。
 - en: '![Image by Author - Screen Capture of NVIDIA Memory Usage during training](../Images/cad75c00d7e4af5f9382c6158e3c587d.png)'
+  id: totrans-94
   prefs: []
   type: TYPE_IMG
+  zh: '![图片由作者提供 – NVIDIA 训练期间内存使用情况截图](../Images/cad75c00d7e4af5f9382c6158e3c587d.png)'
 - en: Image by Author – Screen Capture of NVIDIA Memory Usage during training
+  id: totrans-95
   prefs: []
   type: TYPE_NORMAL
+  zh: 图片由作者提供 – NVIDIA 训练期间内存使用情况截图
 - en: As you can see from the image above, a batch size of 16 did not fully use the
     GPU’s memory, however, 32 was just enough to get the CUDA `OutOfMemoryError` ,
     so I had no choice but to underuse my GPUs here. For future optimizations, this
     is a key area for improvement.
+  id: totrans-96
   prefs: []
   type: TYPE_NORMAL
+  zh: 如上图所示，批大小为 16 的批次并没有完全使用 GPU 的内存，然而，32 的批大小刚刚好导致 CUDA `OutOfMemoryError`，因此我别无选择，只能在这里低效使用我的
+    GPU。对于未来的优化，这是一个关键改进领域。
 - en: Going at a rate of roughly half a second per step, my model was finished training
     in about two and a half hours.
+  id: totrans-97
   prefs: []
   type: TYPE_NORMAL
+  zh: 以每步大约半秒的速度进行，我的模型大约在两个半小时后完成训练。
 - en: Results
+  id: totrans-98
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 结果
 - en: After running, we can compare the loss and HellaSwag evaluations with the 124
     million parameter OpenAI models.
+  id: totrans-99
   prefs: []
   type: TYPE_NORMAL
+  zh: 运行后，我们可以将损失和 HellaSwag 评估与 1.24 亿参数的 OpenAI 模型进行比较。
 - en: Looking at our loss, we see a nice curve showing loss gradually decrease over
     time – with our curve going below the OpenAI GPT-2 loss at around step 6500\.
     Obviously OpenAI had high quality hardware and good optimizations at the time,
     the key difference here is likely that we had better data at our hands. This is
     an excellent way to showcase how much quality data makes a difference
+  id: totrans-100
   prefs: []
   type: TYPE_NORMAL
+  zh: 观察我们的损失，我们看到一个漂亮的曲线，显示了损失随时间逐渐降低 – 我们的曲线在大约 6500 步时低于 OpenAI GPT-2 的损失。显然，OpenAI
+    在当时拥有高质量的硬件和良好的优化，这里的关键区别可能是我们手头的数据更好。这是展示高质量数据如何产生差异的绝佳方式。
 - en: '![Image by Author - Loss over Steps with our Training vs OpenAI''s](../Images/64804252ff7e60bf89548ac11ed21930.png)'
+  id: totrans-101
   prefs: []
   type: TYPE_IMG
+  zh: '![图片由作者提供 – 与 OpenAI 的训练相比，我们的训练损失](../Images/64804252ff7e60bf89548ac11ed21930.png)'
 - en: Image by Author – Loss over Steps with our Training vs OpenAI’s
+  id: totrans-102
   prefs: []
   type: TYPE_NORMAL
+  zh: 图片由作者提供 – 与 OpenAI 的训练相比，我们的训练损失
 - en: Next, for the HellaSwag eval, we see that our model did better than GPT-2, but
     not better than GPT-3\. Remember that HellaSwag is a multiple choice test, so
     the expected result is 0.25\. Our result of around 0.31 is good, but certainly
     not near the 0.95 performance we see from modern SoTA models. To improve our model’s
     performance at HellaSwag, we could start off by adding more tokens to our corpus
     – GPT-3 was trained on 300 billion tokens, or roughly 30x more data than ours!
+  id: totrans-103
   prefs: []
   type: TYPE_NORMAL
+  zh: 接下来，对于 HellaSwag 评估，我们看到我们的模型比 GPT-2 表现得好，但并不比 GPT-3 好得多。记住，HellaSwag 是一个多项选择题，预期结果是
+    0.25。我们大约 0.31 的结果是好的，但当然远不及现代 SoTA 模型所展现的 0.95 的性能。为了提高我们模型在 HellaSwag 上的性能，我们可以从向我们的语料库添加更多标记开始
+    – GPT-3 在 3000 亿个标记上进行了训练，这比我们的数据多出大约 30 倍！
 - en: '![Image by Author - HellaSwag Eval over Training Steps vs OpenAI](../Images/a52062da819dbc58434df3da16e365ed.png)'
+  id: totrans-104
   prefs: []
   type: TYPE_IMG
+  zh: '![图片由作者提供 – HellaSwag 评估与 OpenAI 训练步骤对比](../Images/a52062da819dbc58434df3da16e365ed.png)'
 - en: Image by Author – HellaSwag Eval over Training Steps vs OpenAI
+  id: totrans-105
   prefs: []
   type: TYPE_NORMAL
+  zh: 图片由作者提供 – HellaSwag 评估与 OpenAI 训练步骤对比
 - en: '* * *'
+  id: totrans-106
   prefs: []
   type: TYPE_NORMAL
+  zh: '* * *'
 - en: Closing
+  id: totrans-107
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 结束语
 - en: Thank you for making it to the end of this series with me! Obviously there is
     a tremendous amount of information here, a lot of which is likely to change as
     the field progresses and finds better ways of doing things. Nevertheless, this
     should serve as an excellent starting point for those looking to build models
     on their own and understand how this powerful technology works. If you’d like
     to see the fully completed code, see Karpathy’s [github repo here](https://github.com/karpathy/build-nanogpt/blob/master/train_gpt2.py).
+  id: totrans-108
   prefs: []
   type: TYPE_NORMAL
+  zh: 感谢您与我一起看到这个系列的结尾！显然，这里有很多信息，其中很多可能会随着该领域的发展和新方法的发现而改变。然而，这应该为那些想要自己构建模型并理解这项强大技术工作原理的人提供了一个极好的起点。如果您想查看完整的代码，请参阅
+    Karpathy 的 [github 仓库](https://github.com/karpathy/build-nanogpt/blob/master/train_gpt2.py)。
 - en: If you have any further questions or comments, please let me know!
+  id: totrans-109
   prefs: []
   type: TYPE_NORMAL
+  zh: 如果您有任何进一步的问题或评论，请告诉我！
 - en: '* * *'
+  id: totrans-110
   prefs: []
   type: TYPE_NORMAL
+  zh: '* * *'
 - en: '[1] Karpathy, A., ["Let’s reproduce GPT-2 (124M)"](https://youtu.be/l8pRSuU81PU?feature=shared)
     (2024), YouTube'
+  id: totrans-111
   prefs: []
   type: TYPE_NORMAL
+  zh: '[1] Karpathy, A., ["让我们重现 GPT-2 (124M)"](https://youtu.be/l8pRSuU81PU?feature=shared)
+    (2024), YouTube'
 - en: '[2] Graetz, F., ["Why AdamW matters"](https://towardsdatascience.com/why-adamw-matters-736223f31b5d)
     (2018), Towards Data Science'
+  id: totrans-112
   prefs: []
   type: TYPE_NORMAL
+  zh: '[2] Graetz, F., ["为什么 AdamW 很重要"](https://towardsdatascience.com/why-adamw-matters-736223f31b5d)
+    (2018), Towards Data Science'
 - en: '[3] Brown, T., et al., ["Language Models are Few-Shot Learners"](https://arxiv.org/pdf/2005.14165)
     (2020), arXiv'
+  id: totrans-113
   prefs: []
   type: TYPE_NORMAL
+  zh: '[3] 布朗，T. 等，["语言模型是少样本学习者"](https://arxiv.org/pdf/2005.14165) (2020)，arXiv'
