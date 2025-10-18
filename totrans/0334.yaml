@@ -1,344 +1,510 @@
 - en: Deploying your Llama Model via vLLM using SageMaker Endpoint
+  id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
+  zh: 通过 SageMaker 端点使用 vLLM 部署 Llama 模型
 - en: 原文：[https://towardsdatascience.com/deploying-your-llama-model-via-vllm-using-sagemaker-endpoint-f02b424da124](https://towardsdatascience.com/deploying-your-llama-model-via-vllm-using-sagemaker-endpoint-f02b424da124)
+  id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 原文：[https://towardsdatascience.com/deploying-your-llama-model-via-vllm-using-sagemaker-endpoint-f02b424da124](https://towardsdatascience.com/deploying-your-llama-model-via-vllm-using-sagemaker-endpoint-f02b424da124)
 - en: '![Instances in an MLOps workflow that require an inference endpoint (created
     by author).](../Images/67c9583872563b41813bf52341883760.png)'
+  id: totrans-2
   prefs: []
   type: TYPE_IMG
+  zh: '![MLOps 工作流程中需要推理端点的实例（由作者创建）](../Images/67c9583872563b41813bf52341883760.png)'
 - en: Instances in an MLOps workflow that require an inference endpoint (created by
     author).
+  id: totrans-3
   prefs: []
   type: TYPE_NORMAL
+  zh: MLOps 工作流程中需要推理端点的实例（由作者创建）。
 - en: In any machine learning project, the goal is to train a model that can be used
     by others to derive a good prediction. To do that, the model needs to be served
     for inference. Several parts in this workflow require this inference endpoint,
     namely, for model evaluation, before releasing it to the development, staging,
     and finally production environment for the end-users to consume.
+  id: totrans-4
   prefs: []
   type: TYPE_NORMAL
+  zh: 在任何机器学习项目中，目标是训练一个模型，其他人可以使用它来得出良好的预测。为此，模型需要用于推理。此工作流程中的几个部分需要这个推理端点，即模型评估、发布到开发、预发布，最终到生产环境供最终用户消费。
 - en: In this article, I will demonstrate how to deploy the latest LLM and serving
     technologies, namely Llama and vLLM, using AWS’s SageMaker endpoint and its DJL
     image. What are these components and how do they make up an inference endpoint?
+  id: totrans-5
   prefs: []
   type: TYPE_NORMAL
+  zh: 在这篇文章中，我将演示如何使用 AWS 的 SageMaker 端点和其 DJL 镜像部署最新的 LLM 和服务技术，即 Llama 和 vLLM。这些组件是什么，它们是如何组成推理端点的？
 - en: '![How each of these components together serves the model in AWS. SageMaker
     endpoint is the GPU instance, DJL is the template Docker image, and vLLM is the
     model server (created by author).](../Images/9e528e96c0537478988e9b9ac07ae245.png)'
+  id: totrans-6
   prefs: []
   type: TYPE_IMG
+  zh: '![这些组件如何在 AWS 中共同服务于模型。SageMaker 端点是 GPU 实例，DJL 是模板 Docker 镜像，vLLM 是模型服务器（由作者创建）](../Images/9e528e96c0537478988e9b9ac07ae245.png)'
 - en: How each of these components together serves the model in AWS. SageMaker endpoint
     is the GPU instance, DJL is the template Docker image, and vLLM is the model server
     (created by author).
+  id: totrans-7
   prefs: []
   type: TYPE_NORMAL
+  zh: 这些组件如何在 AWS 中共同服务于模型。SageMaker 端点是 GPU 实例，DJL 是模板 Docker 镜像，vLLM 是模型服务器（由作者创建）。
 - en: '**SageMaker** is an AWS service that consists of a large suite of tools and
     services to manage a machine learning lifecycle. Its inference service is known
     as SageMaker endpoint. Under the hood, it is essentially a virtual machine self-managed
     by AWS.'
+  id: totrans-8
   prefs: []
   type: TYPE_NORMAL
+  zh: '**SageMaker** 是一个 AWS 服务，它包含一套庞大的工具和服务，用于管理机器学习生命周期。其推理服务被称为 SageMaker 端点。在底层，它本质上是由
+    AWS 自行管理的虚拟机。'
 - en: '**DJL** (Deep Java Library) is an open-source library developed by AWS used
     to develop LLM inference docker images, including vLLM [2]. This image is used
     in the SageMaker endpoint.'
+  id: totrans-9
   prefs: []
   type: TYPE_NORMAL
+  zh: '**DJL** (Deep Java Library) 是 AWS 开发的一个开源库，用于开发 LLM 推理 Docker 镜像，包括 vLLM [2]。这个镜像用于
+    SageMaker 端点。'
 - en: '**vLLM,** introduced in 2023, is an open-source inference framework optimized
     for serving LLM models [1]. It uses an innovative GPU memory management which
     enables fast inference and reduces memory usage. It is prebuilt in one of the
     DJL images.'
+  id: totrans-10
   prefs: []
   type: TYPE_NORMAL
+  zh: '**vLLM**，于 2023 年推出，是一个针对 LLM 模型服务优化的开源推理框架 [1]。它使用创新的 GPU 内存管理，实现了快速推理并减少了内存使用。它预建在
+    DJL 的某个镜像中。'
 - en: Contents
+  id: totrans-11
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 内容
 - en: '[Installation](#dd7e) [Endpoint Creation](#3753) [Prediction](#714f) [Endpoint
     Update & Deletion](#2cb1) [Summary](#c78b)'
+  id: totrans-12
   prefs: []
   type: TYPE_NORMAL
+  zh: '[安装](#dd7e) [端点创建](#3753) [预测](#714f) [端点更新与删除](#2cb1) [总结](#c78b)'
 - en: Installation
+  id: totrans-13
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 安装
 - en: Only two Python libraries are required. `boto3` is AWS’s low-level API used
     to manage all types of AWS resources. `sagemaker` is their high-level API developed
     to manage only AWS’s SageMaker resources. They are updated frequently, hence future
     versions may have backward compatibility issues.
+  id: totrans-14
   prefs: []
   type: TYPE_NORMAL
+  zh: 只需要两个 Python 库。`boto3` 是 AWS 的低级 API，用于管理所有类型的 AWS 资源。`sagemaker` 是他们开发的高级 API，用于管理
+    AWS 的 SageMaker 资源。它们经常更新，因此未来版本可能存在向后兼容性问题。
 - en: '[PRE0]'
+  id: totrans-15
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE0]'
 - en: Creating an Endpoint
+  id: totrans-16
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 创建端点
 - en: The basics
+  id: totrans-17
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 基础知识
 - en: '[PRE1]'
+  id: totrans-18
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE1]'
 - en: 'You just need the above code to deploy an LLM model. Breaking down each part:'
+  id: totrans-19
   prefs: []
   type: TYPE_NORMAL
+  zh: 您只需要上述代码来部署 LLM 模型。分解每个部分：
 - en: '**Variables** are defined, including the AWS region name, instance type, and
     S3 dir path to the LLM model. An instance role also needs to be created, minimally
     allowing access to the S3 path, ECR image, and pushing to the Cloudwatch Logs.
     Note that the model needs to be in HuggingFace’s format to be served using vLLM
     [3].'
+  id: totrans-20
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '**变量**被定义，包括 AWS 区域名称、实例类型以及 LLM 模型的 S3 目录路径。还需要创建一个实例角色，至少允许访问 S3 路径、ECR 镜像和推送至
+    Cloudwatch 日志。请注意，模型需要以 HuggingFace 的格式存在，才能使用 vLLM [3] 进行服务。'
 - en: The **DJL prebuilt inference image** in ECR’s URI is then retrieved, using the
     framework `djl-lmi` (large model inference). You may find the latest and full
     list of images at [4].
+  id: totrans-21
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 然后从 ECR 的 URI 中检索**DJL 预构建推理镜像**，使用框架 `djl-lmi`（大型模型推理）。您可以在 [4] 中找到最新和完整的镜像列表。
 - en: A **model object** is then specified to specify the instance role and image
     URI. Of particular importance is to set the environment variables using the `OPTION_ROLLING_BATCH`
     with the value of `vllm` and the `HF_MODEL_ID` with the S3 bucket.
+  id: totrans-22
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 然后指定一个**模型对象**来指定实例角色和镜像 URI。特别重要的是使用 `OPTION_ROLLING_BATCH` 设置环境变量，其值为 `vllm`，以及使用
+    S3 存储桶设置 `HF_MODEL_ID`。
 - en: Last, `model.deploy()` will create the model object, an endpoint configuration,
     and deploy a live endpoint. `wait=False` will stop the script after it completes,
     otherwise, it will continuously poll SageMaker till it obtains a success or failure
     status of the endpoint creation.
+  id: totrans-23
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 最后，`model.deploy()` 将创建模型对象、端点配置并部署实时端点。`wait=False` 将在脚本完成后停止，否则它将不断轮询 SageMaker，直到获得端点创建的成功或失败状态。
 - en: Model object, endpoint configuration, endpoint
+  id: totrans-24
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 模型对象、端点配置、端点
 - en: The three earlier stated components are viewable on SageMaker’s page and they
     each serve a different purpose as defined below. In particular, you may treat
     the model object and endpoint configuration to be constructs of the live endpoint.
+  id: totrans-25
   prefs: []
   type: TYPE_NORMAL
+  zh: 如下定义，前面提到的三个组件在 SageMaker 页面上可见，它们各自有不同的用途。特别是，你可以将模型对象和端点配置视为实时端点的构造。
 - en: '![Three components to specify when creating a SageMaker endpoint (created by
     author).](../Images/d43ad9288287a1c4ceb38aada7c9c9d8.png)'
+  id: totrans-26
   prefs: []
   type: TYPE_IMG
+  zh: '![创建 SageMaker 端点时需要指定的三个组件（作者创建）](../Images/d43ad9288287a1c4ceb38aada7c9c9d8.png)'
 - en: Three components to specify when creating a SageMaker endpoint (created by author).
+  id: totrans-27
   prefs: []
   type: TYPE_NORMAL
+  zh: 创建 SageMaker 端点时需要指定的三个组件（作者创建）。
 - en: '![Details of the model object, endpoint configuration, and endpoints can be
     seen on the SageMaker page in the AWS management console (screenshot by author).](../Images/424da8293731b17db0e9bbbec35615c0.png)'
+  id: totrans-28
   prefs: []
   type: TYPE_IMG
+  zh: '![模型对象、端点配置和端点的详细信息可以在 AWS 管理控制台中的 SageMaker 页面上查看（作者截图）](../Images/424da8293731b17db0e9bbbec35615c0.png)'
 - en: Details of the model object, endpoint configuration, and endpoints can be seen
     on the SageMaker page in the AWS management console (screenshot by author).
+  id: totrans-29
   prefs: []
   type: TYPE_NORMAL
+  zh: 模型对象、端点配置和端点的详细信息可以在 AWS 管理控制台中的 SageMaker 页面上查看（作者截图）。
 - en: Alternative model download path
+  id: totrans-30
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 交替模型下载路径
 - en: There is one important part regarding how to retrieve the LLM model from your
     S3 bucket not covered in AWS’s existing documentation. The previous example assumes
     the model or models are stored within a directory in a bucket. All contents within
     that directory will be downloaded to the endpoint server. However, if you have
     compressed the files in a `.tar.gz` format, you may call the file directly and
     then include the path in the `model_data` argument in the `Model()` object instead.
+  id: totrans-31
   prefs: []
   type: TYPE_NORMAL
+  zh: 关于如何从您的 S3 存储桶检索 LLM 模型的内容，AWS 现有的文档没有涵盖的一个重要部分。前面的示例假设模型或模型存储在存储桶中的一个目录中。该目录中的所有内容都将下载到端点服务器。然而，如果您已将文件压缩为
+    `.tar.gz` 格式，可以直接调用该文件，然后将其路径包含在 `Model()` 对象的 `model_data` 参数中。
 - en: '[PRE2]'
+  id: totrans-32
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE2]'
 - en: Endpoint Architecture
+  id: totrans-33
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 端点架构
 - en: '![Sagemaker endpoint architecture (created by author).](../Images/340fadae9d9293bcceaaef853706b7bd.png)'
+  id: totrans-34
   prefs: []
   type: TYPE_IMG
+  zh: '![SageMaker 端点架构（作者创建）](../Images/340fadae9d9293bcceaaef853706b7bd.png)'
 - en: Sagemaker endpoint architecture (created by author).
+  id: totrans-35
   prefs: []
   type: TYPE_NORMAL
+  zh: SageMaker 端点架构（作者创建）。
 - en: This is how a SageMaker endpoint is related to its associated resources. At
     the initial launch, the prebuilt inference image is pulled into a managed instance,
     and the model is also downloaded from the S3 bucket. All logs will be pushed to
     an automatically created Cloudwatch log group.
+  id: totrans-36
   prefs: []
   type: TYPE_NORMAL
+  zh: 这就是 SageMaker 端点与其相关资源之间的关系。在初始启动时，预构建的推理镜像被拉入一个托管实例，模型也从 S3 存储桶下载。所有日志都将推送到自动创建的
+    Cloudwatch 日志组。
 - en: Optionally, you can also define the subnets, and security group of the managed
     instance to enhance its security by defining them in the model object.
+  id: totrans-37
   prefs: []
   type: TYPE_NORMAL
+  zh: 可选地，您还可以在模型对象中定义子网和安全组，以通过定义它们来增强托管实例的安全性。
 - en: '[PRE3]'
+  id: totrans-38
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE3]'
 - en: Additionally, an auto-scaling group can also be attached to a deployed endpoint
     to dynamically adjust its availability based on schedules or traffic conditions.
     Creation of such resources like this, S3, ECR, etc., are better managed through
     infrastructure-as-code like Terraform, which is a separate topic on its own, and
     hence will not be covered here.
+  id: totrans-39
   prefs: []
   type: TYPE_NORMAL
+  zh: 此外，还可以将自动扩展组附加到已部署的端点，根据计划或流量条件动态调整其可用性。像S3、ECR这样的资源创建，最好通过基础设施即代码（如Terraform）来管理，这是一个单独的主题，因此在此不进行讨论。
 - en: Prediction
+  id: totrans-40
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 预测
 - en: SageMaker SDK
+  id: totrans-41
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: SageMaker SDK
 - en: '[PRE4]'
+  id: totrans-42
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE4]'
 - en: Sending a request to the created endpoint is simple as shown above using the
     `Predictor` class from SageMaker’s SDK [5].
+  id: totrans-43
   prefs: []
   type: TYPE_NORMAL
+  zh: 使用SageMaker SDK的`Predictor`类，如上所示发送请求到创建的端点是简单的。
 - en: '![Response from the endpoint (screenshot by author).](../Images/81f6e9b1c5339d039d2a00ed3dd19d20.png)'
+  id: totrans-44
   prefs: []
   type: TYPE_IMG
+  zh: '![端点响应截图（作者截图）](../Images/81f6e9b1c5339d039d2a00ed3dd19d20.png)'
 - en: Response from the endpoint (screenshot by author).
+  id: totrans-45
   prefs: []
   type: TYPE_NORMAL
+  zh: 端点响应（作者截图）。
 - en: HTTPS Request
+  id: totrans-46
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: HTTPS请求
 - en: There will be cases whereby using a high-level SDK to send a send request like
     the above is not possible as services calling it require more traditional methods
     through a POST request via an HTTPS URL.
+  id: totrans-47
   prefs: []
   type: TYPE_NORMAL
+  zh: 在某些情况下，使用高级SDK发送上述请求是不可能的，因为调用它的服务需要通过HTTPS URL的POST请求使用更传统的方法。
 - en: '![Location of the endpoint URL in AWS Management Console (screenshot by author).](../Images/e9c9b07e538f21f0785c8b106c16ba4a.png)'
+  id: totrans-48
   prefs: []
   type: TYPE_IMG
+  zh: '![端点URL在AWS管理控制台中的位置（作者截图）](../Images/e9c9b07e538f21f0785c8b106c16ba4a.png)'
 - en: Location of the endpoint URL in AWS Management Console (screenshot by author).
+  id: totrans-49
   prefs: []
   type: TYPE_NORMAL
+  zh: 端点URL在AWS管理控制台中的位置（作者截图）。
 - en: You may locate the URL in the AWS Management Console > SageMaker > Endpoints
     > [endpoint-name].
+  id: totrans-50
   prefs: []
   type: TYPE_NORMAL
+  zh: 您可以在AWS管理控制台 > SageMaker > 端点 > [端点名称]中找到URL。
 - en: '[PRE5]'
+  id: totrans-51
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE5]'
 - en: With that, you then need to create an AWS-signed header using `boto3` and send
     it together with the payload using third-party libraries like in this case, the
     popular `requests` library.
+  id: totrans-52
   prefs: []
   type: TYPE_NORMAL
+  zh: 因此，您需要使用`boto3`创建一个AWS签名头，并使用第三方库（如本例中的流行库`requests`）将签名头与有效负载一起发送。
 - en: Chat Completion
+  id: totrans-53
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 聊天完成
 - en: The latest `djl-lmi` image of version `0.29.0` supports chat completion and
     the schema is compatible with OpenAI’s format [6]. This allows us to instruct
     the model to assume different roles so that the response can be tuned specifically.
+  id: totrans-54
   prefs: []
   type: TYPE_NORMAL
+  zh: 最新版本的`djl-lmi`图像为`0.29.0`，支持聊天完成，其模式与OpenAI的格式[6]兼容。这允许我们指示模型扮演不同的角色，以便可以对响应进行特定调整。
 - en: '[PRE6]'
+  id: totrans-55
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE6]'
 - en: In the above example using SageMaker SDK, a system prompt is instructing the
     model to assume as an intelligent investor, and then a user prompt on how to make
     a million dollars is sent to it. (*Note that this is just for demonstration purposes
     and does not constitute finance advice.*)
+  id: totrans-56
   prefs: []
   type: TYPE_NORMAL
+  zh: 在上述使用SageMaker SDK的示例中，一个系统提示指示模型扮演智能投资者的角色，然后向它发送有关如何赚一百万的用户提示。（*请注意，这只是为了演示目的，并不构成财务建议。*）
 - en: Note that to use chat completion, the request payload must be within the `messages`
     instead of the previously stated `input` key in the SageMaker standard schema.
     The parameters are also not encapsulated within the `parameters` key.
+  id: totrans-57
   prefs: []
   type: TYPE_NORMAL
+  zh: 注意，要使用聊天完成，请求有效负载必须在`messages`键中，而不是之前提到的SageMaker标准模式中的`input`键。参数也不在`parameters`键中封装。
 - en: '![How to make a million dollars, according to generative AI''s response assuming
     as an intelligent investor (screenshot by author).](../Images/736c34c6366324de9362b1958403d9b7.png)'
+  id: totrans-58
   prefs: []
   type: TYPE_IMG
+  zh: '![根据生成式AI作为智能投资者的回答如何赚一百万（作者截图）](../Images/736c34c6366324de9362b1958403d9b7.png)'
 - en: How to make a million dollars, according to generative AI’s response assuming
     as an intelligent investor (screenshot by author).
+  id: totrans-59
   prefs: []
   type: TYPE_NORMAL
+  zh: 根据生成式AI作为智能投资者的回答如何赚一百万（作者截图）。
 - en: Endpoint Update & Deletion
+  id: totrans-60
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 端点更新与删除
 - en: '![SageMaker endpoints that need to be updated or destroyed (created by author).](../Images/fba9707e42cc80378b55ae3662dbdbe2.png)'
+  id: totrans-61
   prefs: []
   type: TYPE_IMG
+  zh: '![需要更新或销毁的SageMaker端点（作者创建）](../Images/fba9707e42cc80378b55ae3662dbdbe2.png)'
 - en: SageMaker endpoints that need to be updated or destroyed (created by author).
+  id: totrans-62
   prefs: []
   type: TYPE_NORMAL
+  zh: 需要更新或销毁的SageMaker端点（作者创建）。
 - en: '[PRE7]'
+  id: totrans-63
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE7]'
 - en: For each SageMaker endpoint that you launch, you will need to eventually destroy
     it, like those used for temporary model evaluation. To tear down your endpoint
     and endpoint configuration, you can use `predictor.delete_endpoint()`.
+  id: totrans-64
   prefs: []
   type: TYPE_NORMAL
+  zh: 对于您启动的每个 SageMaker 端点，您最终都需要销毁它，就像那些用于临时模型评估的端点一样。要拆除您的端点和端点配置，您可以使用 `predictor.delete_endpoint()`。
 - en: '[PRE8]'
+  id: totrans-65
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE8]'
 - en: The first model you fine-tuned will rarely be the final version, and it is often
     necessary to update an existing endpoint; whether to update to a better model
     or change the configurations used in the development, staging, or production environments.
     This can be done with the `predictor.update_endpoint()`. Note that any updates
     of endpoint configurations specifically from here will result in a new one being
     created.
+  id: totrans-66
   prefs: []
   type: TYPE_NORMAL
+  zh: 你微调的第一个模型很少会是最终版本，通常需要更新现有的端点；无论是更新到更好的模型还是更改开发、预发布或生产环境中使用的配置。这可以通过 `predictor.update_endpoint()`
+    来完成。请注意，从这里开始对端点配置的任何更新都将导致创建一个新的端点。
 - en: Summary
+  id: totrans-67
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 摘要
 - en: This article shows how one can deploy their Llama model using vLLM via AWS’s
     SageMaker endpoint. While it specifically targets the said LLM deployment, the
     code and workflow shown are generally applicable to all forms of model deployments
     in the SageMaker platform.
+  id: totrans-68
   prefs: []
   type: TYPE_NORMAL
+  zh: 本文展示了如何通过 AWS 的 SageMaker 端点使用 vLLM 来部署他们的 Llama 模型。虽然它专门针对所提到的 LLM 部署，但展示的代码和工作流程通常适用于
+    SageMaker 平台上所有形式的模型部署。
 - en: Nonetheless, I have only covered a small aspect of an MLOps engineer’s scope
     of work, and SageMaker itself is a complex platform to master. In future articles,
     I will share more on how the entire machine-learning lifecycle can be automated
     on this platform. Meanwhile, you can check out a previous article I wrote in this
     domain.
+  id: totrans-69
   prefs: []
   type: TYPE_NORMAL
+  zh: 尽管如此，我仅覆盖了 MLOps 工程师工作范围的一个小方面，SageMaker 本身是一个复杂的平台，需要掌握。在未来文章中，我将分享更多关于如何在平台上自动化整个机器学习生命周期的内容。同时，您可以查看我在这领域写的另一篇文章。
 - en: '[Data Pipelines with SageMaker Pipelines](https://pub.towardsai.net/build-and-run-data-pipelines-with-sagemaker-pipelines-364072e174a0)'
+  id: totrans-70
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '[使用 SageMaker Pipelines 构建和运行数据管道](https://pub.towardsai.net/build-and-run-data-pipelines-with-sagemaker-pipelines-364072e174a0)'
 - en: References
+  id: totrans-71
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 参考文献
 - en: '[1] Efficient Memory Management for Large Language Model Serving with PagedAttention
     (2023) [[link](https://arxiv.org/pdf/2309.06180)]'
+  id: totrans-72
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '[1] 使用分页注意力（PagedAttention）进行大型语言模型服务的有效内存管理（2023）[[链接](https://arxiv.org/pdf/2309.06180)]'
 - en: '[2] AWS Deep Java Library: vLLM guide [[link](https://docs.djl.ai/master/docs/serving/serving/docs/lmi/user_guides/vllm_user_guide.html)]'
+  id: totrans-73
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '[2] AWS Deep Java Library：vLLM 指南 [[链接](https://docs.djl.ai/master/docs/serving/serving/docs/lmi/user_guides/vllm_user_guide.html)]'
 - en: '[3] AWS Deep Java Library: HuggingFace transformers format [[link](https://docs.djl.ai/master/docs/serving/serving/docs/lmi/deployment_guide/model-artifacts.html#huggingface-transformers-pretrained-format)]'
+  id: totrans-74
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '[3] AWS Deep Java Library：HuggingFace transformers 格式 [[链接](https://docs.djl.ai/master/docs/serving/serving/docs/lmi/deployment_guide/model-artifacts.html#huggingface-transformers-pretrained-format)]'
 - en: '[4] GitHub: AWS’s large model inference images list [[link](https://github.com/aws/deep-learning-containers/blob/master/available_images.md#large-model-inference-containers)]'
+  id: totrans-75
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '[4] GitHub：AWS 的大型模型推理镜像列表 [[链接](https://github.com/aws/deep-learning-containers/blob/master/available_images.md#large-model-inference-containers)]'
 - en: '[5] SageMaker Python SDK: Predictor class [[link](https://sagemaker.readthedocs.io/en/stable/api/inference/predictors.html)]'
+  id: totrans-76
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '[5] SageMaker Python SDK：Predictor 类 [[链接](https://sagemaker.readthedocs.io/en/stable/api/inference/predictors.html)]'
 - en: '[6] AWS Deep Java Library: Chat completion support [[link](https://docs.djl.ai/master/docs/serving/serving/docs/lmi/user_guides/chat_input_output_schema.html)]'
+  id: totrans-77
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '[6] AWS Deep Java Library：聊天完成支持 [[链接](https://docs.djl.ai/master/docs/serving/serving/docs/lmi/user_guides/chat_input_output_schema.html)]'
