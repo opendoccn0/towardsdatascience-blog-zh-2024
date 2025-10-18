@@ -1,543 +1,797 @@
 - en: Optimizing Small Language Models on a Free T4 GPU
+  id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
+  zh: 在免费的T4 GPU上优化小型语言模型
 - en: 原文：[https://towardsdatascience.com/optimizing-small-language-models-on-a-free-t4-gpu-008c37700d57](https://towardsdatascience.com/optimizing-small-language-models-on-a-free-t4-gpu-008c37700d57)
+  id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 原文：[https://towardsdatascience.com/optimizing-small-language-models-on-a-free-t4-gpu-008c37700d57](https://towardsdatascience.com/optimizing-small-language-models-on-a-free-t4-gpu-008c37700d57)
 - en: '![Photo by Donald Wu on Unsplash](../Images/89c20ff6b5fa89c36d5f78bb9d4cea28.png)'
+  id: totrans-2
   prefs: []
   type: TYPE_IMG
+  zh: '![由 Donald Wu 在 Unsplash 上拍摄的照片](../Images/89c20ff6b5fa89c36d5f78bb9d4cea28.png)'
 - en: Photo by [Donald Wu](https://unsplash.com/@donaldwuid?utm_source=medium&utm_medium=referral)
     on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
+  id: totrans-3
   prefs: []
   type: TYPE_NORMAL
+  zh: 由 [Donald Wu](https://unsplash.com/@donaldwuid?utm_source=medium&utm_medium=referral)
+    在 [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral) 拍摄的照片
 - en: '"Small" Language Models (LLMs) are rapidly becoming a game-changer in the field
     of artificial intelligence.'
+  id: totrans-4
   prefs: []
   type: TYPE_NORMAL
+  zh: “小型”语言模型（LLM）正在迅速成为人工智能领域的颠覆者。
 - en: Unlike the traditional LLMs which require significant computational resources,
     these models are much smaller and more efficient. While their performance would
     be that of the larger ones, they can easily operate on standard devices such as
     laptops, and even go to the edge. This also means that they can be easily customized
     and integrated for use on your data set.
+  id: totrans-5
   prefs: []
   type: TYPE_NORMAL
+  zh: 与需要大量计算资源的传统LLM不同，这些模型要小得多，效率更高。虽然它们的性能与大型模型相当，但它们可以轻松地在标准设备上运行，甚至可以扩展到边缘。这也意味着它们可以很容易地定制和集成，以便在您的数据集上使用。
 - en: In this article, I will first explain the basics and inner workings of the model
     fine-tuning and alignment processes. Then, I’ll guide you through the process
     of preference fine-tuning Phi 2, a small LLM with 2 billion parameters, using
     a novel approach called Direct Preference Optimization (DPO).
+  id: totrans-6
   prefs: []
   type: TYPE_NORMAL
+  zh: 在这篇文章中，我将首先解释模型微调和对齐过程的基础和内部机制。然后，我将指导您通过使用一种称为直接偏好优化（DPO）的新方法来微调Phi 2，这是一个拥有20亿参数的小型LLM。
 - en: Thanks to the small size of the model and optimization techniques such as quantization
     and QLoRA, we’ll be able to perform this process through Google Colab using the
     free T4 GPU! This requires some adaptation of the settings and hyperparameters
     used by Hugging Face to train its Zephyr 7B model.
+  id: totrans-7
   prefs: []
   type: TYPE_NORMAL
+  zh: 多亏了模型的小尺寸和量化以及QLoRA等优化技术，我们能够通过Google Colab使用免费的T4 GPU来完成这个过程！这需要调整Hugging Face用于训练其Zephyr
+    7B模型所使用的设置和超参数。
 - en: 'Table of Contents:'
+  id: totrans-8
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 目录：
 - en: '**Why We Need Fine-Tuning and the Mechanics of Direct Preference Optimization
     (DPO)**1.1\. Why We Need Fine-Tuning a LLM 1.2\. What is DPO and DPO vs. RLHF
     1.3\. Why Use DPO? 1.2\. How to Implement DPO?'
+  id: totrans-9
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '**为什么我们需要微调以及直接偏好优化（DPO）的机制**1.1\. 为什么我们需要微调LLM 1.2\. 什么是DPO以及DPO与RLHF的比较 1.3\.
+    为什么使用DPO？ 1.2\. 如何实现DPO？'
 - en: '**An Overview of Key Components in the DPO Process** 2.1\. Hugging Face Transformers
     Reinforcement Learning (TRL) Library 2.2\. Preparing the Dataset 2.3\. The Microsoft’s
     Phi2 Model'
+  id: totrans-10
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '**DPO过程中的关键组件概述** 2.1\. Hugging Face Transformers 强化学习（TRL）库 2.2\. 准备数据集 2.3\.
+    微软的Phi2模型'
 - en: '**Step-by-Step Guide to Fine-Tuning Phi2 on T4 GPU**'
+  id: totrans-11
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '**T4 GPU上微调Phi2的逐步指南**'
 - en: '**Closing thoughts**'
+  id: totrans-12
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '**结束语**'
 - en: '* * *'
+  id: totrans-13
   prefs: []
   type: TYPE_NORMAL
+  zh: '* * *'
 - en: Why We Need Fine-Tuning and the Mechanics of Direct Preference Optimization
+  id: totrans-14
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 为什么我们需要微调和直接偏好优化的机制
 - en: Why We Need Fine-Tuning a LLM?
+  id: totrans-15
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 为什么我们需要微调LLM？
 - en: 'Although highly capable, Large Language Models (LLMs)have their limits, especially
     in handling the latest or specific domain knowledge captured in company’s repositories.
     To tackle this, we have two options:'
+  id: totrans-16
   prefs: []
   type: TYPE_NORMAL
+  zh: 尽管功能强大，大型语言模型（LLM）有其局限性，尤其是在处理公司存储库中捕获的最新或特定领域知识方面。为了解决这个问题，我们有两种选择：
 - en: '**Finetuning**, which involves further training the model on specific domains'
+  id: totrans-17
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '**微调**，这涉及到在特定领域进一步训练模型'
 - en: '**[Retrieval Augmented Generation (RAG)](https://medium.com/p/4384a8076960)**.
     RAG integrates external database data into LLM prompts, enabling more grounded
     and current responses.'
+  id: totrans-18
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: '**[检索增强生成（RAG）](https://medium.com/p/4384a8076960)**. RAG将外部数据库数据集成到LLM提示中，使响应更加接地和及时。'
 - en: Fine-tuning is more complex and resource-intensive than RAG, but it offers several
     benefits such as enhanced data privacy, better task completion and accuracy, as
     well as greater control and transparency.
+  id: totrans-19
   prefs: []
   type: TYPE_NORMAL
+  zh: 微调比RAG更复杂且资源密集，但它提供了几个好处，如增强数据隐私、更好的任务完成度和准确性，以及更大的控制和透明度。
 - en: 'The typical fine-tuning process involves three key steps:'
+  id: totrans-20
   prefs: []
   type: TYPE_NORMAL
+  zh: 典型的微调过程包括三个关键步骤：
 - en: '**Instruction Dataset Preparation**: Prepare an instruction dataset tailored
     to your specific use cases.'
+  id: totrans-21
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '**指令数据集准备**：准备一个针对您特定用例的指令数据集。'
 - en: '**[Supervised Fine-Tuning (SFT)](https://medium.com/gitconnected/unleash-mistral-7b-power-how-to-efficiently-fine-tune-a-llm-on-your-own-data-4e4386a6bbdc)**:
     This step teaches language models to follow instructions by adjusting the weights
     of a pre-trained model using a smaller set of labeled data.'
+  id: totrans-22
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '**[监督微调 (SFT)](https://medium.com/gitconnected/unleash-mistral-7b-power-how-to-efficiently-fine-tune-a-llm-on-your-own-data-4e4386a6bbdc)**：这一步骤通过调整预训练模型的权重（使用较小的一组标记数据）来教会语言模型遵循指令。'
 - en: '**Alignment**: This step aligns the model with human preferences. Significant
     gains in helpfulness and safety can be had by augmenting SFT with human (or AI)
     preferences.'
+  id: totrans-23
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '**[对齐**]：这一步骤使模型与人类偏好保持一致。通过增强 SFT（结构化微调）与人类（或 AI）偏好，可以获得在有用性和安全性方面的显著提升。'
 - en: Selecting the model’s desired responses and behavior from its very wide knowledge
     and abilities is crucial to building AI systems that are safe, performant and
     controllable.
+  id: totrans-24
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 从模型非常广泛的知识和能力中选择模型期望的响应和行为对于构建安全、性能良好且可控的 AI 系统至关重要。
 - en: '![A high-level overview of building Advanced LLM. Graph by author.](../Images/79429775c103aa5cd79f25b86a71664b.png)'
+  id: totrans-25
   prefs: []
   type: TYPE_IMG
+  zh: '![构建高级 LLM 的高级概述。图由作者绘制。](../Images/79429775c103aa5cd79f25b86a71664b.png)'
 - en: A high-level overview of building Advanced LLM. Graph by author.
+  id: totrans-26
   prefs: []
   type: TYPE_NORMAL
+  zh: 构建高级 LLM 的高级概述。图由作者绘制。
 - en: What is DPO and DPO vs. RLHF
+  id: totrans-27
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 什么是 DPO 以及 DPO 与 RLHF 的比较
 - en: Traditional methods for fine-tuning unsupervised LMs, like RLHF (Reinforcement
     Learning from Human Feedback), are complex and involve traning multiple Language
     Models.
+  id: totrans-28
   prefs: []
   type: TYPE_NORMAL
+  zh: 传统的微调无监督 LMs 方法，如 RLHF（基于人类反馈的强化学习），复杂且涉及训练多个语言模型。
 - en: '[Direct Preference Optimization (DPO)](https://arxiv.org/abs/2305.18290) is
     a simpler alignment approach that shares the same goals as the common RHLF methods
     for the training of a Language Model. It trains directly the Language Model to
     align human preferences with respect to the defined reward function.'
+  id: totrans-29
   prefs: []
   type: TYPE_NORMAL
+  zh: '[直接偏好优化 (DPO)](https://arxiv.org/abs/2305.18290) 是一种更简单的对齐方法，与常见的 RHLF 方法训练语言模型的目标相同。它直接训练语言模型，以根据定义的奖励函数对齐人类偏好。'
 - en: '**DPO Compared to RLHF**'
+  id: totrans-30
   prefs: []
   type: TYPE_NORMAL
+  zh: '**DPO 与 RLHF 对比**'
 - en: 'RLHF typically follows these steps:'
+  id: totrans-31
   prefs: []
   type: TYPE_NORMAL
+  zh: RLHF 通常遵循以下步骤：
 - en: 'Manually annotating preferred choices: use people (in some cases another LLM)
     to review two answers provided for the same question and select the one that aligns
     more with their interest. They typically opt for the answer that is more helpful
     and less toxic.'
+  id: totrans-32
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 手动标注偏好选择：使用人员（在某些情况下是另一个 LLM）审查针对同一问题提供的两个答案，并选择与其兴趣更一致的答案。他们通常选择更有帮助且毒性更低的答案。
 - en: 'Training a Reward Model: use this preference dataset to train a reward model.
     This model assigns higher rewards to responses that are particularly favored by
     people.'
+  id: totrans-33
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 训练奖励模型：使用此偏好数据集来训练奖励模型。该模型将更高的奖励分配给人们特别偏好的响应。
 - en: 'Reinforcement Learning: improve the LLM through reinforcement learning in order
     to generate answers that receive the highest scores from people.'
+  id: totrans-34
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 强化学习：通过强化学习改进 LLM，以生成人们评分最高的答案。
 - en: This process, while effective, is complex and demands substantial resources.
+  id: totrans-35
   prefs: []
   type: TYPE_NORMAL
+  zh: 虽然这个过程有效，但复杂且需要大量资源。
 - en: On the contrary, DPO offers a more streamlined method. It involves training
     the LLM directly based on specified preferences and eliminates the need for a
     separate reward model. This direct approach simplifies the fine-tuning process
     and can be equally effective in certain scenarios.
+  id: totrans-36
   prefs: []
   type: TYPE_NORMAL
+  zh: 相反，DPO 提供了一种更简化的方法。它涉及根据指定的偏好直接训练 LLM，消除了需要单独奖励模型的需求。这种直接方法简化了微调过程，并在某些场景中可以同样有效。
 - en: '![](../Images/0de561f5ebf5bf530af2d53ca29c98c1.png)'
+  id: totrans-37
   prefs: []
   type: TYPE_IMG
+  zh: '![](../Images/0de561f5ebf5bf530af2d53ca29c98c1.png)'
 - en: Why Use DPO?
+  id: totrans-38
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 为什么使用 DPO？
 - en: '**Simplification and Stability**: DPO offers a stable and performant method
     for aligning LMs with human preferences. It is simpler, more efficient and computationally
     lightweight than traditional RLHF methods.'
+  id: totrans-39
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '**[简化与稳定性**]：DPO 为将 LMs 与人类偏好对齐提供了一种稳定且性能良好的方法。它比传统的 RLHF 方法更简单、更高效，计算上更轻量。'
 - en: '**Direct Training from Preferences**: Unlike RLHF, DPO directly trains the
     LLM to satisfy human preferences using a simple cross-entropy loss, streamlining
     the preference learning process.'
+  id: totrans-40
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '**直接从偏好中训练**：与 RLHF 不同，DPO 直接通过简单的交叉熵损失训练 LLM 满足人类偏好，简化了偏好学习过程。'
 - en: '**Comparative Performance**: DPO performs similarly or better than existing
     RLHF algorithms, including PPO-based methods, especially in controlling sentiment
     of generations and improving response quality in certain tasks.'
+  id: totrans-41
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '**比较性能**：DPO的性能与现有的RLHF算法相似或更好，包括基于PPO的方法，特别是在控制生成文本的情感和改善某些任务中的响应质量方面。'
 - en: How to Implement DPO ?
+  id: totrans-42
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 如何实现DPO？
 - en: 'We can take inspiration from Hugging Face’s training process for their Zephyr
     7B Beta from Mistral 7B to implement the DPO algorithme. It is a three-step process:'
+  id: totrans-43
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们可以从Hugging Face的Zephyr 7B Beta从Mistral 7B的训练过程中获得灵感，以实现DPO算法。这是一个三步过程：
 - en: Supervised fine-tuning (SFT) on instruction datasets generated by other larger
     models
+  id: totrans-44
   prefs:
   - PREF_BQ
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 在其他大型模型生成的指令数据集上进行监督微调（SFT）
 - en: 'Annotating data with preference labels: Scoring/ranking LLMs’ outputs using
     a state-of-the-art LLM'
+  id: totrans-45
   prefs:
   - PREF_BQ
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 使用偏好标签标注数据：使用最先进的LLM对LLMs的输出进行评分/排名
 - en: Training DPO with the model obtained in Step 1 on the data obtained in Step
     2
+  id: totrans-46
   prefs:
   - PREF_BQ
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 在第二步中获得的数据上使用第一步获得的模型进行DPO训练
 - en: ''
+  id: totrans-47
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: '[Fine-tune Llama 2 with DPO](https://huggingface.co/blog/dpo-trl) by Kashif
     Rasul, Younes Belkada, and Leandro von Werra.'
+  id: totrans-48
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: '[使用DPO微调Llama 2](https://huggingface.co/blog/dpo-trl) by Kashif Rasul, Younes
+    Belkada, and Leandro von Werra.'
 - en: '* * *'
+  id: totrans-49
   prefs: []
   type: TYPE_NORMAL
+  zh: '* * *'
 - en: An Overview of Key Components in the DPO Process
+  id: totrans-50
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: DPO过程中的关键组件概述
 - en: Hugging Face TRL Library
+  id: totrans-51
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: Hugging Face TRL库
 - en: The Hugging Face Transformer Reinforcement Learning (TRL) library is a full
     stack library, providing a set of tools to train transformer language models with
     Reinforcement Learning, from the Supervised Fine-tuning step (SFT), Reward Modeling
     step (RM) to the Proximal Policy Optimization (PPO) step.
+  id: totrans-52
   prefs: []
   type: TYPE_NORMAL
+  zh: Hugging Face Transformer Reinforcement Learning (TRL)库是一个全栈库，提供了一套工具，用于使用强化学习训练transformer语言模型，从监督微调步骤（SFT）、奖励建模步骤（RM）到近端策略优化（PPO）步骤。
 - en: TRL supports the DPO Trainer for training language models from preference data.
+  id: totrans-53
   prefs: []
   type: TYPE_NORMAL
+  zh: TRL支持DPO训练器，用于从偏好数据训练语言模型。
 - en: '![](../Images/8bb6f5c67fa14f4c29388aafaea1f775.png)'
+  id: totrans-54
   prefs: []
   type: TYPE_IMG
+  zh: '![](../Images/8bb6f5c67fa14f4c29388aafaea1f775.png)'
 - en: Preparing the Dataset
+  id: totrans-55
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 准备数据集
 - en: The DPO trainer expects a very specific format for the preference dataset.
+  id: totrans-56
   prefs: []
   type: TYPE_NORMAL
+  zh: DPO训练器期望偏好数据集具有非常特定的格式。
 - en: 'It should contain 3 entries:'
+  id: totrans-57
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 它应包含3个条目：
 - en: ''
+  id: totrans-58
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: '`prompt` this consists of the context prompt which is given to a model at inference
     time for text generation'
+  id: totrans-59
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: '`prompt` 这包括在推理时给模型用于文本生成的上下文提示'
 - en: ''
+  id: totrans-60
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: '`chosen` contains the preferred generated response to the corresponding prompt'
+  id: totrans-61
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: '`chosen` 包含对应提示的偏好生成响应'
 - en: ''
+  id: totrans-62
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: '`rejected` contains the response which is not preferred or should not be the
     sampled response with respect to the given prompt'
+  id: totrans-63
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: '`rejected` 包含了不受欢迎或不应作为给定提示的采样响应的响应'
 - en: ''
+  id: totrans-64
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
 - en: from Hugging Face Transformer Reinforcement Learning documentation
+  id: totrans-65
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 来自Hugging Face Transformer Reinforcement Learning文档
 - en: '![Intel orca_dpo_pairs preference dataset](../Images/372562840cd3c67d9f61284a77c48257.png)'
+  id: totrans-66
   prefs: []
   type: TYPE_IMG
+  zh: '![Intel orca_dpo_pairs偏好数据集](../Images/372562840cd3c67d9f61284a77c48257.png)'
 - en: Intel [orca_dpo_pairs preference dataset](https://huggingface.co/datasets/Intel/orca_dpo_pairs)
+  id: totrans-67
   prefs: []
   type: TYPE_NORMAL
+  zh: Intel [orca_dpo_pairs偏好数据集](https://huggingface.co/datasets/Intel/orca_dpo_pairs)
 - en: The Microsoft’s Phi2 Model
+  id: totrans-68
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 微软的Phi2模型
 - en: Phi-2, made by Microsoft, is a 2.7 billion-parameter language model. It shows
     outstanding reasoning and language understanding capabilities, demonstrating state-of-the-art
     performance among base language models with less than 13 billion parameters.
+  id: totrans-69
   prefs: []
   type: TYPE_NORMAL
+  zh: Phi-2，由微软制造，是一个27亿参数的语言模型。它展示了卓越的推理和语言理解能力，在小于130亿参数的基语言模型中表现出最先进的性能。
 - en: '![Averaged performance on grouped benchmarks compared to popular open-source
     SLMs. Source](../Images/c501a3f984f8c7addf052fcce2c7dd43.png)'
+  id: totrans-70
   prefs: []
   type: TYPE_IMG
+  zh: '![与流行的开源SLMs相比，在分组基准测试中的平均性能。来源](../Images/c501a3f984f8c7addf052fcce2c7dd43.png)'
 - en: Averaged performance on grouped benchmarks compared to popular open-source SLMs.
     [Source](https://www.microsoft.com/en-us/research/blog/phi-2-the-surprising-power-of-small-language-models/)
+  id: totrans-71
   prefs: []
   type: TYPE_NORMAL
+  zh: 与流行的开源SLMs相比，在分组基准测试中的平均性能。[来源](https://www.microsoft.com/en-us/research/blog/phi-2-the-surprising-power-of-small-language-models/)
 - en: I have selected Phi2 for our experimentation because of its compact size but
     still highly performant. Notably, Phi2 has not been fine-tuned through RLHF. This
     makes Phi2 an ideal candidate for exploring preference fine-tuning using a free
     Google Colab T4 instance.
+  id: totrans-72
   prefs: []
   type: TYPE_NORMAL
+  zh: 我选择Phi2进行我们的实验，因为它体积紧凑但性能仍然很高。值得注意的是，Phi2尚未通过RLHF进行微调。这使得Phi2成为使用免费的Google Colab
+    T4实例探索偏好微调的理想候选者。
 - en: '* * *'
+  id: totrans-73
   prefs: []
   type: TYPE_NORMAL
+  zh: '* * *'
 - en: Step-by-Step Guide to Fine-Tuning Phi2 on a T4 GPU
+  id: totrans-74
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 在T4 GPU上微调Phi2的逐步指南
 - en: The first step, as always, is to train your Supervised Fine-Tuning (SFT) model.
+  id: totrans-75
   prefs: []
   type: TYPE_NORMAL
+  zh: 第一步，一如既往，是训练你的监督微调（SFT）模型。
 - en: In this guide, our focus here will be on preference-tuning Phi2 using a T4 GPU
     in Google Colab to align the model with human preference.
+  id: totrans-76
   prefs: []
   type: TYPE_NORMAL
+  zh: 在本指南中，我们的重点将放在使用Google Colab中的T4 GPU对Phi2进行偏好调优，以使模型与人类偏好对齐。
 - en: We’ll assume you already have an SFT-trained model and have signed up for Google
     Colab. We’ll begin directly with the step of alignment. For a detailed walkthrough
     of the SFT process and an explanation of optimization techniques like quantization
     and QLoRa, be sure to check out this article below.
+  id: totrans-77
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们假设你已经有一个SFT训练好的模型，并且已经注册了Google Colab。我们将直接从对齐步骤开始。要详细了解SFT过程以及量化、QLoRa等优化技术的解释，请务必查看下面的这篇文章。
 - en: '[**Unleash Mistral 7B’ Power: How to Efficiently Fine-tune a LLM on Your Own
     Data**](https://levelup.gitconnected.com/unleash-mistral-7b-power-how-to-efficiently-fine-tune-a-llm-on-your-own-data-4e4386a6bbdc)'
+  id: totrans-78
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: '[**释放Mistral 7B的强大功能：如何高效地使用自己的数据微调LLM**](https://levelup.gitconnected.com/unleash-mistral-7b-power-how-to-efficiently-fine-tune-a-llm-on-your-own-data-4e4386a6bbdc)'
 - en: 'Step 1: Install Dependencies and Import Packages'
+  id: totrans-79
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 第1步：安装依赖项并导入包
 - en: In this step, we’ll set up our environment by installing necessary dependencies
     and importing relevant packages. The Hugging Face `transformers` and `peft` libraries
     are installed directly from their GitHub repositories to ensure we’re using the
     latest versions.
+  id: totrans-80
   prefs: []
   type: TYPE_NORMAL
+  zh: 在此步骤中，我们将通过安装必要的依赖项和导入相关包来设置我们的环境。我们将直接从GitHub存储库安装Hugging Face的`transformers`和`peft`库，以确保我们使用的是最新版本。
 - en: '[PRE0]'
+  id: totrans-81
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE0]'
 - en: 'Step 2: Prepare the Preference Dataset'
+  id: totrans-82
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 第2步：准备偏好数据集
 - en: We’ll use a pre-existing preference dataset from Hugging Face for demonstration
     purposes. Specifically, we’ll utilize the "orca_dpo_pairs" dataset provided by
     Intel.
+  id: totrans-83
   prefs: []
   type: TYPE_NORMAL
+  zh: 为了演示目的，我们将使用Hugging Face的一个现有偏好数据集。具体来说，我们将利用英特尔提供的“orca_dpo_pairs”数据集。
 - en: '**Preference Dataset**: [https://huggingface.co/datasets/Intel/orca_dpo_pairs](https://huggingface.co/datasets/Intel/orca_dpo_pairs)'
+  id: totrans-84
   prefs: []
   type: TYPE_NORMAL
+  zh: '**偏好数据集**：[https://huggingface.co/datasets/Intel/orca_dpo_pairs](https://huggingface.co/datasets/Intel/orca_dpo_pairs)'
 - en: we map the dataset entries to return the desired dictionary via the helper function
     `chatml_format` and drop all the original columns.
+  id: totrans-85
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们通过辅助函数`chatml_format`将数据集条目映射到返回所需的字典，并丢弃所有原始列。
 - en: '[PRE1]'
+  id: totrans-86
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE1]'
 - en: 'Step 3 : Train the model with DPO'
+  id: totrans-87
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 第3步：使用DPO训练模型
 - en: This step involves the actual training of the Phi2 model using DPO. We’ll set
     up the DPOTrainer with the appropriate configurations and initiate the training
     process.
+  id: totrans-88
   prefs: []
   type: TYPE_NORMAL
+  zh: 此步骤涉及使用DPO对Phi2模型进行实际训练。我们将使用适当的配置设置DPOTrainer并启动训练过程。
 - en: To do this, we need to initialize DPOTrainer with the model that we want to
     train along with a reference model (ref_model) which will be used to compute implicit
     rewards for the preferred as well as rejected responses.
+  id: totrans-89
   prefs: []
   type: TYPE_NORMAL
+  zh: 要做到这一点，我们需要使用我们想要训练的模型以及一个参考模型（ref_model）初始化DPOTrainer，该参考模型将用于计算首选以及拒绝响应的隐式奖励。
 - en: 'Hugging Face suggests three main options to initialize the reference models:'
+  id: totrans-90
   prefs: []
   type: TYPE_NORMAL
+  zh: Hugging Face建议初始化参考模型的三种主要选项：
 - en: '**Create Two Model Instances**: Each instance loads your adapter. This method
     works fine but is quite inefficient.'
+  id: totrans-91
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '**创建两个模型实例**：每个实例都加载你的适配器。这种方法效果不错，但效率相当低。'
 - en: '**Merge Adapter into Base Model**: Create another adapter on top, and leave
     the model_ref parameter null. In this case, the DPOTrainer will unload the adapter
     for reference inference. This method is more efficient but might lead to reduced
     performance.'
+  id: totrans-92
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '**将适配器合并到基础模型中**：在顶部创建另一个适配器，并将model_ref参数设置为null。在这种情况下，DPOTrainer将卸载用于参考推理的适配器。这种方法更高效，但可能会降低性能。'
 - en: '**Load the Fine-Tuned Adapter Twice**: To mitigate the downsides of option
     2, but with slightly increased VRAM usage, you can load your fine-tuned adapter
     into the model twice, under different names, and set the respective model/ref
     adapter names in the DPOTrainer.'
+  id: totrans-93
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '**两次加载微调适配器**：为了减轻选项2的缺点，但略微增加了VRAM的使用，你可以将微调适配器加载到模型中两次，使用不同的名称，并在DPOTrainer中设置相应的模型/ref适配器名称。'
 - en: In this guide, we’ll use option 3, which offers a good balance between performance
     and computational resource demands.
+  id: totrans-94
   prefs: []
   type: TYPE_NORMAL
+  zh: 在本指南中，我们将使用选项3，它在性能和计算资源需求之间提供了良好的平衡。
 - en: '[PRE2]'
+  id: totrans-95
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE2]'
 - en: 'Step 4: Save and Upload the Model'
+  id: totrans-96
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 第4步：保存和上传模型
 - en: After training the Phi2 model using DPO, the next step is to save the fine-tuned
     model and upload it for future use or sharing.
+  id: totrans-97
   prefs: []
   type: TYPE_NORMAL
+  zh: 使用DPO训练Phi2模型后，下一步是保存微调模型并上传以供将来使用或分享。
 - en: '[PRE3]'
+  id: totrans-98
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE3]'
 - en: 'Step 5 : Run inference'
+  id: totrans-99
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 第5步：运行推理
 - en: Now, let’s wrap up by testing and running inference on our newly DPO fine-tuned
     Phi-2 Model. I’d like to demonstrate it quickly through Gradio so I can easily
     share the results with my friends and colleagues.
+  id: totrans-100
   prefs: []
   type: TYPE_NORMAL
+  zh: 现在，让我们通过测试和运行推理来结束我们的新 DPO 微调的 Phi-2 模型。我想要快速通过 Gradio 展示它，这样我就可以轻松地与我的朋友和同事分享结果。
 - en: '![Demo of Phi-2 DPO tuned with Gradio.](../Images/db0ef59eb3335875894090c0ef93c214.png)'
+  id: totrans-101
   prefs: []
   type: TYPE_IMG
+  zh: '![使用 Gradio 调整的 Phi-2 DPO 演示](../Images/db0ef59eb3335875894090c0ef93c214.png)'
 - en: Demo of Phi-2 DPO tuned with Gradio.
+  id: totrans-102
   prefs: []
   type: TYPE_NORMAL
+  zh: 使用 Gradio 调整的 Phi-2 DPO 演示。
 - en: So here is the code snippet to quickly implement a chatbot interface.
+  id: totrans-103
   prefs: []
   type: TYPE_NORMAL
+  zh: 因此，这是快速实现聊天机器人界面的代码片段。
 - en: '[PRE4]'
+  id: totrans-104
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE4]'
 - en: '* * *'
+  id: totrans-105
   prefs: []
   type: TYPE_NORMAL
+  zh: '* * *'
 - en: Closing Thoughts
+  id: totrans-106
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 结束语
 - en: RLHF is a key building block of the most advanced LLMs.
+  id: totrans-107
   prefs: []
   type: TYPE_NORMAL
+  zh: RLHF 是最先进 LLM 的关键构建块。
 - en: In this article, we’ve explored Direct Preference Optimization (DPO), a powerful
     alternative of RLHF that dramatically simplifies the alignment process, paving
     the way for safer and more reliable LLMs.
+  id: totrans-108
   prefs: []
   type: TYPE_NORMAL
+  zh: 在这篇文章中，我们探讨了直接偏好优化（DPO），这是 RLHF 的一个强大替代品，它极大地简化了对齐过程，为更安全、更可靠的 LLM 开辟了道路。
 - en: We have showed how to preference fine-tuning a small language model, specifically
     Microsoft’s Phi2, using DPO on a free T4 GPU. The potential of small LLMs like
     Phi2, especially when fine-tuned with efficient methods like DPO, is huge and
     holds exciting possibilities.
+  id: totrans-109
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们展示了如何使用 DPO 在免费的 T4 GPU 上微调小型语言模型，特别是微软的 Phi2。像 Phi2 这样的小型 LLM 的潜力巨大，尤其是在使用
+    DPO 等高效方法微调时，它具有令人兴奋的可能性。
 - en: Additionally, for those interested, incorporating tools like Weights & Biases
     (wandb) can be very useful to track experiments and evaluate model performance.
+  id: totrans-110
   prefs: []
   type: TYPE_NORMAL
+  zh: 此外，对于那些感兴趣的人来说，结合使用 Weights & Biases（wandb）等工具可以非常有助于跟踪实验和评估模型性能。
 - en: As usual, you can find my Google Colab notebook [here](https://colab.research.google.com/drive/1B4MdaJlv-dKyNF3V3brFNFAMZQlthdBs?usp=sharing).
+  id: totrans-111
   prefs: []
   type: TYPE_NORMAL
+  zh: 如常，您可以在[这里](https://colab.research.google.com/drive/1B4MdaJlv-dKyNF3V3brFNFAMZQlthdBs?usp=sharing)找到我的
+    Google Colab 笔记本。
 - en: '[**How to Chat with Any Open Source LLM for Free with Your iPhone**](https://towardsdatascience.com/how-to-chat-with-any-open-source-llm-for-free-with-your-iphone-5fa7549efa9a)'
+  id: totrans-112
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: '[**如何免费使用 iPhone 与任何开源 LLM 进行聊天**](https://towardsdatascience.com/how-to-chat-with-any-open-source-llm-for-free-with-your-iphone-5fa7549efa9a)'
 - en: Before you go! 🦸🏻 ‍♀️
+  id: totrans-113
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 在你离开之前！🦸🏻‍♀️
 - en: 'If you liked my story and you want to support me:'
+  id: totrans-114
   prefs: []
   type: TYPE_NORMAL
+  zh: 如果你喜欢我的故事，并且想支持我：
 - en: Throw some Medium love 💕 (claps, comments and highlights), your support means
     the world to me.👏
+  id: totrans-115
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 给 Medium 一些爱💕（点赞、评论和突出显示），您的支持对我来说意义重大。👏
 - en: '[Follow me](https://medium.com/@ronal999.liu) on Medium and [subscribe](https://medium.com/@yanli.liu/subscribe)
     to get my latest article🫶'
+  id: totrans-116
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '[在 Medium 上关注我](https://medium.com/@ronal999.liu)并[订阅](https://medium.com/@yanli.liu/subscribe)以获取我的最新文章🫶'
 - en: '[**Get an email whenever Yanli Liu publishes.**](https://medium.com/@yanli.liu/subscribe)'
+  id: totrans-117
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: '[**每当 Yanli Liu 发布时，获取电子邮件通知**](https://medium.com/@yanli.liu/subscribe)'
 - en: References
+  id: totrans-118
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 参考文献
 - en: '[Direct Preference Optimization: Your Language Model is Secretly a Reward Model](https://arxiv.org/abs/2305.18290)
     by Rafael Rafailov, Archit Sharma, Eric Mitchell, Stefano Ermon, Christopher D.
     Manning, Chelsea Finn'
+  id: totrans-119
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '[直接偏好优化：你的语言模型实际上是奖励模型](https://arxiv.org/abs/2305.18290) by Rafael Rafailov,
+    Archit Sharma, Eric Mitchell, Stefano Ermon, Christopher D. Manning, Chelsea Finn'
 - en: '[Fine-tune Llama 2 with DPO](https://huggingface.co/blog/dpo-trl) by Kashif
     Rasul, Younes Belkada, and Leandro von Werra.'
+  id: totrans-120
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '[使用 DPO 微调 Llama 2](https://huggingface.co/blog/dpo-trl) by Kashif Rasul, Younes
+    Belkada, and Leandro von Werra.'
 - en: '[Preference Tuning LLMs with Direct Preference Optimization Methods](https://huggingface.co/blog/pref-tuning)
     by Kashif Rasul, Edward Beeching, Lewis Tunstall, Leandro von Werra and Omar Sanseviero.'
+  id: totrans-121
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '[使用直接偏好优化方法对 LLM 进行偏好调整](https://huggingface.co/blog/pref-tuning) by Kashif
+    Rasul, Edward Beeching, Lewis Tunstall, Leandro von Werra 和 Omar Sanseviero.'
 - en: Hugging Face [Transformer Reinforcement Learning documentation](https://huggingface.co/docs/trl/main/en/dpo_trainer)
+  id: totrans-122
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: Hugging Face [Transformer 强化学习文档](https://huggingface.co/docs/trl/main/en/dpo_trainer)
 - en: '[Supervised Fine-Tuning and Direct Preference Optimization on Intel Gaudi2](https://medium.com/intel-analytics-software/the-practice-of-supervised-finetuning-and-direct-preference-optimization-on-habana-gaudi2-a1197d8a3cd3)'
+  id: totrans-123
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '[在 Intel Gaudi2 上进行监督微调和直接偏好优化](https://medium.com/intel-analytics-software/the-practice-of-supervised-finetuning-and-direct-preference-optimization-on-habana-gaudi2-a1197d8a3cd3)'
