@@ -1,482 +1,730 @@
 - en: Advanced Query Transformations to Improve RAG
+  id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
+  zh: 高级查询转换以改进RAG
 - en: 原文：[https://towardsdatascience.com/advanced-query-transformations-to-improve-rag-11adca9b19d1](https://towardsdatascience.com/advanced-query-transformations-to-improve-rag-11adca9b19d1)
+  id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 原文：[https://towardsdatascience.com/advanced-query-transformations-to-improve-rag-11adca9b19d1](https://towardsdatascience.com/advanced-query-transformations-to-improve-rag-11adca9b19d1)
 - en: '![Image by author. AI Generated.](../Images/a752c107b60085e64e1cbdff0b7c82f5.png)'
+  id: totrans-2
   prefs: []
   type: TYPE_IMG
+  zh: '![图片由作者提供。AI生成。](../Images/a752c107b60085e64e1cbdff0b7c82f5.png)'
 - en: Image by author. AI Generated.
+  id: totrans-3
   prefs: []
   type: TYPE_NORMAL
+  zh: 图片由作者提供。AI生成。
 - en: Retrieval augmented generation has become one of the most discussed topics in
     generative AI literature. With the daily influx of blog articles and scientific
     papers, it can be challenging to stay updated. However, the popularity of RAG
     is well-deserved, as no other solution has proven as efficient for mitigating
     hallucinations in large language models.
+  id: totrans-4
   prefs: []
   type: TYPE_NORMAL
+  zh: 检索增强生成已经成为生成式AI文献中最受讨论的话题之一。随着每日博客文章和科学论文的涌入，保持更新可能具有挑战性。然而，RAG的流行是当之无愧的，因为没有任何其他解决方案已被证明在减轻大型语言模型中的幻觉方面如此有效。
 - en: RAG enhances a language model’s general knowledge with reliable external sources
     like Wikipedia pages, private PDFs, etc. That’s why the most important step for
     RAG is to ensure that our retrieval finds the right documents to feed into the
     model.
+  id: totrans-5
   prefs: []
   type: TYPE_NORMAL
+  zh: RAG通过像维基百科页面、私有PDF等可靠的来源增强语言模型的一般知识。这就是为什么RAG最重要的步骤是确保我们的检索找到正确的文档输入到模型中。
 - en: We need RAG so much because we currently face limitations in fitting full documents
     into the context window. Reasons include restricted token length for model inputs,
     the proportional increase in computational cost, and issues like "lost in the
     middle" which refers to a phenomenon where models struggle to use information
     found in the middle of a long input context [2].
+  id: totrans-6
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们非常需要RAG，因为我们目前面临将完整文档拟合到上下文窗口的限制。原因包括模型输入的受限令牌长度、计算成本的成比例增加，以及“中间丢失”等问题，这指的是模型难以使用长输入上下文中找到的信息[2]。
 - en: '![Relationship between model performance and the position of the relevant information
     in the context window.[2]](../Images/dd63b1d3f17881d6ca39510ee4dec772.png)'
+  id: totrans-7
   prefs: []
   type: TYPE_IMG
+  zh: '![模型性能与上下文窗口中相关信息位置之间的关系。[2]](../Images/dd63b1d3f17881d6ca39510ee4dec772.png)'
 - en: Relationship between model performance and the position of the relevant information
     in the context window.[2]
+  id: totrans-8
   prefs: []
   type: TYPE_NORMAL
+  zh: 模型性能与上下文窗口中相关信息位置之间的关系。[2]
 - en: If the retrieved documents are too long or irrelevant, as the saying goes, garbage
     in, garbage out.
+  id: totrans-9
   prefs: []
   type: TYPE_NORMAL
+  zh: 如果检索到的文档太长或不相关，正如俗话所说，垃圾输入，垃圾输出。
 - en: There are many techniques for enhancing RAG, creating the additional challenge
     of knowing when to apply each. In this article, we will analyze query transformations
     and how to use a router to select the appropriate transformation based on the
     input prompt.
+  id: totrans-10
   prefs: []
   type: TYPE_NORMAL
+  zh: 有许多增强RAG的技术，这给何时应用每种技术带来了额外的挑战。在这篇文章中，我们将分析查询转换以及如何使用路由器根据输入提示选择适当的转换。
 - en: The idea behind query transformations is that the retriever may not consider
     a user’s initial prompt particularly similar to the relevant documents in the
     database. In these cases, we can modify the query to increase its relevance to
     our sources before retrieving and feeding them to the language model.
+  id: totrans-11
   prefs: []
   type: TYPE_NORMAL
+  zh: 查询转换背后的想法是检索器可能不会认为用户的初始提示与数据库中的相关文档特别相似。在这些情况下，我们可以在检索和将它们提供给语言模型之前修改查询，以增加其与我们来源的相关性。
 - en: We will start with a simple RAG application by loading three Wikipedia pages
     about Nicolas Cage, The Best of Times (the television pilot in which Nicolas Cage
     made his acting debut), and Leonardo DiCaprio.
+  id: totrans-12
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们将从一个简单的RAG应用开始，通过加载关于尼古拉斯·凯奇、最佳时光（尼古拉斯·凯奇在其中出演了他的首部电视剧集）和莱昂纳多·迪卡普里奥的三篇维基百科页面。
 - en: We will then split the documents into chunks of 256 characters with no overlap.
     These chunks will be embedded and indexed in a Vector Store, which stores everything
     in memory by default, but if you want persistent options, dozens of options are
     available.
+  id: totrans-13
   prefs: []
   type: TYPE_NORMAL
+  zh: 然后，我们将文档分成256个字符的块，没有重叠。这些块将被嵌入并索引到Vector Store中，默认情况下，它将所有内容存储在内存中，但如果你想要持久性选项，有几十种选项可供选择。
 - en: '[PRE0]'
+  id: totrans-14
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE0]'
 - en: Now, we have to make sure that the model answers only based on the context and
     does not rely on its training data, even if it may have previously learned the
     answer.
+  id: totrans-15
   prefs: []
   type: TYPE_NORMAL
+  zh: 现在，我们必须确保模型只根据上下文回答，而不依赖于其训练数据，即使它可能已经学到了答案。
 - en: '[PRE1]'
+  id: totrans-16
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE1]'
 - en: We will test the RAG application we just created using two more complex queries.
     Let’s take a look at the first one.
+  id: totrans-17
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们将使用两个更复杂的查询来测试我们刚刚创建的RAG应用。让我们看看第一个。
 - en: '**Query 1 – "Who directed the pilot that marked the acting debut of Nicolas
     Cage?"**'
+  id: totrans-18
   prefs: []
   type: TYPE_NORMAL
+  zh: '**查询1 - "谁执导了标志着尼古拉斯·凯奇表演处女作的那个试播集？"**'
 - en: 'The first challenging query requires linking multiple pieces of information:
     Nicolas Cage’s acting debut and the director of that specific film. The prompt
     mentions only Nicolas Cage, while the director’s name is not included anywhere.'
+  id: totrans-19
   prefs: []
   type: TYPE_NORMAL
+  zh: 第一个具有挑战性的查询需要链接多个信息片段：尼古拉斯·凯奇的表演处女作和该特定电影的导演。提示中只提到了尼古拉斯·凯奇，而导演的名字没有在任何地方提及。
 - en: Since the model doesn’t know the name of the television pilot that marked Cage’s
     debut, called "The Best of Times", it cannot retrieve the relevant details from
     the documents we indexed.
+  id: totrans-20
   prefs: []
   type: TYPE_NORMAL
+  zh: 由于模型不知道标志着凯奇处女作的电视试播集的名字，即"The Best of Times"，因此它无法从我们索引的文档中检索相关细节。
 - en: '[PRE2]'
+  id: totrans-21
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE2]'
 - en: '![Simple RAG output for the first query. Image by author](../Images/2a4e77c31e7560440a22967deb5b51cf.png)'
+  id: totrans-22
   prefs: []
   type: TYPE_IMG
+  zh: '![第一个查询的简单RAG输出。图片由作者提供](../Images/2a4e77c31e7560440a22967deb5b51cf.png)'
 - en: Simple RAG output for the first query. Image by author
+  id: totrans-23
   prefs: []
   type: TYPE_NORMAL
+  zh: 第一个查询的简单RAG输出。图片由作者提供
 - en: '**Query 2 – "Compare the education received by Nicolas Cage and Leonardo DiCaprio."**'
+  id: totrans-24
   prefs: []
   type: TYPE_NORMAL
+  zh: '**查询2 - "比较尼古拉斯·凯奇和莱昂纳多·迪卡普里奥所接受的教育。"**'
 - en: For the second query, the retriever selects relevant chunks of text only about
     Leonardo DiCaprio’s education. The chunks about Nicolas Cage are irrelevant, so
     we cannot get an accurate comparison.
+  id: totrans-25
   prefs: []
   type: TYPE_NORMAL
+  zh: 对于第二个查询，检索器只选择了关于莱昂纳多·迪卡普里奥教育的相关文本片段。关于尼古拉斯·凯奇的片段不相关，因此我们无法进行准确的比较。
 - en: '[PRE3]'
+  id: totrans-26
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE3]'
 - en: '![Simple RAG output for the second query. Image by author.](../Images/d113fcfcc4b466f914670563a733eaac.png)'
+  id: totrans-27
   prefs: []
   type: TYPE_IMG
+  zh: '![第二个查询的简单RAG输出。图片由作者提供](../Images/d113fcfcc4b466f914670563a733eaac.png)'
 - en: Simple RAG output for the second query. Image by author.
+  id: totrans-28
   prefs: []
   type: TYPE_NORMAL
+  zh: 第二个查询的简单RAG输出。图片由作者提供。
 - en: Let’s analyze some query transformation techniques and see which works best
     in each case.
+  id: totrans-29
   prefs: []
   type: TYPE_NORMAL
+  zh: 让我们分析一些查询转换技术，并看看每种情况下哪种效果最好。
 - en: HyDE
+  id: totrans-30
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: HyDE
 - en: '![HyDE. Image by the author.](../Images/94a16cca448272004482420ee2546510.png)'
+  id: totrans-31
   prefs: []
   type: TYPE_IMG
+  zh: '![HyDE。图片由作者提供](../Images/94a16cca448272004482420ee2546510.png)'
 - en: HyDE. Image by the author.
+  id: totrans-32
   prefs: []
   type: TYPE_NORMAL
+  zh: HyDE。图片由作者提供。
 - en: Hypothetical Document Embeddings (HyDE) is a technique for generating document
     embeddings to retrieve relevant documents without needing actual training data.
     First, an LLM creates a hypothetical answer in response to a query. While reflecting
     patterns of relevance to the query, this answer includes information that might
     not be factually accurate.
+  id: totrans-33
   prefs: []
   type: TYPE_NORMAL
+  zh: 假设文档嵌入（HyDE）是一种生成文档嵌入以检索相关文档的技术，而无需实际训练数据。首先，一个LLM针对查询创建一个假设答案。在反映与查询的相关性模式的同时，这个答案包括可能不是事实准确的信息。
 - en: Next, both the query and the generated answer are transformed into embeddings.
     The system then identifies and retrieves actual documents from a predefined database
     that are closest to these embeddings in the vector space.
+  id: totrans-34
   prefs: []
   type: TYPE_NORMAL
+  zh: 接下来，将查询和生成的答案都转换成嵌入。然后系统识别并从预定义的数据库中检索与这些嵌入在向量空间中最接近的实际文档。
 - en: '![Illustration of the HyDE model [3]](../Images/a608957d3805c012c3139ccb7f15e491.png)'
+  id: totrans-35
   prefs: []
   type: TYPE_IMG
+  zh: '![HyDE模型的说明 [3]](../Images/a608957d3805c012c3139ccb7f15e491.png)'
 - en: Illustration of the HyDE model [3]
+  id: totrans-36
   prefs: []
   type: TYPE_NORMAL
+  zh: HyDE模型的说明 [3]
 - en: '[PRE4]'
+  id: totrans-37
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE4]'
 - en: '**Query 1**'
+  id: totrans-38
   prefs: []
   type: TYPE_NORMAL
+  zh: '**查询1**'
 - en: '[PRE5]'
+  id: totrans-39
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE5]'
 - en: '![HyDE RAG output for the first query. Image by author.](../Images/78fbda403f9997d8805688fae893f5d1.png)'
+  id: totrans-40
   prefs: []
   type: TYPE_IMG
+  zh: '![第一个查询的HyDE RAG输出。图片由作者提供](../Images/78fbda403f9997d8805688fae893f5d1.png)'
 - en: HyDE RAG output for the first query. Image by author.
+  id: totrans-41
   prefs: []
   type: TYPE_NORMAL
+  zh: 第一个查询的HyDE RAG输出。图片由作者提供。
 - en: We have made some partial progress – the model’s answer is still incorrect,
     but it has moved closer to the right response. Specifically, it was now able to
     identify the name of the television pilot ("Best of Times"). Let’s see what the
     hallucinated answer looks like.
+  id: totrans-42
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们已经取得了一些部分进展——模型的答案仍然不正确，但它已经更接近正确答案。具体来说，它现在能够识别电视试播集的名字("Best of Times")。让我们看看这个幻觉答案是什么样的。
 - en: '[PRE6]'
+  id: totrans-43
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE6]'
 - en: '![HyDE output for the first query. Image by author.](../Images/ff9280d401fd33b412d13508b4ebb6c3.png)'
+  id: totrans-44
   prefs: []
   type: TYPE_IMG
+  zh: '![第一个查询的HyDE输出。图片由作者提供](../Images/ff9280d401fd33b412d13508b4ebb6c3.png)'
 - en: HyDE output for the first query. Image by author.
+  id: totrans-45
   prefs: []
   type: TYPE_NORMAL
+  zh: 第一个查询的HyDE输出。图片由作者提供。
 - en: While it is not true that Francis Coppola directed "The Best of Times", at least
     the hallucination included the movie’s name.
+  id: totrans-46
   prefs: []
   type: TYPE_NORMAL
+  zh: 虽然弗朗西斯·科波拉并没有执导"The Best of Times"，但至少幻觉中包含了电影的名字。
 - en: '**Query 2**'
+  id: totrans-47
   prefs: []
   type: TYPE_NORMAL
+  zh: '**查询2**'
 - en: '[PRE7]'
+  id: totrans-48
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE7]'
 - en: '![HyDE RAG output for the second query. Image by author.](../Images/369f462ffa53426f53dd267d7deb09f4.png)'
+  id: totrans-49
   prefs: []
   type: TYPE_IMG
+  zh: '![第二个查询的HyDE RAG输出。图片由作者提供](../Images/369f462ffa53426f53dd267d7deb09f4.png)'
 - en: HyDE RAG output for the second query. Image by author.
+  id: totrans-50
   prefs: []
   type: TYPE_NORMAL
+  zh: 第二个查询的HyDE RAG输出。图片由作者提供。
 - en: The answer is correct because the hallucinated answer improved the output significantly.
     The LLM already had information about the actors’ education in the training data.
+  id: totrans-51
   prefs: []
   type: TYPE_NORMAL
+  zh: 答案是正确的，因为虚构的答案显著提高了输出质量。LLM 在训练数据中已经有了关于演员教育的信息。
 - en: '![HyDE output for the second query. Image by author.](../Images/f6743b8f72d2523396401f6009c120bb.png)'
+  id: totrans-52
   prefs: []
   type: TYPE_IMG
+  zh: '![第二个查询的 HyDE 输出。图片由作者提供。](../Images/f6743b8f72d2523396401f6009c120bb.png)'
 - en: HyDE output for the second query. Image by author.
+  id: totrans-53
   prefs: []
   type: TYPE_NORMAL
+  zh: 第二个查询的 HyDE 输出。图片由作者提供。
 - en: Sub Questions
+  id: totrans-54
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 子问题
 - en: The Sub Questions technique uses a divide-and-conquer approach to handle complex
     questions. It first analyzes the questions and breaks them down into simpler sub-questions.
     Each sub-question targets different relevant documents that can provide part of
     the answer.
+  id: totrans-55
   prefs: []
   type: TYPE_NORMAL
+  zh: 子问题技术使用分而治之的方法来处理复杂问题。它首先分析问题，并将它们分解成更简单的子问题。每个子问题针对可以提供部分答案的不同相关文档。
 - en: The engine then gathers the intermediate responses and synthesizes all the partial
     results into a final response.
+  id: totrans-56
   prefs: []
   type: TYPE_NORMAL
+  zh: 然后，该引擎收集中间响应并将所有部分结果综合成一个最终响应。
 - en: '[PRE8]'
+  id: totrans-57
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE8]'
 - en: '**Query 1**'
+  id: totrans-58
   prefs: []
   type: TYPE_NORMAL
+  zh: '**查询 1**'
 - en: '![Sub Questions RAG output for the first query. Image by author.](../Images/d275d355ec525c13dbd0bb979b1095b6.png)'
+  id: totrans-59
   prefs: []
   type: TYPE_IMG
+  zh: '![第一个查询的子问题 RAG 输出。图片由作者提供。](../Images/d275d355ec525c13dbd0bb979b1095b6.png)'
 - en: Sub Questions RAG output for the first query. Image by author.
+  id: totrans-60
   prefs: []
   type: TYPE_NORMAL
+  zh: 第一个查询的子问题 RAG 输出。图片由作者提供。
 - en: '![Generated Sub Questions for the first query. Image by author.](../Images/6ea357091917a4cc0ab90f5f9dce32f6.png)'
+  id: totrans-61
   prefs: []
   type: TYPE_IMG
+  zh: '![为第一个查询生成的子问题。图片由作者提供。](../Images/6ea357091917a4cc0ab90f5f9dce32f6.png)'
 - en: Generated Sub Questions for the first query. Image by author.
+  id: totrans-62
   prefs: []
   type: TYPE_NORMAL
+  zh: 为第一个查询生成的子问题。图片由作者提供。
 - en: There are no ways to break down this question into simpler sub-questions that
     would make it easier to answer. The model tried to generate one sub-question but
     didn’t provide any additional context beyond the original query, wasting computation
     on ineffective transformations.
+  id: totrans-63
   prefs: []
   type: TYPE_NORMAL
+  zh: 没有方法可以将这个问题分解成更简单的子问题，使其更容易回答。模型尝试生成一个子问题，但没有提供任何超出原始查询的额外上下文，浪费了在无效转换上的计算。
 - en: '**Query 2**'
+  id: totrans-64
   prefs: []
   type: TYPE_NORMAL
+  zh: '**查询 2**'
 - en: '![Sub Questions RAG output for the second query. Image by author.](../Images/23e3296d9c2f5b73b10da1025e6fc841.png)'
+  id: totrans-65
   prefs: []
   type: TYPE_IMG
+  zh: '![第二个查询的子问题 RAG 输出。图片由作者提供。](../Images/23e3296d9c2f5b73b10da1025e6fc841.png)'
 - en: Sub Questions RAG output for the second query. Image by author.
+  id: totrans-66
   prefs: []
   type: TYPE_NORMAL
+  zh: 第二个查询的子问题 RAG 输出。图片由作者提供。
 - en: '![Generated Sub Questions for the second query. Image by author.](../Images/9bee73640abc46beeafac3de835b87dc.png)'
+  id: totrans-67
   prefs: []
   type: TYPE_IMG
+  zh: '![为第二个查询生成的子问题。图片由作者提供。](../Images/9bee73640abc46beeafac3de835b87dc.png)'
 - en: Generated Sub Questions for the second query. Image by author.
+  id: totrans-68
   prefs: []
   type: TYPE_NORMAL
+  zh: 为第二个查询生成的子问题。图片由作者提供。
 - en: This time, generating sub-questions was extremely useful because we needed to
     compare two distinct pieces of information – the educational backgrounds of two
     different people. Each sub-question can be answered independently using the retrieved
     context.
+  id: totrans-69
   prefs: []
   type: TYPE_NORMAL
+  zh: 这次，生成子问题非常有用，因为我们需要比较两段不同的信息——两个人的教育背景。每个子问题都可以独立使用检索到的上下文来回答。
 - en: Multi-Step Query Transformation
+  id: totrans-70
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 多步查询转换
 - en: '![Self-ask + Search Engine [1]](../Images/05b69342e90726597cfa08725f4908cd.png)'
+  id: totrans-71
   prefs: []
   type: TYPE_IMG
+  zh: '![自问 + 搜索引擎 [1]](../Images/05b69342e90726597cfa08725f4908cd.png)'
 - en: Self-ask + Search Engine [1]
+  id: totrans-72
   prefs: []
   type: TYPE_NORMAL
+  zh: 自问 + 搜索引擎 [1]
 - en: The multi-step query transformation approach is based on the self-ask method,
     where the language model asks and answers follow-up questions to itself before
     answering the original question. This helps the model combine facts and insights
     it learned separately during pretraining.
+  id: totrans-73
   prefs: []
   type: TYPE_NORMAL
+  zh: 多步查询转换方法基于自问方法，其中语言模型在回答原始问题之前，先向自己提问并回答后续问题。这有助于模型结合它在预训练期间分别学习到的事实和见解。
 - en: The original paper showed that LLMs often fail to compose two facts together,
     even if they know each one independently. For example, a model may know Fact A
     and Fact B but fail to deduce the implication of A and B together.
+  id: totrans-74
   prefs: []
   type: TYPE_NORMAL
+  zh: 原始论文显示，LLM 往往无法将两个事实组合在一起，即使它们各自独立知道。例如，一个模型可能知道事实 A 和事实 B，但无法推断 A 和 B 的共同含义。
 - en: The self-ask method aims to overcome this limitation. At test time, we simply
     provide the prompt and question to the model. Then, it automatically generates
     any necessary follow-up questions to connect facts, compose reasoning steps, and
     decide when to stop [1].
+  id: totrans-75
   prefs: []
   type: TYPE_NORMAL
+  zh: 自问方法旨在克服这一限制。在测试时，我们只需向模型提供提示和问题。然后，它自动生成任何必要的后续问题，以连接事实、组成推理步骤并决定何时停止 [1]。
 - en: '[PRE9]'
+  id: totrans-76
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE9]'
 - en: '**Query 1**'
+  id: totrans-77
   prefs: []
   type: TYPE_NORMAL
+  zh: '**查询 1**'
 - en: Don Mischer directed the pilot that marked the acting debut of Nicolas Cage.
+  id: totrans-78
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: Don Mischer 指导了标志着尼古拉斯·凯奇演艺生涯开端的试映。
 - en: This is the first time we have had a correct answer to this query! Let’s see
     the intermediate questions.
+  id: totrans-79
   prefs: []
   type: TYPE_NORMAL
+  zh: 这是我们第一次对这个查询得到正确答案！让我们看看中间问题。
 - en: '![MultiStepQueryEngine output for the first query. Image by author.](../Images/cdfa4ca43ac7750f250cda1ea375302b.png)'
+  id: totrans-80
   prefs: []
   type: TYPE_IMG
+  zh: '![多步骤查询引擎第一次查询的输出。图片由作者提供。](../Images/cdfa4ca43ac7750f250cda1ea375302b.png)'
 - en: MultiStepQueryEngine output for the first query. Image by author.
+  id: totrans-81
   prefs: []
   type: TYPE_NORMAL
+  zh: 多步骤查询引擎第一次查询的输出。图片由作者提供。
 - en: 'The output of the first sub-question was the following:'
+  id: totrans-82
   prefs: []
   type: TYPE_NORMAL
+  zh: 第一个子问题的输出如下：
 - en: The Best of Times pilot that marked the acting debut of Nicolas Cage was not
     directed by anyone in the Coppola family. It was directed by Rod Amateau.
+  id: totrans-83
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 标记尼古拉斯·凯奇演艺生涯开端的《最佳时光》飞行员并非由科波拉家族中的任何人执导。它是由罗德·阿马图执导的。
 - en: 'Having identified the pilot name, the second sub-question now asks specifically
     about the director:'
+  id: totrans-84
   prefs: []
   type: TYPE_NORMAL
+  zh: 在识别出飞行员姓名后，第二个子问题现在具体询问导演：
 - en: Who directed the Best of Times pilot that marked the acting debut of Nicolas
     Cage?
+  id: totrans-85
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 谁执导了标记尼古拉斯·凯奇演艺生涯开端的《最佳时光》飞行员？
 - en: This multi-step approach helped the model build on the additional context from
     the prior question and led us to the correct answer.
+  id: totrans-86
   prefs: []
   type: TYPE_NORMAL
+  zh: 这种多步骤方法帮助模型利用先前问题的额外上下文，并引导我们得到正确答案。
 - en: '**Query 2**'
+  id: totrans-87
   prefs: []
   type: TYPE_NORMAL
+  zh: '**查询 2**'
 - en: Nicolas Cage received education in the field of theater, film, and television
     at UCLA School of Theater, Film and Television. On the other hand, Leonardo DiCaprio
     attended the Los Angeles Center for Enriched Studies, Seeds Elementary School,
     and John Marshall High School. However, DiCaprio dropped out of high school and
     later earned a general equivalency diploma.
+  id: totrans-88
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 尼古拉斯·凯奇在加州大学洛杉矶分校戏剧、电影与电视学院接受了戏剧、电影和电视领域的教育。另一方面，莱昂纳多·迪卡普里奥就读于洛杉矶中心研究学校、种子小学和约翰·马歇尔高中。然而，迪卡普里奥高中辍学，后来获得了普通同等学历证书。
 - en: '![MultiStepQueryEngine output for the second query. Image by author.](../Images/b47c3a8ae671e43704737dd5a753d6a2.png)'
+  id: totrans-89
   prefs: []
   type: TYPE_IMG
+  zh: '![多步骤查询引擎第二次查询的输出。图片由作者提供。](../Images/b47c3a8ae671e43704737dd5a753d6a2.png)'
 - en: MultiStepQueryEngine output for the second query. Image by author.
+  id: totrans-90
   prefs: []
   type: TYPE_NORMAL
+  zh: 多步骤查询引擎第二次查询的输出。图片由作者提供。
 - en: The multi-step approach was also useful in this case. Our opinion is that for
     the second query, the sub-question technique from before is a better fit because
     it can be parallelized. The questions are independent and don’t need to build
     on top of each other. But a multi-step approach can also be useful.
+  id: totrans-91
   prefs: []
   type: TYPE_NORMAL
+  zh: 在这个案例中，多步骤方法也很有用。我们的观点是，对于第二个查询，之前使用的子问题技术更适合，因为它可以并行化。这些问题是独立的，不需要相互依赖。但多步骤方法也可以很有用。
 - en: RouterQueryEngine
+  id: totrans-92
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 路由查询引擎
 - en: Each query transformation proved useful for different cases. The sub-question
     decomposition works best for questions that can be broken into simpler sub-questions,
     like comparing Nicolas Cage and Leonardo DiCaprio’s education.
+  id: totrans-93
   prefs: []
   type: TYPE_NORMAL
+  zh: 每个查询转换都针对不同的情况证明是有用的。子问题分解最适合可以分解成更简单子问题的查询，例如比较尼古拉斯·凯奇和莱昂纳多·迪卡普里奥的教育。
 - en: Multi-step transformation works best for queries that require exploring context
     iteratively, like linking multiple facets of information.
+  id: totrans-94
   prefs: []
   type: TYPE_NORMAL
+  zh: 多步骤转换最适合需要迭代探索上下文的查询，例如链接信息的多个方面。
 - en: Simple queries might not need any transformations at all, and applying them
     would be a waste of resources.
+  id: totrans-95
   prefs: []
   type: TYPE_NORMAL
+  zh: 简单查询可能根本不需要任何转换，应用它们将是资源的浪费。
 - en: To handle choosing between all these cases, we can use a *RouterQueryEngine*
     – we give an LLM a set of tools for query transformations and let it decide the
     best one to apply based on the input prompt.
+  id: totrans-96
   prefs: []
   type: TYPE_NORMAL
+  zh: 为了处理选择所有这些情况，我们可以使用一个*路由查询引擎*——我们给一个LLM提供一系列查询转换工具，并让它根据输入提示决定应用最佳的一个。
 - en: '[PRE10]'
+  id: totrans-97
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE10]'
 - en: We created a router that allows selection between no transformation, sub-question
     decomposition, or multi-step transformations as needed for each unique query.
     Let’s examine how the router reasons about which approach to take.
+  id: totrans-98
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们创建了一个路由器，允许在不需要转换、子问题分解或多步骤转换之间进行选择，具体取决于每个独特的查询。让我们看看路由器是如何推理选择哪种方法的。
 - en: First of all, we will choose a very simple question that needs no transformations.
+  id: totrans-99
   prefs: []
   type: TYPE_NORMAL
+  zh: 首先，我们将选择一个非常简单的问题，它不需要任何转换。
 - en: '[PRE11]'
+  id: totrans-100
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE11]'
 - en: '![RouterQueryEngine output choosing simple_tool. Image by author.](../Images/7e041a891fbe8b5c00dce7f6007bb72b.png)'
+  id: totrans-101
   prefs: []
   type: TYPE_IMG
+  zh: '![路由查询引擎输出选择simple_tool。图片由作者提供。](../Images/7e041a891fbe8b5c00dce7f6007bb72b.png)'
 - en: RouterQueryEngine output choosing simple_tool. Image by author.
+  id: totrans-102
   prefs: []
   type: TYPE_NORMAL
+  zh: 路由查询引擎输出选择simple_tool。图片由作者提供。
 - en: The router made the right choice by assessing that the query is relatively simple.
     No query transformations are needed to decompose or expand this question since
     it asks directly about a single fact regarding Nicolas Cage’s occupation.
+  id: totrans-103
   prefs: []
   type: TYPE_NORMAL
+  zh: 路由器通过评估查询相对简单，做出了正确的选择。由于它直接询问尼古拉斯·凯奇职业的单个事实，因此不需要查询转换来分解或扩展这个问题。
 - en: '[PRE12]'
+  id: totrans-104
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE12]'
 - en: '![RouterQueryEngine output choosing sub_question_tool. Image by author.](../Images/bf7b31cb066f0eba4db790854357e5e3.png)'
+  id: totrans-105
   prefs: []
   type: TYPE_IMG
+  zh: '![路由查询引擎输出选择子问题工具。图片由作者提供。](../Images/bf7b31cb066f0eba4db790854357e5e3.png)'
 - en: RouterQueryEngine output choosing sub_question_tool. Image by author.
+  id: totrans-106
   prefs: []
   type: TYPE_NORMAL
+  zh: 路由查询引擎输出选择子问题工具。图片由作者提供。
 - en: To answer a comparative question, the router accurately broke it down into simpler
     sub-questions about each individual.
+  id: totrans-107
   prefs: []
   type: TYPE_NORMAL
+  zh: 为了回答一个比较性问题，路由器准确地将其分解为关于每个个体的更简单的子问题。
 - en: '[PRE13]'
+  id: totrans-108
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE13]'
 - en: '![RouterQueryEngine output choosing multi_step_tool. Image by author.](../Images/58718199e52d06980c0eb04db457a25d.png)'
+  id: totrans-109
   prefs: []
   type: TYPE_IMG
+  zh: '![路由查询引擎输出选择多步工具。图片由作者提供。](../Images/58718199e52d06980c0eb04db457a25d.png)'
 - en: RouterQueryEngine output choosing multi_step_tool. Image by author.
+  id: totrans-110
   prefs: []
   type: TYPE_NORMAL
+  zh: 路由查询引擎输出选择多步工具。图片由作者提供。
 - en: For the third query, the router recognizes that answering correctly requires
     linking multiple pieces of contextual information – specifically, identifying
     the pilot episode that marked Cage’s acting debut and then determining who directed
     that particular pilot.
+  id: totrans-111
   prefs: []
   type: TYPE_NORMAL
+  zh: 对于第三个查询，路由器认识到正确回答需要链接多个上下文信息——具体来说，是识别标志着凯奇演艺生涯开始的试播集，然后确定该试播集的导演是谁。
 - en: '**Conclusion**'
+  id: totrans-112
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: '**结论**'
 - en: As we have explored, enhancing RAG through advanced query transformations can
     significantly improve model performance.
+  id: totrans-113
   prefs: []
   type: TYPE_NORMAL
+  zh: 正如我们所探讨的，通过高级查询转换增强RAG可以显著提高模型性能。
 - en: While query transformation is just one of many techniques for improving retrieval,
     it demonstrates the potential and need for customized analysis that merges retrieval
     with the reasoning capabilities inherent to LLMs.
+  id: totrans-114
   prefs: []
   type: TYPE_NORMAL
+  zh: 虽然查询转换只是提高检索的许多技术之一，但它展示了将检索与LLM固有的推理能力相结合的定制分析潜力和需求。
 - en: . . .
+  id: totrans-115
   prefs: []
   type: TYPE_NORMAL
+  zh: . . .
 - en: '*If you enjoyed this article, join **[Text Generation](https://textgeneration.substack.com/)**
     – our newsletter has two weekly posts with the latest insights on Generative AI
     and Large Language Models.*'
+  id: totrans-116
   prefs: []
   type: TYPE_NORMAL
+  zh: '*如果您喜欢这篇文章，请加入**[文本生成](https://textgeneration.substack.com/)**——我们的时事通讯每周有两篇关于生成式AI和大型语言模型的最新见解的文章。*'
 - en: _You can find the full code for this project on [GitHub](https://github.com/partycia/query_transformations)._
+  id: totrans-117
   prefs: []
   type: TYPE_NORMAL
+  zh: _您可以在[GitHub](https://github.com/partycia/query_transformations)上找到这个项目的完整代码。_
 - en: '*You can also find me on [LinkedIn](https://www.linkedin.com/in/ibrezeanu/).*'
+  id: totrans-118
   prefs: []
   type: TYPE_NORMAL
+  zh: '*您也可以在[领英](https://www.linkedin.com/in/ibrezeanu/)上找到我。*'
 - en: . . .
+  id: totrans-119
   prefs: []
   type: TYPE_NORMAL
+  zh: . . .
 - en: '**References**'
+  id: totrans-120
   prefs: []
   type: TYPE_NORMAL
+  zh: '**参考文献**'
 - en: '[Measuring and Narrowing the Compositionality Gap in Language Models](https://arxiv.org/abs/2210.03350)'
+  id: totrans-121
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '[测量和缩小语言模型中的组合性差距](https://arxiv.org/abs/2210.03350)'
 - en: '[Lost in the Middle: How Language Models Use Long Contexts](https://arxiv.org/abs/2307.03172)'
+  id: totrans-122
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '[迷失在中间：语言模型如何使用长上下文](https://arxiv.org/abs/2307.03172)'
 - en: '[Precise Zero-Shot Dense Retrieval without Relevance Labels](https://arxiv.org/abs/2212.10496)'
+  id: totrans-123
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: '[无需相关性标签的精确零样本密集检索](https://arxiv.org/abs/2212.10496)'
