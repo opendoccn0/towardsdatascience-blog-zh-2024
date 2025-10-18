@@ -1,368 +1,559 @@
 - en: Automating ETL to SFTP Server Using Python and SQL
+  id: totrans-0
   prefs:
   - PREF_H1
   type: TYPE_NORMAL
+  zh: 使用Python和SQL自动化ETL到SFTP服务器
 - en: 原文：[https://towardsdatascience.com/automating-etl-to-sftp-server-using-python-and-sql-4e5c96e77937](https://towardsdatascience.com/automating-etl-to-sftp-server-using-python-and-sql-4e5c96e77937)
+  id: totrans-1
   prefs:
   - PREF_BQ
   type: TYPE_NORMAL
+  zh: 原文：[使用Python和SQL自动化ETL到SFTP服务器](https://towardsdatascience.com/automating-etl-to-sftp-server-using-python-and-sql-4e5c96e77937)
 - en: The process of transfering files from one location to another is obviously a
     perfect candidate for automation. It can be daunting to do repetitively, especially
     when you have to perform the entire ETL (Extract, Transform, Load) process for
     several groups of data.
+  id: totrans-2
   prefs: []
   type: TYPE_NORMAL
+  zh: 将文件从一个位置传输到另一个位置的过程显然是自动化的完美候选者。重复执行可能会令人畏惧，尤其是当你必须为几组数据执行整个ETL（提取、转换、加载）过程时。
 - en: Imagine your company has their data in their data warehouse, and then they decide
     to contract out part of their analytics to an external data analytics supplier.
     This supplier is offering a bespoke analytics software that will display dashboards
     and reports for the core poduction team of your company.
+  id: totrans-3
   prefs: []
   type: TYPE_NORMAL
+  zh: 想象一下，你的公司数据存储在他们的数据仓库中，然后他们决定将部分分析工作外包给外部数据分析供应商。这个供应商提供了一种定制的分析软件，将为你的公司的核心生产团队显示仪表板和报告。
 - en: The implication of this is that, you, as the data engineer, will have have to
     transfer data to this supplier daily, hourly, every 30 minutes or any other frequency
     decided upon by the out-sourcing contract.
+  id: totrans-4
   prefs: []
   type: TYPE_NORMAL
+  zh: 这意味着，作为数据工程师的你，将不得不每天、每小时、每30分钟或根据外包合同决定的任何频率将数据传输给这个供应商。
 - en: This article explains in detail this ETL process that includes an SFTP upload.
     We will incorporate Secure File Transfer Protocol (SFTP) which is a secure means
     of transfering files between two remote servers, by encrypting the files using
     what is known as the Secure Shell (SSH) protocol.
+  id: totrans-5
   prefs: []
   type: TYPE_NORMAL
+  zh: 本文详细解释了包括SFTP上传在内的ETL过程。我们将通过使用Secure File Transfer Protocol（SFTP）来集成Secure
+    Shell（SSH）协议加密文件，这是一种在两个远程服务器之间安全传输文件的方法。
 - en: 'We will learn the process of obtaining and transferring such data files using
     the following detailed steps:'
+  id: totrans-6
   prefs: []
   type: TYPE_NORMAL
+  zh: 我们将使用以下详细步骤学习获取和传输此类数据文件的过程：
 - en: 'Data Extraction: Write SQL scripts to extract specific data, in this case,
     sales, donations and labor data, from a PostgreSQL database in a data warehouse.
     We will then embed these SQL scripts into our Python code using the psycopg2 library.'
+  id: totrans-7
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 数据提取：编写SQL脚本从数据仓库中的PostgreSQL数据库中提取特定数据，在这种情况下，是销售、捐赠和工时数据。然后我们将使用psycopg2库将这些SQL脚本嵌入到我们的Python代码中。
 - en: 'Data Transformation: Transform the data, based on the expectations of the external
     supplier, using Python.'
+  id: totrans-8
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 数据转换：根据外部供应商的期望，使用Python转换数据。
 - en: 'Data Loading: Upload the data into the remote server of the external supplier,
     still using Python.'
+  id: totrans-9
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 数据加载：使用Python将数据上传到外部供应商的远程服务器。
 - en: Schedule the daily run using Windows Task Scheduler.
+  id: totrans-10
   prefs:
   - PREF_OL
   type: TYPE_NORMAL
+  zh: 使用Windows任务计划程序安排每日运行。
 - en: First of all, let us look at the nature of the files that the external supplier’s
     system is expecting to receive.
+  id: totrans-11
   prefs: []
   type: TYPE_NORMAL
+  zh: 首先，让我们看看外部供应商系统期望接收的文件的性质。
 - en: Data specifications as requested by the external analytics supplier
+  id: totrans-12
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 外部数据分析供应商要求的数据规范
 - en: 'In my current example, here are the file requirements:'
+  id: totrans-13
   prefs: []
   type: TYPE_NORMAL
+  zh: 在我的当前示例中，以下是文件要求：
 - en: Separate CSV files for each of sales, number of store donations, number of ‘ADC’
     donations and labor hours data, to be transferred to them once daily at 6:00am.
     The files transferred should cover the complete data generated for the previous
     day.
+  id: totrans-14
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 为销售、店铺捐赠数量、‘ADC’捐赠数量和工时数据分别创建单独的CSV文件，每天早上6:00将数据传输到这些文件。传输的文件应涵盖前一天生成的完整数据。
 - en: Templates for these CSV files were provided to ensure the right columns are
     extracted and encoded with UTf-8.
+  id: totrans-15
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 提供了这些CSV文件的模板，以确保正确提取列并使用UTF-8进行编码。
 - en: 'The name of each file should include a certain string plus the previous day’s
     date in the following format:'
+  id: totrans-16
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: 每个文件的名称应包含一个特定的字符串加上前一天日期，格式如下：
 - en: '![Image by author](../Images/4c0492413ed312def9d6b3e971ce7fed.png)'
+  id: totrans-17
   prefs: []
   type: TYPE_IMG
+  zh: '![由作者提供的图片](../Images/4c0492413ed312def9d6b3e971ce7fed.png)'
 - en: Image by author
+  id: totrans-18
   prefs: []
   type: TYPE_NORMAL
+  zh: 图片由作者提供
 - en: 1\. Data Extraction
+  id: totrans-19
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 1. 数据提取
 - en: '![Photo by Luke Porter on Unsplash](../Images/159f48cc5549bab77b2967fc29f1eb2d.png)'
+  id: totrans-20
   prefs: []
   type: TYPE_IMG
+  zh: '![由Luke Porter在Unsplash上的照片](../Images/159f48cc5549bab77b2967fc29f1eb2d.png)'
 - en: Photo by [Luke Porter](https://unsplash.com/@lukeporter?utm_source=medium&utm_medium=referral)
     on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
+  id: totrans-21
   prefs: []
   type: TYPE_NORMAL
+  zh: 图片由[Luke Porter](https://unsplash.com/@lukeporter?utm_source=medium&utm_medium=referral)在[Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)提供
 - en: 'The first step is to go into your PostgresSQL database and write SQL scripts
     that will be saved in the project folder. In the current case, let’s name the
     scripts: wesa_sales.sql, wesa_donors_stores.sql, wesa_donors_adc.sql and wesa_labor.sql.
     These scripts will extract the required sales, store donations, ‘ADC’ donations
     and labor data respectively. ‘Store’ and ‘ADC’ are the two location types for
     the business in this example.'
+  id: totrans-22
   prefs: []
   type: TYPE_NORMAL
+  zh: 第一步是进入您的 PostgreSQL 数据库，并编写将保存在项目文件夹中的 SQL 脚本。在当前情况下，让我们将这些脚本命名为：wesa_sales.sql、wesa_donors_stores.sql、wesa_donors_adc.sql
+    和 wesa_labor.sql。这些脚本将分别提取所需的销售、商店捐赠、‘ADC’捐赠和劳动力数据。‘商店’和‘ADC’是本例中业务中的两种位置类型。
 - en: 'The complexity of your SQL scripts will depend on the kind of data being extracted,
     how they were stored in the database, and the requirements of the expected CSV
     files. In my current example, here are my SQL scripts:'
+  id: totrans-23
   prefs: []
   type: TYPE_NORMAL
+  zh: 您的 SQL 脚本复杂度将取决于正在提取的数据类型、它们在数据库中的存储方式以及预期 CSV 文件的要求。在我的当前示例中，以下是我的 SQL 脚本：
 - en: '[PRE0]'
+  id: totrans-24
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE0]'
 - en: '[PRE1]'
+  id: totrans-25
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE1]'
 - en: '[PRE2]'
+  id: totrans-26
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE2]'
 - en: '[PRE3]'
+  id: totrans-27
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE3]'
 - en: Once SQL scripts are completed, create a project folder. In this folder, create
     a sub-folder called sql_queries, then save the SQL scripts in the latter.
+  id: totrans-28
   prefs: []
   type: TYPE_NORMAL
+  zh: 一旦 SQL 脚本完成，创建一个项目文件夹。在这个文件夹中，创建一个名为 sql_queries 的子文件夹，然后将 SQL 脚本保存在其中。
 - en: 2\. Data Transformation
+  id: totrans-29
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 2. 数据转换
 - en: '![Photo by Chris Lawton on Unsplash](../Images/873d730d33b456d88f08f160a1496b63.png)'
+  id: totrans-30
   prefs: []
   type: TYPE_IMG
+  zh: '![Chris Lawton 在 Unsplash 上的照片](../Images/873d730d33b456d88f08f160a1496b63.png)'
 - en: Photo by [Chris Lawton](https://unsplash.com/@chrislawton?utm_source=medium&utm_medium=referral)
     on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
+  id: totrans-31
   prefs: []
   type: TYPE_NORMAL
+  zh: 照片由 [Chris Lawton](https://unsplash.com/@chrislawton?utm_source=medium&utm_medium=referral)
+    在 [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral) 提供
 - en: Let’s jump into Python to carry out the rest of the ETL process.
+  id: totrans-32
   prefs: []
   type: TYPE_NORMAL
+  zh: 让我们进入 Python 来执行 ETL 流程的其余部分。
 - en: 'Open the project folder with any code editor of your choice. I am using VS
     Code. Here, create 4 more files: main.py, emailing.py, .env, requirements.txt.'
+  id: totrans-33
   prefs: []
   type: TYPE_NORMAL
+  zh: 使用您选择的任何代码编辑器打开项目文件夹。我正在使用 VS Code。在这里，创建另外 4 个文件：main.py、emailing.py、.env、requirements.txt。
 - en: 'Your project folder structure should now look like this:'
+  id: totrans-34
   prefs: []
   type: TYPE_NORMAL
+  zh: 您的项目文件夹结构现在应该如下所示：
 - en: '[PRE4]'
+  id: totrans-35
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE4]'
 - en: Installing dependencies
+  id: totrans-36
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 安装依赖项
 - en: To isolate this project’s libraries from your computer and avoid any future
     interference, it is advisable to create a virtual environment where all the dependencies
     pertaining to the project will be installed.
+  id: totrans-37
   prefs: []
   type: TYPE_NORMAL
+  zh: 为了将此项目的库与您的计算机隔离并避免未来干扰，建议创建一个虚拟环境，其中将安装所有与项目相关的依赖项。
 - en: In your code editor, select your Python interpreter and in the terminal, create
     and activate a virtual environment by running the two lines below. My environment
     name is wesa_env and I’m using Windows Command Prompt.
+  id: totrans-38
   prefs: []
   type: TYPE_NORMAL
+  zh: 在您的代码编辑器中，选择您的 Python 解释器，然后在终端中，通过运行以下两行来创建并激活一个虚拟环境。我的环境名称是 wesa_env，我正在使用
+    Windows 命令提示符。
 - en: '[PRE5]'
+  id: totrans-39
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE5]'
 - en: Enter the following libraries into your requirenments.txt file and then go back
     to your terminal (command prompt) and install them into your virtual environment
     by running the next line.
+  id: totrans-40
   prefs: []
   type: TYPE_NORMAL
+  zh: 将以下库添加到您的 requirements.txt 文件中，然后返回您的终端（命令提示符），通过运行下一行来将它们安装到您的虚拟环境中。
 - en: '[PRE6]'
+  id: totrans-41
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE6]'
 - en: '[PRE7]'
+  id: totrans-42
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE7]'
 - en: Helper function
+  id: totrans-43
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 辅助函数
 - en: In emailing.py, write a code that sends an alert email to you once an SFTP upload
     fails. The code below creates an email message with the error details and sends
     it to you using Gmail’s SMTP server and your credentials. Guidance to access Gmail’s
     SMTP server will be supplied further down in the article.
+  id: totrans-44
   prefs: []
   type: TYPE_NORMAL
+  zh: 在 emailing.py 中，编写一段代码，当 SFTP 上传失败时向您发送警报电子邮件。下面的代码创建了一个包含错误详情的电子邮件消息，并使用 Gmail
+    的 SMTP 服务器和您的凭证将其发送给您。有关访问 Gmail SMTP 服务器的指南将在文章的后面提供。
 - en: '[PRE8]'
+  id: totrans-45
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE8]'
 - en: Importing the libraries to your main Python script
+  id: totrans-46
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 将以下库导入到您的 main Python 脚本中
 - en: 'In your main.py file, import the required libraries with the code block below:'
+  id: totrans-47
   prefs: []
   type: TYPE_NORMAL
+  zh: 在您的 main.py 文件中，使用以下代码块导入所需的库：
 - en: '[PRE9]'
+  id: totrans-48
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE9]'
 - en: 'I will explain the purpose of three of the above libraries:'
+  id: totrans-49
   prefs: []
   type: TYPE_NORMAL
+  zh: 我将解释上述三个库的作用：
 - en: Psycopg2 is a PostgreSQL database adapter to Python. It allows the Python program
     to connect with the database and execute SQL queries.
+  id: totrans-50
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: Psycopg2 是一个 PostgreSQL 数据库适配器，用于 Python。它允许 Python 程序连接到数据库并执行 SQL 查询。
 - en: Paramiko is used to connect to the remote server through SSH.
+  id: totrans-51
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: Paramiko 用于通过 SSH 连接到远程服务器。
 - en: dotenv is used to load environment variables stored in the .env file.
+  id: totrans-52
   prefs:
   - PREF_UL
   type: TYPE_NORMAL
+  zh: dotenv 用于加载存储在 .env 文件中的环境变量。
 - en: Authenticating the servers
+  id: totrans-53
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 验证服务器
 - en: 'Since we require access to the PostgreSQL server, the remote SFTP server of
     the supplier and Gmail’s SMTP server for error email alerts, for privacy purposes
     we’ll store all credentials as environment variables in our .env file as follows:'
+  id: totrans-54
   prefs: []
   type: TYPE_NORMAL
+  zh: 由于我们需要访问 PostgreSQL 服务器、供应商的远程 SFTP 服务器和 Gmail 的 SMTP 服务器以发送错误电子邮件警报，出于隐私考虑，我们将所有凭据作为环境变量存储在我们的
+    .env 文件中，如下所示：
 - en: '[PRE10]'
+  id: totrans-55
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE10]'
 - en: You can click on this *[link](https://support.google.com/mail/thread/205453566/how-to-generate-an-app-password?hl=en)*
     to learn how to generate an app password for GMAIL’s SMTP server.
+  id: totrans-56
   prefs: []
   type: TYPE_NORMAL
+  zh: 您可以点击此*[链接](https://support.google.com/mail/thread/205453566/how-to-generate-an-app-password?hl=en)*了解如何为
+    GMAIL 的 SMTP 服务器生成应用程序密码。
 - en: Next, in your main.py, load the environment variables and fetch the database
     credentials and the remote server’s SSH credentials.
+  id: totrans-57
   prefs: []
   type: TYPE_NORMAL
+  zh: 接下来，在 main.py 中，加载环境变量并获取数据库凭据和远程服务器的 SSH 凭据。
 - en: '[PRE11]'
+  id: totrans-58
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE11]'
 - en: The following code block will create a connection to the PostgreSQL database,
     execute each of the SQL queries in the sql_queries folder, save the data in a
     CSV file and convert the CSV file into a Pandas dataframe for cleaning.
+  id: totrans-59
   prefs: []
   type: TYPE_NORMAL
+  zh: 以下代码块将创建与 PostgreSQL 数据库的连接，执行 sql_queries 文件夹中的每个 SQL 查询，将数据保存到 CSV 文件中，并将
+    CSV 文件转换为 Pandas 数据框以进行清洗。
 - en: After cleaning, the dataframe will be written back into the CSV file. Each of
     the resulting CSV files will be named as required by the supplier and saved in
     a temporary folder – temp.
+  id: totrans-60
   prefs: []
   type: TYPE_NORMAL
+  zh: 清洗后，数据框将被写回到 CSV 文件中。每个生成的 CSV 文件将按照供应商的要求命名，并保存在临时文件夹 - temp 中。
 - en: It will then close the connection to the database.
+  id: totrans-61
   prefs: []
   type: TYPE_NORMAL
+  zh: 然后，将关闭与数据库的连接。
 - en: Please note the descriptions attached to each line of code.
+  id: totrans-62
   prefs: []
   type: TYPE_NORMAL
+  zh: 请注意代码每行的描述。
 - en: '[PRE12]'
+  id: totrans-63
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE12]'
 - en: 3\. Data Upload
+  id: totrans-64
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 3. 数据上传
 - en: '![Photo by Claudio Schwarz on Unsplash](../Images/d82f80366d2fa003f5acd21fb1f85c44.png)'
+  id: totrans-65
   prefs: []
   type: TYPE_IMG
+  zh: '![由 Claudio Schwarz 在 Unsplash 上拍摄的照片](../Images/d82f80366d2fa003f5acd21fb1f85c44.png)'
 - en: Photo by [Claudio Schwarz](https://unsplash.com/@purzlbaum?utm_source=medium&utm_medium=referral)
     on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
+  id: totrans-66
   prefs: []
   type: TYPE_NORMAL
+  zh: 由 [Claudio Schwarz](https://unsplash.com/@purzlbaum?utm_source=medium&utm_medium=referral)
+    在 [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral) 上拍摄的照片
 - en: In the same main.py, continue the code with transferring the files to the supplier’s
     remote server as below.
+  id: totrans-67
   prefs: []
   type: TYPE_NORMAL
+  zh: 在相同的 main.py 中，继续以下代码以将文件传输到供应商的远程服务器。
 - en: The code will specify the destination directory, do an Secure Shell connection
     into the remote server using an SFTP client, loop through all the files in the
     temp folder, transfer them to the remote directory and then close the connection.
+  id: totrans-68
   prefs: []
   type: TYPE_NORMAL
+  zh: 代码将指定目标目录，使用 SFTP 客户端通过 Secure Shell 连接到远程服务器，遍历 temp 文件夹中的所有文件，将它们传输到远程目录，然后关闭连接。
 - en: '[PRE13]'
+  id: totrans-69
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE13]'
 - en: Error Handling
+  id: totrans-70
   prefs:
   - PREF_H3
   type: TYPE_NORMAL
+  zh: 错误处理
 - en: The last two code blocs could be placed in a try-catch bloc so that in case
     of any errors, an exception report will be sent to you using an email alert. Sending
     this alert will be made possible by the emaling helper function, which was created
     further up in the article.
+  id: totrans-71
   prefs: []
   type: TYPE_NORMAL
+  zh: 最后两个代码块可以放置在 try-catch 块中，以便在发生任何错误时，将通过电子邮件警报向您发送异常报告。发送此警报将由文章中创建的电子邮件辅助函数实现。
 - en: '[PRE14]'
+  id: totrans-72
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE14]'
 - en: Finally, in the same main.py, add the following lines to empty the temp folder
     so that it will be ready to receive new files the next day.
+  id: totrans-73
   prefs: []
   type: TYPE_NORMAL
+  zh: 最后，在相同的 main.py 中，添加以下行以清空 temp 文件夹，以便它可以为第二天接收新文件做好准备。
 - en: '[PRE15]'
+  id: totrans-74
   prefs: []
   type: TYPE_PRE
+  zh: '[PRE15]'
 - en: 4\. Task scheduling
+  id: totrans-75
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 4. 任务调度
 - en: '![Photo by Homa Appliances on Unsplash](../Images/b0205e69f3494a3a0f623ab1dea90b83.png)'
+  id: totrans-76
   prefs: []
   type: TYPE_IMG
+  zh: '![由 Homa Appliances 在 Unsplash 上拍摄的照片](../Images/b0205e69f3494a3a0f623ab1dea90b83.png)'
 - en: Photo by [Homa Appliances](https://unsplash.com/@homaappliances?utm_source=medium&utm_medium=referral)
     on [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral)
+  id: totrans-77
   prefs: []
   type: TYPE_NORMAL
+  zh: 由 [Homa Appliances](https://unsplash.com/@homaappliances?utm_source=medium&utm_medium=referral)
+    在 [Unsplash](https://unsplash.com?utm_source=medium&utm_medium=referral) 上拍摄的照片
 - en: Using Windows Task Scheduler, schedule the main.py Python file to run at 6:00
     am daily.
+  id: totrans-78
   prefs: []
   type: TYPE_NORMAL
+  zh: 使用 Windows 任务计划程序，将 main.py Python 文件安排在每天早上 6:00 运行。
 - en: When necessary, you can use WinSCP to view and ensure that the transferred files
     are actually sitting in the remote server. However, this is optional, and not
     part of this ETL process.
+  id: totrans-79
   prefs: []
   type: TYPE_NORMAL
+  zh: 当需要时，您可以使用 WinSCP 查看并确保传输的文件确实位于远程服务器上。然而，这并非必需，也不属于此 ETL 流程的一部分。
 - en: Caution
+  id: totrans-80
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 警告
 - en: Please note that the entire ETL process above applies to Windows users only.
     If you are a Mac or Linux user, you will require alternative ways to go about
     some of the steps.
+  id: totrans-81
   prefs: []
   type: TYPE_NORMAL
+  zh: 请注意，上述整个 ETL 流程仅适用于 Windows 用户。如果您是 Mac 或 Linux 用户，您将需要采取替代方法来完成一些步骤。
 - en: Conclusion
+  id: totrans-82
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 结论
 - en: To conclude, this article demonstrates the power of automation in streamlining
     data transfer processes by leveraging SQL and Python libraries.
+  id: totrans-83
   prefs: []
   type: TYPE_NORMAL
+  zh: 总结来说，本文展示了通过利用 SQL 和 Python 库自动化数据传输过程的强大功能。
 - en: From extracting data from a PostgreSQL database and cleaning the data to securely
     transferring it through SFTP, the automated system significantly reduces both
     manual effort and human error.
+  id: totrans-84
   prefs: []
   type: TYPE_NORMAL
+  zh: 从从 PostgreSQL 数据库中提取数据并清理数据，到通过 SFTP 安全传输，自动化系统显著减少了人工努力和人为错误。
 - en: The integration of a reliable email alert system through Gmail’s SMTP server
     further ensures that any issues in the file transfer process are promptly addressed.
+  id: totrans-85
   prefs: []
   type: TYPE_NORMAL
+  zh: 通过 Gmail 的 SMTP 服务器集成一个可靠的电子邮件警报系统，进一步确保了文件传输过程中任何问题都能得到及时解决。
 - en: Scheduling the script to run daily ensures consistent data updates, making this
     solution a dependable data pipeline.
+  id: totrans-86
   prefs: []
   type: TYPE_NORMAL
+  zh: 将脚本安排为每日运行确保了数据更新的连续性，使此解决方案成为一个可靠的数据管道。
 - en: '* * *'
+  id: totrans-87
   prefs: []
   type: TYPE_NORMAL
+  zh: '* * *'
 - en: Before I forget
+  id: totrans-88
   prefs:
   - PREF_H2
   type: TYPE_NORMAL
+  zh: 在我忘记之前
 - en: If you like what you just read, please could you click my ‘Follow’ button here
     on medium or on [LinkedIn](https://www.linkedin.com/in/maryara), push in some
     claps, highlight what catches your attention or better still, throw in some comments?
     Any or all of those will be greatly appreciated.
+  id: totrans-89
   prefs: []
   type: TYPE_NORMAL
+  zh: 如果你喜欢你刚刚阅读的内容，请在这里点击我的“关注”按钮，或者在 [LinkedIn](https://www.linkedin.com/in/maryara)
+    上，给我一些点赞，突出你注意到的内容，或者更好的是，留下一些评论？任何或所有这些都将非常感激。
